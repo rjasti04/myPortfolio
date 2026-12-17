@@ -642,6 +642,15 @@
   scrollbar-width: thin;
 }
 
+/* R150: past a phone the steps wrap to a second row. As one scrolling line
+   a 1,300px window cut the last step off, and nothing said it was there. A
+   phone keeps the line, with the current step scrolled into view. */
+@media (width > 768px) and (orientation: landscape) {
+  .quant-steps {
+    flex-wrap: wrap;
+  }
+}
+
 .quant-step {
   display: inline-flex;
   flex: none;
@@ -730,6 +739,17 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-2xs);
+}
+
+/* R142: the launch step's way into budget and limits and risk thresholds. */
+.quant-launch-setup {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+}
+
+.quant-launch-setup .quant-subtitle {
+  margin: 0;
 }
 
 .quant-universe-editor {

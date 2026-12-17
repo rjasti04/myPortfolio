@@ -1,9 +1,12 @@
 /**
  * The new-deployment wizard (R52), in the order the intent fixes:
  *
- *   template -> params -> universe -> create -> budget and dollar limits ->
- *   risk thresholds -> pre-registration -> backtest (validation report) ->
- *   one-time holdout -> shadow, or activate on paper (step-up).
+ *   template -> params -> universe -> create -> pre-registration ->
+ *   backtest (validation report) -> one-time holdout -> shadow, or activate
+ *   on paper (step-up).
+ *
+ * Budget and limits and risk thresholds are only needed to activate, so they
+ * open as sub-views of the last step, not as steps of the research path (R142).
  *
  * Steps 1-3 are local until step 4 posts `POST /quant/deployments`; from
  * then on every step writes to that deployment and reads back its
@@ -59,14 +62,16 @@ export const STEPS = [
   { id: "params", label: "Parameters" },
   { id: "universe", label: "Universe" },
   { id: "create", label: "Create" },
-  { id: "limits", label: "Budget and limits" },
-  { id: "risk", label: "Risk thresholds" },
   { id: "prereg", label: "Pre-registration" },
   { id: "backtest", label: "Backtest" },
   { id: "holdout", label: "Holdout" },
   { id: "launch", label: "Shadow or activate" },
 ];
-const FIRST_AFTER_CREATE = STEPS.findIndex((step) => step.id === "limits");
+const FIRST_AFTER_CREATE = STEPS.findIndex((step) => step.id === "prereg");
+// R142: the launch step's sub-views.
+const SUBVIEWS = { limits: "Budget and limits", risk: "Risk thresholds" };
+// R149: the readiness codes each step can settle; the launch step shows every code.
+const STEP_CODES = { prereg: ["preregistration_missing"], backtest: ["backtest_missing", "validation_pending"], holdout: [] };
 const MONEY = { min: 0.01, max: 10000000000, decimals: 2 };
 const TICKER = /^[A-Za-z0-9.-]{1,16}$/;
 
@@ -105,8 +110,14 @@ export function createWizard(panel, ctx) {
   function fresh() {
     return {
       step: 0,
+      // The launch step's open sub-view, "limits" or "risk" (R142).
+      sub: null,
       template: null,
       name: "",
+      // True once the user typed a name that is not the default (R143).
+      nameEdited: false,
+      // The hypothesis as typed, kept over Back and Next (R144).
+      hypothesis: null,
       offlineTrials: 0,
       params: {},
       universe: null,
@@ -143,6 +154,8 @@ export function createWizard(panel, ctx) {
   function stepper() {
     const list = el("ol", "quant-steps");
     list.setAttribute("aria-label", "Wizard steps");
+    // R150: a phone scrolls the strip; focusable, so a keyboard can scroll it too.
+    list.tabIndex = 0;
     STEPS.forEach((step, index) => {
       const item = el("li", `quant-step${index === state.step ? " is-current" : index < state.step ? " is-done" : ""}`);
       if (index === state.step) item.setAttribute("aria-current", "step");
@@ -154,7 +167,8 @@ export function createWizard(panel, ctx) {
     return list;
   }
 
-  /** `DeploymentOut.readiness` as sentences, under every step after create. */
+  /** `DeploymentOut.readiness` as sentences, under every step after create: only the codes
+   *  this step settles, and every code on the launch step and its sub-views (R149). */
   function readinessPanel() {
     const dep = state.deployment;
     const box = el("section", "quant-readiness");
@@ -163,11 +177,15 @@ export function createWizard(panel, ctx) {
     head.append(el("h4", "quant-subtitle", `${dep.name}`), stageBadge(dep.stage));
     if (dep.current_version?.hindsight_selected) head.appendChild(hindsightBadge());
     box.appendChild(head);
+    const only = STEP_CODES[STEPS[state.step].id];
+    let rows = 0;
     for (const [key, label] of [
       ["shadow", "To start in shadow"],
       ["activate", "To activate on paper"],
     ]) {
-      const codes = dep.readiness?.[key] || [];
+      const codes = (dep.readiness?.[key] || []).filter((code) => !only || only.includes(code));
+      if (only && !codes.length) continue;
+      rows += 1;
       const row = el("div", "quant-readiness-row");
       row.appendChild(el("p", "quant-label", label));
       if (!codes.length) {
@@ -179,14 +197,18 @@ export function createWizard(panel, ctx) {
       }
       box.appendChild(row);
     }
+    if (!rows) box.appendChild(el("p", "quant-hint", "Nothing on this step blocks shadow or activation."));
     return box;
   }
 
   function render() {
     launch = null;
+    // Budget, limits and risk are the admin's (ADR-037): no route opens them for research access.
+    if (ctx.research?.()) state.sub = null;
     const step = STEPS[state.step];
     const head = el("div", "quant-wizard-head");
-    const title = el("h3", "quant-step-title", `Step ${state.step + 1} of ${STEPS.length}: ${step.label}`);
+    const sub = state.sub ? ` - ${SUBVIEWS[state.sub]}` : "";
+    const title = el("h3", "quant-step-title", `Step ${state.step + 1} of ${STEPS.length}: ${step.label}${sub}`);
     title.id = "quant-wizard-title";
     title.tabIndex = -1;
     const restart = button("Start over", { iconName: "rotate-left" });
@@ -206,13 +228,53 @@ export function createWizard(panel, ctx) {
     parts.push(body, slot, actions);
     panel.replaceChildren(...parts);
     revealInStrip(parts[0].querySelector(".is-current"));
-    RENDER[step.id](body, actions, slot);
+    RENDER[state.sub || step.id](body, actions, slot);
     return title;
   }
 
   function go(index) {
     state.step = Math.max(0, Math.min(STEPS.length - 1, index));
+    state.sub = null;
     render().focus();
+  }
+
+  /** R142: opens a launch sub-view, or closes it back to the launch step with `text` said. */
+  function openSub(id) {
+    state.sub = id;
+    render().focus();
+  }
+
+  function closeSub(text = "") {
+    openSub(null);
+    if (!text) return;
+    panel.querySelector(".quant-msg-slot").replaceChildren(message(text, "ok"));
+    announce(text);
+  }
+
+  function subBack() {
+    const back = button("Back to Shadow or activate", { iconName: "chevron-left" });
+    back.addEventListener("click", () => closeSub());
+    return back;
+  }
+
+  /** R143: "<template> <universe> default", within the server's 80 characters. */
+  function defaultName() {
+    const universe = state.universe;
+    const preset = (key) => presets.find((item) => item.key === key)?.name || key;
+    const part = !universe
+      ? ""
+      : universe.kind === "preset"
+        ? preset(universe.preset)
+        : universe.kind === "derived"
+          ? `${preset(universe.preset)} without ${universe.drop.join(", ")}`
+          : `Custom ${universe.tickers.length}`;
+    return [template()?.name, part, "default"].filter(Boolean).join(" ").slice(0, 80).trim();
+  }
+
+  /** The name follows the default until the user types their own, and a new template resets
+   *  it (R143). */
+  function syncName() {
+    if (!state.nameEdited) state.name = defaultName();
   }
 
   function backButton() {
@@ -320,6 +382,8 @@ export function createWizard(panel, ctx) {
         state.params = {};
         state.universe = null;
         state.validated = null;
+        // A name never carries over to another template, typed or not (R143).
+        state.nameEdited = false;
       }
       go(state.step + 1);
     });
@@ -335,12 +399,34 @@ export function createWizard(panel, ctx) {
     const ruleParams = new Set((tpl.optional_rules || []).map((rule) => rule.param));
     const readers = [];
 
+    syncName();
     const name = input("text", { name: "name", value: state.name, maxLength: 80, required: true, autocomplete: "off" });
     const trials = numberField("Offline trials", state.offlineTrials, { integer: true, min: 0, max: 100000 }, {
       hint: "Trials of this idea run outside the app before this version. They deflate the Sharpe ratio (B1).",
     });
     const basics = el("div", "quant-grid");
-    basics.append(field("Deployment name", name, { hint: "1 to 80 characters, unique." }), trials.wrap);
+    const nameField = field("Deployment name", name, {
+      hint: "1 to 80 characters, unique. Until you edit it, it follows the template and the universe you choose.",
+    });
+    // R143: an empty name says so inline, tied to the field, not only by its outline.
+    const nameError = el("div", "quant-wizard-field-error");
+    nameError.id = `${name.id}-error`;
+    nameField.appendChild(nameError);
+    const checkName = () => {
+      const bad = !name.value.trim() || name.value.trim().length > 80;
+      nameError.replaceChildren(bad ? message("Enter a deployment name of 1 to 80 characters.", "error") : "");
+      name.setAttribute("aria-describedby", bad ? `${name.id}-hint ${nameError.id}` : `${name.id}-hint`);
+      if (bad) name.setAttribute("aria-invalid", "true");
+      else name.removeAttribute("aria-invalid");
+      return !bad;
+    };
+    name.addEventListener("input", () => {
+      const text = name.value.trim();
+      state.name = text;
+      state.nameEdited = Boolean(text) && text !== defaultName();
+      checkName();
+    });
+    basics.append(nameField, trials.wrap);
     body.appendChild(basics);
 
     const grid = el("div", "quant-grid");
@@ -445,9 +531,10 @@ export function createWizard(panel, ctx) {
     const next = button("Next", { variant: "primary", iconName: "chevron-right" });
     next.addEventListener("click", () => {
       clearInvalid(body);
+      slot.replaceChildren();
       const nameText = name.value.trim();
-      if (!nameText || nameText.length > 80) {
-        flagInvalid(name, slot, "Enter a deployment name of 1 to 80 characters.");
+      if (!checkName()) {
+        name.focus();
         return;
       }
       const trialCount = readNumber(trials.control, trials.rule);
@@ -971,6 +1058,7 @@ export function createWizard(panel, ctx) {
 
   function renderCreate(body, actions, slot) {
     const tpl = template();
+    syncName();
     const changed = Object.entries(state.params);
     body.appendChild(
       facts([
@@ -1012,21 +1100,11 @@ export function createWizard(panel, ctx) {
     actions.append(backButton(), create);
   }
 
-  // --- 5. budget and dollar limits -------------------------------------------------------
+  // --- 8a. budget and dollar limits (a launch sub-view, R142) -----------------------------
 
-  /** Research access (ADR-037): limits, budgets and risk are the admin's, so
-   *  those steps say so and move on, with no edit control. */
-  function researchStep(body, actions, text) {
-    body.appendChild(message(text, "info"));
-    const next = button("Continue", { variant: "primary", iconName: "chevron-right" });
-    next.addEventListener("click", () => go(state.step + 1));
-    actions.append(backButton(), next);
-  }
-
+  /* Research access (ADR-037) never reaches the sub-views: limits, budgets and risk are the
+     admin's, so the launch step offers them only to the admin. */
   function renderLimits(body, actions, slot) {
-    if (ctx.research?.()) {
-      return researchStep(body, actions, "The site owner sets this deployment's dollar limits and risk budget.");
-    }
     const dep = state.deployment;
     const stored = dep.limits || {};
     const context = el("div", "quant-context");
@@ -1068,7 +1146,7 @@ export function createWizard(panel, ctx) {
     body.appendChild(el("h4", "quant-subtitle", "Risk budget"));
     body.appendChild(budgetGrid);
 
-    const save = button("Save and continue", { variant: "primary", iconName: "check", note: "Raising a stored limit needs re-authentication" });
+    const save = button("Save and return", { variant: "primary", iconName: "check", note: "Raising a stored limit needs re-authentication" });
     save.addEventListener("click", async () => {
       const values = readAll(
         [
@@ -1119,15 +1197,12 @@ export function createWizard(panel, ctx) {
         if (!saved.ok) return refuse(slot, saved);
         await refreshDeployment(mineSave);
       }
-      announce("Limits saved.");
-      go(state.step + 1);
+      closeSub("Limits saved.");
     });
-    const skip = button("Skip for now", { iconName: "chevron-right" });
-    skip.addEventListener("click", () => go(state.step + 1));
-    actions.append(backButton(), skip, save);
+    actions.append(subBack(), save);
   }
 
-  // --- 6. risk thresholds ----------------------------------------------------------------
+  // --- 8b. risk thresholds (a launch sub-view, R142) ---------------------------------------
 
   function optionalNumber(label, value, rule, hint) {
     const { wrap, box } = checkbox(`${label}: on`, value !== null && value !== undefined);
@@ -1151,9 +1226,6 @@ export function createWizard(panel, ctx) {
   }
 
   function renderRisk(body, actions, slot) {
-    if (ctx.research?.()) {
-      return researchStep(body, actions, "The site owner sets this deployment's risk thresholds; the defaults apply until then.");
-    }
     const risk = state.deployment.risk || {};
     body.appendChild(
       el(
@@ -1222,7 +1294,7 @@ export function createWizard(panel, ctx) {
     );
     body.appendChild(grid);
 
-    const save = button("Save and continue", { variant: "primary", iconName: "check", note: "Loosening needs re-authentication" });
+    const save = button("Save and return", { variant: "primary", iconName: "check", note: "Loosening needs re-authentication" });
     save.addEventListener("click", async () => {
       clearInvalid(body);
       const read = {};
@@ -1270,15 +1342,12 @@ export function createWizard(panel, ctx) {
       if (!live(mine) || !result) return;
       if (!result.ok) return refuse(slot, result);
       setDeployment(result.data);
-      announce("Risk thresholds saved.");
-      go(state.step + 1);
+      closeSub("Risk thresholds saved.");
     });
-    const keep = button("Keep these and continue", { iconName: "chevron-right" });
-    keep.addEventListener("click", () => go(state.step + 1));
-    actions.append(backButton(), keep, save);
+    actions.append(subBack(), save);
   }
 
-  // --- 7. pre-registration ---------------------------------------------------------------
+  // --- 5. pre-registration ---------------------------------------------------------------
 
   function renderPrereg(body, actions, slot) {
     const existing = state.deployment.current_version?.preregistration;
@@ -1294,7 +1363,28 @@ export function createWizard(panel, ctx) {
     body.appendChild(
       message("Write the hypothesis and pass/fail thresholds before the first backtest. It is written once and can never be replaced.", "warn")
     );
-    const hypothesis = textarea({ name: "hypothesis", rows: 5, minLength: rules.hypothesis_min ?? 20, maxLength: rules.hypothesis_max ?? 4000 });
+    // R144: prefilled from the template's catalog text, never past the maximum; what the user
+    // typed is kept over Back and Next and never overwritten.
+    const tpl = template();
+    const prefill = [
+      ["Edge source", tpl?.edge_source],
+      ["Persists because", tpl?.persists_because],
+      ["Fails when", tpl?.fails_when],
+    ]
+      .filter(([, text]) => text)
+      .map(([label, text]) => `${label}: ${/[.!?]$/.test(text) ? text : `${text}.`}`)
+      .join(" ")
+      .slice(0, rules.hypothesis_max ?? 4000);
+    const hypothesis = textarea({
+      name: "hypothesis",
+      rows: 5,
+      minLength: rules.hypothesis_min ?? 20,
+      maxLength: rules.hypothesis_max ?? 4000,
+      value: state.hypothesis ?? prefill,
+    });
+    hypothesis.addEventListener("input", () => {
+      state.hypothesis = hypothesis.value;
+    });
     const metrics = textarea({ name: "metrics", rows: 3, value: "return_risk.sharpe\nreturn_risk.max_drawdown" });
     metrics.spellcheck = false;
     const maxDd = numberField("Max drawdown limit", "", { above: 0, max: 1 }, {
@@ -1393,7 +1483,7 @@ export function createWizard(panel, ctx) {
     actions.append(backButton(), save);
   }
 
-  // --- 8. backtest ----------------------------------------------------------------------
+  // --- 6. backtest ----------------------------------------------------------------------
 
   function progressLine(job) {
     const pct = typeof job?.progress === "number" ? ` ${Math.round(job.progress * 100)}%` : "";
@@ -1504,7 +1594,7 @@ export function createWizard(panel, ctx) {
     actions.append(backButton(), run, next);
   }
 
-  // --- 9. holdout -----------------------------------------------------------------------
+  // --- 7. holdout -----------------------------------------------------------------------
 
   function renderHoldout(body, actions, slot) {
     const runId = state.run?.id || state.deployment.latest_backtest?.id;
@@ -1574,7 +1664,7 @@ export function createWizard(panel, ctx) {
     actions.append(backButton(), run, next);
   }
 
-  // --- 10. shadow or activate ---------------------------------------------------------------
+  // --- 8. shadow or activate ---------------------------------------------------------------
 
   function renderLaunch(body, actions, slot) {
     const dep = state.deployment;
@@ -1616,6 +1706,21 @@ export function createWizard(panel, ctx) {
       actions.append(backButton(), shadow, open);
       launch = { shadow };
     } else {
+      // R142: what only activation needs opens from here; shadow needs neither.
+      const setup = el("section", "quant-launch-setup");
+      setup.setAttribute("aria-label", "Before activating on paper");
+      const row = el("div", "quant-actions");
+      for (const [id, label] of Object.entries(SUBVIEWS)) {
+        const opener = button(label, { iconName: "sliders" });
+        opener.addEventListener("click", () => openSub(id));
+        row.appendChild(opener);
+      }
+      setup.append(
+        el("h4", "quant-subtitle", "Before activating on paper"),
+        el("p", "quant-hint", "Set this deployment's dollar limits and risk budget, and review its risk thresholds. Raising a limit or loosening a threshold needs re-authentication."),
+        row
+      );
+      body.appendChild(setup);
       actions.append(backButton(), shadow, activate, open);
       launch = { shadow, activate };
     }
@@ -1650,9 +1755,9 @@ export function createWizard(panel, ctx) {
     catalog = cat.data;
     presets = pre.data?.presets || [];
     const d = dep.data;
-    state = { ...fresh(), template: d.template, name: d.name, deployment: d };
+    state = { ...fresh(), template: d.template, name: d.name, nameEdited: true, deployment: d };
     const index = (key) => STEPS.findIndex((step) => step.id === key);
-    if (!d.current_version?.preregistration) state.step = index(d.limits ? "prereg" : "limits");
+    if (!d.current_version?.preregistration) state.step = index("prereg");
     else if (!d.latest_backtest) state.step = index("backtest");
     else if (!d.holdout) state.step = index("holdout");
     else state.step = index("launch");

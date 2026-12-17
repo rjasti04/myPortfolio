@@ -284,14 +284,27 @@ describe('Quant review fixes: inputs that match the server (R90)', () => {
     admitAdmin();
     route('GET /api/quant/catalog', ok(CATALOG()));
     route('GET /api/quant/presets', ok(PRESETS()));
-    route(`GET /api/quant/deployments/${ID}`, ok(DEPLOYMENT({ limits: { allocated_capital: 10000, max_order_notional: 1000, max_daily_notional: 2000, max_position_notional: 3000, updated_at: NOW } })));
+    // Pre-registered, backtested and held out: it resumes at the launch step, whose
+    // "Risk thresholds" button opens the risk sub-view (R142).
+    const prereg = { hypothesis: 'Momentum persists.', metrics: ['return_risk.sharpe'], gates: {}, max_drawdown_limit: 0.25, published_sharpe: null, published_source: null };
+    const holdout = {
+      id: '77777777-7777-4777-8777-777777777777', deployment_version_id: DEPLOYMENT().current_version.id, backtest_run_id: RUN_ID, snapshot_id: null,
+      holdout_start: '2022-01-03', holdout_end: '2026-11-27', metrics: { sharpe: 0.52 }, passed: true, created_at: NOW,
+    };
+    route(`GET /api/quant/deployments/${ID}`, ok(DEPLOYMENT({
+      limits: { allocated_capital: 10000, max_order_notional: 1000, max_daily_notional: 2000, max_position_notional: 3000, updated_at: NOW },
+      current_version: { ...DEPLOYMENT().current_version, preregistration: prereg, preregistered_at: NOW },
+      latest_backtest: SUMMARY(),
+      holdout,
+      readiness: { shadow: [], activate: ['global_limits_missing'] },
+    })));
     await main.initQuantPage();
     await main.ctx.resumeWizard(ID);
     await settle();
     const panel = $('quant-panel-new');
-    assert.match($('quant-wizard-title').textContent, /Step 7 of 10/);
-    click(byText(panel, 'button', 'Back'));
-    assert.match($('quant-wizard-title').textContent, /Step 6 of 10: Risk thresholds/);
+    assert.match($('quant-wizard-title').textContent, /Step 8 of 8: Shadow or activate/);
+    click(byText(panel, 'button', 'Risk thresholds'));
+    assert.match($('quant-wizard-title').textContent, /Step 8 of 8: Shadow or activate - Risk thresholds/);
     const value = panel.querySelector('input[name="trailing_stop_value"]') || byText(panel, '.admin-field, .quant-field', 'Trailing stop value').querySelector('input');
     assert.equal(value.disabled, true, 'off by default, so no value applies');
     const menu = byText(panel, '.admin-field', 'Trailing stop').querySelector('[role="listbox"]');
@@ -315,7 +328,7 @@ describe('Quant review fixes: inputs that match the server (R90)', () => {
     next();
     type(panel.querySelector('input[name="name"]'), 'Momentum test');
     next();
-    assert.match($('quant-wizard-title').textContent, /Step 3 of 10: Universe/);
+    assert.match($('quant-wizard-title').textContent, /Step 3 of 8: Universe/);
     click(panel.querySelector('input[name="quant-universe"][value="custom"]'));
     const list = panel.querySelector('textarea[name="tickers"]');
 
@@ -340,7 +353,7 @@ describe('Quant review fixes: inputs that match the server (R90)', () => {
     next();
     await settle();
     assert.equal(bodyOf(find('POST', '/api/quant/tickers/validate')[1]).asset_classes.XYZ, undefined);
-    assert.match($('quant-wizard-title').textContent, /Step 4 of 10: Create/);
+    assert.match($('quant-wizard-title').textContent, /Step 4 of 8: Create/);
     route('POST /api/quant/deployments', ok(DEPLOYMENT(), 201));
     click(byText(panel, 'button', 'Create deployment'));
     await settle();
@@ -1001,7 +1014,7 @@ describe('Quant console fixes: the Universe step checks a preset, and offers it 
     next();
     type(panel().querySelector('input[name="name"]'), 'Trend - multi-asset');
     next();
-    assert.match(title(), /Step 3 of 10: Universe/);
+    assert.match(title(), /Step 3 of 8: Universe/);
   };
 
   it('checks the preset when picked, lists refusals first and warnings apart, and will not go on', async () => {
@@ -1022,7 +1035,7 @@ describe('Quant console fixes: the Universe step checks a preset, and offers it 
 
     next();
     await settle();
-    assert.match(title(), /Step 3 of 10/, 'a refused preset does not advance');
+    assert.match(title(), /Step 3 of 8/, 'a refused preset does not advance');
     assert.match(panel().querySelector('.quant-msg-slot').textContent, /Use it without the refused tickers, or choose another universe/);
     assert.equal(dom.window.document.activeElement, check.querySelector('.quant-derive button'));
     assert.equal(find('POST', '/api/quant/universe/check').length, 1, 'one check per visit');
@@ -1044,7 +1057,7 @@ describe('Quant console fixes: the Universe step checks a preset, and offers it 
     click(use);
     await settle();
 
-    assert.match(title(), /Step 4 of 10: Create/);
+    assert.match(title(), /Step 4 of 8: Create/);
     const text = panel().textContent;
     assert.match(text, /Multi-asset 20 without RWX: a custom list of 19/);
     assert.match(text, /Hindsight-selected/);
@@ -1063,7 +1076,7 @@ describe('Quant console fixes: the Universe step checks a preset, and offers it 
     assert.equal(panel().querySelector('input[name="quant-universe"][value="preset:multi_asset_20"]').checked, true);
     next();
     await settle();
-    assert.match(title(), /Step 4 of 10: Create/);
+    assert.match(title(), /Step 4 of 8: Create/);
     assert.match(panel().textContent, /without RWX/);
   });
 
@@ -1075,7 +1088,7 @@ describe('Quant console fixes: the Universe step checks a preset, and offers it 
     assert.match(panel().querySelector('.quant-msg-slot').textContent, /Something went wrong/);
     next();
     await settle();
-    assert.match(title(), /Step 3 of 10/);
+    assert.match(title(), /Step 3 of 8/);
     const check = panel().querySelector('.quant-preset-check');
     assert.match(check.textContent, /would not leave a list this template accepts/);
     assert.equal(check.querySelector('.quant-derive'), null);
@@ -1089,7 +1102,7 @@ describe('Quant console fixes: the Universe step checks a preset, and offers it 
     assert.match(panel().querySelector('.quant-preset-check').textContent, /All 20 tickers in Multi-asset 20 pass/);
     next();
     await settle();
-    assert.match(title(), /Step 4 of 10: Create/);
+    assert.match(title(), /Step 4 of 8: Create/);
     assert.doesNotMatch(panel().textContent, /Hindsight-selected/, 'a frozen preset is not hindsight-selected');
   });
 

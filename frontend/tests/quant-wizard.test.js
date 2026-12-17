@@ -1,5 +1,6 @@
 import { describe, it, before } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
   $,
   BACKTEST,
@@ -9,6 +10,7 @@ import {
   JOB,
   JOB_ID,
   NOW,
+  OVERVIEW,
   PRESETS,
   RUN_ID,
   SNAPSHOT_ID,
@@ -28,10 +30,10 @@ import {
 } from './quant-test-helpers.js';
 
 /* R52 (.claude/specs/2026-11-28-quant.md): the wizard runs template ->
-   params -> universe -> create -> budget and limits -> thresholds ->
-   pre-registration -> backtest report -> holdout -> shadow or activate,
-   rendering gates, diagnostics and heatmaps, against a mocked fetch in the
-   shapes of server/schemas/quant.py. */
+   params -> universe -> create -> pre-registration -> backtest report ->
+   holdout -> shadow or activate, with budget and limits and risk thresholds
+   opened from that last step (R142), rendering gates, diagnostics and
+   heatmaps, against a mocked fetch in the shapes of server/schemas/quant.py. */
 
 useQuantDom();
 
@@ -80,9 +82,12 @@ const WITH_PREREG = (overrides = {}) =>
     readiness: { shadow: ['backtest_missing'], activate: ['backtest_missing', 'global_limits_missing'] },
     ...overrides,
   });
+/* Backtested and held out: a deployment at its launch step. */
+const LAUNCH = (overrides = {}) =>
+  WITH_PREREG({ latest_backtest: SUMMARY(), holdout: HOLDOUT, readiness: { shadow: [], activate: ['global_limits_missing'] }, ...overrides });
 
 describe('Quant wizard (R52)', () => {
-  it('walks every step in order, with a step-up retry and a refusal shown as a sentence', async () => {
+  it('walks every step in order, with a step-up retry and a refusal shown as a sentence (R142)', async () => {
     admitAdmin();
     route('GET /api/quant/catalog', ok(CATALOG()));
     route('GET /api/quant/presets', ok(PRESETS()));
@@ -94,19 +99,19 @@ describe('Quant wizard (R52)', () => {
     await settle();
 
     // 1. Template: the edge source, why it persists and when it fails.
-    assert.match(title(), /Step 1 of 10: Template/);
+    assert.match(title(), /Step 1 of 8: Template/);
     assert.match(panel().textContent, /Cross-sectional momentum across asset classes/);
     assert.match(panel().textContent, /Investors under-react to slow news/);
     assert.match(panel().textContent, /Sharp reversals after crashes/);
     assert.match(panel().textContent, /252 sessions/);
     click(button('Next'));
-    assert.match(title(), /Step 1 of 10/, 'no template chosen, no advance');
+    assert.match(title(), /Step 1 of 8/, 'no template chosen, no advance');
     assert.match(panel().querySelector('.quant-msg-slot').textContent, /Choose a template/);
     click(panel().querySelector('input[name="quant-template"][value="momentum_rotation"]'));
     click(button('Next'));
 
     // 2. Params, generated from params_schema, changed fields marked.
-    assert.match(title(), /Step 2 of 10: Parameters/);
+    assert.match(title(), /Step 2 of 8: Parameters/);
     type(panel().querySelector('input[name="name"]'), 'Momentum test');
     const topK = panel().querySelector('input[name="top_k"]');
     assert.equal(topK.min, '1');
@@ -127,13 +132,13 @@ describe('Quant wizard (R52)', () => {
     // Out of bounds is caught before anything is sent.
     type(topK, '99');
     click(button('Next'));
-    assert.match(title(), /Step 2 of 10/);
+    assert.match(title(), /Step 2 of 8/);
     assert.equal(topK.getAttribute('aria-invalid'), 'true');
     type(topK, '4');
     click(button('Next'));
 
     // 3. Universe: a custom list is validated and labelled hindsight-selected.
-    assert.match(title(), /Step 3 of 10: Universe/);
+    assert.match(title(), /Step 3 of 8: Universe/);
     click(panel().querySelector('input[name="quant-universe"][value="custom"]'));
     assert.match(byText(panel(), '.quant-option', 'Custom ticker list').textContent, /Hindsight-selected/);
     type(panel().querySelector('textarea[name="tickers"]'), 'spy, tqqq');
@@ -161,7 +166,7 @@ describe('Quant wizard (R52)', () => {
     assert.match(panel().querySelector('.quant-issues-refuse').textContent, /TQQQ/);
     click(button('Next'));
     await settle();
-    assert.match(title(), /Step 3 of 10/, 'a refused list does not advance');
+    assert.match(title(), /Step 3 of 8/, 'a refused list does not advance');
     assert.match(panel().querySelector('.quant-msg-slot').textContent, /Fix the refused tickers/);
 
     route(
@@ -195,7 +200,7 @@ describe('Quant wizard (R52)', () => {
     await settle();
 
     // 4. Create.
-    assert.match(title(), /Step 4 of 10: Create/);
+    assert.match(title(), /Step 4 of 8: Create/);
     assert.match(panel().textContent, /top_k = 4/);
     assert.match(panel().textContent, /Multi-asset 20/);
     route('POST /api/quant/deployments', ok(DEPLOYMENT(), 201));
@@ -209,56 +214,22 @@ describe('Quant wizard (R52)', () => {
       offline_trials: 0,
     });
 
-    // 5. Budget and dollar limits; readiness codes as sentences from here on.
-    assert.match(title(), /Step 5 of 10: Budget and limits/);
+    // 5. Pre-registration, straight after Create: Next never passes through limits or risk (R142).
+    assert.match(title(), /Step 5 of 8: Pre-registration/);
+    assert.deepEqual(
+      [...panel().querySelectorAll('.quant-step-label')].map((node) => node.textContent),
+      ['Template', 'Parameters', 'Universe', 'Create', 'Pre-registration', 'Backtest', 'Holdout', 'Shadow or activate']
+    );
+    // Readiness codes as sentences from here on, only this step's (R149).
     const readiness = panel().querySelector('.quant-readiness');
     assert.match(readiness.textContent, /Pre-register the hypothesis and gates/);
-    assert.match(readiness.textContent, /Set the account-wide limits on the Limits tab/);
+    assert.doesNotMatch(readiness.textContent, /account-wide limits|dollar limits/);
     assert.doesNotMatch(readiness.textContent, /preregistration_missing|global_limits_missing/);
-    assert.match(panel().textContent, /account-wide limits are not set yet/);
-    type(panel().querySelector('input[name="allocated_capital"]'), '10000');
-    type(panel().querySelector('input[name="max_order_notional"]'), '1000');
-    type(panel().querySelector('input[name="max_daily_notional"]'), '2000');
-    type(panel().querySelector('input[name="max_position_notional"]'), '3000');
-    route(`PUT /api/quant/deployments/${ID}/limits`, [fail(403, 'step_up_required'), ok(DEPLOYMENT({ limits: LIMITS }))]);
-    route('POST /api/quant/step-up', ok({ step_up_expires_at: NOW, max_age_seconds: 300 }));
-    const save = button('Save and continue');
-    assert.match(save.textContent, /needs re-authentication/);
-    click(save);
-    await settle();
-    const dialog = document.getElementById('quant-stepup');
-    assert.ok(dialog, 'a 403 step_up_required opens the step-up dialog');
-    type(document.getElementById('quant-stepup-password'), 'correct horse');
-    type(document.getElementById('quant-stepup-code'), '123456');
-    submit(dialog.querySelector('form'));
-    await settle();
-    assert.deepEqual(bodyOf(find('POST', '/api/quant/step-up')[0]), { password: 'correct horse', code: '123456' });
-    assert.equal(find('PUT', `/api/quant/deployments/${ID}/limits`).length, 2, 'the request is retried once');
-    assert.deepEqual(bodyOf(find('PUT', `/api/quant/deployments/${ID}/limits`)[1]), {
-      allocated_capital: 10000,
-      max_order_notional: 1000,
-      max_daily_notional: 2000,
-      max_position_notional: 3000,
-    });
-    assert.equal(document.getElementById('quant-stepup'), null, 'the dialog closes');
-    assert.equal(find('PUT', '/api/quant/budgets').length, 0, 'an untouched budget is not written');
-
-    // 6. Risk thresholds, defaults from the response's `risk`.
-    assert.match(title(), /Step 6 of 10: Risk thresholds/);
-    assert.match(panel().textContent, /These are the §10 defaults/);
-    route(`PUT /api/quant/deployments/${ID}/risk`, ok(DEPLOYMENT({ limits: LIMITS })));
-    click(button('Save and continue'));
-    await settle();
-    const risk = bodyOf(find('PUT', `/api/quant/deployments/${ID}/risk`)[0]);
-    assert.equal(risk.daily_loss_pct, 0.05);
-    assert.equal(risk.stop_loss_pct, null);
-    assert.equal(risk.breakdown_multiple, 1.25);
-    assert.equal(risk.reentry_cooldown_sessions, 5);
-    assert.equal(risk.trailing_stop_kind, null);
-    assert.equal(risk.stop_check, 'close');
-
-    // 7. Pre-registration: gates may only tighten; max drawdown required.
-    assert.match(title(), /Step 7 of 10: Pre-registration/);
+    // R144: the hypothesis starts from the template's catalog text.
+    assert.equal(
+      panel().querySelector('textarea[name="hypothesis"]').value,
+      'Edge source: Cross-sectional momentum across asset classes. Persists because: Investors under-react to slow news. Fails when: Sharp reversals after crashes.'
+    );
     const dsr = panel().querySelector('input[name="dsr_min"]');
     assert.equal(dsr.min, '0.95', 'a min gate may only rise');
     assert.equal(panel().querySelector('input[name="pbo_max"]').max, '0.2', 'a max gate may only fall');
@@ -288,8 +259,10 @@ describe('Quant wizard (R52)', () => {
       max_drawdown_limit: 0.25,
     });
 
-    // 8. Backtest: a job polled to the end, then the validation report.
-    assert.match(title(), /Step 8 of 10: Backtest/);
+    // 6. Backtest: a job polled to the end, then the validation report.
+    assert.match(title(), /Step 6 of 8: Backtest/);
+    assert.match(panel().querySelector('.quant-readiness').textContent, /Run a backtest of the current version/);
+    assert.doesNotMatch(panel().querySelector('.quant-readiness').textContent, /account-wide limits/, 'R149: not this step\'s');
     route('POST /api/quant/backtests', ok({ jobs: [JOB()] }, 202));
     route(`GET /api/quant/jobs/${JOB_ID}`, [
       ok(JOB({ status: 'running', progress: 0.5 })),
@@ -336,9 +309,10 @@ describe('Quant wizard (R52)', () => {
     assert.match(diagnostics.textContent, /Sortino/);
     assert.match(diagnostics.textContent, /Cost drag bp/);
 
-    // 9. The one-time holdout, behind a "can be run once" confirm.
+    // 7. The one-time holdout, behind a "can be run once" confirm.
     click(button('Next'));
-    assert.match(title(), /Step 9 of 10: Holdout/);
+    assert.match(title(), /Step 7 of 8: Holdout/);
+    assert.match(panel().querySelector('.quant-readiness').textContent, /Nothing on this step blocks shadow or activation/);
     route(`POST /api/quant/backtests/${RUN_ID}/holdout`, ok(JOB({ id: HOLDOUT_JOB, status: 'queued' }), 202));
     route(
       `GET /api/quant/jobs/${HOLDOUT_JOB}`,
@@ -347,11 +321,7 @@ describe('Quant wizard (R52)', () => {
     route(
       `GET /api/quant/deployments/${ID}`,
       ok(
-        WITH_PREREG({
-          latest_backtest: SUMMARY(),
-          holdout: HOLDOUT,
-          readiness: { shadow: [], activate: ['global_limits_missing'] },
-        })
+        LAUNCH({ limits: null, readiness: { shadow: [], activate: ['limits_missing', 'global_limits_missing'] } })
       )
     );
     click(button('Run the one-time holdout'));
@@ -364,11 +334,12 @@ describe('Quant wizard (R52)', () => {
     assert.match(panel().querySelector('.quant-holdout').textContent, /Passed/);
     assert.match(panel().querySelector('.quant-holdout').textContent, /2022-01-03 to 2026-11-27/);
 
-    // 10. Activate is gated on readiness (A11): disabled, and saying why,
+    // 8. Activate is gated on readiness (A11): disabled, and saying why,
     // until `readiness.activate` is empty; then step-up (cancel changes
     // nothing) and a 409 shown as a sentence; then shadow.
     click(button('Next'));
-    assert.match(title(), /Step 10 of 10: Shadow or activate/);
+    assert.match(title(), /Step 8 of 8: Shadow or activate$/);
+    assert.match(panel().querySelector('.quant-readiness').textContent, /Set this deployment's dollar limits/);
     let activate = button('Activate on paper');
     assert.match(activate.textContent, /Needs re-authentication/);
     assert.equal(activate.disabled, true, 'blocked while readiness.activate is non-empty');
@@ -382,6 +353,66 @@ describe('Quant wizard (R52)', () => {
     assert.equal(find('POST', `/api/quant/deployments/${ID}/activate`).length, 0, 'a blocked activate sends nothing');
     assert.equal(document.getElementById('quant-stepup'), null, 'and asks for no step-up');
 
+    // R142: budget and limits open from here, a sub-view of this step, and keep their step-up.
+    click(button('Budget and limits'));
+    await settle();
+    assert.match(title(), /Step 8 of 8: Shadow or activate - Budget and limits/);
+    assert.equal(panel().querySelector('.quant-step.is-current .quant-step-label').textContent, 'Shadow or activate');
+    assert.match(panel().querySelector('.quant-readiness').textContent, /Set this deployment's dollar limits/);
+    assert.match(panel().textContent, /account-wide limits are not set yet/);
+    type(panel().querySelector('input[name="allocated_capital"]'), '10000');
+    type(panel().querySelector('input[name="max_order_notional"]'), '1000');
+    type(panel().querySelector('input[name="max_daily_notional"]'), '2000');
+    type(panel().querySelector('input[name="max_position_notional"]'), '3000');
+    route(`PUT /api/quant/deployments/${ID}/limits`, [fail(403, 'step_up_required'), ok(LAUNCH())]);
+    route('POST /api/quant/step-up', ok({ step_up_expires_at: NOW, max_age_seconds: 300 }));
+    const save = button('Save and return');
+    assert.match(save.textContent, /needs re-authentication/);
+    click(save);
+    await settle();
+    const dialog = document.getElementById('quant-stepup');
+    assert.ok(dialog, 'a 403 step_up_required opens the step-up dialog');
+    type(document.getElementById('quant-stepup-password'), 'correct horse');
+    type(document.getElementById('quant-stepup-code'), '123456');
+    submit(dialog.querySelector('form'));
+    await settle();
+    assert.deepEqual(bodyOf(find('POST', '/api/quant/step-up')[0]), { password: 'correct horse', code: '123456' });
+    assert.equal(find('PUT', `/api/quant/deployments/${ID}/limits`).length, 2, 'the request is retried once');
+    assert.deepEqual(bodyOf(find('PUT', `/api/quant/deployments/${ID}/limits`)[1]), {
+      allocated_capital: 10000,
+      max_order_notional: 1000,
+      max_daily_notional: 2000,
+      max_position_notional: 3000,
+    });
+    assert.equal(document.getElementById('quant-stepup'), null, 'the dialog closes');
+    assert.equal(find('PUT', '/api/quant/budgets').length, 0, 'an untouched budget is not written');
+    // Back on the launch step, its readiness re-read from the saved deployment.
+    assert.match(title(), /Step 8 of 8: Shadow or activate$/);
+    assert.match(panel().querySelector('.quant-msg-slot').textContent, /Limits saved/);
+    assert.doesNotMatch(panel().querySelector('.quant-readiness').textContent, /dollar limits/);
+    assert.equal(button('Activate on paper').disabled, true, 'still blocked by the account-wide limits');
+
+    // Risk thresholds, defaults from the response's `risk`; Back saves nothing.
+    click(button('Risk thresholds'));
+    assert.match(title(), /Step 8 of 8: Shadow or activate - Risk thresholds/);
+    click(button('Back to Shadow or activate'));
+    assert.match(title(), /Step 8 of 8: Shadow or activate$/);
+    click(button('Risk thresholds'));
+    assert.match(panel().textContent, /These are the §10 defaults/);
+    route(`PUT /api/quant/deployments/${ID}/risk`, ok(LAUNCH()));
+    click(button('Save and return'));
+    await settle();
+    assert.equal(find('PUT', `/api/quant/deployments/${ID}/risk`).length, 1);
+    const risk = bodyOf(find('PUT', `/api/quant/deployments/${ID}/risk`)[0]);
+    assert.equal(risk.daily_loss_pct, 0.05);
+    assert.equal(risk.stop_loss_pct, null);
+    assert.equal(risk.breakdown_multiple, 1.25);
+    assert.equal(risk.reentry_cooldown_sessions, 5);
+    assert.equal(risk.trailing_stop_kind, null);
+    assert.equal(risk.stop_check, 'close');
+    assert.match(title(), /Step 8 of 8: Shadow or activate$/);
+    assert.match(panel().querySelector('.quant-msg-slot').textContent, /Risk thresholds saved/);
+
     // The account limits get set elsewhere; Refresh re-reads the deployment and re-gates.
     route(
       `GET /api/quant/deployments/${ID}`,
@@ -389,7 +420,7 @@ describe('Quant wizard (R52)', () => {
     );
     click($('quant-refresh'));
     await settle();
-    assert.match(title(), /Step 10 of 10/, 'refresh keeps the step');
+    assert.match(title(), /Step 8 of 8/, 'refresh keeps the step');
     activate = button('Activate on paper');
     assert.equal(activate.disabled, false, 'enabled once readiness.activate is empty');
     assert.equal(activate.hasAttribute('aria-describedby'), false);
@@ -445,7 +476,7 @@ describe('Quant wizard (R52)', () => {
     click(panel().querySelector('input[name="quant-universe"][value="preset:multi_asset_20"]'));
     click(button('Next'));
     await settle();
-    assert.match(title(), /Step 4 of 10: Create/);
+    assert.match(title(), /Step 4 of 8: Create/);
   };
 
   it('warns before Create when the configuration already exists, as text, and still creates (R128)', async () => {
@@ -465,7 +496,7 @@ describe('Quant wizard (R52)', () => {
     click(button('Create deployment'));
     await settle();
     assert.deepEqual(bodyOf(find('POST', '/api/quant/deployments')[0]), EXPECTED_BODY);
-    assert.match(title(), /Step 5 of 10/);
+    assert.match(title(), /Step 5 of 8: Pre-registration/);
   });
 
   it('opens the existing deployment from the warning, and a failed check says nothing (R128)', async () => {
@@ -576,7 +607,7 @@ describe('Quant wizard (R52)', () => {
     await main.initQuantPage();
     await main.ctx.resumeWizard(ID);
     await settle();
-    assert.match(title(), /Step 8 of 10: Backtest/, 'a pre-registered draft resumes at its backtest');
+    assert.match(title(), /Step 6 of 8: Backtest/, 'a pre-registered draft resumes at its backtest');
     click(button('Run backtest'));
     await settle(80);
     assert.equal(find('GET', `/api/quant/backtests/${RUN_ID}`).length, 1, 'the run comes from latest_backtest');
@@ -600,16 +631,16 @@ describe('Quant wizard (R52)', () => {
     await main.initQuantPage();
     await main.ctx.resumeWizard(ID);
     await settle();
-    assert.match(title(), /Step 8 of 10: Backtest/);
+    assert.match(title(), /Step 6 of 8: Backtest/);
     click(button('Run backtest'));
     await settle(10);
     assert.match(panel().querySelector('.quant-progress').textContent, /Running 25%/);
 
     click(button('Back'));
-    assert.match(title(), /Step 7 of 10/);
+    assert.match(title(), /Step 5 of 8/);
     await settle(10);
     click(button('Next'));
-    assert.match(title(), /Step 8 of 10/);
+    assert.match(title(), /Step 6 of 8/);
     await settle(10);
     assert.match(panel().querySelector('.quant-progress').textContent, /Running 25%/, 'the job is shown again');
     assert.equal(button('Run backtest').disabled, true, 'and a second run is not offered while it runs');
@@ -635,7 +666,7 @@ describe('Quant wizard (R52)', () => {
     await main.initQuantPage();
     await main.ctx.resumeWizard(ID);
     await settle();
-    assert.match(title(), /Step 9 of 10: Holdout/);
+    assert.match(title(), /Step 7 of 8: Holdout/);
     click(button('Run the one-time holdout'));
     await settle();
     click(document.querySelector('.confirm-modal.active .confirm-modal-confirm'));
@@ -666,5 +697,180 @@ describe('Quant wizard (R52)', () => {
     await settle();
     assert.equal($('quant-panel-validation').hidden, false);
     assert.equal($('quant-panel-validation').querySelector('.quant-report').dataset.runId, RUN_ID);
+  });
+});
+
+/* Step 39, the wizard half of the P2 UX items. */
+describe('Quant wizard UX (R142-R144, R149, R150)', () => {
+  const start = async (catalog = CATALOG()) => {
+    admitAdmin();
+    route('GET /api/quant/catalog', ok(catalog));
+    route('GET /api/quant/presets', ok(PRESETS()));
+    await main.initQuantPage();
+    click($('quant-tab-new'));
+    await settle();
+  };
+  const pick = (key) => {
+    click(panel().querySelector(`input[name="quant-template"][value="${key}"]`));
+    click(button('Next'));
+  };
+  const nameInput = () => panel().querySelector('input[name="name"]');
+  const resumeAt = async (deployment, catalog = CATALOG()) => {
+    admitAdmin();
+    route('GET /api/quant/catalog', ok(catalog));
+    route('GET /api/quant/presets', ok(PRESETS()));
+    route(`GET /api/quant/deployments/${ID}`, ok(deployment));
+    await main.initQuantPage();
+    await main.ctx.resumeWizard(ID);
+    await settle();
+  };
+
+  it('defaults the name to template, universe and "default", follows them until edited, and resets on a new template (R143)', async () => {
+    const catalog = CATALOG();
+    const long = { ...catalog.templates[0], key: 'trend_ensemble', label: 'T1', name: `Trend ensemble ${'x'.repeat(80)}` };
+    catalog.templates.push(long);
+    await start(catalog);
+    pick('momentum_rotation');
+    assert.equal(nameInput().value, 'Momentum rotation default');
+    click(button('Next'));
+    click(panel().querySelector('input[name="quant-universe"][value="preset:multi_asset_20"]'));
+    click(button('Next'));
+    await settle();
+    assert.match(title(), /Step 4 of 8: Create/);
+    assert.match(panel().textContent, /Momentum rotation Multi-asset 20 default/, 'the universe joins the default');
+    click(button('Back'));
+    click(button('Back'));
+    assert.equal(nameInput().value, 'Momentum rotation Multi-asset 20 default');
+
+    // A new template resets the name to its default, cut to the server's 80 characters.
+    click(button('Back'));
+    pick('trend_ensemble');
+    assert.equal(nameInput().value.length, 80);
+    assert.ok(nameInput().value.startsWith('Trend ensemble xxx'));
+
+    // A typed name stays while the template does, and a new template resets it (item 15).
+    type(nameInput(), 'My own name');
+    click(button('Back'));
+    pick('trend_ensemble');
+    assert.equal(nameInput().value, 'My own name', 'the same template keeps a typed name');
+    click(button('Back'));
+    pick('momentum_rotation');
+    assert.equal(nameInput().value, 'Momentum rotation default', 'a new template resets even a typed name');
+  });
+
+  it('says an empty name is wrong inline, tied to the field, and clears it once valid (R143)', async () => {
+    await start();
+    pick('momentum_rotation');
+    const name = nameInput();
+    type(name, '   ');
+    assert.equal(name.getAttribute('aria-invalid'), 'true');
+    const error = document.getElementById(`${name.id}-error`);
+    assert.ok(error, 'the inline error has an id');
+    assert.ok(name.getAttribute('aria-describedby').split(' ').includes(error.id), 'and the field points at it');
+    assert.match(error.textContent, /Enter a deployment name of 1 to 80 characters/);
+    click(button('Next'));
+    assert.match(title(), /Step 2 of 8/, 'an empty name does not advance');
+    assert.equal(document.activeElement, name);
+    assert.match(error.textContent, /Enter a deployment name/);
+
+    type(name, 'Momentum test');
+    assert.equal(name.hasAttribute('aria-invalid'), false);
+    assert.equal(error.textContent, '');
+    assert.equal(name.getAttribute('aria-describedby'), `${name.id}-hint`);
+    click(button('Next'));
+    assert.match(title(), /Step 3 of 8: Universe/);
+  });
+
+  it('prefills the hypothesis from the catalog, never past its maximum, and keeps an edit (R144)', async () => {
+    const draft = DEPLOYMENT({ limits: LIMITS });
+    await resumeAt(draft);
+    assert.match(title(), /Step 5 of 8: Pre-registration/, 'a draft resumes at pre-registration, not at limits (R142)');
+    assert.equal(button('Back').disabled, true, 'Create is the floor');
+    const hypothesis = panel().querySelector('textarea[name="hypothesis"]');
+    assert.match(hypothesis.value, /^Edge source: Cross-sectional momentum across asset classes\. Persists because: .+ Fails when: Sharp reversals after crashes\.$/);
+    assert.equal(hypothesis.readOnly, false, 'editable');
+
+    type(hypothesis, 'My own hypothesis about under-reaction to slow news.');
+    click($('quant-refresh'));
+    await settle();
+    click(button('Pre-register'));
+    await settle();
+    assert.equal(panel().querySelector('textarea[name="hypothesis"]').value, 'My own hypothesis about under-reaction to slow news.');
+  });
+
+  it('never prefills the hypothesis past the catalog maximum (R144)', async () => {
+    const catalog = CATALOG();
+    catalog.preregistration = { ...catalog.preregistration, hypothesis_max: 40 };
+    await resumeAt(DEPLOYMENT(), catalog);
+    const short = panel().querySelector('textarea[name="hypothesis"]');
+    assert.equal(short.value, 'Edge source: Cross-sectional momentum ac');
+    assert.ok(short.value.length <= 40);
+  });
+
+  it('lists only the readiness lines that concern the current step (R149)', async () => {
+    const readiness = {
+      shadow: ['backtest_missing', 'validation_pending'],
+      activate: ['preregistration_missing', 'backtest_missing', 'limits_missing', 'kill_switch_engaged', 'brand_new_code'],
+    };
+    const box = () => panel().querySelector('.quant-readiness');
+
+    await resumeAt(DEPLOYMENT({ readiness }));
+    assert.match(title(), /Pre-registration/);
+    assert.equal(box().getAttribute('aria-label'), 'Readiness');
+    assert.match(box().textContent, /Pre-register the hypothesis/);
+    assert.doesNotMatch(box().textContent, /Run a backtest|dollar limits|kill switch|Brand new code|To start in shadow/);
+
+    await resumeAt(WITH_PREREG({ readiness }));
+    assert.match(title(), /Backtest/);
+    assert.match(box().textContent, /To start in shadow/);
+    assert.match(box().textContent, /Run a backtest/);
+    assert.match(box().textContent, /sensitivity grid has not finished/);
+    assert.doesNotMatch(box().textContent, /Pre-register|dollar limits|kill switch|Brand new code/);
+
+    await resumeAt(WITH_PREREG({ latest_backtest: SUMMARY(), readiness }));
+    assert.match(title(), /Holdout/);
+    assert.equal(box().querySelectorAll('.quant-readiness-row').length, 0);
+    assert.match(box().textContent, /Nothing on this step blocks shadow or activation/);
+
+    await resumeAt(LAUNCH({ readiness }));
+    assert.match(title(), /Shadow or activate/);
+    for (const text of [/Pre-register/, /Run a backtest/, /sensitivity grid/, /dollar limits/, /kill switch is engaged/, /Brand new code/]) {
+      assert.match(box().textContent, text, 'every remaining code, unknown ones too, on the launch step');
+    }
+    assert.match(box().textContent, /To start in shadow.*To activate on paper/s);
+    assert.ok(document.getElementById('quant-wizard-ready-shadow'));
+    assert.ok(document.getElementById('quant-wizard-ready-activate'));
+    click(button('Budget and limits'));
+    await settle();
+    assert.match(box().textContent, /kill switch is engaged/, 'and on its sub-views');
+  });
+
+  it('wraps the stepper past a phone and keeps every step in a focusable strip (R150)', async () => {
+    const css = readFileSync(new URL('../quant.css', import.meta.url), 'utf8');
+    assert.match(css, /\.quant-steps \{[^}]*overflow-x: auto;/, 'a phone scrolls the strip');
+    assert.match(css, /@media \(width > 768px\) and \(orientation: landscape\) \{\s*\.quant-steps \{\s*flex-wrap: wrap;/, 'wider windows wrap it');
+    await start();
+    const strip = panel().querySelector('ol.quant-steps');
+    assert.equal(strip.tabIndex, 0, 'a keyboard can reach and scroll the strip');
+    assert.equal(strip.getAttribute('aria-label'), 'Wizard steps');
+    const steps = [...strip.querySelectorAll('.quant-step')];
+    assert.equal(steps.length, 8);
+    assert.equal(steps.at(-1).textContent, '8Shadow or activate', 'the last step is drawn');
+    assert.ok(steps.every((step) => !step.hidden));
+  });
+
+  it('offers no limits or risk to research access on the launch step (R142, ADR-037)', async () => {
+    route('GET /api/auth/me', ok({ username: 'staff', email: 'staff@example.com', role: 'superuser', permissions: ['quant'], is_totp_enabled: true }));
+    route('GET /api/quant/overview', ok(OVERVIEW()));
+    route('GET /api/quant/catalog', ok(CATALOG()));
+    route('GET /api/quant/presets', ok(PRESETS()));
+    route(`GET /api/quant/deployments/${ID}`, ok(LAUNCH()));
+    await main.initQuantPage();
+    await main.ctx.resumeWizard(ID);
+    await settle();
+    assert.match(title(), /Shadow or activate/);
+    assert.equal(button('Budget and limits'), undefined);
+    assert.equal(button('Risk thresholds'), undefined);
+    assert.match(panel().textContent, /Activating on paper stays with the site owner/);
   });
 });
