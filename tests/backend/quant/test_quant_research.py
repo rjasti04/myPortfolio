@@ -635,6 +635,18 @@ def test_the_api_reads_snapshot_issues_as_the_worker_writes_them():
     sample = snapshots.issue("stale", snapshots.WARNING, dataset="SEP", count=3)
     assert {"code", "severity", "dataset", "count"} <= set(sample)
 
+    # D3: the flag reads the worker's own issue codes and dataset names.
+    import inspect
+
+    from server.quant_worker.data import ingest, sharadar
+
+    assert f'"{api_research.DQ_UNEXPLAINED}"' in inspect.getsource(snapshots._outliers)
+    assert f'"{api_research.DQ_UNRESOLVED}"' in inspect.getsource(ingest)
+    assert set(api_research.DQ_STOCK_DATASETS) <= set(sharadar.DATATABLES)
+    assert "sep" in sharadar.PRICE_DATASETS and "sfp" not in api_research.DQ_STOCK_DATASETS
+    flagged = snapshots.issue(api_research.DQ_UNEXPLAINED, snapshots.WARNING, dataset="sep", count=3)
+    assert (flagged["code"], flagged["dataset"], flagged["count"]) == ("unexplained_moves", "sep", 3)
+
 
 # --- R126, R127: what counts as a trial (the owner's D2) ------------------------------------------------------
 

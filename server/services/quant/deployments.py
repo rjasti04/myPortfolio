@@ -122,7 +122,7 @@ def _preset_for(template: str, key: str) -> presets.Preset:
     return preset
 
 
-DERIVED_SOURCE = "preset_without_refused_tickers"
+DERIVED_SOURCE = common.DERIVED_SOURCE
 
 
 @dataclass
@@ -381,7 +381,8 @@ async def deployment_out(db: AsyncSession, deployment_id, warnings: Optional[lis
         activation_label=d.activation_label, activation_backtest_run_id=d.activation_backtest_run_id,
         stopped_at=d.stopped_at, stop_mode=d.stop_mode, latest_backtest=await research.latest_run(db, version),
         holdout=research.holdout_out(await research.holdout_for(db, version.id)),
-        family_holdout=await research.family_holdout(db, d, version), readiness=ready,
+        family_holdout=await research.family_holdout(db, d, version),
+        source_holdout=await research.source_holdout(db, d, version), readiness=ready,
         ramp=_ramp(d.state), warnings=list(warnings or []), duplicates=list(duplicates or []),
         created_at=d.created_at, updated_at=d.updated_at,
     )

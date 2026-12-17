@@ -44,6 +44,7 @@ import {
   runningLabel,
   sensitivityLabel,
   sentenceList,
+  sourceHoldoutNotice,
   stageBadge,
   stateVerdictBadge,
   swapKeepingFocus,
@@ -104,6 +105,8 @@ export function createDeployments(panel, ctx) {
     if (provenance) body.appendChild(provenance);
     const familyHoldout = familyHoldoutNotice(dep.family_holdout);
     if (familyHoldout) body.appendChild(familyHoldout);
+    const sourceHoldout = sourceHoldoutNotice(dep.source_holdout);
+    if (sourceHoldout) body.appendChild(sourceHoldout);
     const universe = el("details", "quant-diagnostics");
     universe.appendChild(el("summary", "", "Universe as stored"));
     universe.appendChild(keyValue(version.universe || {}));

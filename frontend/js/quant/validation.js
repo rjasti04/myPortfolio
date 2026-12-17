@@ -37,6 +37,7 @@ import {
   notJudged,
   passBadge,
   sentenceList,
+  sourceHoldoutNotice,
   verdictBadge,
 } from "./dom.js";
 
@@ -407,6 +408,30 @@ function snapshotWarningList(snapshot) {
   return box;
 }
 
+/* R140 (the owner's D3): `DataQualityReason.code`, as what was counted. */
+const DATA_QUALITY = {
+  unexplained_moves: "price moves over 50% with no split or spin-off",
+  unresolved_ticker_rows: "rows whose ticker could not be matched to a company",
+};
+
+/** A stock verdict's data-quality flag (D3): each measure over its threshold; null when none. */
+function dataQualityNote(quality) {
+  const reasons = quality?.flagged && Array.isArray(quality.reasons) ? quality.reasons : [];
+  if (!reasons.length) return null;
+  const box = el("div", "quant-data-quality");
+  box.appendChild(message("Data-quality flag: the snapshot this verdict read is noisier than the stock thresholds allow. The verdict is unchanged; weigh it with this.", "warn"));
+  box.appendChild(
+    sentenceList(
+      reasons.map(
+        (item) =>
+          `${String(item?.dataset ?? "?").toUpperCase()}: ${fmtNum(Number(item?.count), 0)} ${DATA_QUALITY[item?.code] || String(item?.code ?? "issues")} in ${fmtNum(Number(item?.rows), 0)} rows (${fmtPct(Number(item?.share), 2)}), over the ${fmtPct(Number(item?.threshold), 1)} threshold.`
+      ),
+      "quant-issues-warn"
+    )
+  );
+  return box;
+}
+
 /**
  * The full report. `catalog` (CatalogOut) supplies the default heatmap
  * threshold when the pre-registration did not tighten it.
@@ -423,6 +448,8 @@ export function renderReport(run, { catalog = null } = {}) {
   if (run?.hindsight_selected) labels.appendChild(hindsightBadge());
   if (run?.mode === "combined" || run?.matches_version === false) labels.appendChild(badge("Combined run", "muted", "layer-group"));
   else if (run?.mode === "walk_forward") labels.appendChild(badge(modeLabel(run.mode), "muted", "chart-line"));
+  const quality = dataQualityNote(run?.data_quality);
+  if (quality) labels.appendChild(badge("Data-quality flag", "warn", "triangle-exclamation"));
   head.appendChild(labels);
   const snapshotWarnings = snapshotWarningList(run?.snapshot);
   head.appendChild(
@@ -433,9 +460,12 @@ export function renderReport(run, { catalog = null } = {}) {
       ["Finished", run?.finished_at ? formatDate(run.finished_at) : "—"],
     ])
   );
+  if (quality) head.appendChild(quality);
   if (snapshotWarnings) head.appendChild(snapshotWarnings);
   const familyHoldout = familyHoldoutNotice(run?.family_holdout);
   if (familyHoldout) head.appendChild(familyHoldout);
+  const sourceHoldout = sourceHoldoutNotice(run?.source_holdout);
+  if (sourceHoldout) head.appendChild(sourceHoldout);
   root.appendChild(head);
 
   if (run?.status === "failed") {

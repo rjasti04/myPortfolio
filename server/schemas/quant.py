@@ -446,6 +446,13 @@ class FamilyHoldoutOut(BaseModel):
     own: bool
 
 
+class SourceHoldoutOut(FamilyHoldoutOut):
+    """R137 (D10 b): the same notice for the preset a derived list came from (`preset`, its key).
+    Display only: the derived list keeps its own trial family and its own holdout."""
+
+    preset: str
+
+
 class Readiness(BaseModel):
     shadow: list[ReadinessCode]  # empty = `/shadow` would succeed
     activate: list[ReadinessCode]  # empty = `/activate` would succeed (given a step-up)
@@ -501,6 +508,8 @@ class DeploymentOut(BaseModel):
     latest_backtest: Optional[BacktestSummary]  # the current version's newest run
     holdout: Optional[HoldoutOut]  # the current version's one-time run
     family_holdout: Optional[FamilyHoldoutOut] = None  # R141: the holdout its family has used
+    # R137 (D10 b): a derived list's source preset family's first holdout; display only.
+    source_holdout: Optional[SourceHoldoutOut] = None
     readiness: Readiness
     ramp: Optional[RampOut]
     # Ticker warnings from this request's validation (create and PATCH only).
@@ -706,6 +715,26 @@ class RunSnapshotOut(BaseModel):
     warnings: list[SnapshotWarning]
 
 
+class DataQualityReason(BaseModel):
+    """One measure over its threshold: `count` of the dataset's `rows` (`share` = count / rows)."""
+
+    code: Literal["unexplained_moves", "unresolved_ticker_rows"]
+    dataset: str
+    count: int
+    rows: int
+    share: float
+    threshold: float
+
+
+class DataQualityOut(BaseModel):
+    """R140 (the owner's D3): a stock (`factor`-family) verdict read on a snapshot whose
+    unexplained price moves or unresolved ticker rows pass a share of its rows is flagged.
+    Display only - no verdict, gate or readiness rule reads it."""
+
+    flagged: bool
+    reasons: list[DataQualityReason]
+
+
 class BacktestOut(BacktestSummary):
     template: TemplateKey
     weekly_series: Optional[dict[str, Any]]
@@ -717,6 +746,8 @@ class BacktestOut(BacktestSummary):
     holdout: Optional[HoldoutOut]
     snapshot: Optional[RunSnapshotOut] = None
     family_holdout: Optional[FamilyHoldoutOut] = None  # R141, for the run's version
+    source_holdout: Optional[SourceHoldoutOut] = None  # R137 (D10 b), for the run's version
+    data_quality: Optional[DataQualityOut] = None  # R140 (D3): a factor-family run's only
 
 
 class BacktestsOut(BaseModel):

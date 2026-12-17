@@ -435,6 +435,20 @@ export function familyHoldoutNotice(holdout) {
   return node;
 }
 
+/** R137 (the owner's D10 b): a list derived from a preset keeps its own trial family and holdout,
+ *  and says when the preset's family used its holdout - display only. Null when it has not. */
+export function sourceHoldoutNotice(holdout) {
+  if (!holdout || typeof holdout !== "object" || !holdout.used_at) return null;
+  const preset = String(holdout.preset ?? "The source preset");
+  const by = `${String(holdout.deployment_name ?? "another deployment")} (version ${holdout.version ?? "?"})`;
+  const node = message(
+    `${preset}'s family used its holdout on ${formatDate(holdout.used_at)} by ${by}. This list keeps its own trial family and its own holdout; that window is no longer out-of-sample for ${preset} itself.`,
+    "info"
+  );
+  node.classList.add("quant-source-holdout");
+  return node;
+}
+
 /** Where a derived universe came from (R137), as the version records it: the preset, its frozen
  *  date and each dropped ticker's rule. Nothing for a preset or a typed list. */
 export function provenanceBlock(provenance, presetName) {

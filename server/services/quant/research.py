@@ -45,13 +45,17 @@ from server.schemas.quant import (
     BacktestRequest,
     BacktestsOut,
     BacktestSummary,
+    DataQualityOut,
+    DataQualityReason,
     FamilyHoldoutOut,
     HoldoutOut,
     JobOut,
     JobsOut,
     RunSnapshotOut,
     SnapshotWarning,
+    SourceHoldoutOut,
 )
+from server.quant_worker.catalog import registry
 from server.quant_worker.catalog.family import family_key
 from server.services.quant import common
 from server.services.quant import tickers as tickers_service
@@ -284,6 +288,8 @@ async def get_run(db: AsyncSession, run_id) -> BacktestOut:
         holdout=holdout_out(await holdout_for(db, version.id)),
         snapshot=None if snapshot is None else run_snapshot_out(snapshot),
         family_holdout=await family_holdout(db, deployment, version),
+        source_holdout=await source_holdout(db, deployment, version),
+        data_quality=data_quality_out(deployment.template, snapshot),
     )
 
 
@@ -310,6 +316,48 @@ def run_snapshot_out(snapshot: QuantDataSnapshot) -> RunSnapshotOut:
                           session_date=snapshot.session_date, warnings=warnings)
 
 
+# R140 (the owner's D3): the share of a dataset's rows over which a stock verdict is flagged, by
+# the worker's issue code - `data/snapshots.py::_outliers` and `data/ingest.py` write them, per
+# dataset of `data/sharadar.py::DATATABLES` (a test asserts the names; those modules import
+# Polars). Unexplained moves count in equity prices only; unresolved ticker rows in every
+# dataset a stock template reads.
+DQ_UNEXPLAINED = "unexplained_moves"
+DQ_UNRESOLVED = "unresolved_ticker_rows"
+DQ_STOCK_DATASETS = ("sep", "daily", "sf1", "actions")
+DQ_RULES = ((DQ_UNEXPLAINED, ("sep",), 0.005), (DQ_UNRESOLVED, DQ_STOCK_DATASETS, 0.01))
+
+
+def _count(value: Any) -> Optional[int]:
+    return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else None
+
+
+def data_quality_out(template: str, snapshot: Optional[QuantDataSnapshot]) -> Optional[DataQualityOut]:
+    """D3: flag a `factor`-family verdict whose snapshot's issue counts pass `DQ_RULES` shares of
+    the dataset's rows. None for a trend template, or a snapshot without row counts. The snapshot
+    records rows, not tickers, so the share is per row. Read defensively, like the warnings."""
+    if snapshot is None or registry.spec(template).family != "factor":
+        return None
+    rows = snapshot.row_counts if isinstance(snapshot.row_counts, dict) else {}
+    if not rows:
+        return None
+    counts: dict[tuple[str, str], int] = {}
+    for item in snapshot.issues if isinstance(snapshot.issues, list) else []:
+        if not isinstance(item, dict) or not isinstance(item.get("dataset"), str):
+            continue
+        count = _count(item.get("count"))
+        if item.get("code") in (DQ_UNEXPLAINED, DQ_UNRESOLVED) and count is not None:
+            key = (item["code"], item["dataset"])
+            counts[key] = counts.get(key, 0) + count
+    reasons = []
+    for code, datasets, threshold in DQ_RULES:
+        for dataset in datasets:
+            total, count = _count(rows.get(dataset)), counts.get((code, dataset), 0)
+            if total and count / total > threshold:
+                reasons.append(DataQualityReason(code=code, dataset=dataset, count=count, rows=total,
+                                                 share=count / total, threshold=threshold))
+    return DataQualityOut(flagged=bool(reasons), reasons=reasons)
+
+
 def _family_of(deployment: QuantDeployment, version: QuantDeploymentVersion) -> str:
     """The worker's trial family (R30), read the way `engine/research.py::_info` reads it."""
     return _family(deployment.template, deployment.universe_kind, deployment.universe_preset, version.tickers,
@@ -323,10 +371,32 @@ def _family(template: str, universe_kind: str, universe_preset: Optional[str], t
 
 async def family_holdout(db: AsyncSession, deployment: QuantDeployment,
                          version: QuantDeploymentVersion) -> Optional[FamilyHoldoutOut]:
-    """R141: the first holdout run in `version`'s trial family, or None. Only the template's own
-    holdouts can share a family, and a preset's family only that preset's, so only those are read -
-    the columns the family key and the notice need, never a holdout's metrics."""
-    key = _family_of(deployment, version)
+    """R141: the first holdout run in `version`'s trial family, or None."""
+    return await _first_holdout(db, deployment.template, deployment.universe_kind, deployment.universe_preset,
+                                _family_of(deployment, version), version.id)
+
+
+async def source_holdout(db: AsyncSession, deployment: QuantDeployment,
+                         version: QuantDeploymentVersion) -> Optional[SourceHoldoutOut]:
+    """R137 (the owner's D10 b): a list derived from a preset keeps its own trial family - its own
+    trials, its own holdout - and shows, for display only, the first holdout of the preset's family
+    it came from. None for any other universe."""
+    provenance = version.universe_provenance
+    if not isinstance(provenance, dict) or provenance.get("source") != common.DERIVED_SOURCE:
+        return None
+    preset = provenance.get("preset")
+    if not isinstance(preset, str) or not preset:
+        return None
+    key = family_key(deployment.template, "preset", preset, (), None)
+    used = await _first_holdout(db, deployment.template, "preset", preset, key, version.id)
+    return None if used is None else SourceHoldoutOut(**used.model_dump(), preset=preset)
+
+
+async def _first_holdout(db: AsyncSession, template: str, universe_kind: str, universe_preset: Optional[str],
+                         key: str, own_version_id) -> Optional[FamilyHoldoutOut]:
+    """The first holdout run in the trial family `key`, or None. Only the template's own holdouts
+    can share a family, and a preset's family only that preset's, so only those are read - the
+    columns the family key and the notice need, never a holdout's metrics."""
     statement = (
         select(QuantHoldoutRun.created_at.label("used_at"), QuantDeploymentVersion.id.label("version_id"),
                QuantDeploymentVersion.version, QuantDeploymentVersion.tickers, QuantDeploymentVersion.universe,
@@ -334,19 +404,19 @@ async def family_holdout(db: AsyncSession, deployment: QuantDeployment,
                QuantDeployment.universe_preset)
         .join(QuantDeploymentVersion, QuantDeploymentVersion.id == QuantHoldoutRun.deployment_version_id)
         .join(QuantDeployment, QuantDeployment.id == QuantDeploymentVersion.deployment_id)
-        .where(QuantDeployment.template == deployment.template)
+        .where(QuantDeployment.template == template)
         .order_by(QuantHoldoutRun.created_at, QuantHoldoutRun.id)
     )
-    if deployment.universe_kind == "preset" and deployment.universe_preset:
+    if universe_kind == "preset" and universe_preset:
         statement = statement.where(QuantDeployment.universe_kind == "preset",
-                                    QuantDeployment.universe_preset == deployment.universe_preset)
+                                    QuantDeployment.universe_preset == universe_preset)
     family = [row for row in (await db.execute(statement)).all()
-              if _family(deployment.template, row.universe_kind, row.universe_preset, row.tickers, row.universe) == key]
+              if _family(template, row.universe_kind, row.universe_preset, row.tickers, row.universe) == key]
     if not family:
         return None
     first = family[0]
     return FamilyHoldoutOut(used_at=first.used_at, deployment_id=first.deployment_id, deployment_name=first.name,
-                            version=first.version, count=len(family), own=first.version_id == version.id)
+                            version=first.version, count=len(family), own=first.version_id == own_version_id)
 
 
 def job_out(job: QuantJob) -> JobOut:

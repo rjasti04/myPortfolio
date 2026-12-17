@@ -57,6 +57,8 @@ BROKER_CHECK_NOTHING = "broker_check_nothing_to_check"
 # every check spends the one paper account's rate budget, which the trading cycle needs.
 BROKER_CHECK_RATE_LIMITED = "broker_check_rate_limited"
 BROKER_CHECK_PER_HOUR = 6
+# R137: `universe_provenance.source` of a list derived from a preset without its refused tickers.
+DERIVED_SOURCE = "preset_without_refused_tickers"
 
 # A job's stored error is the worker's fixed sentence; the API shows at most this much.
 ERROR_MAX = 500

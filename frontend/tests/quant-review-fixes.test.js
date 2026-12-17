@@ -1274,4 +1274,46 @@ describe('Quant console fixes: a report names its data, and a family names its s
     await settle();
     assert.match($('quant-panel-deployments').querySelector('.quant-family-holdout').textContent, /by Trend <i>A<\/i> \(version 2\)/);
   });
+
+  it('flags a stock verdict whose snapshot is noisier than the thresholds, beside the verdict, as text (D3)', () => {
+    const quality = {
+      flagged: true,
+      reasons: [
+        { code: 'unexplained_moves', dataset: 'sep', count: 501, rows: 100000, share: 0.00501, threshold: 0.005 },
+        { code: '<b>odd</b>', dataset: '<i>x</i>', count: 21, rows: 2000, share: 0.0105, threshold: 0.01 },
+      ],
+    };
+    const report = validation.renderReport(BACKTEST({ verdict: 'validated', data_quality: quality }));
+    const labels = [...report.querySelectorAll('.quant-report-head .quant-badges .admin-badge')].map((node) => node.textContent);
+    assert.ok(labels.some((text) => /Validated/.test(text)), 'the verdict stands');
+    assert.ok(labels.some((text) => /Data-quality flag/.test(text)));
+    const note = report.querySelector('.quant-data-quality');
+    assert.match(note.textContent, /The verdict is unchanged/);
+    assert.match(note.textContent, /SEP: 501 price moves over 50% with no split or spin-off in 100,000 rows \(0\.50%\), over the 0\.5% threshold\./);
+    assert.equal(note.querySelector('b'), null, 'a stored code is text, never markup');
+    for (const data_quality of [null, { flagged: false, reasons: [] }, undefined]) {
+      const plain = validation.renderReport(BACKTEST({ data_quality }));
+      assert.equal(plain.querySelector('.quant-data-quality'), null);
+      assert.doesNotMatch(plain.querySelector('.quant-report-head').textContent, /Data-quality flag/);
+    }
+  });
+
+  it('names the source preset\'s spent holdout on a derived version\'s card and report, display only (D10)', async () => {
+    const SOURCE = { ...USED, preset: 'multi_asset_20', deployment_name: 'Multi <i>B</i>', version: 3 };
+    const report = validation.renderReport(BACKTEST({ source_holdout: SOURCE }));
+    const notice = report.querySelector('.quant-source-holdout');
+    assert.match(notice.textContent, /multi_asset_20's family used its holdout on .*2026.* by Multi <i>B<\/i> \(version 3\)\./);
+    assert.match(notice.textContent, /This list keeps its own trial family and its own holdout/);
+    assert.ok([...notice.querySelectorAll('i')].every((node) => node.textContent === ''), 'a name is text, never markup');
+    assert.equal(report.querySelector('.quant-family-holdout'), null, 'its own family has used nothing');
+    assert.equal(validation.renderReport(BACKTEST()).querySelector('.quant-source-holdout'), null);
+
+    admitAdmin();
+    route('GET /api/quant/deployments', ok({ deployments: [LIST_ROW] }));
+    route(`GET /api/quant/deployments/${ID}`, ok(DEPLOYMENT({ source_holdout: SOURCE })));
+    await main.initQuantPage();
+    main.ctx.openDeployment(ID);
+    await settle();
+    assert.match($('quant-panel-deployments').querySelector('.quant-source-holdout').textContent, /by Multi <i>B<\/i> \(version 3\)/);
+  });
 });

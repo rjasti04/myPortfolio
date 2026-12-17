@@ -34,6 +34,7 @@ from tests.backend.quant.quant_api_helpers import (
     quant_step_up,
     ready,
     reset_quant,
+    seed_funds,
     seed_job,
     seed_run,
     set_deployment,
@@ -1272,6 +1273,62 @@ async def test_run_carries_its_snapshot(async_client, monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_stock_verdict_data_quality_flag(async_client, monkeypatch):
+    """R140 (the owner's D3): a stock (`factor`-family) report is flagged when its snapshot's
+    unexplained moves in `sep` pass 0.5% of that dataset's rows, or its unresolved ticker rows in a
+    stock dataset pass 1%; at the threshold is not over it, fund datasets do not count, and a
+    malformed count is skipped. Display only: the verdict and readiness stand. A trend report,
+    or a snapshot without row counts, carries none."""
+    from server.models.quant import QuantDataSnapshot
+
+    ctx = await setup(async_client, monkeypatch)
+
+    async def snapshot_with(row_counts, issues):
+        async with db_session() as db:
+            snapshot = await db.get(QuantDataSnapshot, ctx.snapshot_id)
+            snapshot.row_counts, snapshot.issues = row_counts, issues
+            await db.commit()
+
+    rows = {"sep": 100000, "daily": 50000, "sf1": 2000, "actions": 1000, "sfp": 10000}
+    await snapshot_with(rows, [
+        {"code": "unexplained_moves", "severity": "warning", "dataset": "sep", "count": 501},
+        {"code": "unexplained_moves", "severity": "warning", "dataset": "sfp", "count": 9000},
+        {"code": "unresolved_ticker_rows", "severity": "warning", "dataset": "daily", "count": 500},
+        {"code": "unresolved_ticker_rows", "severity": "warning", "dataset": "sf1", "count": 21},
+        {"code": "unresolved_ticker_rows", "severity": "warning", "dataset": "actions", "count": True},
+        {"code": "unresolved_ticker_rows", "severity": "warning", "count": 900},
+        "not an issue",
+    ])
+    stock = await create(ctx, template="multi_factor", universe={"kind": "preset", "preset": "us_stocks_rule"})
+    trend = await create(ctx)
+    runs = {}
+    for name, d in (("stock", stock), ("trend", trend)):
+        version = d["current_version"]
+        runs[name] = await seed_run(version["id"], ctx.snapshot_id, version["config_hash"], verdict="validated")
+
+    body = (await async_client.get(f"{BASE}/backtests/{runs['stock']}", headers=ctx.headers)).json()
+    quality = body["data_quality"]
+    assert quality["flagged"] is True
+    assert [(r["code"], r["dataset"], r["count"], r["rows"], r["threshold"]) for r in quality["reasons"]] == [
+        ("unexplained_moves", "sep", 501, 100000, 0.005),
+        ("unresolved_ticker_rows", "sf1", 21, 2000, 0.01),
+    ]
+    assert [r["share"] for r in quality["reasons"]] == pytest.approx([0.00501, 0.0105])
+    assert body["verdict"] == "validated", "display only: the verdict stands"
+    trend_body = (await async_client.get(f"{BASE}/backtests/{runs['trend']}", headers=ctx.headers)).json()
+    assert trend_body["data_quality"] is None, "a fund verdict is not judged by stock datasets"
+    listed = (await async_client.get(f"{BASE}/backtests", headers=ctx.headers)).json()["runs"][0]
+    assert "data_quality" not in listed, "the list stays light"
+
+    await snapshot_with(rows, [{"code": "unexplained_moves", "severity": "warning", "dataset": "sep", "count": 500}])
+    body = (await async_client.get(f"{BASE}/backtests/{runs['stock']}", headers=ctx.headers)).json()
+    assert body["data_quality"] == {"flagged": False, "reasons": []}, "at the threshold is not over it"
+    await snapshot_with(None, [{"code": "unexplained_moves", "severity": "warning", "dataset": "sep", "count": 9}])
+    body = (await async_client.get(f"{BASE}/backtests/{runs['stock']}", headers=ctx.headers)).json()
+    assert body["data_quality"] is None, "no row counts, no share to judge"
+
+
+@pytest.mark.asyncio
 async def test_family_holdout_notice(async_client, monkeypatch):
     """R141 (the part D4 does not decide): every view of a version whose trial family has used
     its holdout names when and by whom - its own deployment, a sibling on the same tickers - and
@@ -1307,6 +1364,53 @@ async def test_family_holdout_notice(async_client, monkeypatch):
     assert await notice(other["id"]) is None
     report = (await async_client.get(f"{BASE}/backtests/{run_id}", headers=ctx.headers)).json()
     assert report["family_holdout"]["deployment_name"] == "Trend A" and report["family_holdout"]["own"] is True
+
+
+@pytest.mark.asyncio
+async def test_derived_version_names_its_source_holdout(async_client, monkeypatch):
+    """R137 (the owner's D10 b): a list derived from a preset keeps its own trial family - its
+    `family_holdout` stays its own - and shows, display only, the first holdout of the source
+    preset's family, on the deployment and on its reports. Any other universe shows none."""
+    from server.models.quant import QuantDeploymentVersion, QuantHoldoutRun
+    from server.services.quant import presets
+
+    ctx = await setup(async_client, monkeypatch)
+    sectors = list(presets.PRESETS["sector_spdrs_11"].tickers)
+    await seed_funds(ctx.snapshot_id, sectors)
+    source = await create(ctx, "Sectors", universe={"kind": "preset", "preset": "sector_spdrs_11"})
+    derived = await create(ctx, "Sectors less one", tickers=sectors[1:])
+    plain = await create(ctx, "Two funds", tickers=("SPY", "TLT"))
+    async with db_session() as db:
+        row = await db.get(QuantDeploymentVersion, uuid.UUID(derived["current_version"]["id"]))
+        row.universe_provenance = {"source": "preset_without_refused_tickers", "preset": "sector_spdrs_11",
+                                   "preset_created": "2026-11-30", "dropped": [], "reference_as_of": "2026-11-27"}
+        await db.commit()
+
+    assert (await async_client.get(f"{BASE}/deployments/{derived['id']}", headers=ctx.headers)).json()[
+        "source_holdout"] is None, "nothing before the preset's family used its holdout"
+    version = source["current_version"]
+    run_id = await seed_run(version["id"], ctx.snapshot_id, version["config_hash"])
+    used = datetime(2026, 12, 2, 9, 0, tzinfo=timezone.utc)
+    async with db_session() as db:
+        db.add(QuantHoldoutRun(deployment_version_id=uuid.UUID(version["id"]), backtest_run_id=run_id,
+                               snapshot_id=ctx.snapshot_id, holdout_start=datetime(2023, 12, 1).date(),
+                               holdout_end=datetime(2026, 11, 27).date(), metrics={"sharpe": 0.4}, passed=True,
+                               created_at=used))
+        await db.commit()
+
+    detail = (await async_client.get(f"{BASE}/deployments/{derived['id']}", headers=ctx.headers)).json()
+    assert detail["family_holdout"] is None, "the derived list keeps its own trial family"
+    named = detail["source_holdout"]
+    assert {**named, "used_at": None} == {"used_at": None, "deployment_id": source["id"], "deployment_name": "Sectors",
+                                          "version": 1, "count": 1, "own": False, "preset": "sector_spdrs_11"}
+    assert named["used_at"].startswith("2026-12-02T09:00")
+    v = derived["current_version"]
+    derived_run = await seed_run(v["id"], ctx.snapshot_id, v["config_hash"])
+    report = (await async_client.get(f"{BASE}/backtests/{derived_run}", headers=ctx.headers)).json()
+    assert report["source_holdout"] == named and report["family_holdout"] is None
+    for other in (source, plain):
+        body = (await async_client.get(f"{BASE}/deployments/{other['id']}", headers=ctx.headers)).json()
+        assert body["source_holdout"] is None, other["name"]
 
 
 @pytest.mark.asyncio
