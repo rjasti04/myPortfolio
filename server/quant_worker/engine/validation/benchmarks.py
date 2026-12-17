@@ -56,6 +56,7 @@ from server.quant_worker.catalog import cross_section, primitives, registry
 from server.quant_worker.catalog.context import Panel
 from server.quant_worker.engine import metrics
 from server.quant_worker.engine.result import SimResult
+from server.quant_worker.engine.simulator import panel_marks
 
 SPY, IEF, BIL = "SPY", "IEF", "BIL"
 SIXTY_FORTY = ((SPY, 0.6), (IEF, 0.4))
@@ -72,12 +73,7 @@ def marks(close: np.ndarray) -> np.ndarray:
     close = np.asarray(close, dtype=float)
     if close.ndim == 1:
         return marks(close[:, None])[:, 0]
-    valid = ~np.isnan(close)
-    rows = np.where(valid, np.arange(close.shape[0])[:, None], 0)
-    np.maximum.accumulate(rows, axis=0, out=rows)
-    out = np.take_along_axis(close, rows, axis=0)
-    out[np.cumsum(valid, axis=0) == 0] = np.nan
-    return out
+    return primitives.carried_forward(close)
 
 
 def cash_returns(panel: Panel, start: int, end: int) -> np.ndarray:
@@ -186,7 +182,7 @@ def universe_benchmarks(panel: Panel, params: Any, members: Optional[np.ndarray]
     """(cap-weighted, equal-weighted) daily returns of Uv reconstituted monthly, and detail."""
     if panel.marketcap is None:
         return None, None, {"available": False, "reason": "the panel has no market caps"}
-    m = marks(panel.close[:end + 1])
+    m = panel_marks(panel)[:end + 1]
     days = _reconstitution_days(panel, start, end)
     cap_values = np.ones(end - start + 1)
     eq_values = np.ones(end - start + 1)
@@ -227,7 +223,7 @@ def momentum_factor(panel: Panel, params: Any, members: Optional[np.ndarray] = N
     out = np.full(me.size, np.nan)
     if panel.marketcap is None:
         return out
-    m = marks(panel.close)
+    m = panel_marks(panel)
     for k in range(12, me.size - 1):
         t = int(me[k])
         uni = cross_section.stock_universe(panel, t, params, members=members, use_buffer=False)

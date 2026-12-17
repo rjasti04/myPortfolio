@@ -2,7 +2,8 @@
 
 A separate process under its own systemd unit (`deploy/quant-worker.service`)
 and its own database role, `quant_worker` (`server/db/quant_worker_grants.py`).
-It drains the `quant.jobs` queue one job at a time, writes its heartbeat, and
+It drains the `quant.jobs` queue, each job in its own child process under a
+memory cap (`child.py`), writes its heartbeat from a thread of its own, and
 holds the numerics stack (Polars, DuckDB, NumPy) that the API never loads.
 
 It reads its own `EnvironmentFile`, never the API's `.env`, and refuses to start
@@ -23,4 +24,4 @@ restarting would only repeat it; 75 another worker holds the advisory lock;
 69 the lock's connection was lost while running.
 """
 
-VERSION = "0.1.0"
+VERSION = "0.2.0"

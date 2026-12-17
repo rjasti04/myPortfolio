@@ -77,14 +77,20 @@ export function useQuantDom() {
     };
   });
 
-  after(() => {
+  after(async () => {
+    // List polls and the relative-time ticker outlive a test (R135): stop them before the
+    // window goes, or a timer fires into a closed document.
+    (await import('../js/quant/api.js')).stopPolls();
+    (await import('../js/quant/dom.js')).stopLiveAges();
     dom.window.close();
     for (const name of GLOBALS) delete global[name];
   });
 
   beforeEach(() => {
     calls.length = 0;
-    routes = {};
+    // The wizard checks a list preset at the Universe step (R136): unless a test says
+    // otherwise, every preset passes as frozen.
+    routes = { 'POST /api/quant/universe/check': (call) => ok(UNIVERSE_CHECK({ preset: bodyOf(call).universe?.preset ?? null })) };
     localStorage.clear();
     localStorage.setItem('rj_access_token', 'admin-token');
     dom.window.history.replaceState(null, '', '/quant.html');
@@ -154,6 +160,21 @@ export const CATALOG = () => ({
     source_max: 500,
   },
   asset_classes: ['equity', 'bond', 'commodity', 'real_estate', 'currency', 'cash', 'other'],
+});
+
+/* `UniverseCheckOut` (R136) for a preset that passes; `derivable` is the R137 offer. */
+export const UNIVERSE_CHECK = (overrides = {}) => ({
+  valid: true,
+  kind: 'preset',
+  preset: 'multi_asset_20',
+  hindsight_selected: false,
+  tickers: PRESETS().presets[0].tickers,
+  asset_classes: {},
+  refusals: [],
+  warnings: [],
+  derivable: null,
+  reference_as_of: '2026-11-27',
+  ...overrides,
 });
 
 export const PRESETS = () => ({
@@ -261,6 +282,23 @@ export const DEPLOYMENT = (overrides = {}) => ({
   ...overrides,
 });
 
+export const PLATEAU = (overrides = {}) => ({
+  plateau: false,
+  plateau_oat: true,
+  plateau_heatmaps: false,
+  plateau_joint: true,
+  joint_positive_share: 0.94,
+  joint_median_r: 0.81,
+  tornado: [
+    { param: 'top_k', metric: 'sharpe', values: [2, 3, 4], r: [0.8, 1, 0.9], passed: true },
+    { param: 'window_multiplier', metric: 'sharpe', values: [0.8, 1, 1.2], r: [0.4, 1, 1.1], passed: false },
+  ],
+  heatmaps: [
+    { name: 'costs_by_window', x: 'window_multiplier', y: 'cost_multiple', x_values: [0.8, 1, 1.2], y_values: [1, 2], r: [[0.9, 0.4], [1, 0.7], [1.1, 0.6]], share: 0.67, passed: true },
+  ],
+  ...overrides,
+});
+
 export const BACKTEST = (overrides = {}) => ({
   ...SUMMARY(),
   template: 'momentum_rotation',
@@ -271,20 +309,15 @@ export const BACKTEST = (overrides = {}) => ({
     drawdown: [0, 0, -0.029, 0],
   },
   diagnostics: { return_risk: { sharpe: 0.71, sortino: 0.95 }, costs: { cost_drag_bp: 41 } },
+  // The worker's stored shape (protocol.finish_sensitivity): the reading sits under `plateau` (R134).
   sensitivity: {
-    plateau: false,
-    plateau_oat: true,
-    plateau_heatmaps: false,
-    plateau_joint: true,
-    joint_positive_share: 0.94,
-    joint_median_r: 0.81,
-    tornado: [
-      { param: 'top_k', metric: 'sharpe', values: [2, 3, 4], r: [0.8, 1, 0.9], passed: true },
-      { param: 'window_multiplier', metric: 'sharpe', values: [0.8, 1, 1.2], r: [0.4, 1, 1.1], passed: false },
-    ],
-    heatmaps: [
-      { name: 'costs_by_window', x: 'window_multiplier', y: 'cost_multiple', x_values: [0.8, 1, 1.2], y_values: [1, 2], r: [[0.9, 0.4], [1, 0.7], [1.1, 0.6]], share: 0.67, passed: true },
-    ],
+    status: 'complete',
+    template: 'momentum_rotation',
+    n_points: 40,
+    n_configs: 40,
+    n_run: 40,
+    default_key: 'top_k=3',
+    plateau: PLATEAU(),
   },
   gate_results: [
     { name: 'dsr_min', value: 0.91, threshold: 0.95, passed: false, applicable: true, keys: ['dsr'], note: 'Deflated by 4 trials.' },

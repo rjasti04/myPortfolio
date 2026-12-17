@@ -63,6 +63,26 @@ export function chartTable({ caption, columns, rows }) {
   return table;
 }
 
+/**
+ * A small line of `values` (nulls break it) over a dashed zero line, for a table that holds
+ * the same numbers (IC decay, R146): decoration, so hidden from assistive technology.
+ */
+export function sparkline(values, width = 160, height = 36) {
+  const graphic = svg("svg", { class: "quant-svg quant-spark", viewBox: `0 0 ${width} ${height}`, width, height, "aria-hidden": "true", focusable: "false" });
+  const nums = values.filter(isNum);
+  if (nums.length < 2) return graphic;
+  const lo = Math.min(0, ...nums);
+  const span = Math.max(0, ...nums) - lo || 1;
+  const x = (i) => 2 + (i * (width - 4)) / (values.length - 1);
+  const y = (v) => height - 2 - ((v - lo) * (height - 4)) / span;
+  let d = "";
+  values.forEach((v, i) => {
+    if (isNum(v)) d += `${isNum(values[i - 1]) ? "L" : "M"}${x(i).toFixed(1)} ${y(v).toFixed(1)}`;
+  });
+  graphic.append(svg("line", { class: "quant-centre", x1: 0, x2: width, y1: y(0), y2: y(0) }), svg("path", { class: "quant-line quant-series-0", d }));
+  return graphic;
+}
+
 /** The figure every chart sits in: caption, SVG, legend, summary, table fallback. */
 function figure({ title, summary, graphic, legend = null, table }) {
   const node = el("figure", "quant-chart");

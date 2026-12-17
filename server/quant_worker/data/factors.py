@@ -62,18 +62,44 @@ def _month_end_lookup(calendar: SessionCalendar, through: dt.date | None) -> dic
     return {_month_of(me): me for me in calendar.month_ends() if through is None or me <= through}
 
 
+def _month_end_values(lake: LakeVersion, dataset: str, column: str, alias: str, through: dt.date | None) -> pl.DataFrame:
+    """(permaticker, month, `alias`): `column` on each permaticker's last row with a value in
+    each month, sorted by (permaticker, month).
+
+    Built a calendar year at a time (R116): a month never spans two years and the dataset holds
+    one row per (permaticker, date), so the parts are the whole-table grouping's rows, and the
+    final sort puts them in its order. Sorting the whole table at once held every price row of a
+    rule universe's history in memory, its largest transient."""
+    scan = lake.scan(dataset)
+    if through is not None:
+        scan = scan.filter(pl.col("date") <= through)
+    scan = scan.filter(pl.col(column).is_not_null())
+
+    def month_ends(rows: pl.LazyFrame) -> pl.DataFrame:
+        return (
+            rows.with_columns(_month("date"))
+            .sort("permaticker", "date")
+            .group_by("permaticker", "month", maintain_order=True)
+            .agg(pl.col(column).last().alias(alias))
+            .collect()
+        )
+
+    span = scan.select(pl.col("date").min().alias("lo"), pl.col("date").max().alias("hi")).collect()
+    first, last = span["lo"][0], span["hi"][0]
+    if first is None:
+        return month_ends(scan)  # no rows: the same empty frame, with its schema
+    parts = [
+        month_ends(scan.filter((pl.col("date") >= dt.date(year, 1, 1)) & (pl.col("date") <= dt.date(year, 12, 31))))
+        for year in range(first.year, last.year + 1)
+    ]
+    return pl.concat(parts).sort("permaticker", "month")
+
+
 def monthly_stock_returns(lake: LakeVersion, *, through: dt.date | None = None, stress: bool = False) -> pl.DataFrame:
     """(permaticker, month, ret): month is year*12 + month−1."""
-    prices = lake.scan("sep")
-    if through is not None:
-        prices = prices.filter(pl.col("date") <= through)
     last = (
-        prices.filter(pl.col("close_adj").is_not_null())
-        .with_columns(_month("date"))
-        .sort("permaticker", "date")
-        .group_by("permaticker", "month", maintain_order=True)
-        .agg(pl.col("close_adj").last().alias("price"))
-        .sort("permaticker", "month")
+        _month_end_values(lake, "sep", "close_adj", "price", through)
+        .lazy()
         .with_columns(
             pl.col("price").shift(1).over("permaticker").alias("prev_price"),
             pl.col("month").shift(1).over("permaticker").alias("prev_month"),
@@ -96,16 +122,7 @@ def monthly_stock_returns(lake: LakeVersion, *, through: dt.date | None = None, 
 
 def month_end_marketcaps(lake: LakeVersion, *, through: dt.date | None = None) -> pl.DataFrame:
     """(permaticker, month, marketcap): the last DAILY market cap in each month."""
-    daily = lake.scan("daily").filter(pl.col("marketcap").is_not_null())
-    if through is not None:
-        daily = daily.filter(pl.col("date") <= through)
-    return (
-        daily.with_columns(_month("date"))
-        .sort("permaticker", "date")
-        .group_by("permaticker", "month", maintain_order=True)
-        .agg(pl.col("marketcap").last())
-        .collect()
-    )
+    return _month_end_values(lake, "daily", "marketcap", "marketcap", through)
 
 
 def _percentile(values: list[float], q: float) -> float | None:

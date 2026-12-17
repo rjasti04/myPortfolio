@@ -69,6 +69,9 @@ class QuantDeployment(TimestampMixin, Base):
     # The validation verdict of the run the last paper activation rested on (R49,
     # PR 3 contract A3): shown, not gated. The owner's - not in the worker's grant.
     activation_label = Column(String(12), nullable=True)
+    # R141 (the owner's D4): the written reason an activation on a `rejected` run needs, 20 to
+    # 500 characters; NULL for every activation that needed none. Like the label, the owner's.
+    activation_reason = Column(String(500), nullable=True)
     # backtest_runs -> deployment_versions -> deployments closes a cycle, so,
     # like `fk_quant_deployments_active_version`, it is added by ALTER after
     # both tables exist (`use_alter`): `create_all` and `drop_all` can order them.
@@ -136,6 +139,10 @@ class QuantDeploymentVersion(CreatedMixin, Base):
     hindsight_selected = Column(Boolean, nullable=False, default=False, server_default=sa.false())
     preregistration = Column(JSONType, nullable=True)
     preregistered_at = Column(DateTime(timezone=True), nullable=True)
+    # Where a list derived from a preset came from (R137): the preset, its frozen date and each
+    # ticker dropped with the rule that dropped it. NULL for a preset or a typed list. Outside
+    # the config hash; immutable like the tickers it explains (revision b1c2d3e4f5a7).
+    universe_provenance = Column(JSONType, nullable=True)
     created_by = user_ref("deployment_versions", "created_by")
 
     __table_args__ = (

@@ -49,17 +49,17 @@ from typing import Optional
 import numpy as np
 import polars as pl
 
-from server.quant_worker.catalog.context import ASSET_CLASSES, NEVER, FundamentalsTable, Panel
+from server.quant_worker.catalog.context import ASSET_CLASSES, NEVER, SF1_FIELDS, FundamentalsTable, Panel
 from server.quant_worker.data.calendar import SessionCalendar, load_calendar
 from server.quant_worker.data.cash import cash_index
 from server.quant_worker.data.delisting import delistings
 from server.quant_worker.data.factors import ff_factors_monthly
 from server.quant_worker.data.lake import LakeVersion
 from server.quant_worker.data.sharadar import CASH_ETF_TICKER, COMMON_STOCK_CATEGORIES, issuer_key
+from server.quant_worker.engine.scratch import Scratch, empty as scratch_empty, full as scratch_full
 
 PRICE_TABLES = ("SEP", "SFP")
 SF1_DIMENSION = "ART"
-SF1_KEY_COLUMNS = ("permaticker", "ticker", "dimension", "calendar_date", "datekey", "reportperiod", "last_updated")
 PRIMARY_CLASS_WINDOW = 63
 
 
@@ -105,21 +105,39 @@ def _columns_of(perms: Sequence[int], values: np.ndarray) -> tuple[np.ndarray, n
     return found, order[pos[found]]
 
 
-def _dense(frame: pl.DataFrame, value: str, rows: np.ndarray, perms: Sequence[int], shape: tuple[int, int]) -> np.ndarray:
-    out = np.full(shape, np.nan)
-    if frame.height == 0:
-        return out
-    found, cols = _columns_of(perms, frame["permaticker"].to_numpy())
-    values = frame[value].cast(pl.Float64).to_numpy().astype(np.float64)
-    out[rows[found], cols] = values[found]
-    return out
-
-
 def _session_rows(dates: np.ndarray, sessions: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """Row index of each date and whether it is a panel session."""
     rows = np.searchsorted(sessions, dates)
     inside = (rows < sessions.size) & (sessions[np.minimum(rows, sessions.size - 1)] == dates)
     return rows, inside
+
+
+def _years(first: dt.date, last: dt.date):
+    """[first, last] cut at calendar years: the lake's partitions, and a bounded slice of rows."""
+    for year in range(first.year, last.year + 1):
+        yield max(first, dt.date(year, 1, 1)), min(last, dt.date(year, 12, 31))
+
+
+def _scatter_bars(lake: LakeVersion, dataset: str, wanted: list[int], perms: Sequence[int], sessions: np.ndarray,
+                  first: dt.date, last: dt.date, arrays: dict[str, np.ndarray]) -> None:
+    """Write `dataset`'s bars for `wanted` straight into the preallocated `arrays`, a year at a
+    time (R116): no whole-window bar frame and no second (T, N) copy per column. The lake holds one
+    row per (permaticker, date), so the order of the writes cannot change a value."""
+    for lo, hi in _years(first, last):
+        bars = (
+            lake.scan(dataset)
+            .filter((pl.col("date") >= lo) & (pl.col("date") <= hi) & pl.col("permaticker").is_in(wanted))
+            .select("permaticker", "date", *arrays)
+            .collect()
+        )
+        if bars.height == 0:
+            continue
+        rows, inside = _session_rows(_days(bars["date"]), sessions)
+        found, cols = _columns_of(perms, bars["permaticker"].to_numpy()[inside])
+        rows = rows[inside][found]
+        for name, out in arrays.items():
+            out[rows, cols] = bars[name].cast(pl.Float64).to_numpy().astype(np.float64)[inside][found]
+        del bars
 
 
 def _trailing_median_zero(dv: np.ndarray, window: int) -> np.ndarray:
@@ -146,12 +164,14 @@ def build_panel(
     delisting_stress: bool = False,
     snapshot_id: Optional[str] = None,
     calendar: Optional[SessionCalendar] = None,
+    scratch: Optional[Scratch] = None,
 ) -> Panel:
     """The panel for sessions in [start, end]: `tickers` (a list deployment), every common
     stock (`rule_universe`), or both. `asset_classes` maps a ticker to one of
     `ASSET_CLASSES` (default "equity"; BIL "cash"). `with_factors` (default: whenever
     the panel has a stock) computes the monthly factors; `delisting_stress` passes
-    the −50% delisting return to them."""
+    the −50% delisting return to them. With a `scratch` (a job's, `engine.scratch`) the
+    wide arrays are file-backed, the same values (R116); the panel keeps it for its memos."""
     cal = calendar if calendar is not None else load_calendar(lake)
     full = np.array(cal.sessions, dtype="datetime64[D]")
     lo, hi = np.searchsorted(full, np.datetime64(start, "D")), np.searchsorted(full, np.datetime64(end, "D"), side="right")
@@ -185,26 +205,20 @@ def build_panel(
 
     # --- prices ---
     shape = (n_t, n_s)
-    arrays = {name: np.full(shape, np.nan) for name in ("open", "high", "low", "close", "volume", "close_adj", "close_unadj")}
+    arrays = {name: scratch_full(scratch, shape, np.nan)
+              for name in ("open", "high", "low", "close", "volume", "close_adj", "close_unadj")}
     for dataset, mask in (("sep", ~is_etf), ("sfp", is_etf)):
         wanted = [p for p, m in zip(perms, mask, strict=True) if m]
-        if not wanted or not lake.has(dataset):
-            continue
-        bars = (
-            lake.scan(dataset)
-            .filter((pl.col("date") >= first) & (pl.col("date") <= last) & pl.col("permaticker").is_in(wanted))
-            .select("permaticker", "date", *arrays)
-            .collect()
-        )
-        rows, inside = _session_rows(_days(bars["date"]), sessions)
-        bars = bars.filter(pl.Series(inside))
-        rows = rows[inside]
-        for name in arrays:
-            block = _dense(bars, name, rows, perms, shape)
-            arrays[name] = np.where(np.isnan(block), arrays[name], block)
+        if wanted and lake.has(dataset):
+            _scatter_bars(lake, dataset, wanted, perms, sessions, first, last, arrays)
+    # Open, high and low onto P's basis in place (R116): the same products, no new arrays.
+    factor = scratch_empty(scratch, shape)
     with np.errstate(invalid="ignore", divide="ignore"):
-        factor = arrays["close_adj"] / arrays["close"]
-    factor = np.where(np.isfinite(factor) & (factor > 0), factor, np.nan)
+        np.divide(arrays["close_adj"], arrays["close"], out=factor)
+    factor[~(np.isfinite(factor) & (factor > 0))] = np.nan
+    for name in ("open", "high", "low"):
+        np.multiply(arrays[name], factor, out=arrays[name])
+    del factor
     close = arrays["close_adj"]
 
     # --- cash ---
@@ -266,8 +280,8 @@ def build_panel(
     marketcap = primary = fundamentals = None
     cache: dict[str, np.ndarray] = {}
     if stock_cols.size:
-        marketcap, cache["mcap_rank"] = _marketcaps(lake, securities, perms, sessions, first, last)
-        primary = _primary_class(perms, by_perm, is_etf, arrays["close"] * arrays["volume"])
+        marketcap, cache["mcap_rank"] = _marketcaps(lake, securities, perms, sessions, first, last, scratch)
+        primary = _primary_class(perms, by_perm, is_etf, arrays["close"], arrays["volume"])
         fundamentals = _fundamentals(lake, [perms[k] for k in stock_cols], col_index, full, lo, last)
 
     month_end_idx = factors = rf_monthly = None
@@ -283,9 +297,9 @@ def build_panel(
         close=close,
         close_unadj=arrays["close_unadj"],
         close_split=arrays["close"],
-        open=arrays["open"] * factor,
-        high=arrays["high"] * factor,
-        low=arrays["low"] * factor,
+        open=arrays["open"],
+        high=arrays["high"],
+        low=arrays["low"],
         volume=arrays["volume"],
         cash=cash,
         is_etf=is_etf,
@@ -301,49 +315,56 @@ def build_panel(
         factors=factors,
         rf_monthly=rf_monthly,
         snapshot_id=snapshot_id,
+        scratch=scratch,
     )
     panel.cache.update(cache)
     return panel
 
 
 def _marketcaps(lake: LakeVersion, securities: pl.DataFrame, perms: list[int],
-                sessions: np.ndarray, first: dt.date, last: dt.date) -> tuple[np.ndarray, np.ndarray]:
+                sessions: np.ndarray, first: dt.date, last: dt.date,
+                scratch: Optional[Scratch] = None) -> tuple[np.ndarray, np.ndarray]:
     """DAILY market cap (T, N) and each column's rank among all common stocks that session."""
     shape = (sessions.size, len(perms))
-    caps = np.full(shape, np.nan)
-    ranks = np.full(shape, np.nan)
+    caps = scratch_full(scratch, shape, np.nan)
+    ranks = scratch_full(scratch, shape, np.nan)
     if not lake.has("daily"):
         return caps, ranks
     common = securities.filter((pl.col("table") == "SEP") & pl.col("category").is_in(sorted(COMMON_STOCK_CATEGORIES)))
     universe = sorted(set(common["permaticker"].to_list()) | set(perms))
-    daily = (
-        lake.scan("daily")
-        .filter((pl.col("date") >= first) & (pl.col("date") <= last) & pl.col("marketcap").is_not_null()
-                & pl.col("permaticker").is_in(universe))
-        .select("permaticker", "date", "marketcap")
-        .collect()
-    )
-    if daily.height == 0:
-        return caps, ranks
-    rows, inside = _session_rows(_days(daily["date"]), sessions)
-    perm = daily["permaticker"].to_numpy()[inside]
-    cap = daily["marketcap"].to_numpy().astype(np.float64)[inside]
-    rows = rows[inside]
-    ranked = np.isin(perm, common["permaticker"].to_numpy()) & (cap > 0)
-    order = np.lexsort((perm[ranked], -cap[ranked], rows[ranked]))
-    r_rows = rows[ranked][order]
-    starts = np.r_[0, np.nonzero(r_rows[1:] != r_rows[:-1])[0] + 1]
-    group_start = np.repeat(starts, np.diff(np.r_[starts, r_rows.size]))
-    rank_values = np.arange(r_rows.size) - group_start + 1
-    found, cols = _columns_of(perms, perm)
-    caps[rows[found], cols] = cap[found]
-    found, cols = _columns_of(perms, perm[ranked][order])
-    ranks[r_rows[found], cols] = rank_values[found]
+    common_perms = common["permaticker"].to_numpy()
+    for lo, hi in _years(first, last):  # a session's ranks read that session's rows only (R116)
+        daily = (
+            lake.scan("daily")
+            .filter((pl.col("date") >= lo) & (pl.col("date") <= hi) & pl.col("marketcap").is_not_null()
+                    & pl.col("permaticker").is_in(universe))
+            .select("permaticker", "date", "marketcap")
+            .collect()
+        )
+        if daily.height == 0:
+            continue
+        rows, inside = _session_rows(_days(daily["date"]), sessions)
+        perm = daily["permaticker"].to_numpy()[inside]
+        cap = daily["marketcap"].to_numpy().astype(np.float64)[inside]
+        del daily
+        rows = rows[inside]
+        ranked = np.isin(perm, common_perms) & (cap > 0)
+        order = np.lexsort((perm[ranked], -cap[ranked], rows[ranked]))
+        r_rows = rows[ranked][order]
+        starts = np.r_[0, np.nonzero(r_rows[1:] != r_rows[:-1])[0] + 1]
+        group_start = np.repeat(starts, np.diff(np.r_[starts, r_rows.size]))
+        rank_values = np.arange(r_rows.size) - group_start + 1
+        found, cols = _columns_of(perms, perm)
+        caps[rows[found], cols] = cap[found]
+        found, cols = _columns_of(perms, perm[ranked][order])
+        ranks[r_rows[found], cols] = rank_values[found]
     return caps, ranks
 
 
-def _primary_class(perms: list[int], by_perm: dict, is_etf: np.ndarray, dollar_volume: np.ndarray) -> np.ndarray:
-    primary = np.ones(dollar_volume.shape, dtype=bool)
+def _primary_class(perms: list[int], by_perm: dict, is_etf: np.ndarray, close_split: np.ndarray,
+                   volume: np.ndarray) -> np.ndarray:
+    """Dollar volume (split-adjusted close × shares) only for the columns of multi-class companies."""
+    primary = np.ones(close_split.shape, dtype=bool)
     companies: dict[str, list[int]] = {}
     for k, perm in enumerate(perms):
         if not is_etf[k]:
@@ -352,7 +373,7 @@ def _primary_class(perms: list[int], by_perm: dict, is_etf: np.ndarray, dollar_v
         if len(cols) < 2:
             continue
         cols = sorted(cols, key=lambda k: perms[k])  # argmax keeps the first: ties to the lower permaticker
-        median = _trailing_median_zero(dollar_volume[:, cols], PRIMARY_CLASS_WINDOW)
+        median = _trailing_median_zero(close_split[:, cols] * volume[:, cols], PRIMARY_CLASS_WINDOW)
         best = np.argmax(median, axis=1)
         for j, k in enumerate(cols):
             primary[:, k] = best == j
@@ -363,18 +384,17 @@ def _fundamentals(lake: LakeVersion, stock_perms: list[int], col_index: dict[int
                   last: dt.date) -> Optional[FundamentalsTable]:
     if not lake.has("sf1") or not stock_perms:
         return None
+    scan = lake.scan("sf1")
+    loaded = [name for name in SF1_FIELDS if name in scan.collect_schema().names()]
     rows = (
-        lake.scan("sf1")
-        .filter((pl.col("dimension") == SF1_DIMENSION) & pl.col("permaticker").is_in(stock_perms) & (pl.col("datekey") <= last))
+        scan.filter((pl.col("dimension") == SF1_DIMENSION) & pl.col("permaticker").is_in(stock_perms) & (pl.col("datekey") <= last))
+        .select("permaticker", "datekey", "reportperiod", *loaded)
         .collect()
     )
     if rows.height == 0:
         return None
     available = np.searchsorted(full, _days(rows["datekey"]), side="left").astype(np.int64) - offset
-    fields = {
-        name: rows[name].cast(pl.Float64, strict=False).to_numpy().astype(np.float64)
-        for name in rows.columns if name not in SF1_KEY_COLUMNS
-    }
+    fields = {name: rows[name].cast(pl.Float64, strict=False).to_numpy().astype(np.float64) for name in loaded}
     return FundamentalsTable(
         sym=np.array([col_index[p] for p in rows["permaticker"].to_list()], dtype=np.int64),
         available_idx=available,

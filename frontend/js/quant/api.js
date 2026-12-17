@@ -6,7 +6,8 @@
  * `server/schemas/quant.py` is the wire contract. Every route is under
  * `/api/quant`; a refusal carries its reason code as a bare `detail` string,
  * except ticker validation, whose 422 `detail` is
- * `{code: "ticker_validation_failed", issues: [TickerIssue...]}`. A code is
+ * `{code: "ticker_validation_failed", issues, refusals, warnings}` - the same
+ * TickerIssues, blocking refusals first and then split (R136). A code is
  * always shown as a sentence, never as raw JSON (R52).
  *
  * Nothing here touches the DOM.
@@ -46,6 +47,10 @@ export const MESSAGES = {
   deployment_stopped: "This deployment is stopped and can no longer be changed.",
   preset_not_for_template: "That preset universe does not fit the chosen template.",
   ticker_validation_failed: "Some tickers were refused. Fix the issues listed and try again.",
+  universe_drop_stale: "The refused tickers have changed since the preset was checked. Go back to the Universe step and check it again.",
+  preset_not_refused: "That preset now passes as frozen. Go back to the Universe step and use the preset itself.",
+  broker_check_nothing_to_check: "None of these tickers is in the instrument reference, so there is nothing to ask the broker.",
+  broker_check_rate_limited: "The broker has been asked as often as an hour allows. Try again later.",
   preregistration_locked: "This version is already pre-registered. A pre-registration is written once and never replaced.",
   order_above_daily: "The per-order cap cannot be above the daily cap.",
   position_above_capital: "The position cap cannot be above the allocated capital.",
@@ -80,6 +85,24 @@ export const TICKER_ISSUES = {
   list_too_short: "The list has fewer tickers than the template needs.",
   list_too_long: "The list has more tickers than the template allows.",
 };
+
+/* `TickerIssue.rule`: the family a code belongs to (R136), as "dropped by the ..." reads it. */
+export const TICKER_RULES = {
+  list: "list rule",
+  reference: "instrument-reference rule",
+  history: "price-history rule",
+  liquidity: "liquidity rule",
+  fund_type: "fund-type rule",
+  broker: "broker rule",
+  asset_class: "asset-class rule",
+};
+
+/** One ticker a derived list dropped (R137): the rule that dropped it, then why. */
+export function droppedSentence(item) {
+  const rule = TICKER_RULES[item?.rule];
+  const why = TICKER_ISSUES[item?.code] || String(item?.message || "was refused");
+  return `${item?.ticker}: dropped by ${rule ? `the ${rule}` : "a ticker rule"} - it ${why}.`;
+}
 
 /** One ticker issue as a sentence. */
 export function issueSentence(issue) {
@@ -159,15 +182,23 @@ export function isDenied(result) {
 // --- Polling ------------------------------------------------------------------------
 // Jobs (`GET /quant/jobs/{id}`) and a run's sensitivity grid are polled with a
 // growing delay, stop once done, pause while the page is hidden and stop on
-// `pagehide` or sign-out.
+// `pagehide` or sign-out. Lists (the Backtests runs while one is unfinished, the
+// Overview and the Data tab's health) are polled the same way on a slower clock
+// that starts after the first draw (R135).
 
 const TERMINAL = new Set(["succeeded", "failed", "cancelled"]);
 const timing = { initial: 1500, max: 15000, factor: 1.6 };
+const listTiming = { initial: 5000, max: 30000, factor: 1.5 };
 const polls = new Set();
 
 /** Tests shorten the delays. */
 export function setPollTiming(next) {
   Object.assign(timing, next);
+}
+
+/** Tests shorten the list delays (R135). */
+export function setListPollTiming(next) {
+  Object.assign(listTiming, next);
 }
 
 function isHidden() {
@@ -179,10 +210,10 @@ function isHidden() {
  * `isCurrent()` turns false - the run was replaced, the tab cleared), handing
  * each result to `onUpdate`. Resolves the last result, or null when stopped.
  */
-export function poll(fetchOnce, isDone, { onUpdate = () => {}, isCurrent = () => true } = {}) {
+export function poll(fetchOnce, isDone, { onUpdate = () => {}, isCurrent = () => true, clock = timing, wait = false } = {}) {
   return new Promise((resolve) => {
     const handle = { timer: null, stopped: false, waiting: false };
-    let delay = timing.initial;
+    let delay = clock.initial;
     const finish = (value) => {
       if (handle.stopped) return;
       handle.stopped = true;
@@ -212,7 +243,7 @@ export function poll(fetchOnce, isDone, { onUpdate = () => {}, isCurrent = () =>
         return;
       }
       handle.timer = setTimeout(tick, delay);
-      delay = Math.min(timing.max, delay * timing.factor);
+      delay = Math.min(clock.max, delay * clock.factor);
     };
     handle.stop = () => finish(null);
     handle.resume = () => {
@@ -221,8 +252,28 @@ export function poll(fetchOnce, isDone, { onUpdate = () => {}, isCurrent = () =>
       tick();
     };
     polls.add(handle);
-    tick();
+    if (wait) {
+      // A list was just drawn: its first re-read waits one delay.
+      handle.timer = setTimeout(tick, delay);
+      delay = Math.min(clock.max, delay * clock.factor);
+    } else {
+      tick();
+    }
   });
+}
+
+/**
+ * Re-reads a list the page has just drawn (R135): `fetchOnce` after a delay that grows from
+ * 5 s to 30 s, `onUpdate` with each answer, until `isDone(answer)` or `isCurrent()` turns
+ * false. Paused while the page is hidden, stopped on sign-out and `pagehide` like any poll.
+ */
+export function pollList(fetchOnce, isDone, { onUpdate, isCurrent } = {}) {
+  return poll(fetchOnce, isDone, { onUpdate, isCurrent, clock: listTiming, wait: true });
+}
+
+/** A list poll's end: the caller is refused or the list is gone; a transient failure retries. */
+export function listGone(result) {
+  return !result.ok && (result.status === 401 || result.status === 403 || result.status === 404);
 }
 
 /* `JobOut.result` is the worker's result, passed through
@@ -250,8 +301,8 @@ export function pollJob(id, { onUpdate, isCurrent } = {}) {
   );
 }
 
-/** Polls a backtest run until it has finished and its sensitivity grid is done - or no grid
- *  follows it (`none`: a failed, walk-forward or combined run, R88). */
+/** Polls a backtest run until it has finished and its sensitivity grid is done or failed - or no
+ *  grid follows it (`none`: a failed, walk-forward or combined run, R88). */
 export function pollRun(id, { onUpdate, isCurrent } = {}) {
   return poll(
     () => send(`/backtests/${encodeURIComponent(id)}`),
@@ -259,6 +310,7 @@ export function pollRun(id, { onUpdate, isCurrent } = {}) {
       !result.ok ||
       result.data?.status === "failed" ||
       result.data?.sensitivity_status === "done" ||
+      result.data?.sensitivity_status === "failed" ||
       result.data?.sensitivity_status === "none",
     { onUpdate, isCurrent }
   );

@@ -142,26 +142,25 @@ class DeploymentConfig:
 
 def _marks(panel: Panel) -> np.ndarray:
     """Adjusted close carried forward over missing bars (a stale symbol keeps its last price)."""
-    def compute():
-        close = panel.close
-        valid = ~np.isnan(close)
-        rows = np.where(valid, np.arange(close.shape[0])[:, None], 0)
-        np.maximum.accumulate(rows, axis=0, out=rows)
-        out = np.take_along_axis(close, rows, axis=0)
-        out[np.cumsum(valid, axis=0) == 0] = np.nan
-        return out
-    return panel.memo("simulator:marks", compute)
+    return panel.memo_columns("simulator:marks", lambda cols: primitives.carried_forward(panel.close[:, cols]))
+
+
+def panel_marks(panel: Panel) -> np.ndarray:
+    """The panel's adjusted closes carried forward, memoised: what `benchmarks.marks(panel.close)`
+    returns, read instead of recomputed (R116). A forward fill only looks back, so its first k
+    rows are also the fill of `close[:k]`."""
+    return _marks(panel)
 
 
 def _simple_returns(panel: Panel) -> np.ndarray:
-    def compute():
-        marks = _marks(panel)
+    def compute(cols):
+        marks = _marks(panel)[:, cols]
         out = np.zeros(marks.shape)
         with np.errstate(invalid="ignore", divide="ignore"):
             out[1:] = marks[1:] / marks[:-1] - 1.0
         out[~np.isfinite(out)] = 0.0
         return out
-    return panel.memo("simulator:simple_returns", compute)
+    return panel.memo_columns("simulator:simple_returns", compute)
 
 
 def _cash_growth(panel: Panel) -> np.ndarray:

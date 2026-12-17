@@ -133,8 +133,7 @@
 .quant-shell .admin-card-body > :is(.admin-badge, .admin-btn, .admin-field),
 .quant-panel > :is(.admin-field, .admin-window),
 .quant-dep-detail > .admin-btn,
-.quant-alert > :is(.admin-badge, .admin-btn),
-.quant-dep-card > .admin-btn {
+.quant-alert > :is(.admin-badge, .admin-btn) {
   align-self: flex-start;
   max-width: 100%;
 }
@@ -147,12 +146,6 @@
 
 .quant-panel > .admin-field > .admin-combo {
   max-width: 40rem;
-}
-
-/* Cards in a row differ in length; the Open button keeps to the foot of
-   each, so a row of them lines up. */
-.quant-dep-card > .admin-btn:last-child {
-  margin-top: auto;
 }
 
 /* Five headline tiles: admin.css's four columns left the fifth alone on a
@@ -435,6 +428,13 @@
   display: none;
 }
 
+/* A report's snapshot id (R140): eight characters, the whole id on hover. */
+.quant-snapshot abbr {
+  font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", Menlo, monospace;
+  text-decoration: underline dotted;
+  cursor: help;
+}
+
 .quant-tickers {
   margin: 0;
   font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", Menlo, monospace;
@@ -497,6 +497,42 @@
   padding-left: var(--space-lg);
   font-size: var(--text-sm);
   line-height: var(--leading-relaxed);
+}
+
+/* The Create step's duplicate-configuration warning (R128): hidden until the check finds one. */
+.quant-duplicates {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+}
+
+.quant-duplicates:empty {
+  display: none;
+}
+
+/* The Universe step's preset check (R136), and the offer to use a refused preset without its
+   refused tickers (R137); the same dropped-ticker list shows on a derived version. */
+.quant-preset-check,
+.quant-provenance {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+}
+
+.quant-preset-check:empty {
+  display: none;
+}
+
+.quant-derive,
+.quant-broker-check {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-xs);
+  padding: var(--space-sm) var(--space-md);
+  background: var(--wash-sink);
+  border-left: 3px solid var(--accent-fill);
+  border-radius: var(--radius-xs);
 }
 
 .quant-issues-refuse li::marker {
@@ -566,6 +602,115 @@
   padding-left: var(--space-lg);
 }
 
+/* R145: a label that explains itself. The bubble is a popover in the top layer where the
+   browser has them (no table clips it); elsewhere it floats on the combo menu's layer. */
+.quant-tip-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2xs);
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  text-align: start;
+  background: none;
+  border: 0;
+  cursor: help;
+}
+
+.quant-tip-btn > .fa-solid {
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+
+.quant-tip-btn:focus-visible {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+
+.quant-tip-bubble {
+  position: fixed;
+  inset: auto;
+  z-index: 20;
+  max-width: min(22rem, calc(100vw - 2 * var(--space-sm)));
+  margin: 0;
+  padding: var(--space-sm) var(--space-md);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-regular);
+  line-height: var(--leading-snug);
+  color: var(--text);
+  text-align: start;
+  white-space: normal;
+  background: var(--glass-solid);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--glass-rim), var(--elev-3);
+}
+
+/* R146: diagnostics tables, and the IC decay's sparkline above its table. */
+.quant-subhead {
+  margin: 0 0 var(--space-xs);
+  font-size: var(--text-base);
+}
+
+.quant-spark {
+  margin-block: var(--space-xs);
+}
+
+/* R148, R149: data issues and running jobs as lists of text. */
+.quant-issue-list,
+.quant-running,
+.quant-examples {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.quant-issue-list {
+  gap: var(--space-md);
+}
+
+.quant-issue-head {
+  margin: 0;
+}
+
+.quant-examples {
+  padding-left: var(--space-lg);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+/* R150: the Overview's deployment filters, as toggle buttons. */
+.quant-filters,
+.quant-filter,
+.quant-filter-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs) var(--space-sm);
+}
+
+.quant-filters {
+  gap: var(--space-sm) var(--space-xl);
+}
+
+.quant-toggle[aria-pressed="true"] {
+  color: var(--on-accent);
+  background: var(--accent-fill);
+  border-color: var(--accent-fill);
+}
+
+.quant-filter-count {
+  margin: 0;
+}
+
+.quant-dep-table tr[hidden] {
+  display: none;
+}
+
 .quant-diagnostics summary,
 .quant-chart-data summary,
 .quant-gates-edit summary {
@@ -597,6 +742,15 @@
   overflow-x: auto;
   list-style: none;
   scrollbar-width: thin;
+}
+
+/* R150: past a phone the steps wrap to a second row. As one scrolling line
+   a 1,300px window cut the last step off, and nothing said it was there. A
+   phone keeps the line, with the current step scrolled into view. */
+@media (width > 768px) and (orientation: landscape) {
+  .quant-steps {
+    flex-wrap: wrap;
+  }
 }
 
 .quant-step {
@@ -689,6 +843,17 @@
   gap: var(--space-2xs);
 }
 
+/* R142: the launch step's way into budget and limits and risk thresholds. */
+.quant-launch-setup {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+}
+
+.quant-launch-setup .quant-subtitle {
+  margin: 0;
+}
+
 .quant-universe-editor {
   display: flex;
   flex-direction: column;
@@ -759,7 +924,6 @@
 
 /* --- Cards: deployments, alerts -------------------------------------------- */
 
-.quant-dep-grid,
 .quant-alerts,
 .quant-budgets {
   display: grid;
@@ -767,7 +931,6 @@
   gap: var(--space-md);
 }
 
-.quant-dep-card,
 .quant-alert {
   display: flex;
   flex-direction: column;
@@ -1065,6 +1228,10 @@
 @media (pointer: coarse) {
   .quant-input {
     font-size: max(16px, var(--text-base));
+  }
+
+  .quant-tip-btn {
+    min-height: var(--min-touch-target);
   }
 }
 

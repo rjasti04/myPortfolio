@@ -992,3 +992,99 @@ async def test_client_ignores_proxy_environment(monkeypatch):
         assert not broker._client._mounts  # no proxy transport was mounted from the environment
     finally:
         await broker.aclose()
+
+
+# --- R138: the broker check (the owner's D8) -------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_assets_client_reads_only(monkeypatch):
+    """D8: the broker check's client is built whenever both paper keys are set - paper trading on
+    or off - and offers `asset` alone; the trading broker still needs the flag (R57)."""
+    from server.quant_worker.broker.factory import AssetsOnly, make_assets_client
+
+    built: list[int] = []
+    real = alpaca.AlpacaPaperBroker
+
+    class Spy(real):
+        def __init__(self, *args, **kwargs):
+            built.append(1)
+            super().__init__(*args, **kwargs)
+
+    monkeypatch.setattr(alpaca, "AlpacaPaperBroker", Spy)
+    assert make_assets_client(_cfg(alpaca_key_id=KEY_ID)) is None
+    assert make_assets_client(_cfg(alpaca_secret_key=SECRET)) is None
+    assert built == []
+    off = _cfg(paper_trading_enabled=False, alpaca_key_id=KEY_ID, alpaca_secret_key=SECRET)
+    client = make_assets_client(off)
+    assert isinstance(client, AssetsOnly) and client.host is BrokerHost.PAPER and built == [1]
+    assert make_broker(off) is None and built == [1]  # the trading broker is still gated (R57)
+    for method in ("clock", "account", "positions", "submit_order", "cancel_order", "open_orders",
+                   "order_by_client_id", "fills_since", "cash_activities_since"):
+        assert not hasattr(client, method), method
+    _no_secret(repr(client))
+    await client.aclose()
+
+
+@pytest.mark.asyncio
+async def test_broker_check_job(instruments_db):
+    """R138: the job records the flags for its symbols in one commit, one request at a time at
+    least `REQUEST_INTERVAL` apart, and refuses a payload it cannot trust; a broker error records
+    nothing and fails the job with a fixed sentence."""
+    from server.quant_worker import broker_check, jobs
+    from server.quant_worker.broker.factory import AssetsOnly
+
+    _, factory_ = instruments_db
+    fake = FakeBroker()
+    fake.add_asset("AAA", tradable=True, fractionable=True)
+    fake.add_asset("BBB", tradable=True, fractionable=False)
+    waits: list[float] = []
+
+    async def sleep(seconds):
+        waits.append(seconds)
+
+    out = await broker_check.run_broker_check_job(
+        {"symbols": ["BBB", "AAA", "ZZZ"]}, cfg=_cfg(), session_factory=factory_,
+        make_client=lambda cfg: AssetsOnly(fake), sleep=sleep, now=T0)
+    assert out == {"symbols": ["AAA", "BBB", "ZZZ"], "checked": 3, "tradable": 2, "fractionable": 1, "unknown": 1,
+                   "rows": 4}
+    assert fake.calls == [("asset", ("AAA",)), ("asset", ("BBB",)), ("asset", ("ZZZ",)), ("aclose", ())]
+    assert len(waits) == 2 and all(0 < w <= broker_check.REQUEST_INTERVAL for w in waits)
+    rows = await _instrument_rows(factory_)
+    assert (rows[1].alpaca_tradable, rows[2].alpaca_fractionable, rows[3].alpaca_tradable) == (True, False, False)
+
+    for payload in ({}, {"symbols": []}, {"symbols": ["A"] * 101}, {"symbols": ["a b"]}, {"symbols": "AAA"},
+                    {"symbols": ["AAA"], "extra": 1}, {"symbols": [1]}):
+        with pytest.raises(jobs.JobRejected) as refused:
+            await broker_check.run_broker_check_job(payload, cfg=_cfg(), session_factory=factory_,
+                                                    make_client=lambda cfg: AssetsOnly(fake), sleep=sleep)
+        assert str(refused.value) == broker_check.R_PAYLOAD
+
+    class Down(FakeBroker):
+        async def asset(self, symbol):
+            raise BrokerUnavailable("asset", status=503)
+
+    closed: list[int] = []
+
+    class Closing(AssetsOnly):
+        async def aclose(self):
+            closed.append(1)
+
+    with pytest.raises(jobs.JobFailed) as failed:
+        await broker_check.run_broker_check_job({"symbols": ["UNTOUCHED"]}, cfg=_cfg(), session_factory=factory_,
+                                                make_client=lambda cfg: Closing(Down()), sleep=sleep)
+    assert str(failed.value) == "BrokerCheckFailed: the broker did not answer (unavailable); nothing was recorded"
+    assert closed == [1] and (await _instrument_rows(factory_))[5].alpaca_checked_at is None
+
+
+@pytest.mark.asyncio
+async def test_broker_check_without_keys_is_refused(instruments_db):
+    """D8: no paper keys in the worker's environment - the job is refused with a fixed sentence,
+    and no client is built."""
+    from server.quant_worker import broker_check, jobs
+
+    _, factory_ = instruments_db
+    with pytest.raises(jobs.JobRejected) as refused:
+        await broker_check.run_broker_check_job({"symbols": ["AAA"]}, cfg=_cfg(), session_factory=factory_)
+    assert str(refused.value) == broker_check.R_NO_KEYS
+    assert broker_check.KIND in __import__("server.models.quant._base", fromlist=["JOB_KINDS"]).JOB_KINDS

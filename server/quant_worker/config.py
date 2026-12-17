@@ -32,13 +32,24 @@ READS = (
     "QUANT_MAX_ORDER_NOTIONAL",
     "QUANT_MAX_DAILY_NOTIONAL",
     "QUANT_MAX_GROSS",
+    # R117, R118: each job's process and how many heavy ones run at once.
+    "QUANT_JOB_MEMORY_MB",
+    "QUANT_LIGHT_JOB_MEMORY_MB",
+    "QUANT_MAX_HEAVY_JOBS",
 )
 # The one variable the worker writes (`bind_orm_database_url`).
 ORM_DATABASE_URL = "DATABASE_URL"
 
 DEFAULT_DATA_DIR = "/var/lib/quant"
 DEFAULT_POLL_SECONDS = 15
-DEFAULT_HEARTBEAT_SECONDS = 60
+# R119: the beat has its own thread now; 60 s left a minute-long gap on the console.
+DEFAULT_HEARTBEAT_SECONDS = 15
+# R117: the anonymous memory a heavy job's process may hold (backtest, grid, ingest, trading
+# cycle) and a light one's (monitoring). With one of each, both caps plus the worker itself stay
+# under the unit's MemoryMax=2G.
+DEFAULT_JOB_MEMORY_MB = 1536
+DEFAULT_LIGHT_JOB_MEMORY_MB = 256
+DEFAULT_MAX_HEAVY_JOBS = 1
 # Local time in America/New_York after which a weekday's daily ingest is queued.
 # 20:00 is after SEP/SFP (about 17:30) and DAILY (about 19:00) publish, and is
 # `data.calendar.VENDOR_READY_TIME`, from which the day's session is expected.
@@ -62,6 +73,9 @@ class WorkerConfig:
     max_order_notional: Optional[Decimal] = None
     max_daily_notional: Optional[Decimal] = None
     max_gross: Optional[Decimal] = None
+    job_memory_mb: int = DEFAULT_JOB_MEMORY_MB
+    light_job_memory_mb: int = DEFAULT_LIGHT_JOB_MEMORY_MB
+    max_heavy_jobs: int = DEFAULT_MAX_HEAVY_JOBS
 
     @property
     def secrets(self) -> tuple[str, ...]:
@@ -137,6 +151,9 @@ def load(environ: Optional[Mapping[str, str]] = None) -> WorkerConfig:
         max_order_notional=_ceiling(environ, "QUANT_MAX_ORDER_NOTIONAL"),
         max_daily_notional=_ceiling(environ, "QUANT_MAX_DAILY_NOTIONAL"),
         max_gross=_ceiling(environ, "QUANT_MAX_GROSS"),
+        job_memory_mb=_int(environ, "QUANT_JOB_MEMORY_MB", DEFAULT_JOB_MEMORY_MB, minimum=64),
+        light_job_memory_mb=_int(environ, "QUANT_LIGHT_JOB_MEMORY_MB", DEFAULT_LIGHT_JOB_MEMORY_MB, minimum=64),
+        max_heavy_jobs=_int(environ, "QUANT_MAX_HEAVY_JOBS", DEFAULT_MAX_HEAVY_JOBS),
     )
 
 

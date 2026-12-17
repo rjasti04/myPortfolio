@@ -15,9 +15,11 @@ Pure computation (no I/O); `engine/research.py` wraps it in jobs.
    placebos (`placebos.py`, R33) - the last two skipped with `full=False`
    (the `walk_forward` job mode);
 4. `gates.evaluate` with the thresholds of the version's pre-registration
-   (R37): the sensitivity and PBO gates fail here because their inputs do
-   not exist yet - the stored gate results are provisional and the verdict is
-   left for the grid.
+   (R37): the sensitivity and PBO gates - and the DSR while its variance
+   waits for the grid - are `pending` here because their inputs do not exist
+   yet (`provisional_pending`, R133), as are the robustness and placebo gates
+   of a walk-forward run, which never computes them. The stored gate results
+   are provisional and the verdict is left for the grid.
 
 **The grid** - the sensitivity job's half, in resumable pieces: `grid_plan`
 (`sensitivity.build_grid` around the version's parameters), `run_point` (one
@@ -29,6 +31,11 @@ settings (the cost-multiplier points are a stress, not a trial: R107) as
 `diagnostics["pbo"]` (`PboResult.as_dict()`), the DSR re-deflated from the same
 points' Sharpes when the family left it unknown (R102, `grid_deflation`), the
 final `gates.evaluate` and `gates.verdict`. `run_sensitivity` runs the whole grid in one call.
+
+Every run records how its DSR was deflated as `significance.method` (`dsr_method`, R124):
+the method's version, where the trial-Sharpe variance came from and how many Sharpes it
+was taken over; `significance_metrics` copies it, SR0 and the variance into the headline
+metrics the console prints.
 
 Work is shared where it can be: every point of a grid runs on the same `Panel`
 object, so the causal arrays the simulator and the templates memoise (marks,
@@ -104,11 +111,40 @@ class FamilyTrials:
         variance = trial_variance((*self.sharpes, own_sharpe))
         return (variance, "trials") if variance is not None else (None, None)
 
+    def variance_count(self, own_sharpe: Optional[float]) -> Optional[int]:
+        """How many Sharpes `variance_with` takes its variance over (None when declared)."""
+        if self.trial_sharpe_variance is not None:
+            return None
+        return len(_finite((*self.sharpes, own_sharpe)))
+
+
+def _finite(sharpes: Iterable[Optional[float]]) -> list[float]:
+    return [float(s) for s in sharpes if s is not None and math.isfinite(float(s))]
+
 
 def trial_variance(sharpes: Iterable[Optional[float]]) -> Optional[float]:
     """Sample variance (ddof 1) of the finite values; None below two."""
-    values = [float(s) for s in sharpes if s is not None and math.isfinite(float(s))]
+    values = _finite(sharpes)
     return float(np.var(values, ddof=1)) if len(values) >= 2 else None
+
+
+# R124. Version 1 (before R102, never recorded) read a missing trial-Sharpe variance as 0, so
+# N trials deflated nothing (SR0 = 0, DSR = PSR); version 2 leaves the DSR unknown, and its gate
+# failing, until a variance is found.
+DSR_METHOD_VERSION = 2
+
+
+def dsr_method(source: Optional[str], n_variance: Optional[int]) -> dict[str, Any]:
+    """`significance.method` (R124): the method's version, where the trial-Sharpe variance came
+    from ("declared", "trials", "grid", or None: not known, or not needed with one trial) and how
+    many Sharpes it was taken over (None when declared)."""
+    return {"version": DSR_METHOD_VERSION, "variance_source": source, "n_variance": n_variance}
+
+
+def record_method(diagnostics: dict[str, Any], source: Optional[str], n_variance: Optional[int]) -> None:
+    sig = diagnostics.get("significance")
+    if isinstance(sig, dict):
+        sig["method"] = dsr_method(source, n_variance)
 
 
 def default_setting_keys(configs: Mapping[str, Mapping[str, Any]]) -> list[str]:
@@ -194,6 +230,20 @@ def weekly_series(result: SimResult) -> dict[str, Any]:
     })
 
 
+def significance_metrics(diagnostics: Mapping[str, Any]) -> dict[str, Any]:
+    """The headline DSR numbers: the DSR and PSR, N, SR0 (annualised expected maximum Sharpe of N
+    trials), the trial-Sharpe variance and the method (R124). The grid's deflation (R102) writes
+    them again."""
+    g = metrics.get_path
+    return metrics.jsonable({
+        "dsr": g(diagnostics, "significance.dsr"), "psr_zero": g(diagnostics, "significance.psr_zero"),
+        "n_trials": g(diagnostics, "significance.n_trials"),
+        "sr0": g(diagnostics, "significance.expected_max_sharpe"),
+        "trial_sharpe_variance": g(diagnostics, "significance.trial_sharpe_variance"),
+        "dsr_method": g(diagnostics, "significance.method"),
+    })
+
+
 def summary_metrics(result: SimResult, diagnostics: Mapping[str, Any], config_hash: Optional[str]) -> dict[str, Any]:
     """The headline numbers `backtest_runs.metrics` stores (the full table is the diagnostics)."""
     g = metrics.get_path
@@ -204,8 +254,7 @@ def summary_metrics(result: SimResult, diagnostics: Mapping[str, Any], config_ha
         "sharpe": g(diagnostics, "return_risk.sharpe"), "cagr": g(diagnostics, "return_risk.cagr"),
         "vol": g(diagnostics, "return_risk.vol"), "sortino": g(diagnostics, "return_risk.sortino"),
         "calmar": g(diagnostics, "return_risk.calmar"), "max_dd": g(diagnostics, "drawdown.max_dd"),
-        "dsr": g(diagnostics, "significance.dsr"), "psr_zero": g(diagnostics, "significance.psr_zero"),
-        "n_trials": g(diagnostics, "significance.n_trials"),
+        **significance_metrics(diagnostics),
         "turnover_annual_one_way": g(diagnostics, "implementation.turnover_annual_one_way"),
         "cost_drag_bp": g(diagnostics, "implementation.cost_drag_bp"),
         "break_even_cost_multiple": g(diagnostics, "implementation.break_even_cost_multiple"),
@@ -235,7 +284,8 @@ def run_backtest(panel: Panel, config: DeploymentConfig, *, template: Optional[s
     result = simulate(panel, config, strategy=strategy)
     cash = benchmarks.cash_returns(panel, result.start, result.end)
     n_trials = max(1, int(trials.n_trials))
-    variance, source = trials.variance_with(own_sharpe(result, cash))
+    own = own_sharpe(result, cash)
+    variance, source = trials.variance_with(own)
     bench_section, inputs = benchmarks.benchmarks(panel, result, template=template, params=params,
                                                   members=config.members, cash=cash)
     diag = metrics.diagnostics(
@@ -246,6 +296,7 @@ def run_backtest(panel: Panel, config: DeploymentConfig, *, template: Optional[s
         trial_sharpe_variance=variance, bootstrap_paths=settings.bootstrap_paths,
         bootstrap_seed=settings.seed, mean_block=settings.mean_block,
     )
+    record_method(diag, source, trials.variance_count(own))
     diag["benchmarks"] = bench_section
     diag["walkforward"] = walkforward.walk_forward(result, cash, warmup_sessions=settings.walkforward_warmup,
                                                    test_sessions=settings.walkforward_test)
@@ -260,11 +311,26 @@ def run_backtest(panel: Panel, config: DeploymentConfig, *, template: Optional[s
     diag["thresholds"] = dataclasses.asdict(thresholds)
     diag["review"] = [g.as_dict() for g in gates.review_checks(diag, thresholds)]
     diag = metrics.jsonable(diag)
-    gate_results = metrics.jsonable([g.as_dict() for g in gates.evaluate(diag, thresholds, family=family)])
+    waiting = provisional_pending(diag, full=full)
+    gate_results = metrics.jsonable([g.as_dict() for g in gates.evaluate(diag, thresholds, family=family,
+                                                                         pending=waiting)])
     hash_ = config_hash or result.config_hash
     return ProtocolResult(result=result, diagnostics=diag, metrics=summary_metrics(result, diag, hash_),
                           weekly_series=weekly_series(result), gate_results=gate_results, thresholds=thresholds,
                           family=family)
+
+
+def provisional_pending(diagnostics: Mapping[str, Any], *, full: bool) -> frozenset[str]:
+    """The gates the backtest's provisional table names `pending` (R133): the grid's own, the
+    DSR when the family left its variance unknown over N > 1 trials (the grid supplies it,
+    `grid_deflation`), and without `full` the gates whose sections a walk-forward run skips."""
+    waiting = set(gates.GRID_GATES)
+    trials = diagnostics.get("trials") or {}
+    if int(trials.get("n_trials") or 1) > 1 and trials.get("trial_sharpe_variance") is None:
+        waiting.add("dsr")
+    if not full:
+        waiting |= gates.WALK_FORWARD_SKIPS
+    return frozenset(waiting)
 
 
 def own_sharpe(result: SimResult, cash: np.ndarray) -> float:
@@ -288,10 +354,14 @@ def grid_deflation(diagnostics: Mapping[str, Any], results: Mapping[str, Mapping
     if (not isinstance(sig, Mapping) or int(trials.get("n_trials") or 1) <= 1
             or trials.get("trial_sharpe_variance") is not None):
         return diag
-    variance = trial_variance(results[k].get("sharpe") for k in keys if k in results)
+    sharpes = [results[k].get("sharpe") for k in keys if k in results]
+    variance = trial_variance(sharpes)
     if variance is None:
         return diag
-    diag["significance"] = metrics.deflate(sig, variance)
+    deflated = metrics.deflate(sig, variance)
+    if deflated.get("trial_sharpe_variance") is not None:  # recomputed (deflate leaves it unchanged without inputs)
+        deflated["method"] = dsr_method("grid", len(_finite(sharpes)))
+    diag["significance"] = deflated
     trials.update({"trial_sharpe_variance": variance, "variance_source": "grid"})
     diag["trials"] = trials
     return diag

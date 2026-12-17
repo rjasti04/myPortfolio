@@ -1,9 +1,12 @@
 /**
  * The new-deployment wizard (R52), in the order the intent fixes:
  *
- *   template -> params -> universe -> create -> budget and dollar limits ->
- *   risk thresholds -> pre-registration -> backtest (validation report) ->
- *   one-time holdout -> shadow, or activate on paper (step-up).
+ *   template -> params -> universe -> create -> pre-registration ->
+ *   backtest (validation report) -> one-time holdout -> shadow, or activate
+ *   on paper (step-up).
+ *
+ * Budget and limits and risk thresholds are only needed to activate, so they
+ * open as sub-views of the last step, not as steps of the research path (R142).
  *
  * Steps 1-3 are local until step 4 posts `POST /quant/deployments`; from
  * then on every step writes to that deployment and reads back its
@@ -27,6 +30,7 @@ import {
   button,
   checkbox,
   clearInvalid,
+  droppedList,
   el,
   emptyState,
   facts,
@@ -48,6 +52,7 @@ import {
   sentenceList,
   showMessage,
   stageBadge,
+  stateVerdictBadge,
   textarea,
   verdictBadge,
 } from "./dom.js";
@@ -57,14 +62,16 @@ export const STEPS = [
   { id: "params", label: "Parameters" },
   { id: "universe", label: "Universe" },
   { id: "create", label: "Create" },
-  { id: "limits", label: "Budget and limits" },
-  { id: "risk", label: "Risk thresholds" },
   { id: "prereg", label: "Pre-registration" },
   { id: "backtest", label: "Backtest" },
   { id: "holdout", label: "Holdout" },
   { id: "launch", label: "Shadow or activate" },
 ];
-const FIRST_AFTER_CREATE = STEPS.findIndex((step) => step.id === "limits");
+const FIRST_AFTER_CREATE = STEPS.findIndex((step) => step.id === "prereg");
+// R142: the launch step's sub-views.
+const SUBVIEWS = { limits: "Budget and limits", risk: "Risk thresholds" };
+// R149: the readiness codes each step can settle; the launch step shows every code.
+const STEP_CODES = { prereg: ["preregistration_missing"], backtest: ["backtest_missing", "validation_pending"], holdout: [] };
 const MONEY = { min: 0.01, max: 10000000000, decimals: 2 };
 const TICKER = /^[A-Za-z0-9.-]{1,16}$/;
 
@@ -103,8 +110,14 @@ export function createWizard(panel, ctx) {
   function fresh() {
     return {
       step: 0,
+      // The launch step's open sub-view, "limits" or "risk" (R142).
+      sub: null,
       template: null,
       name: "",
+      // True once the user typed a name that is not the default (R143).
+      nameEdited: false,
+      // The hypothesis as typed, kept over Back and Next (R144).
+      hypothesis: null,
       offlineTrials: 0,
       params: {},
       universe: null,
@@ -141,6 +154,8 @@ export function createWizard(panel, ctx) {
   function stepper() {
     const list = el("ol", "quant-steps");
     list.setAttribute("aria-label", "Wizard steps");
+    // R150: a phone scrolls the strip; focusable, so a keyboard can scroll it too.
+    list.tabIndex = 0;
     STEPS.forEach((step, index) => {
       const item = el("li", `quant-step${index === state.step ? " is-current" : index < state.step ? " is-done" : ""}`);
       if (index === state.step) item.setAttribute("aria-current", "step");
@@ -152,7 +167,8 @@ export function createWizard(panel, ctx) {
     return list;
   }
 
-  /** `DeploymentOut.readiness` as sentences, under every step after create. */
+  /** `DeploymentOut.readiness` as sentences, under every step after create: only the codes
+   *  this step settles, and every code on the launch step and its sub-views (R149). */
   function readinessPanel() {
     const dep = state.deployment;
     const box = el("section", "quant-readiness");
@@ -161,11 +177,15 @@ export function createWizard(panel, ctx) {
     head.append(el("h4", "quant-subtitle", `${dep.name}`), stageBadge(dep.stage));
     if (dep.current_version?.hindsight_selected) head.appendChild(hindsightBadge());
     box.appendChild(head);
+    const only = STEP_CODES[STEPS[state.step].id];
+    let rows = 0;
     for (const [key, label] of [
       ["shadow", "To start in shadow"],
       ["activate", "To activate on paper"],
     ]) {
-      const codes = dep.readiness?.[key] || [];
+      const codes = (dep.readiness?.[key] || []).filter((code) => !only || only.includes(code));
+      if (only && !codes.length) continue;
+      rows += 1;
       const row = el("div", "quant-readiness-row");
       row.appendChild(el("p", "quant-label", label));
       if (!codes.length) {
@@ -177,14 +197,18 @@ export function createWizard(panel, ctx) {
       }
       box.appendChild(row);
     }
+    if (!rows) box.appendChild(el("p", "quant-hint", "Nothing on this step blocks shadow or activation."));
     return box;
   }
 
   function render() {
     launch = null;
+    // Budget, limits and risk are the admin's (ADR-037): no route opens them for research access.
+    if (ctx.research?.()) state.sub = null;
     const step = STEPS[state.step];
     const head = el("div", "quant-wizard-head");
-    const title = el("h3", "quant-step-title", `Step ${state.step + 1} of ${STEPS.length}: ${step.label}`);
+    const sub = state.sub ? ` - ${SUBVIEWS[state.sub]}` : "";
+    const title = el("h3", "quant-step-title", `Step ${state.step + 1} of ${STEPS.length}: ${step.label}${sub}`);
     title.id = "quant-wizard-title";
     title.tabIndex = -1;
     const restart = button("Start over", { iconName: "rotate-left" });
@@ -204,13 +228,53 @@ export function createWizard(panel, ctx) {
     parts.push(body, slot, actions);
     panel.replaceChildren(...parts);
     revealInStrip(parts[0].querySelector(".is-current"));
-    RENDER[step.id](body, actions, slot);
+    RENDER[state.sub || step.id](body, actions, slot);
     return title;
   }
 
   function go(index) {
     state.step = Math.max(0, Math.min(STEPS.length - 1, index));
+    state.sub = null;
     render().focus();
+  }
+
+  /** R142: opens a launch sub-view, or closes it back to the launch step with `text` said. */
+  function openSub(id) {
+    state.sub = id;
+    render().focus();
+  }
+
+  function closeSub(text = "") {
+    openSub(null);
+    if (!text) return;
+    panel.querySelector(".quant-msg-slot").replaceChildren(message(text, "ok"));
+    announce(text);
+  }
+
+  function subBack() {
+    const back = button("Back to Shadow or activate", { iconName: "chevron-left" });
+    back.addEventListener("click", () => closeSub());
+    return back;
+  }
+
+  /** R143: "<template> <universe> default", within the server's 80 characters. */
+  function defaultName() {
+    const universe = state.universe;
+    const preset = (key) => presets.find((item) => item.key === key)?.name || key;
+    const part = !universe
+      ? ""
+      : universe.kind === "preset"
+        ? preset(universe.preset)
+        : universe.kind === "derived"
+          ? `${preset(universe.preset)} without ${universe.drop.join(", ")}`
+          : `Custom ${universe.tickers.length}`;
+    return [template()?.name, part, "default"].filter(Boolean).join(" ").slice(0, 80).trim();
+  }
+
+  /** The name follows the default until the user types their own, and a new template resets
+   *  it (R143). */
+  function syncName() {
+    if (!state.nameEdited) state.name = defaultName();
   }
 
   function backButton() {
@@ -318,6 +382,8 @@ export function createWizard(panel, ctx) {
         state.params = {};
         state.universe = null;
         state.validated = null;
+        // A name never carries over to another template, typed or not (R143).
+        state.nameEdited = false;
       }
       go(state.step + 1);
     });
@@ -333,12 +399,34 @@ export function createWizard(panel, ctx) {
     const ruleParams = new Set((tpl.optional_rules || []).map((rule) => rule.param));
     const readers = [];
 
+    syncName();
     const name = input("text", { name: "name", value: state.name, maxLength: 80, required: true, autocomplete: "off" });
     const trials = numberField("Offline trials", state.offlineTrials, { integer: true, min: 0, max: 100000 }, {
       hint: "Trials of this idea run outside the app before this version. They deflate the Sharpe ratio (B1).",
     });
     const basics = el("div", "quant-grid");
-    basics.append(field("Deployment name", name, { hint: "1 to 80 characters, unique." }), trials.wrap);
+    const nameField = field("Deployment name", name, {
+      hint: "1 to 80 characters, unique. Until you edit it, it follows the template and the universe you choose.",
+    });
+    // R143: an empty name says so inline, tied to the field, not only by its outline.
+    const nameError = el("div", "quant-wizard-field-error");
+    nameError.id = `${name.id}-error`;
+    nameField.appendChild(nameError);
+    const checkName = () => {
+      const bad = !name.value.trim() || name.value.trim().length > 80;
+      nameError.replaceChildren(bad ? message("Enter a deployment name of 1 to 80 characters.", "error") : "");
+      name.setAttribute("aria-describedby", bad ? `${name.id}-hint ${nameError.id}` : `${name.id}-hint`);
+      if (bad) name.setAttribute("aria-invalid", "true");
+      else name.removeAttribute("aria-invalid");
+      return !bad;
+    };
+    name.addEventListener("input", () => {
+      const text = name.value.trim();
+      state.name = text;
+      state.nameEdited = Boolean(text) && text !== defaultName();
+      checkName();
+    });
+    basics.append(nameField, trials.wrap);
     body.appendChild(basics);
 
     const grid = el("div", "quant-grid");
@@ -443,9 +531,10 @@ export function createWizard(panel, ctx) {
     const next = button("Next", { variant: "primary", iconName: "chevron-right" });
     next.addEventListener("click", () => {
       clearInvalid(body);
+      slot.replaceChildren();
       const nameText = name.value.trim();
-      if (!nameText || nameText.length > 80) {
-        flagInvalid(name, slot, "Enter a deployment name of 1 to 80 characters.");
+      if (!checkName()) {
+        name.focus();
         return;
       }
       const trialCount = readNumber(trials.control, trials.rule);
@@ -512,7 +601,9 @@ export function createWizard(panel, ctx) {
       main.appendChild(el("p", "quant-hint", preset.description));
       if (preset.tickers?.length) main.appendChild(el("p", "quant-tickers", preset.tickers.join(" ")));
       main.appendChild(el("p", "quant-hint", `Frozen on ${preset.created}; not chosen with hindsight.`));
-      option.append(radio(`preset:${preset.key}`, currentKind === "preset" && state.universe?.preset === preset.key), main);
+      // A list derived from this preset (R137) keeps its preset picked, so going Back shows the check again.
+      const mine = (currentKind === "preset" || currentKind === "derived") && state.universe?.preset === preset.key;
+      option.append(radio(`preset:${preset.key}`, mine), main);
       choice.appendChild(option);
     }
     if (!fitting.length) choice.appendChild(emptyState("No preset fits this template."));
@@ -534,6 +625,91 @@ export function createWizard(panel, ctx) {
     choice.appendChild(customOption);
     body.appendChild(choice);
 
+    // R136: a list preset is judged here as Create will judge it - refusals first, warnings
+    // apart - and, refused over named tickers only, offered without them (R137).
+    const presetCheck = el("div", "quant-validation quant-preset-check");
+    presetCheck.setAttribute("aria-live", "polite");
+    body.appendChild(presetCheck);
+    const checks = new Map(); // preset key -> the check's answer, for this visit to the step
+    let checkSeq = 0;
+    const pickedPreset = () => {
+      const picked = choice.querySelector('input[name="quant-universe"]:checked');
+      return picked?.value.startsWith("preset:") ? fitting.find((preset) => `preset:${preset.key}` === picked.value) || null : null;
+    };
+
+    /* R138: a broker-rule issue (not tradable, not fractionable, not yet checked) can be settled
+       by asking the broker. One read-only lookup of the tickers those issues name - a job, one
+       at a time - and, when it has finished, `recheck` judges the universe again. The finished
+       job's sentence outlives the redraw it causes. */
+    let brokerNote = null;
+    function brokerLine(job) {
+      if (job?.status === "queued") return "The broker check is queued.";
+      if (job?.status === "running") return "Asking the broker…";
+      if (job?.status === "succeeded") {
+        const out = job.result || {};
+        const count = (value) => fmtNum(Number(value) || 0, 0);
+        return `The broker answered for ${count(out.checked)} ${Number(out.checked) === 1 ? "ticker" : "tickers"}: ${count(out.tradable)} tradable, ${count(out.fractionable)} fractionable, ${count(out.unknown)} it does not list.`;
+      }
+      if (job?.status === "cancelled") return "The broker check was cancelled.";
+      return job?.error ? `The broker check failed: ${String(job.error)}` : "The broker check failed.";
+    }
+    function brokerCheck(issues, recheck) {
+      const tickers = [...new Set(issues.filter((issue) => issue.rule === "broker" && issue.ticker).map((issue) => issue.ticker))].slice(0, 100);
+      if (!tickers.length && !brokerNote) return null;
+      const box = el("div", "quant-broker-check");
+      const status = brokerNote ? message(brokerNote.text, brokerNote.tone) : el("p", "quant-hint");
+      if (!tickers.length) {
+        box.appendChild(status);
+        return box;
+      }
+      box.appendChild(
+        el(
+          "p",
+          "quant-hint",
+          `Ask the broker whether ${tickers.join(", ")} can be traded and bought in fractions. A read-only lookup: it places no order.`
+        )
+      );
+      const ask = button("Check at the broker", { iconName: "magnifying-glass", label: `Check ${tickers.join(", ")} at the broker` });
+      box.append(ask, status);
+      let line = status;
+      const show = (text, tone = null) => {
+        const node = tone ? message(text, tone) : el("p", "quant-hint", text);
+        line.replaceWith(node);
+        line = node;
+      };
+      ask.addEventListener("click", async () => {
+        const mine = seq;
+        const here = () => live(mine) && box.isConnected;
+        const posted = await busy(ask, () => send("/tickers/broker-check", { method: "POST", json: { tickers } }));
+        if (!here() || !posted) return;
+        if (!posted.ok) {
+          refuse(slot, posted);
+          return;
+        }
+        ask.disabled = true;
+        show(brokerLine(posted.data));
+        // The route answers a queued job, or the one already in flight (202 or 200).
+        const done = await pollJob(posted.data.id, {
+          isCurrent: here,
+          onUpdate: (update) => {
+            if (update.ok) show(brokerLine(update.data));
+          },
+        });
+        if (!here() || !done) return;
+        ask.disabled = false;
+        if (!done.ok) {
+          refuse(slot, done);
+          return;
+        }
+        const succeeded = done.data.status === "succeeded";
+        brokerNote = { text: brokerLine(done.data), tone: succeeded ? "ok" : "error" };
+        show(brokerNote.text, brokerNote.tone);
+        announce(brokerNote.text);
+        if (succeeded) recheck();
+      });
+      return box;
+    }
+
     // The custom list editor.
     const editor = el("div", "quant-universe-editor");
     const list = textarea({ name: "tickers", rows: 4, value: state.universe?.kind === "custom" ? state.universe.tickers.join(" ") : "" });
@@ -554,8 +730,102 @@ export function createWizard(panel, ctx) {
     const syncEditor = () => {
       const picked = choice.querySelector('input[name="quant-universe"]:checked');
       editor.hidden = picked?.value !== "custom";
+      const preset = pickedPreset();
+      if (preset?.kind === "list") checkPreset(preset);
+      else {
+        checkSeq += 1;
+        presetCheck.replaceChildren();
+      }
     };
     choice.addEventListener("change", syncEditor);
+
+    /** `POST /universe/check` for a list preset, once per visit; null when it could not answer. */
+    async function checkPreset(preset) {
+      if (checks.has(preset.key)) {
+        showPresetCheck(preset, checks.get(preset.key));
+        return checks.get(preset.key);
+      }
+      const ask = ++checkSeq;
+      const mine = seq;
+      presetCheck.replaceChildren(loading(`Checking ${preset.name} against the instrument reference…`));
+      const result = await send("/universe/check", {
+        method: "POST",
+        json: { template: tpl.key, universe: { kind: "preset", preset: preset.key } },
+      });
+      if (!live(mine) || !presetCheck.isConnected) return null;
+      if (!result.ok) {
+        if (ask === checkSeq) {
+          presetCheck.replaceChildren();
+          refuse(slot, result);
+        }
+        return null;
+      }
+      checks.set(preset.key, result.data);
+      if (ask === checkSeq) showPresetCheck(preset, result.data);
+      return result.data;
+    }
+
+    function showPresetCheck(preset, out) {
+      const refusals = Array.isArray(out.refusals) ? out.refusals : [];
+      const warnings = Array.isArray(out.warnings) ? out.warnings : [];
+      const count = Array.isArray(out.tickers) ? out.tickers.length : preset.tickers.length;
+      presetCheck.replaceChildren(
+        el(
+          "p",
+          "quant-hint",
+          out.reference_as_of ? `Checked against the instrument reference as of ${out.reference_as_of}.` : "The instrument reference has not been loaded yet."
+        )
+      );
+      presetCheck.appendChild(
+        out.valid
+          ? message(`All ${count} tickers in ${preset.name} pass the ticker rules.`, "ok")
+          : message(`${preset.name} cannot be used as frozen: the ticker rules refuse it, as listed below.`, "error")
+      );
+      if (refusals.length || warnings.length) presetCheck.appendChild(issuesBlock([...refusals, ...warnings]));
+      const broker = brokerCheck([...refusals, ...warnings], () => {
+        checks.delete(preset.key);
+        if (pickedPreset() === preset) checkPreset(preset);
+      });
+      if (broker) presetCheck.appendChild(broker);
+      if (out.valid) return;
+      const derivable = out.derivable;
+      if (!derivable) {
+        presetCheck.appendChild(el("p", "quant-hint", "Dropping the refused tickers would not leave a list this template accepts. Choose another universe."));
+        return;
+      }
+      const box = el("div", "quant-derive");
+      const head = el("div", "quant-option-head");
+      head.append(el("span", "quant-option-title", "Use this preset without the refused tickers"), hindsightBadge());
+      box.appendChild(head);
+      box.appendChild(
+        el(
+          "p",
+          "quant-hint",
+          `Creates a custom list of the other ${derivable.tickers.length} tickers. Like any list you choose, it is labelled hindsight-selected. The version records that it came from ${preset.name} (frozen ${derivable.preset_created}) and which rule dropped each ticker, so the audit trail shows a rule removed it, not its performance.`
+        )
+      );
+      box.appendChild(droppedList(derivable.dropped));
+      box.appendChild(el("p", "quant-tickers", derivable.tickers.join(" ")));
+      const use = button("Use this preset without the refused tickers", {
+        iconName: "chevron-right",
+        label: `Use ${preset.name} without ${derivable.drop.join(", ")}`,
+      });
+      use.addEventListener("click", () => {
+        state.universe = {
+          kind: "derived",
+          preset: preset.key,
+          preset_created: derivable.preset_created,
+          drop: [...derivable.drop],
+          tickers: [...derivable.tickers],
+          asset_classes: { ...derivable.asset_classes },
+          dropped: derivable.dropped,
+        };
+        state.validated = null;
+        go(state.step + 1);
+      });
+      box.appendChild(use);
+      presetCheck.appendChild(box);
+    }
     syncEditor();
 
     function showValidation(result) {
@@ -563,6 +833,10 @@ export function createWizard(panel, ctx) {
       const out = result.data;
       verdict.appendChild(out.valid ? message(`${out.tickers.length} tickers can be used.`, "ok") : message("Some tickers were refused.", "error"));
       if (out.issues?.length) verdict.appendChild(issuesBlock(out.issues));
+      const broker = brokerCheck(out.issues || [], () => {
+        if (!editor.hidden) validate();
+      });
+      if (broker) verdict.appendChild(broker);
       const assumed = (out.issues || []).filter((issue) => issue.code === "asset_class_assumed" && issue.ticker);
       if (assumed.length && catalog.asset_classes?.length) {
         const grid = el("div", "quant-grid");
@@ -686,6 +960,28 @@ export function createWizard(panel, ctx) {
         return;
       }
       if (picked.value.startsWith("preset:")) {
+        const preset = pickedPreset();
+        if (preset?.kind === "list") {
+          const out = await busy(next, () => checkPreset(preset));
+          if (!out || !presetCheck.isConnected) return;
+          if (!out.valid) {
+            const derived = state.universe?.kind === "derived" && state.universe.preset === preset.key ? state.universe : null;
+            const same = derived && out.derivable && [...out.derivable.drop].sort().join(" ") === [...derived.drop].sort().join(" ");
+            if (same) {
+              // Back from Create with the derived list still current: keep it.
+              go(state.step + 1);
+              return;
+            }
+            const use = presetCheck.querySelector(".quant-derive button");
+            showMessage(
+              slot,
+              use ? "This preset is refused as frozen. Use it without the refused tickers, or choose another universe." : "This preset is refused as frozen. Choose another universe.",
+              "error"
+            );
+            (use || picked).focus();
+            return;
+          }
+        }
         state.universe = { kind: "preset", preset: picked.value.slice("preset:".length) };
         go(state.step + 1);
         return;
@@ -710,12 +1006,59 @@ export function createWizard(panel, ctx) {
   function universeText() {
     const universe = state.universe;
     if (!universe) return "—";
-    if (universe.kind === "preset") return presets.find((preset) => preset.key === universe.preset)?.name || universe.preset;
+    const name = (key) => presets.find((preset) => preset.key === key)?.name || key;
+    if (universe.kind === "preset") return name(universe.preset);
+    if (universe.kind === "derived") {
+      return `${name(universe.preset)} without ${universe.drop.join(", ")}: a custom list of ${universe.tickers.length}: ${universe.tickers.join(" ")}`;
+    }
     return `Custom list of ${universe.tickers.length}: ${universe.tickers.join(" ")}`;
+  }
+
+  /** A derived list is sent as the preset and the tickers to drop: the server re-derives it and
+   *  refuses a `drop` that is no longer exactly what the rules refuse (R137). */
+  function universeBody(universe) {
+    if (universe.kind === "preset") return { kind: "preset", preset: universe.preset };
+    if (universe.kind === "derived") return { kind: "derived", preset: universe.preset, drop: universe.drop };
+    return { kind: "custom", tickers: universe.tickers, asset_classes: universe.asset_classes };
+  }
+
+  /** The body Create sends, and the duplicate check before it (R128). */
+  function createBody() {
+    return {
+      name: state.name,
+      template: template().key,
+      params: state.params,
+      universe: universeBody(state.universe),
+      offline_trials: state.offlineTrials,
+    };
+  }
+
+  /** R128: other deployments' versions with this exact configuration, named before Create. A
+   *  warning only - Create stays available - and a check that fails says nothing. */
+  function checkDuplicates(host) {
+    const mine = seq;
+    send("/deployments/preview", { method: "POST", json: createBody() }).then((result) => {
+      if (!live(mine) || !result.ok) return;
+      const duplicates = Array.isArray(result.data?.duplicates) ? result.data.duplicates : [];
+      if (!duplicates.length) return;
+      const list = el("ul", "quant-sentences quant-issues-warn quant-duplicates-list");
+      for (const dup of duplicates) {
+        const item = el("li", "", `Same configuration as ${dup.name} (version ${dup.version})`);
+        const open = button("Open", { iconName: "chevron-right", label: `Open ${dup.name}` });
+        open.addEventListener("click", () => ctx.openDeployment?.(dup.deployment_id));
+        item.append(" ", open);
+        list.appendChild(item);
+      }
+      host.replaceChildren(
+        message("This configuration already exists. Create it only if you mean to run the same configuration again.", "warn"),
+        list
+      );
+    });
   }
 
   function renderCreate(body, actions, slot) {
     const tpl = template();
+    syncName();
     const changed = Object.entries(state.params);
     body.appendChild(
       facts([
@@ -726,20 +1069,18 @@ export function createWizard(panel, ctx) {
         ["Offline trials", fmtNum(state.offlineTrials, 0)],
       ])
     );
-    if (state.universe?.kind === "custom") body.appendChild(hindsightBadge());
+    if (state.universe?.kind === "custom" || state.universe?.kind === "derived") body.appendChild(hindsightBadge());
+    if (state.universe?.kind === "derived") {
+      body.appendChild(el("p", "quant-label", "Dropped from the preset by its rules"));
+      body.appendChild(droppedList(state.universe.dropped));
+    }
+    const duplicates = el("div", "quant-duplicates");
+    body.appendChild(duplicates);
+    checkDuplicates(duplicates);
     const create = button("Create deployment", { variant: "primary", iconName: "plus" });
     create.addEventListener("click", async () => {
       const mine = seq;
-      const json = {
-        name: state.name,
-        template: tpl.key,
-        params: state.params,
-        universe:
-          state.universe.kind === "preset"
-            ? { kind: "preset", preset: state.universe.preset }
-            : { kind: "custom", tickers: state.universe.tickers, asset_classes: state.universe.asset_classes },
-        offline_trials: state.offlineTrials,
-      };
+      const json = createBody();
       const result = await busy(create, () => send("/deployments", { method: "POST", json }));
       if (!live(mine) || !result) return;
       if (!result.ok) {
@@ -759,21 +1100,11 @@ export function createWizard(panel, ctx) {
     actions.append(backButton(), create);
   }
 
-  // --- 5. budget and dollar limits -------------------------------------------------------
+  // --- 8a. budget and dollar limits (a launch sub-view, R142) -----------------------------
 
-  /** Research access (ADR-037): limits, budgets and risk are the admin's, so
-   *  those steps say so and move on, with no edit control. */
-  function researchStep(body, actions, text) {
-    body.appendChild(message(text, "info"));
-    const next = button("Continue", { variant: "primary", iconName: "chevron-right" });
-    next.addEventListener("click", () => go(state.step + 1));
-    actions.append(backButton(), next);
-  }
-
+  /* Research access (ADR-037) never reaches the sub-views: limits, budgets and risk are the
+     admin's, so the launch step offers them only to the admin. */
   function renderLimits(body, actions, slot) {
-    if (ctx.research?.()) {
-      return researchStep(body, actions, "The site owner sets this deployment's dollar limits and risk budget.");
-    }
     const dep = state.deployment;
     const stored = dep.limits || {};
     const context = el("div", "quant-context");
@@ -815,7 +1146,7 @@ export function createWizard(panel, ctx) {
     body.appendChild(el("h4", "quant-subtitle", "Risk budget"));
     body.appendChild(budgetGrid);
 
-    const save = button("Save and continue", { variant: "primary", iconName: "check", note: "Raising a stored limit needs re-authentication" });
+    const save = button("Save and return", { variant: "primary", iconName: "check", note: "Raising a stored limit needs re-authentication" });
     save.addEventListener("click", async () => {
       const values = readAll(
         [
@@ -866,15 +1197,12 @@ export function createWizard(panel, ctx) {
         if (!saved.ok) return refuse(slot, saved);
         await refreshDeployment(mineSave);
       }
-      announce("Limits saved.");
-      go(state.step + 1);
+      closeSub("Limits saved.");
     });
-    const skip = button("Skip for now", { iconName: "chevron-right" });
-    skip.addEventListener("click", () => go(state.step + 1));
-    actions.append(backButton(), skip, save);
+    actions.append(subBack(), save);
   }
 
-  // --- 6. risk thresholds ----------------------------------------------------------------
+  // --- 8b. risk thresholds (a launch sub-view, R142) ---------------------------------------
 
   function optionalNumber(label, value, rule, hint) {
     const { wrap, box } = checkbox(`${label}: on`, value !== null && value !== undefined);
@@ -898,9 +1226,6 @@ export function createWizard(panel, ctx) {
   }
 
   function renderRisk(body, actions, slot) {
-    if (ctx.research?.()) {
-      return researchStep(body, actions, "The site owner sets this deployment's risk thresholds; the defaults apply until then.");
-    }
     const risk = state.deployment.risk || {};
     body.appendChild(
       el(
@@ -969,7 +1294,7 @@ export function createWizard(panel, ctx) {
     );
     body.appendChild(grid);
 
-    const save = button("Save and continue", { variant: "primary", iconName: "check", note: "Loosening needs re-authentication" });
+    const save = button("Save and return", { variant: "primary", iconName: "check", note: "Loosening needs re-authentication" });
     save.addEventListener("click", async () => {
       clearInvalid(body);
       const read = {};
@@ -1017,15 +1342,12 @@ export function createWizard(panel, ctx) {
       if (!live(mine) || !result) return;
       if (!result.ok) return refuse(slot, result);
       setDeployment(result.data);
-      announce("Risk thresholds saved.");
-      go(state.step + 1);
+      closeSub("Risk thresholds saved.");
     });
-    const keep = button("Keep these and continue", { iconName: "chevron-right" });
-    keep.addEventListener("click", () => go(state.step + 1));
-    actions.append(backButton(), keep, save);
+    actions.append(subBack(), save);
   }
 
-  // --- 7. pre-registration ---------------------------------------------------------------
+  // --- 5. pre-registration ---------------------------------------------------------------
 
   function renderPrereg(body, actions, slot) {
     const existing = state.deployment.current_version?.preregistration;
@@ -1041,7 +1363,28 @@ export function createWizard(panel, ctx) {
     body.appendChild(
       message("Write the hypothesis and pass/fail thresholds before the first backtest. It is written once and can never be replaced.", "warn")
     );
-    const hypothesis = textarea({ name: "hypothesis", rows: 5, minLength: rules.hypothesis_min ?? 20, maxLength: rules.hypothesis_max ?? 4000 });
+    // R144: prefilled from the template's catalog text, never past the maximum; what the user
+    // typed is kept over Back and Next and never overwritten.
+    const tpl = template();
+    const prefill = [
+      ["Edge source", tpl?.edge_source],
+      ["Persists because", tpl?.persists_because],
+      ["Fails when", tpl?.fails_when],
+    ]
+      .filter(([, text]) => text)
+      .map(([label, text]) => `${label}: ${/[.!?]$/.test(text) ? text : `${text}.`}`)
+      .join(" ")
+      .slice(0, rules.hypothesis_max ?? 4000);
+    const hypothesis = textarea({
+      name: "hypothesis",
+      rows: 5,
+      minLength: rules.hypothesis_min ?? 20,
+      maxLength: rules.hypothesis_max ?? 4000,
+      value: state.hypothesis ?? prefill,
+    });
+    hypothesis.addEventListener("input", () => {
+      state.hypothesis = hypothesis.value;
+    });
     const metrics = textarea({ name: "metrics", rows: 3, value: "return_risk.sharpe\nreturn_risk.max_drawdown" });
     metrics.spellcheck = false;
     const maxDd = numberField("Max drawdown limit", "", { above: 0, max: 1 }, {
@@ -1140,7 +1483,7 @@ export function createWizard(panel, ctx) {
     actions.append(backButton(), save);
   }
 
-  // --- 8. backtest ----------------------------------------------------------------------
+  // --- 6. backtest ----------------------------------------------------------------------
 
   function progressLine(job) {
     const pct = typeof job?.progress === "number" ? ` ${Math.round(job.progress * 100)}%` : "";
@@ -1251,7 +1594,7 @@ export function createWizard(panel, ctx) {
     actions.append(backButton(), run, next);
   }
 
-  // --- 9. holdout -----------------------------------------------------------------------
+  // --- 7. holdout -----------------------------------------------------------------------
 
   function renderHoldout(body, actions, slot) {
     const runId = state.run?.id || state.deployment.latest_backtest?.id;
@@ -1321,14 +1664,14 @@ export function createWizard(panel, ctx) {
     actions.append(backButton(), run, next);
   }
 
-  // --- 10. shadow or activate ---------------------------------------------------------------
+  // --- 8. shadow or activate ---------------------------------------------------------------
 
   function renderLaunch(body, actions, slot) {
     const dep = state.deployment;
     body.appendChild(
       facts([
         ["Stage", stageBadge(dep.stage)],
-        ["Latest verdict", verdictBadge(dep.latest_backtest?.verdict)],
+        ["Latest verdict", stateVerdictBadge(dep.latest_backtest ? dep.latest_backtest.verdict_state : "none", dep.latest_backtest?.verdict)],
         ["Validation label at activation", dep.activation_label ? verdictBadge(dep.activation_label) : "Not activated"],
       ])
     );
@@ -1363,6 +1706,21 @@ export function createWizard(panel, ctx) {
       actions.append(backButton(), shadow, open);
       launch = { shadow };
     } else {
+      // R142: what only activation needs opens from here; shadow needs neither.
+      const setup = el("section", "quant-launch-setup");
+      setup.setAttribute("aria-label", "Before activating on paper");
+      const row = el("div", "quant-actions");
+      for (const [id, label] of Object.entries(SUBVIEWS)) {
+        const opener = button(label, { iconName: "sliders" });
+        opener.addEventListener("click", () => openSub(id));
+        row.appendChild(opener);
+      }
+      setup.append(
+        el("h4", "quant-subtitle", "Before activating on paper"),
+        el("p", "quant-hint", "Set this deployment's dollar limits and risk budget, and review its risk thresholds. Raising a limit or loosening a threshold needs re-authentication."),
+        row
+      );
+      body.appendChild(setup);
       actions.append(backButton(), shadow, activate, open);
       launch = { shadow, activate };
     }
@@ -1397,9 +1755,9 @@ export function createWizard(panel, ctx) {
     catalog = cat.data;
     presets = pre.data?.presets || [];
     const d = dep.data;
-    state = { ...fresh(), template: d.template, name: d.name, deployment: d };
+    state = { ...fresh(), template: d.template, name: d.name, nameEdited: true, deployment: d };
     const index = (key) => STEPS.findIndex((step) => step.id === key);
-    if (!d.current_version?.preregistration) state.step = index(d.limits ? "prereg" : "limits");
+    if (!d.current_version?.preregistration) state.step = index("prereg");
     else if (!d.latest_backtest) state.step = index("backtest");
     else if (!d.holdout) state.step = index("holdout");
     else state.step = index("launch");

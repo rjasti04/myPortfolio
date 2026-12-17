@@ -8,13 +8,16 @@ is before both the heartbeat window and the digest, so a case about one step
 does not set off the others.
 """
 
+import ast
 import asyncio
 import inspect
 import json
+import re
 import types
 import uuid
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
+from pathlib import Path
 from unittest.mock import AsyncMock, patch
 from zoneinfo import ZoneInfo
 
@@ -119,10 +122,11 @@ async def _acknowledge(alert_id: uuid.UUID, at: datetime) -> None:
         await db.commit()
 
 
-async def _heartbeat(beat_at: datetime) -> None:
+async def _heartbeat(beat_at: datetime, phase: str | None = None) -> None:
     async with db_session() as db:
         db.add(QuantWorkerHeartbeat(worker_id=f"worker-{uuid.uuid4().hex[:8]}", beat_at=beat_at,
-                                    started_at=beat_at - timedelta(hours=1)))
+                                    started_at=beat_at - timedelta(hours=1),
+                                    state=None if phase is None else {"phase": phase, "jobs": []}))
         await db.commit()
 
 
@@ -374,6 +378,169 @@ def test_every_required_case_is_present():
         "heartbeat_ignored_out_of_hours", "heartbeat_ignored_on_holiday_or_weekend", "dedupe_open_incident",
         "failed_send_retries_next_tick", "cap_per_tick",
     } <= set(CASES)
+
+
+# --- R132: the off-hours gap, and nothing acknowledges but the owner -----------------------------------------
+
+
+async def _gap_incidents() -> list[QuantAlert]:
+    async with db_session() as db:
+        return list((await db.execute(
+            select(QuantAlert).where(QuantAlert.incident_key == alerts.HEARTBEAT_GAP_INCIDENT)
+            .execution_options(populate_existing=True)
+        )).scalars().all())
+
+
+@pytest.mark.asyncio
+async def test_off_hours_heartbeat_gap():
+    """Outside regular hours a newest beat more than ten minutes old opens or bumps the P2
+    `api:heartbeat_gap`, emailed once; in hours the P1 covers it, and a table with no beat at all
+    is left to that P1."""
+    outbox = Outbox()
+    for now in (EVENING, ny(SATURDAY, 11)):  # no heartbeat has ever been written
+        report = await _tick(outbox, now)
+        assert not report.heartbeat_gap_alert
+    assert await _gap_incidents() == [] and outbox.sent == []
+
+    await _heartbeat(EVENING - alerts.HEARTBEAT_GAP, phase="running")
+    assert not (await _tick(outbox, EVENING)).heartbeat_gap_alert  # exactly ten minutes: not yet a gap
+    assert await _gap_incidents() == [] and outbox.sent == []
+
+    later = EVENING + timedelta(seconds=1)
+    report = await _tick(outbox, later)
+    assert report.heartbeat_gap_alert and not report.heartbeat_alert and report.busy
+    [incident] = await _gap_incidents()
+    assert (incident.severity, incident.source, incident.kind, incident.occurrences) == ("P2", "api", "heartbeat_gap", 1)
+    assert incident.title == alerts.HEARTBEAT_GAP_TITLE
+    assert incident.detail == {"last_beat_at": (EVENING - alerts.HEARTBEAT_GAP).isoformat(), "age_seconds": 601,
+                               "last_phase": "running"}
+    assert report.emailed == [incident.id] and outbox.subjects == [f"P2: {alerts.HEARTBEAT_GAP_TITLE}"]
+
+    # The same open incident is bumped, never mailed again, never acknowledged.
+    again = await _tick(outbox, later + timedelta(minutes=5))
+    [bumped] = await _gap_incidents()
+    assert again.heartbeat_gap_alert and again.emailed == [] and len(outbox.sent) == 1
+    assert bumped.id == incident.id and bumped.occurrences == 2 and bumped.acknowledged_at is None
+
+    # In regular hours the gap step stands aside: the in-hours P1 is the one raised.
+    market = await _tick(outbox, MARKET + timedelta(days=1))
+    assert market.heartbeat_alert and not market.heartbeat_gap_alert
+    [unchanged] = await _gap_incidents()
+    assert unchanged.occurrences == 2
+
+    # The worker writes the heartbeat; an `api:` incident's detail copies only a phase it knows.
+    await _acknowledge(incident.id, later + timedelta(minutes=6))
+    for odd in ("x" * 5000, ["running"]):
+        await reset_quant()
+        async with db_session() as db:
+            db.add(QuantWorkerHeartbeat(worker_id="odd", beat_at=EVENING - timedelta(hours=1),
+                                        started_at=EVENING - timedelta(hours=2), state={"phase": odd}))
+            await db.commit()
+        assert (await _tick(Outbox(), EVENING)).heartbeat_gap_alert
+        [fresh] = await _gap_incidents()
+        assert fresh.detail["last_phase"] is None
+
+
+ACK_COLUMNS = {"acknowledged_at", "acknowledged_by"}
+# The one place an acknowledgement is written: the owner's `POST /quant/alerts/{alert_id}/ack`.
+# The grants check tries it as `quant_worker` against PostgreSQL to prove the role is refused
+# (`allowed=False`): a probe of the guard, not a write path.
+ACK_WRITERS = {
+    ("server/services/quant/monitoring.py", "acknowledge"),
+    ("scripts/check_quant_worker_grants.py", "prove_behaviour"),
+}
+ACK_SQL = re.compile(r"acknowledged_(at|by)\s*=", re.IGNORECASE)
+# A file that names the alerts table: a computed `setattr` there may set either column.
+ALERTS_TABLE = re.compile(r"QuantAlert|quant\.alerts|quant_table\([\"']alerts")
+
+
+def _names_ack(node) -> bool:
+    """An ORM column or table attribute (`QuantAlert.acknowledged_at`, `table.c.acknowledged_by`), or
+    a subscript by name (`table.c["acknowledged_at"]`)."""
+    if isinstance(node, ast.Attribute):
+        return node.attr in ACK_COLUMNS
+    if isinstance(node, ast.Subscript):
+        return isinstance(node.slice, ast.Constant) and node.slice.value in ACK_COLUMNS
+    return isinstance(node, ast.Constant) and node.value in ACK_COLUMNS
+
+
+def _ack_writes(path: Path, root: Path) -> list[tuple[str, str, int]]:
+    """Every place in one file that could set an acknowledgement column: an attribute assignment,
+    a keyword argument (an ORM constructor, `.values()`, `update()`), a dict key - a name or a column
+    (`set_=`, `.values({QuantAlert.acknowledged_at: ...})`) - `setattr` by name (or by any computed
+    name in a file that names the alerts table), or SQL text that assigns one. A read-side schema
+    built from a row (`AlertOut(acknowledged_at=row.acknowledged_at)`) is a keyword to a `*Out` class
+    and is not."""
+    text = path.read_text(encoding="utf-8")
+    tree = ast.parse(text)
+    alerts_file = bool(ALERTS_TABLE.search(text))
+    rel = path.relative_to(root).as_posix()
+    found = []
+
+    def visit(node, function):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            function = node.name
+        hit = False
+        if isinstance(node, (ast.Assign, ast.AugAssign, ast.AnnAssign)):
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            for target in targets:
+                for leaf in ast.walk(target):
+                    hit |= isinstance(leaf, ast.Attribute) and leaf.attr in ACK_COLUMNS
+        elif isinstance(node, ast.Call):
+            func = node.func
+            name = func.attr if isinstance(func, ast.Attribute) else func.id if isinstance(func, ast.Name) else ""
+            if not name.endswith("Out"):
+                hit |= any(kw.arg in ACK_COLUMNS for kw in node.keywords)
+            if name == "setattr" and len(node.args) >= 2:
+                target = node.args[1]
+                hit |= target.value in ACK_COLUMNS if isinstance(target, ast.Constant) else alerts_file
+        elif isinstance(node, ast.Dict):
+            hit |= any(key is not None and _names_ack(key) for key in node.keys)
+        elif isinstance(node, ast.Constant) and isinstance(node.value, str):
+            hit |= bool(ACK_SQL.search(node.value))
+        if hit:
+            found.append((rel, function, node.lineno))
+        for child in ast.iter_child_nodes(node):
+            visit(child, function)
+
+    visit(tree, None)
+    return found
+
+
+def test_the_acknowledge_scan_catches_each_write_form(tmp_path):
+    """The scan is only a guard if it sees the usual SQLAlchemy forms: each planted writer is found,
+    the read-side schema is not."""
+    (tmp_path / "server").mkdir()
+    planted = tmp_path / "server" / "planted.py"
+    planted.write_text(
+        "def attribute(row, now):\n    row.note, row.acknowledged_at = 'x', now\n"
+        "def keyword(table):\n    return update(table).values(acknowledged_by=1)\n"
+        "def name_key(insert):\n    return insert.on_conflict_do_update(set_={'acknowledged_at': None})\n"
+        "def column_key(now):\n    return update(QuantAlert).values({QuantAlert.acknowledged_at: now})\n"
+        "def table_key(insert, table):\n    return insert.on_conflict_do_update(set_={table.c.acknowledged_by: 1})\n"
+        "def subscript_key(table, now):\n    return update(table).values({table.c['acknowledged_at']: now})\n"
+        "def named_setattr(row):\n    setattr(row, 'acknowledged_by', 2)\n"
+        "def computed_setattr(row, name, value):\n    setattr(row, name, value)\n"
+        "def sql(db):\n    return db.execute(text('UPDATE quant.alerts SET acknowledged_at = now()'))\n"
+        "def read_side(row):\n    return AlertOut(acknowledged_at=row.acknowledged_at)\n",
+        encoding="utf-8",
+    )
+    assert {function for _, function, _ in _ack_writes(planted, tmp_path)} == {
+        "attribute", "keyword", "name_key", "column_key", "table_key", "subscript_key", "named_setattr",
+        "computed_setattr", "sql",
+    }
+
+
+def test_nothing_auto_acknowledges():
+    """R132: no code path but the owner's acknowledge route writes `acknowledged_at` or
+    `acknowledged_by` - not the watcher, not the worker, not a script. Models and schemas declare
+    the columns (a `Name` target, not an attribute), so they need no exclusion."""
+    root = Path(__file__).resolve().parents[3]
+    files = [p for top in ("server", "scripts") for p in sorted((root / top).rglob("*.py"))
+             if ".venv" not in p.parts and "node_modules" not in p.parts]
+    assert len(files) > 100  # the scan really covered the tree
+    writes = [hit for path in files for hit in _ack_writes(path, root)]
+    assert {(rel, function) for rel, function, _ in writes} == ACK_WRITERS, writes
 
 
 # --- the sender --------------------------------------------------------------------------------------------

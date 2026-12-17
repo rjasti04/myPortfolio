@@ -20,6 +20,7 @@ from server.services.hunter.common import (  # noqa: F401 - re-exported for the 
     coded,
     conflict,
     not_found,
+    too_many,
     unprocessable,
     utcnow,
     write_audit,
@@ -30,6 +31,10 @@ NAME_TAKEN = "name_taken"
 DEPLOYMENT_STOPPED = "deployment_stopped"
 PRESET_NOT_FOR_TEMPLATE = "preset_not_for_template"
 TICKER_VALIDATION_FAILED = "ticker_validation_failed"
+# R137: a derived universe's `drop` no longer names exactly the tickers the preset is refused
+# over, or the preset is not refused at all (use it as it is).
+UNIVERSE_DROP_STALE = "universe_drop_stale"
+PRESET_NOT_REFUSED = "preset_not_refused"
 PREREGISTRATION_LOCKED = "preregistration_locked"
 PREREGISTRATION_MISSING = "preregistration_missing"
 INVALID_STATUS = "invalid_status"
@@ -47,6 +52,16 @@ HOLDOUT_QUEUED = "holdout_queued"
 BACKTEST_NOT_SUCCEEDED = "backtest_not_succeeded"
 NOT_CURRENT_VERSION = "not_current_version"
 ALREADY_ACKNOWLEDGED = "already_acknowledged"
+BROKER_CHECK_NOTHING = "broker_check_nothing_to_check"
+# R138 (D8): 429 once `BROKER_CHECK_PER_HOUR` broker checks were queued in the last hour, by anyone:
+# every check spends the one paper account's rate budget, which the trading cycle needs.
+BROKER_CHECK_RATE_LIMITED = "broker_check_rate_limited"
+BROKER_CHECK_PER_HOUR = 6
+OVERRIDE_REASON_REQUIRED = "override_reason_required"
+# R141 (D4): the shortest written reason that activates a Rejected version.
+OVERRIDE_REASON_MIN = 20
+# R137: `universe_provenance.source` of a list derived from a preset without its refused tickers.
+DERIVED_SOURCE = "preset_without_refused_tickers"
 
 # A job's stored error is the worker's fixed sentence; the API shows at most this much.
 ERROR_MAX = 500
@@ -84,7 +99,9 @@ def pydantic_errors(exc, prefix: tuple = ()) -> list[dict[str, Any]]:
 
 
 def audit(db: AsyncSession, user, action: str, request: Optional[Request] = None, **ids: Any) -> None:
-    """One `audit_events` row, `quant.<action>`, carrying ids and kinds only. The caller commits."""
+    """One `audit_events` row, `quant.<action>`, carrying ids and kinds only - and the one text
+    an action is recorded for, an activation override's written reason (R141, D4: the owner's
+    own justification, at most 500 characters). The caller commits."""
     details = {key: (str(value) if value is not None and not isinstance(value, (bool, int)) else value)
                for key, value in ids.items()}
     write_audit(db, user.id, f"quant.{action}", request, details or None)

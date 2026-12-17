@@ -9,9 +9,90 @@
  * fails if one appears.
  */
 
-import { badge, card, el, emptyState, formatDate, icon } from "../admin-ui.js";
+import { badge, card, el, emptyState, icon } from "../admin-ui.js";
+import { droppedSentence } from "./api.js";
 
-export { badge, card, el, emptyState, formatDate, icon };
+export { badge, card, el, emptyState, icon };
+
+/* A server time as a Date: the SQLite dev backend sends naive UTC, so say so. */
+function toDate(value) {
+  if (value === null || value === undefined || value === "") return null;
+  const text = String(value);
+  const date = new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(text) ? text : `${text}Z`);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+/**
+ * A time in New York, the market's clock, marked "ET" when it shows the time (R147). A date-only
+ * `YYYY-MM-DD` (a session) is that calendar day, never shifted by a time zone. "—" for nothing.
+ */
+export function formatDate(value, { time = true, short = false } = {}) {
+  const day = /^\d{4}-\d{2}-\d{2}$/.test(String(value ?? ""));
+  const date = toDate(day ? `${value}T00:00:00Z` : value);
+  if (!date) return "—";
+  const shown = time && !day;
+  const options = short && shown ? { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" } : shown ? { dateStyle: "medium", timeStyle: "short" } : { dateStyle: "medium" };
+  const text = date.toLocaleString("en-US", { ...options, timeZone: day ? "UTC" : "America/New_York" }).replace(/\u202f/g, " ");
+  return shown ? `${text} ET` : text;
+}
+
+/** A config hash: 12 characters, the whole hash on hover (R147). */
+export function hashText(hash) {
+  if (!hash) return "—";
+  const node = el("abbr", "quant-hash", String(hash).slice(0, 12));
+  node.title = String(hash);
+  return node;
+}
+
+/**
+ * A label with a WAI-ARIA tooltip (R145): the label is a button that describes itself by a
+ * `role="tooltip"` bubble, shown on hover, focus and press, hidden on blur, mouse-out and Escape.
+ * The bubble sits in the top layer where the browser has popovers, so no table clips it.
+ */
+export function tip(labelText, explanation) {
+  const wrap = el("span", "quant-tip");
+  const trigger = el("button", "quant-tip-btn");
+  trigger.type = "button";
+  trigger.append(el("span", "", labelText), icon("circle-info"));
+  const bubble = el("span", "quant-tip-bubble", explanation);
+  bubble.id = nextId("quant-tip");
+  bubble.setAttribute("role", "tooltip");
+  bubble.hidden = true;
+  trigger.setAttribute("aria-describedby", bubble.id);
+  const popover = typeof bubble.showPopover === "function";
+  if (popover) bubble.popover = "manual";
+  const onKey = (event) => {
+    // A redraw can remove the tip while its bubble shows; the next key press lets go of the page.
+    if (!wrap.isConnected) {
+      document.removeEventListener("keydown", onKey);
+      return;
+    }
+    if (event.key === "Escape") hide();
+  };
+  function hide() {
+    if (bubble.hidden) return;
+    if (popover) bubble.hidePopover();
+    bubble.hidden = true;
+    document.removeEventListener("keydown", onKey);
+  }
+  function show() {
+    if (!bubble.hidden) return;
+    bubble.hidden = false;
+    if (popover) bubble.showPopover();
+    const box = trigger.getBoundingClientRect();
+    const below = box.bottom + 4 + bubble.offsetHeight <= window.innerHeight;
+    bubble.style.left = `${Math.max(4, Math.min(box.left, window.innerWidth - bubble.offsetWidth - 4))}px`;
+    bubble.style.top = `${below ? box.bottom + 4 : Math.max(4, box.top - bubble.offsetHeight - 4)}px`;
+    document.addEventListener("keydown", onKey);
+  }
+  trigger.addEventListener("focus", show);
+  trigger.addEventListener("click", show);
+  trigger.addEventListener("blur", hide);
+  wrap.addEventListener("mouseenter", show);
+  wrap.addEventListener("mouseleave", hide);
+  wrap.append(trigger, bubble);
+  return wrap;
+}
 
 let seq = 0;
 /** A page-unique id. */
@@ -175,6 +256,49 @@ export function passBadge(passed, applicable = true) {
   return badge("Pending", "muted", "circle-notch");
 }
 
+/**
+ * A latest verdict by its state (`verdict_state`, R139): the verdict once judged, "Pending" only
+ * while one can still come, "Not judged" when none ever will, "No backtest yet" before any run.
+ * With no state (an older API) it reads the verdict as before.
+ */
+export function stateVerdictBadge(state, verdict, prefix = "") {
+  const text = (word) => (prefix ? `${prefix}: ${word.charAt(0).toLowerCase()}${word.slice(1)}` : word);
+  if (state === "not_judged") return badge(text("Not judged"), "muted", "circle-info");
+  if (state === "none") return badge(text("No backtest yet"), "muted", "circle-info");
+  return verdictBadge(verdict, prefix);
+}
+
+/** Why a run is not judged (`verdict_note`), as a line of its own; null when there is nothing to say. */
+export function notJudgedNote(state, note) {
+  return state === "not_judged" && note ? el("p", "quant-hint", `Not judged: ${note}.`) : null;
+}
+
+/**
+ * What a deployment runs (R139): "running vN" only while it trades (`shadow`, `paper`);
+ * "paused (vN)", "stopped (last ran vN)"; otherwise "not running".
+ */
+export function runningLabel(stage, activeVersion) {
+  if (!activeVersion) return "not running";
+  if (stage === "shadow" || stage === "paper") return `running v${activeVersion}`;
+  if (stage === "paused") return `paused (v${activeVersion})`;
+  if (stage === "stopped") return `stopped (last ran v${activeVersion})`;
+  return "not running";
+}
+
+/* A gate's state (`GateResult.status`, R133); "Not run" is a pending gate no grid will ever fill. */
+const GATE_STATE = {
+  passed: ["Passed", "ok", "circle-check"],
+  failed: ["Failed", "danger", "times-circle"],
+  pending: ["Pending", "muted", "circle-notch"],
+  not_run: ["Not run", "muted", "circle-info"],
+  not_applicable: ["Not applicable", "muted", "circle-info"],
+};
+
+export function gateBadge(state) {
+  const [text, tone, glyph] = GATE_STATE[state] || GATE_STATE.pending;
+  return badge(text, tone, glyph);
+}
+
 export function hindsightBadge() {
   const node = badge("Hindsight-selected", "warn", "eye");
   node.title = "A custom ticker list chosen with knowledge of the past: its backtest flatters it.";
@@ -207,6 +331,73 @@ export function fmtAge(seconds) {
   return `${Math.round(seconds / 86400)} days ago`;
 }
 
+/** How long something has run: "45 s", "12 min", "2 h 5 min" (R149). */
+export function fmtElapsed(seconds) {
+  if (!isNum(seconds)) return "—";
+  if (seconds < 90) return `${Math.max(0, Math.round(seconds))} s`;
+  const minutes = Math.round(seconds / 60);
+  return minutes < 90 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
+}
+
+/* Relative times that keep counting (R135): each `liveAge` node holds the moment it
+   stands for, and one shared one-second ticker rewrites the visible ones. The ticker
+   skips while the page is hidden and stops itself once no such node is on the page.
+   An elapsed time (`liveElapsed`, R149) rides the same ticker. */
+let ageTicker = null;
+
+function tickAges() {
+  if (typeof document === "undefined") return stopLiveAges();
+  if (document.visibilityState === "hidden") return undefined;
+  const nodes = document.querySelectorAll(".quant-age[data-since]");
+  if (!nodes.length) return stopLiveAges();
+  const now = Date.now();
+  for (const node of nodes) {
+    const text = (node.dataset.elapsed ? fmtElapsed : fmtAge)((now - Number(node.dataset.since)) / 1000);
+    if (node.textContent !== text) node.textContent = text;
+  }
+  return undefined;
+}
+
+/** "12 s ago" that reads "13 s ago" a second later: `seconds` old as of now. */
+export function liveAge(seconds, elapsed = false) {
+  const node = el("span", "quant-age", (elapsed ? fmtElapsed : fmtAge)(seconds));
+  if (!isNum(seconds)) return node;
+  node.dataset.since = String(Date.now() - seconds * 1000);
+  if (elapsed) node.dataset.elapsed = "1";
+  if (!ageTicker) ageTicker = setInterval(tickAges, 1000);
+  return node;
+}
+
+/** "3 min" that reads "4 min" later: the time since `startedAt` (R149). */
+export function liveElapsed(startedAt) {
+  const date = toDate(startedAt);
+  return liveAge(date ? (Date.now() - date.getTime()) / 1000 : null, true);
+}
+
+/**
+ * The jobs the worker reported running at its last beat (`heartbeat.running`, R149): each one's
+ * deployment ("Account-wide" for none), its kind in words and how long it has run, counting.
+ */
+export function runningJobs(running) {
+  const jobs = Array.isArray(running) ? running : [];
+  if (!jobs.length) return el("span", "", "Idle: no job running");
+  const list = el("ul", "quant-running");
+  for (const job of jobs) {
+    const item = el("li");
+    const kind = job?.kind === "ingest" ? "Data ingest" : humanize(job?.kind);
+    item.append(`${String(job?.deployment_name ?? "Account-wide")} · ${kind} · `);
+    item.append(job?.started_at ? liveElapsed(job.started_at) : "start not reported");
+    list.appendChild(item);
+  }
+  return list;
+}
+
+/** Stops the relative-time ticker (sign-out; tests' teardown). */
+export function stopLiveAges() {
+  if (ageTicker) clearInterval(ageTicker);
+  ageTicker = null;
+}
+
 /* Words the server's keys spell in lower case that read as acronyms (R91). */
 const ACRONYMS = new Set(["adv", "api", "atr", "cagr", "dsr", "etf", "nav", "oat", "pbo", "psr"]);
 
@@ -228,12 +419,42 @@ export function modeLabel(mode) {
   return MODE_LABELS[mode] || "";
 }
 
+/** A run that will never get a verdict: no grid follows it (`none`, R88) or its grid failed (R122). */
+export function notJudged(run) {
+  return !run?.verdict && (run?.sensitivity_status === "none" || run?.sensitivity_status === "failed");
+}
+
 /** `sensitivity_status` as a table cell reads it: `none` is "Not run", not "None". */
 export function sensitivityLabel(status) {
   return status === "none" ? "Not run" : humanize(status);
 }
 
 // --- Generic structures -------------------------------------------------------------------
+
+/**
+ * Replaces `oldNode` with `newNode` - a list a poll redrew (R135) - and puts keyboard focus
+ * back on the matching control: the same row (`data-key`) and the same accessible name. With
+ * no match it lands on `newNode` itself, never on <body>.
+ */
+export function swapKeepingFocus(oldNode, newNode) {
+  const active = typeof document === "undefined" ? null : document.activeElement;
+  if (!active || active === document.body || !oldNode.contains(active)) {
+    oldNode.replaceWith(newNode);
+    return;
+  }
+  const key = active.closest("[data-key]")?.dataset.key ?? null;
+  const name = (control) => control.getAttribute("aria-label") || control.textContent;
+  const label = name(active);
+  oldNode.replaceWith(newNode);
+  const scope = key === null ? newNode : [...newNode.querySelectorAll("[data-key]")].find((node) => node.dataset.key === key);
+  const match = scope && [...scope.querySelectorAll(active.tagName)].find((node) => name(node) === label);
+  if (match) {
+    match.focus();
+    return;
+  }
+  if (!newNode.hasAttribute("tabindex")) newNode.tabIndex = -1;
+  newNode.focus();
+}
 
 /** A label/value list. `rows`: [[label, value | Node], ...]. */
 export function facts(rows, className = "") {
@@ -299,6 +520,65 @@ export function sentenceList(items, className = "") {
   const list = el("ul", `quant-sentences${className ? ` ${className}` : ""}`);
   for (const text of items) list.appendChild(el("li", "", text));
   return list;
+}
+
+/** The tickers a list derived from a preset dropped (R137): each with the rule that dropped it
+ *  and the reference's figures for it then. Text only - a ticker or a message is never markup. */
+export function droppedList(dropped) {
+  const items = (Array.isArray(dropped) ? dropped : []).map((item) => {
+    const figures = [];
+    if (isNum(item?.median_dollar_volume)) figures.push(`${fmtMoney(item.median_dollar_volume)} a day (63-day median)`);
+    if (isNum(item?.sessions)) figures.push(`${fmtNum(item.sessions, 0)} sessions of history`);
+    return figures.length ? `${droppedSentence(item)} Reference figures: ${figures.join(", ")}.` : droppedSentence(item);
+  });
+  return sentenceList(items, "quant-issues-refuse quant-dropped");
+}
+
+/** R141: the one-time holdout this version's trial family has used - when, and by which
+ *  deployment - on every report and deployment view in the family. Null when none has. */
+export function familyHoldoutNotice(holdout) {
+  if (!holdout || typeof holdout !== "object" || !holdout.used_at) return null;
+  const when = formatDate(holdout.used_at);
+  const by = holdout.own ? "this version" : `${String(holdout.deployment_name ?? "another deployment")} (version ${holdout.version ?? "?"})`;
+  const more = Number(holdout.count) > 1 ? ` The family has ${holdout.count} holdout runs.` : "";
+  const node = message(
+    `Holdout used on ${when} by ${by}. Its window is no longer out-of-sample for any version in this trial family.${more}`,
+    "warn"
+  );
+  node.classList.add("quant-family-holdout");
+  return node;
+}
+
+/** R137 (the owner's D10 b): a list derived from a preset keeps its own trial family and holdout,
+ *  and says when the preset's family used its holdout - display only. Null when it has not. */
+export function sourceHoldoutNotice(holdout) {
+  if (!holdout || typeof holdout !== "object" || !holdout.used_at) return null;
+  const preset = String(holdout.preset ?? "The source preset");
+  const by = `${String(holdout.deployment_name ?? "another deployment")} (version ${holdout.version ?? "?"})`;
+  const node = message(
+    `${preset}'s family used its holdout on ${formatDate(holdout.used_at)} by ${by}. This list keeps its own trial family and its own holdout; that window is no longer out-of-sample for ${preset} itself.`,
+    "info"
+  );
+  node.classList.add("quant-source-holdout");
+  return node;
+}
+
+/** Where a derived universe came from (R137), as the version records it: the preset, its frozen
+ *  date and each dropped ticker's rule. Nothing for a preset or a typed list. */
+export function provenanceBlock(provenance, presetName) {
+  if (!provenance || typeof provenance !== "object" || !Array.isArray(provenance.dropped)) return null;
+  const wrap = el("div", "quant-provenance");
+  const name = presetName || provenance.preset || "a preset";
+  const asOf = provenance.reference_as_of ? `, judged on the instrument reference as of ${provenance.reference_as_of}` : "";
+  wrap.appendChild(
+    el(
+      "p",
+      "quant-hint",
+      `Derived from the preset ${name} (frozen ${provenance.preset_created || "on an unrecorded date"}) without the tickers its rules refused${asOf}. Dropped by a rule, not for performance.`
+    )
+  );
+  wrap.appendChild(droppedList(provenance.dropped));
+  return wrap;
 }
 
 /** A loading line while the first answer is in flight. */

@@ -1,11 +1,15 @@
 """The job queue and the heartbeat (R6, R7, and R15's signal gate).
 
 One queue, `quant.jobs`, fed by the scheduler (`scheduler.py`) and - from PR 3 -
-the API, drained one job at a time. The next job is the queued one with the
-highest `priority` (`JOB_PRIORITIES`: trading cycle 100 > ingest 80 >
-monitoring 60 > backtest 40 > sensitivity grid 20), oldest first, claimed
-`FOR UPDATE SKIP LOCKED`. Pre-emption is between jobs: the worker never runs
-two at once, and a long job polls `preempt_requested` to yield (PR 2).
+the API. The next job is the queued one with the highest `priority`
+(`JOB_PRIORITIES`: trading cycle 100 > ingest 80 > monitoring 60 > backtest 40 >
+sensitivity grid 20), oldest first, among the kinds a free slot may take
+(`child.py`: one heavy job and one light job at a time by default), claimed
+`FOR UPDATE SKIP LOCKED`. Pre-emption is between jobs: a long job polls
+`preempt_requested` to yield (PR 2).
+
+The heartbeat runs on its own thread, event loop and engine (`HeartbeatThread`, R119), so a
+busy job cannot delay a beat; its `state` lists every job in flight.
 
 Every write fits the `quant_worker` grants: `JOB_UPDATE_COLUMNS` on `jobs`,
 `HEARTBEAT_UPDATE_COLUMNS` on `worker_heartbeats` (plus INSERT).
@@ -14,9 +18,10 @@ Every write fits the `quant_worker` grants: `JOB_UPDATE_COLUMNS` on `jobs`,
 import asyncio
 import logging
 import os
-from dataclasses import dataclass
+import threading
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Callable, Iterable, Optional
+from typing import Any, Callable, Iterable, Optional
 
 from sqlalchemy import Select, insert, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -206,19 +211,47 @@ async def fail_orphans(session: AsyncSession, *, now: Optional[datetime] = None)
 
 @dataclass
 class WorkerStatus:
-    """What the heartbeat reports about the job in flight."""
+    """What the heartbeat reports about the jobs in flight. Written by the worker loop and read by
+    the heartbeat thread, so every access holds the lock. `start` takes a `child.Running`."""
 
-    job_id: Optional[object] = None
-    job_kind: Optional[str] = None
+    _running: dict = field(default_factory=dict)
+    _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
+    stopped: bool = False
 
-    def start(self, job: QuantJob) -> None:
-        self.job_id, self.job_kind = job.id, job.kind
+    def start(self, running) -> None:
+        with self._lock:
+            self._running[running.job.id] = running
+
+    def finish(self, running) -> None:
+        with self._lock:
+            self._running.pop(running.job.id, None)
 
     def clear(self) -> None:
-        self.job_id, self.job_kind = None, None
+        with self._lock:
+            self._running.clear()
+
+    @property
+    def job_id(self) -> Optional[object]:
+        """The first job in flight, heavy before light (the `current_job_id` column)."""
+        with self._lock:
+            ordered = sorted(self._running.values(), key=lambda r: (r.weight != "heavy", r.started_at))
+        return ordered[0].job.id if ordered else None
 
     def state(self) -> dict:
-        return {"phase": "running" if self.job_id else "idle", "job_kind": self.job_kind}
+        with self._lock:
+            ordered = sorted(self._running.values(), key=lambda r: (r.weight != "heavy", r.started_at))
+        jobs = [{
+            "id": str(r.job.id), "kind": r.job.kind, "weight": r.weight,
+            "deployment_id": None if r.deployment_id is None else str(r.deployment_id),
+            "deployment_name": r.deployment_name, "started_at": _iso(r.started_at), "pid": r.pid,
+            "memory_cap_mb": r.cap_mb, "peak_mb": r.peak_mb or None,
+        } for r in ordered]
+        phase = "stopped" if self.stopped else ("running" if jobs else "idle")
+        return {"phase": phase, "job_kind": jobs[0]["kind"] if jobs else None, "jobs": jobs}
+
+
+def _iso(value: Any) -> Optional[str]:
+    return value.isoformat() if isinstance(value, datetime) else None
 
 
 async def write_heartbeat(
@@ -259,6 +292,11 @@ class Heartbeat:
         self.pid = os.getpid() if pid is None else pid
         self.code_version = code_version
 
+    def with_factory(self, factory) -> "Heartbeat":
+        """The same heartbeat writing through another session factory (the heartbeat thread's)."""
+        return Heartbeat(factory, self.worker_id, started_at=self.started_at, status=self.status, clock=self._clock,
+                         interval=self.interval, pid=self.pid, code_version=self.code_version)
+
     async def beat(self) -> None:
         async with self._factory() as session:
             await write_heartbeat(
@@ -282,3 +320,50 @@ class Heartbeat:
                 raise
             except Exception as exc:
                 logger.error("quant_worker_heartbeat_failed error=%s", type(exc).__name__)
+
+
+class HeartbeatThread:
+    """R119: `heartbeat` beating on a thread of its own, with its own event loop and an engine from
+    `make_factory` (called on that thread), every `heartbeat.interval` seconds. The worker loop
+    can be busy - starting a child, recording a result - and the beat still lands. `stop` ends it
+    after one last beat (the `stopped` phase on a clean stop) and disposes the engine."""
+
+    def __init__(self, heartbeat: "Heartbeat", make_factory: Callable[[], Any], dispose: Callable[[Any], Any]):
+        self.heartbeat = heartbeat
+        self._make_factory = make_factory
+        self._dispose = dispose
+        self._stop = threading.Event()
+        self._thread: Optional[threading.Thread] = None
+        self.beats = 0
+
+    def start(self) -> None:
+        self._thread = threading.Thread(target=self._main, name="quant-worker-heartbeat", daemon=True)
+        self._thread.start()
+
+    def _main(self) -> None:
+        loop = asyncio.new_event_loop()
+        try:
+            factory = self._make_factory()
+            heartbeat = self.heartbeat.with_factory(factory)
+            try:
+                while not self._stop.wait(self.heartbeat.interval):
+                    self._beat(loop, heartbeat)
+                self._beat(loop, heartbeat)
+            finally:
+                loop.run_until_complete(self._dispose(factory))
+        except Exception as exc:
+            logger.error("quant_worker_heartbeat_thread_failed error=%s", type(exc).__name__)
+        finally:
+            loop.close()
+
+    def _beat(self, loop, heartbeat: "Heartbeat") -> None:
+        try:
+            loop.run_until_complete(heartbeat.beat())
+            self.beats += 1
+        except Exception as exc:
+            logger.error("quant_worker_heartbeat_failed error=%s", type(exc).__name__)
+
+    def stop(self, timeout: float = 30.0) -> None:
+        self._stop.set()
+        if self._thread is not None:
+            self._thread.join(timeout)

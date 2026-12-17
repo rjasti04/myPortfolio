@@ -8,12 +8,12 @@
  * paper (step-up). Each action asks first; each refusal is a sentence.
  *
  * The contract lists no endpoint for a deployment's older versions, so the
- * detail shows the current version and the number of the one running.
+ * detail shows the current version and what it runs: "running vN" only while it trades (R139).
  */
 
 import { dataTable } from "../admin-ui.js";
 import { confirmAction } from "../confirm-dialog.js";
-import { READINESS, describe, send } from "./api.js";
+import { READINESS, describe, listGone, pollList, send } from "./api.js";
 import { withStepUp } from "./step-up.js";
 import { holdoutFacts, metricFacts, preregistrationFacts } from "./validation.js";
 import {
@@ -25,21 +25,32 @@ import {
   el,
   emptyState,
   facts,
+  familyHoldoutNotice,
   failure,
   field,
+  flagInvalid,
   fmtMoney,
   fmtNum,
   fmtPct,
   formatDate,
+  hashText,
   hindsightBadge,
   humanize,
   input,
   keyValue,
+  provenanceBlock,
   loading,
   message,
+  notJudged,
+  notJudgedNote,
+  runningLabel,
   sensitivityLabel,
   sentenceList,
+  sourceHoldoutNotice,
   stageBadge,
+  stateVerdictBadge,
+  swapKeepingFocus,
+  textarea,
   verdictBadge,
 } from "./dom.js";
 
@@ -61,7 +72,7 @@ export function createDeployments(panel, ctx) {
 
   function versionCard(dep) {
     const version = dep.current_version || {};
-    const { node, body } = card({ title: `Version ${version.version ?? "?"}`, iconName: "file-lines", meta: dep.active_version ? `running v${dep.active_version}` : "not running" });
+    const { node, body } = card({ title: `Version ${version.version ?? "?"}`, iconName: "file-lines", meta: runningLabel(dep.stage, dep.active_version) });
     const changed = new Set(version.changed_from_default || []);
     const rows = Object.entries(version.params || {}).map(([key, value]) => ({ key, value }));
     body.appendChild(
@@ -87,11 +98,18 @@ export function createDeployments(panel, ctx) {
         ["Optional rules on", version.enabled_optional_rules?.length ? version.enabled_optional_rules.join(", ") : "None"],
         ["Tickers", version.tickers?.length ? version.tickers.join(" ") : "Built by rule"],
         ["Offline trials", fmtNum(version.offline_trials, 0)],
-        ["Config hash", version.config_hash ? String(version.config_hash).slice(0, 16) : "—"],
+        ["Config hash", hashText(version.config_hash)],
         ["Created", formatDate(version.created_at)],
       ])
     );
     if (version.hindsight_selected) body.appendChild(hindsightBadge());
+    // R137: a list derived from a preset says which preset, and which rule dropped each ticker.
+    const provenance = provenanceBlock(version.universe_provenance);
+    if (provenance) body.appendChild(provenance);
+    const familyHoldout = familyHoldoutNotice(dep.family_holdout);
+    if (familyHoldout) body.appendChild(familyHoldout);
+    const sourceHoldout = sourceHoldoutNotice(dep.source_holdout);
+    if (sourceHoldout) body.appendChild(sourceHoldout);
     const universe = el("details", "quant-diagnostics");
     universe.appendChild(el("summary", "", "Universe as stored"));
     universe.appendChild(keyValue(version.universe || {}));
@@ -164,6 +182,10 @@ export function createDeployments(panel, ctx) {
         list.id = `quant-detail-ready-${key}`;
         body.appendChild(list);
       }
+      // R141 (D4): not a blocker - a Rejected verdict still activates, with a written reason.
+      if (key === "activate" && dep.activation_override_required) {
+        body.appendChild(message("Its backtest's verdict is Rejected: activating needs a written reason (Lifecycle, below).", "warn"));
+      }
     }
     return node;
   }
@@ -175,11 +197,11 @@ export function createDeployments(panel, ctx) {
       body.appendChild(emptyState("No backtest of the current version yet."));
     } else {
       const labels = el("div", "quant-badges");
-      labels.append(
-        run.sensitivity_status === "none" && !run.verdict ? badge("Verdict: not judged", "muted", "circle-info") : verdictBadge(run.verdict, "Verdict"),
-        badge(`Sensitivity: ${sensitivityLabel(run.sensitivity_status)}`, "muted", "sliders")
-      );
+      const state = run.verdict_state ?? (notJudged(run) ? "not_judged" : undefined);
+      labels.append(stateVerdictBadge(state, run.verdict, "Verdict"), badge(`Sensitivity: ${sensitivityLabel(run.sensitivity_status)}`, "muted", "sliders"));
       body.appendChild(labels);
+      const why = notJudgedNote(state, run.verdict_note);
+      if (why) body.appendChild(why);
       body.appendChild(metricFacts(run.metrics));
       const open = button("Open the validation report", { iconName: "circle-check" });
       open.addEventListener("click", () => ctx.openRun(run.id));
@@ -239,7 +261,37 @@ export function createDeployments(panel, ctx) {
       return node;
     }
     const activate = button("Activate on paper", { variant: "primary", iconName: "paper-plane", note: "Needs re-authentication" });
-    activate.addEventListener("click", () => act(activate, { path: "activate", step: true, done: `${dep.name} is active on paper.` }));
+    // R141 (the owner's D4): a version whose run is Rejected activates only with a written reason,
+    // 20 to 500 characters, kept beside the verdict and in the audit log. The server holds the
+    // same rule; checking here first saves spending the step-up on a refusal.
+    const override =
+      dep.activation_override_required && !(dep.readiness?.activate || []).length
+        ? textarea({ name: "override_reason", rows: 3, maxLength: 500, autocomplete: "off" })
+        : null;
+    activate.addEventListener("click", () => {
+      if (!override) {
+        act(activate, { path: "activate", step: true, done: `${dep.name} is active on paper.` });
+        return;
+      }
+      const reason = override.value.trim();
+      if (reason.length < 20) {
+        flagInvalid(override, slot, "Write at least 20 characters on why this Rejected version should run on paper.");
+        return;
+      }
+      override.removeAttribute("aria-invalid");
+      act(activate, {
+        path: "activate",
+        step: true,
+        json: { override_reason: reason },
+        confirm: {
+          title: `Activate ${dep.name} although it was Rejected?`,
+          body: "Its backtest's validation verdict is Rejected. It will trade on paper, labelled Rejected at activation, with your reason recorded beside the verdict and in the audit log.",
+          confirmLabel: "Activate on paper",
+          destructive: false,
+        },
+        done: `${dep.name} is active on paper; its override reason is recorded.`,
+      });
+    });
     // Enabled only when nothing blocks it (amendment A11): `/activate` spends
     // the step-up grant before its readiness checks. A blocked button points
     // at the Readiness card's sentences; every showDetail() re-evaluates.
@@ -251,6 +303,13 @@ export function createDeployments(panel, ctx) {
         btn.disabled = true;
         btn.setAttribute("aria-describedby", `quant-detail-ready-${key}`);
       }
+    }
+    if (override) {
+      body.appendChild(
+        field("Why activate a Rejected version?", override, {
+          hint: "Required, 20 to 500 characters. Kept beside the Rejected verdict and in the audit log; it does not change the verdict.",
+        })
+      );
     }
     row.append(shadow, activate);
     body.appendChild(row);
@@ -328,7 +387,9 @@ export function createDeployments(panel, ctx) {
     title.tabIndex = -1;
     head.appendChild(title);
     const labels = el("div", "quant-badges");
-    labels.append(stageBadge(dep.stage), verdictBadge(dep.activation_label, "At activation"));
+    labels.append(stageBadge(dep.stage));
+    // Only a deployment that was activated has a label at activation; "Pending" would wait forever (R139).
+    if (dep.activation_label) labels.append(verdictBadge(dep.activation_label, "At activation"));
     if (dep.current_version?.hindsight_selected) labels.appendChild(hindsightBadge());
     head.appendChild(labels);
     head.appendChild(
@@ -338,6 +399,10 @@ export function createDeployments(panel, ctx) {
         ["Mode", humanize(dep.mode)],
         ["Universe", dep.universe_kind === "preset" ? `Preset ${dep.universe_preset}` : "Custom list"],
         ["Activated", dep.activated_at ? formatDate(dep.activated_at) : "Never"],
+        // R141 (D4): a Rejected activation names its override, or says an older one recorded none.
+        ...(dep.activation_label === "rejected"
+          ? [["At activation", dep.activation_reason ? `Rejected - override: ${dep.activation_reason}` : "Rejected - no override reason recorded"]]
+          : []),
         ["Paused", dep.paused_at ? `${formatDate(dep.paused_at)} by ${humanize(dep.paused_by)}${dep.pause_reason ? `: ${dep.pause_reason}` : ""}` : "No"],
       ])
     );
@@ -366,22 +431,50 @@ export function createDeployments(panel, ctx) {
     showDetail(result.data, mine)?.focus();
   }
 
+  // What the list last drew, and the `seq` whose list poll is running (R135).
+  let drawnList = null;
+  let polling = 0;
+  const verdictComing = (rows) => rows.some((row) => row.verdict_state === "pending");
+
   async function loadList(mine = seq) {
     const result = await send("/deployments");
     if (!live(mine)) return;
     if (!result.ok) {
       if (ctx.isDenied(result)) return ctx.onDenied();
+      drawnList = null;
       listHost.replaceChildren(failure(describe(result), () => loadList(seq)));
       return;
     }
     const rows = result.data?.deployments || [];
+    drawList(rows);
+    followList(mine, rows);
+  }
+
+  /* Re-reads the list while a deployment's verdict is still coming (R135, R139). */
+  function followList(mine, rows) {
+    if (polling === mine || !verdictComing(rows)) return;
+    polling = mine;
+    pollList(() => send("/deployments"), (result) => listGone(result) || (result.ok && !verdictComing(result.data?.deployments || [])), {
+      isCurrent: () => live(mine),
+      onUpdate: (result) => {
+        if (result.ok) drawList(result.data?.deployments || []);
+        else if (ctx.isDenied(result)) ctx.onDenied();
+      },
+    }).then(() => {
+      if (polling === mine) polling = 0;
+    });
+  }
+
+  function drawList(rows) {
+    const text = JSON.stringify(rows);
+    if (text === drawnList && listHost.firstChild) return;
+    drawnList = text;
     if (!rows.length) {
       listHost.replaceChildren(emptyState("No deployments yet. Start one in the New deployment tab."));
       return;
     }
     // In a card, as the admin dashboard's tables are, not on the backdrop.
     const { node, body } = card({ title: "All deployments", iconName: "layer-group", meta: String(rows.length), className: "admin-card--table" });
-    listHost.replaceChildren(node);
     body.appendChild(
       dataTable({
         caption: "Deployments",
@@ -404,7 +497,12 @@ export function createDeployments(panel, ctx) {
           }
           if (column.key === "template") return `${row.template_label} · v${row.current_version}`;
           if (column.key === "stage") return stageBadge(row.stage);
-          if (column.key === "verdict") return verdictBadge(row.latest_verdict);
+          if (column.key === "verdict") {
+            const wrap = el("span", "quant-inline");
+            wrap.append(stateVerdictBadge(row.verdict_state, row.latest_verdict));
+            if (row.verdict_state === "not_judged" && row.verdict_note) wrap.append(el("span", "quant-hint", row.verdict_note));
+            return wrap;
+          }
           if (column.key === "capital") return row.allocated_capital ? fmtMoney(row.allocated_capital) : "—";
           const open = button("Open", { iconName: "chevron-right", label: `Open ${row.name}` });
           open.addEventListener("click", () => openDetail(row.id));
@@ -412,11 +510,16 @@ export function createDeployments(panel, ctx) {
         },
       })
     );
+    // Swapped in once filled, so focus can find the same row's control in the new table (R135).
+    const old = listHost.firstElementChild;
+    if (old && old.classList.contains("admin-card")) swapKeepingFocus(old, node);
+    else listHost.replaceChildren(node);
   }
 
   async function load() {
     const mine = ++seq;
     panel.replaceChildren(detailHost, listHost);
+    drawnList = null;
     listHost.replaceChildren(loading());
     const wanted = ctx.takeDeployment?.() || selected;
     await loadList(mine);
@@ -429,6 +532,7 @@ export function createDeployments(panel, ctx) {
     clear() {
       seq += 1;
       selected = null;
+      drawnList = null;
       listHost.replaceChildren();
       detailHost.replaceChildren();
       panel.replaceChildren();

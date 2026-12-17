@@ -9,7 +9,8 @@ Templates are code, never uploaded. Each is three pieces:
 - a strategy module (`trend_ensemble.py` ... `residual_momentum.py`) that turns
   point-in-time data, parameters and the deployment's state into target weights.
 
-`base.py`, `params.py` and `registry.py` import no NumPy, Polars or DuckDB, so
+`base.py`, `params.py`, `registry.py` and `family.py` (the trial family key,
+R30) import no NumPy, Polars or DuckDB, so
 the API (PR 3) can read the catalog and validate parameters without loading
 the numerics; `registry.strategy()` imports a strategy module lazily, and only
 the worker calls it. `context.py` (the data contract between the engine and a

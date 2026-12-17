@@ -68,7 +68,7 @@ from server.quant_worker.catalog import registry
 from server.quant_worker.catalog.context import Panel
 from server.quant_worker.engine import metrics
 from server.quant_worker.engine.result import SimResult
-from server.quant_worker.engine.simulator import DeploymentConfig, simulate
+from server.quant_worker.engine.simulator import DeploymentConfig, panel_marks, simulate
 from server.quant_worker.engine.validation.benchmarks import cash_returns, columns_of, marks
 
 Z = 3.0
@@ -84,21 +84,30 @@ def tolerance(n: int, z: float = Z) -> float:
     return z * math.sqrt(metrics.PERIODS_PER_YEAR / n) if n > 0 else math.inf
 
 
-def _log_returns(close: np.ndarray) -> np.ndarray:
-    m = marks(close)
+def _log_returns(close: np.ndarray, carried: Optional[np.ndarray] = None) -> np.ndarray:
+    """Log returns of the carried-forward close (`carried`, if the caller has it memoised: the
+    same values), NaN where there is no bar; formed in place (R116)."""
+    m = marks(close) if carried is None else carried
     out = np.full(close.shape, np.nan)
     with np.errstate(invalid="ignore", divide="ignore"):
-        out[1:] = np.log(m[1:] / m[:-1])
+        np.divide(m[1:], m[:-1], out=out[1:])
+        np.log(out[1:], out=out[1:])
+    del m
     out[np.isnan(close)] = np.nan
     return out
 
 
-def _rebuild(close: np.ndarray, log_r: np.ndarray) -> np.ndarray:
-    """Prices from each column's first close and `log_r` on its later bars (NaN pattern kept)."""
+def _rebuild(close: np.ndarray, log_r: np.ndarray, out: Optional[np.ndarray] = None) -> np.ndarray:
+    """Prices from each column's first close and `log_r` on its later bars (NaN pattern kept).
+    `log_r` is the caller's scratch and is consumed: its NaNs and missing bars become 0 steps in
+    place (R116). `out`, if given, receives the prices (a placebo panel's scratch-file array)."""
     have = ~np.isnan(close)
-    steps = np.where(have, np.nan_to_num(log_r, nan=0.0), 0.0)
+    steps = np.nan_to_num(log_r, copy=False, nan=0.0)
+    steps[~have] = 0.0
     first = np.argmax(have, axis=0)
-    out = np.full(close.shape, np.nan)
+    if out is None:
+        out = np.empty(close.shape)
+    out.fill(np.nan)
     for j in range(close.shape[1]):
         if not have[:, j].any():
             continue
@@ -126,17 +135,22 @@ def _cash_drift(panel: Panel) -> np.ndarray:
 def random_walk_panel(panel: Panel, seed: int) -> Panel:
     """(a)'s panel: vol-matched random walks with the cash drift (module docstring)."""
     rng = np.random.default_rng(seed)
-    sigma = _sigma(_log_returns(panel.close))
-    noise = rng.standard_normal(panel.close.shape)
-    walk = _cash_drift(panel)[:, None] - 0.5 * sigma[None, :] ** 2 + sigma[None, :] * noise
-    return panel.with_prices(_rebuild(panel.close, walk), volume=panel.volume.copy())
+    sigma = _sigma(_log_returns(panel.close, panel_marks(panel)))
+    # drift − σ²/2 + σ·noise, formed in the noise array a row at a time (R116): each element is
+    # the same (drift − σ²/2) + σ·noise as the whole-array expression gave.
+    walk = rng.standard_normal(panel.close.shape)
+    walk *= sigma[None, :]
+    drift, half_var = _cash_drift(panel), 0.5 * sigma ** 2
+    for t in range(walk.shape[0]):
+        walk[t] += drift[t] - half_var
+    return panel.with_prices(_rebuild(panel.close, walk, panel.wide()), volume=panel.volume)
 
 
 def block_shuffled_panel(panel: Panel, seed: int, block: int = BLOCK, *, demean: bool = True) -> Panel:
     """(b)'s panel: blocks of `block` sessions of log returns, permuted together, each column's
     drift replaced by the cash drift (`demean`)."""
     rng = np.random.default_rng(seed)
-    log_r = _log_returns(panel.close)
+    log_r = _log_returns(panel.close, panel_marks(panel))
     n = log_r.shape[0]
     starts = np.arange(1, n, block)
     order = rng.permutation(starts.size)
@@ -150,7 +164,7 @@ def block_shuffled_panel(panel: Panel, seed: int, block: int = BLOCK, *, demean:
         mean = np.nan_to_num(np.nanmean(np.where(np.isfinite(log_r[1:]), log_r[1:], np.nan), axis=0), nan=0.0) \
             if n > 1 else np.zeros(log_r.shape[1])
         shuffled = shuffled - mean[None, :] + _cash_drift(panel)[:, None] - 0.5 * sigma[None, :] ** 2
-    return panel.with_prices(_rebuild(panel.close, shuffled), volume=panel.volume.copy())
+    return panel.with_prices(_rebuild(panel.close, shuffled, panel.wide()), volume=panel.volume)
 
 
 def gross_excess_sharpe(result: SimResult, cash: np.ndarray) -> tuple[float, int]:
@@ -197,13 +211,21 @@ def random_signal_portfolios(result: SimResult, panel: Panel, members: Optional[
     rng = np.random.default_rng(seed)
     start, end = result.start, result.end
     cols = columns_of(panel, members)
-    m = marks(panel.close[:end + 1, cols])[start:]
-    R = np.zeros(m.shape)
+    # A rule universe's members are every column: slices, not gathered copies (R116).
+    pick = slice(None) if np.array_equal(cols, np.arange(panel.n_symbols)) else cols
+    m = panel_marks(panel)[start:end + 1, pick]
+    # Each name's daily return, then its excess over cash, formed in one array in place (R116):
+    # the same divisions and subtractions as before, with no second and third (T, N) copy.
+    X = np.zeros(m.shape)
     with np.errstate(invalid="ignore", divide="ignore"):
-        R[1:] = m[1:] / m[:-1] - 1.0
-    R = np.where(np.isfinite(R), R, 0.0)
-    X = R - cash[:, None]  # excess return of each name over cash
-    avail = np.isfinite(panel.close[start:end + 1, cols])
+        np.divide(m[1:], m[:-1], out=X[1:])
+    del m
+    np.subtract(X[1:], 1.0, out=X[1:])
+    X[~np.isfinite(X)] = 0.0
+    X -= cash[:, None]  # excess return of each name over cash
+    avail = np.isfinite(panel.close[start:end + 1, pick])
+    # A gathered copy, as before, not a view: its column-major layout fixes the order in which
+    # `gross` below adds a row's weights, and a view would round the last bit differently.
     W = np.asarray(result.weights, dtype=float)[:, cols]
     turnover = np.asarray(result.turnover, dtype=float)
     gross = np.abs(W).sum(axis=1)
@@ -216,6 +238,11 @@ def random_signal_portfolios(result: SimResult, panel: Panel, members: Optional[
     P, M = int(n_portfolios), cols.size
     excess = np.zeros((P, rows))
     book = np.zeros((P, M))
+    # Two reused (P, M) buffers (R116): the draws land in `scratch` (`out=` takes the same
+    # numbers from the stream), and the target, its distance from the book and the move are
+    # formed in `move` - the same elementwise operations as before, not eight new arrays a day.
+    scratch = np.empty((P, M))
+    move = np.empty((P, M))
     trade_rows = [int(r) for r in np.nonzero(turnover > 1e-12)[0]]
     previous = 0
     for r in trade_rows + [rows]:
@@ -228,19 +255,28 @@ def random_signal_portfolios(result: SimResult, panel: Panel, members: Optional[
         held = np.abs(W[r]) > 1e-9
         k = int(min(held.sum(), avail[r].sum()))
         if k > 0 and gross[r] > 0:
-            keys = rng.random((P, M))
+            keys = rng.random(out=scratch)
             keys[:, ~avail[r]] = np.inf
+            # The k-th smallest key of each row: a value, whatever partition finds it.
             threshold = np.partition(keys, k - 1, axis=1)[:, k - 1:k]
             chosen = keys <= threshold
+            del threshold
             short_share = float(np.abs(np.minimum(W[r], 0.0)).sum() / gross[r])
-            signs = np.where(rng.random((P, M)) < short_share, -1.0, 1.0) if short_share > 0 else 1.0
-            target = chosen * signs * (gross[r] / k)
+            if short_share > 0:
+                short = rng.random(out=scratch) < short_share
+                np.multiply(chosen, np.where(short, -1.0, 1.0), out=move)
+                del short
+            else:
+                np.multiply(chosen, 1.0, out=move)
+            del chosen
+            move *= gross[r] / k  # the target
         else:
-            target = np.zeros((P, M))
-        diff = target - book
-        distance = np.abs(diff).sum(axis=1)
+            move.fill(0.0)
+        np.subtract(move, book, out=move)  # target - book
+        distance = np.abs(move, out=scratch).sum(axis=1)
         lam = np.where(distance > 0, np.minimum(1.0, turnover[r] / np.where(distance > 0, distance, 1.0)), 0.0)
-        book = book + lam[:, None] * diff
+        np.multiply(lam[:, None], move, out=move)
+        book += move
         excess[:, r] -= kappa * lam * distance
         previous = r
     sharpes = np.array([metrics.sharpe(path[1:]) for path in excess])

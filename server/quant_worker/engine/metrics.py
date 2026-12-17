@@ -480,11 +480,17 @@ def effective_n(weights: Any) -> np.ndarray:
     whatever its size); NaN where nothing is held."""
     w = np.asarray(weights, dtype=float)
     w = np.nan_to_num(w.reshape(w.shape[0], -1))
-    gross = np.abs(w).sum(axis=1)
+    magnitude = np.abs(w)
+    gross = magnitude.sum(axis=1)
+    del magnitude
     out = np.full(w.shape[0], np.nan)
     held = gross > 0
-    v = w[held] / gross[held, None]
-    out[held] = 1.0 / (v**2).sum(axis=1)
+    # In place, the same divisions and squares (R116): one (T, N) temporary beside `w`, not three.
+    v = w[held]
+    del w
+    v /= gross[held, None]
+    np.square(v, out=v)
+    out[held] = 1.0 / v.sum(axis=1)
     return out
 
 
@@ -599,26 +605,31 @@ def thin_to_month_end(signals: Mapping[int, Any], start: int, sessions: Any) -> 
 def contributions(result: SimResult, prices: Any, asset_classes: Optional[Sequence[str]] = None) -> dict[str, Any]:
     """Σ_t w_{t-1} · asset return_t split into long and short sides, and by asset class."""
     p = np.asarray(prices, dtype=float)
-    rows = np.arange(result.start, result.end + 1)
-    if rows[-1] >= p.shape[0] or rows.size < 2:
+    start, end = result.start, result.end
+    if end >= p.shape[0] or end - start + 1 < 2:
         return {"long": None, "short": None, "by_asset_class": None}
+    # Sessions start..end as slices, and every product formed in one reused buffer (R116): the
+    # same elementwise operations and sums as before over three (T, N) arrays, not seven.
     with np.errstate(divide="ignore", invalid="ignore"):
-        asset = p[rows[1:]] / p[rows[:-1]] - 1.0
-    asset = np.nan_to_num(asset, nan=0.0, posinf=0.0, neginf=0.0)
+        asset = np.divide(p[start + 1:end + 1], p[start:end])
+    np.subtract(asset, 1.0, out=asset)
+    np.nan_to_num(asset, copy=False, nan=0.0, posinf=0.0, neginf=0.0)
     w_prev = np.nan_to_num(np.asarray(result.weights, dtype=float)[:-1])
-    contrib = w_prev * asset
+    product = np.maximum(w_prev, 0.0)
+    product *= asset
+    long_side = float(product.sum())
+    np.minimum(w_prev, 0.0, out=product)
+    product *= asset
+    short_side = float(product.sum())
     by_class = None
     if asset_classes is not None:
         labels = list(asset_classes)
         by_class = {}
-        per_column = contrib.sum(axis=0)
+        np.multiply(w_prev, asset, out=product)
+        per_column = product.sum(axis=0)
         for j, label in enumerate(labels[: per_column.size]):
             by_class[label] = by_class.get(label, 0.0) + float(per_column[j])
-    return {
-        "long": float((np.maximum(w_prev, 0.0) * asset).sum()),
-        "short": float((np.minimum(w_prev, 0.0) * asset).sum()),
-        "by_asset_class": by_class,
-    }
+    return {"long": long_side, "short": short_side, "by_asset_class": by_class}
 
 
 # --- concentration and stability ------------------------------------------------------

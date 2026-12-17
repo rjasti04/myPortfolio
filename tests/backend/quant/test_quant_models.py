@@ -25,6 +25,14 @@ PR3_REVISION = REPO / "server/alembic/versions/d6e7f8a9b0c1_quant_instruments.py
 ARMING_REVISION = REPO / "server/alembic/versions/f9a0b1c2d3e4_quant_api_arming.py"
 GUARD_REVISION = REPO / "server/alembic/versions/a0b1c2d3e4f5_quant_controls_guard_arming.py"
 ARMING_COLUMNS = {"controls": {"api_paper_armed", "api_armed_at"}}
+# Follow-up 2026-12-16 (R137): where a derived universe came from.
+PROVENANCE_REVISION = REPO / "server/alembic/versions/b1c2d3e4f5a7_quant_universe_provenance.py"
+PROVENANCE_COLUMNS = {"deployment_versions": {"universe_provenance"}}
+# Follow-up 2026-12-16 (R138, the owner's D8): the broker_check job kind.
+BROKER_CHECK_REVISION = REPO / "server/alembic/versions/c4d5e6f7a8b0_quant_broker_check_job.py"
+# Follow-up 2026-12-16 (R141, the owner's D4): an activation override's written reason.
+REASON_REVISION = REPO / "server/alembic/versions/d5e6f7a8b9c1_quant_activation_reason.py"
+REASON_COLUMNS = {"deployments": {"activation_reason"}}
 
 # Intent §13, exactly.
 QUANT_TABLES = {
@@ -166,6 +174,8 @@ def test_job_priorities_follow_r6():
     assert order[0] == "trading_cycle"
     assert order[-1] == "sensitivity_grid"
     assert qb.JOB_PRIORITIES["trading_cycle"] > qb.JOB_PRIORITIES["backtest"] > qb.JOB_PRIORITIES["sensitivity_grid"]
+    # R138: a research user's broker check never jumps the light slot ahead of monitoring.
+    assert qb.JOB_PRIORITIES["monitoring"] > qb.JOB_PRIORITIES["broker_check"] > qb.JOB_PRIORITIES["backtest"]
     jobs = _tables(QUANT_SCHEMA)["jobs"]
     queue = next(index for index in jobs.indexes if index.name == "ix_quant_jobs_queue")
     assert [str(key) for key in queue.expressions] == ["priority DESC", "jobs.created_at"]
@@ -239,7 +249,8 @@ def test_the_revision_round_trips():
     for name, args, _ in calls:
         if name == "create_table":
             columns = {item.name for item in args[1:] if isinstance(item, sa.Column)}
-            later = PR3_COLUMNS.get(args[0], set()) | ARMING_COLUMNS.get(args[0], set())
+            later = (PR3_COLUMNS.get(args[0], set()) | ARMING_COLUMNS.get(args[0], set())
+                     | PROVENANCE_COLUMNS.get(args[0], set()) | REASON_COLUMNS.get(args[0], set()))
             assert columns == set(models[args[0]].c.keys()) - later, args[0]
     names = [name for name, _, _ in calls]
     tables_in_order = [args[0] for name, args, _ in calls if name == "create_table"]
@@ -279,9 +290,12 @@ def test_the_revision_is_the_single_head():
     config = Config()
     config.set_main_option("script_location", str(REPO / "server/alembic"))
     script = ScriptDirectory.from_config(config)
-    # Quant's revisions are no longer the head: the superuser permissions
-    # revision (spec 2026-12-12) sits on top of them.
-    assert script.get_heads() == ["a0b1c2d3e4f5"]
+    # The first Quant revision is far from the head: the superuser permissions revision
+    # (spec 2026-12-12) and the follow-ups sit on it; the activation reason (R141) is last.
+    assert script.get_heads() == ["d5e6f7a8b9c1"]
+    assert script.get_revision("d5e6f7a8b9c1").down_revision == "c4d5e6f7a8b0"
+    assert script.get_revision("c4d5e6f7a8b0").down_revision == "b1c2d3e4f5a7"
+    assert script.get_revision("b1c2d3e4f5a7").down_revision == "a0b1c2d3e4f5"
     assert script.get_revision("a0b1c2d3e4f5").down_revision == "f9a0b1c2d3e4"
     assert script.get_revision("f9a0b1c2d3e4").down_revision == "e8f9a0b1c2d3"
     assert script.get_revision("e8f9a0b1c2d3").down_revision == "d6e7f8a9b0c1"
@@ -443,3 +457,88 @@ def test_the_controls_guard_revision_round_trips():
     module.upgrade()
     module.downgrade()
     assert calls == []
+
+
+def test_the_broker_check_revision_round_trips():
+    """R138 (D8): `ck_quant_jobs_kind` gains `broker_check` and keeps every kind it had, so the
+    model's list is the revision's; the downgrade deletes the broker-check jobs before it narrows
+    the constraint back, or the old check would refuse the rows."""
+    module = _revision_module(BROKER_CHECK_REVISION)
+    assert module.KINDS == qb.JOB_KINDS
+    assert module.PREVIOUS_KINDS == tuple(kind for kind in qb.JOB_KINDS if kind != "broker_check")
+    calls = []
+    module.op = _Recorder(calls)
+    module.upgrade()
+    assert calls == [
+        ("drop_constraint", ("ck_quant_jobs_kind", "jobs"), {"schema": "quant", "type_": "check"}),
+        ("create_check_constraint", ("ck_quant_jobs_kind", "jobs", module._check(qb.JOB_KINDS)), {"schema": "quant"}),
+    ]
+    calls.clear()
+    module.downgrade()
+    assert calls == [
+        ("execute", ("DELETE FROM quant.jobs WHERE kind = 'broker_check'",), {}),
+        ("drop_constraint", ("ck_quant_jobs_kind", "jobs"), {"schema": "quant", "type_": "check"}),
+        ("create_check_constraint", ("ck_quant_jobs_kind", "jobs", module._check(module.PREVIOUS_KINDS)),
+         {"schema": "quant"}),
+    ]
+
+
+def test_the_activation_reason_revision_round_trips():
+    """R141 (D4): one nullable column, as long as the model's, NULL on every existing row; the
+    worker's UPDATE grant is column-level and does not name it, so the reason is the API's."""
+    module = _revision_module(REASON_REVISION)
+    model = _tables(QUANT_SCHEMA)["deployments"]
+    assert model.c.activation_reason.nullable is True
+    assert model.c.activation_reason.type.length == 500
+    assert "activation_reason" not in qg.DEPLOYMENT_UPDATE_COLUMNS
+    calls = []
+    module.op = _Recorder(calls)
+    module.upgrade()
+    assert [name for name, _, _ in calls] == ["add_column"]
+    (_, (table, column), kwargs) = calls[0]
+    assert (table, column.name, column.nullable, column.type.length, kwargs) == (
+        "deployments", "activation_reason", True, 500, {"schema": "quant"})
+    assert column.server_default is None, "no reason is invented for an existing activation"
+    calls.clear()
+    module.downgrade()
+    assert calls == [("drop_column", ("deployments", "activation_reason"), {"schema": "quant"})]
+
+
+def test_the_provenance_revision_round_trips():
+    """R137: one nullable JSONB column on `deployment_versions`, added before the version guard
+    is replaced by the same body plus one check, so the provenance is as immutable as the
+    tickers; the downgrade restores the first revision's body verbatim, then drops the column.
+    The worker's table-level SELECT covers the column, so no grant runs."""
+    module = _revision_module(PROVENANCE_REVISION)
+    first = _revision_module()
+    assert module.PREVIOUS_GUARD == first.VERSION_GUARD
+    assert module.VERSION_GUARD == first.VERSION_GUARD.replace(
+        "     OR NEW.config_hash IS DISTINCT FROM OLD.config_hash THEN",
+        "     OR NEW.config_hash IS DISTINCT FROM OLD.config_hash\n" + module.PROVENANCE_CHECK + " THEN", 1)
+    assert "NEW.universe_provenance IS DISTINCT FROM OLD.universe_provenance" in module.VERSION_GUARD
+    assert "current_user" not in module.VERSION_GUARD and "SECURITY DEFINER" not in module.VERSION_GUARD
+    assert "SET search_path = pg_catalog, pg_temp" in module.VERSION_GUARD
+    assert qg.QUANT_GRANTS["deployment_versions"]["SELECT"] is qg.ALL_COLUMNS
+    model = _tables(QUANT_SCHEMA)["deployment_versions"]
+    assert model.c.universe_provenance.nullable is True
+
+    calls = []
+    module.op = _Recorder(calls)
+    module.upgrade()
+    assert [name for name, _, _ in calls] == ["add_column", "execute"]
+    (_, (table, column), kwargs) = calls[0]
+    assert (table, column.name, column.nullable, kwargs) == (
+        "deployment_versions", "universe_provenance", True, {"schema": "quant"})
+    assert calls[1] == ("execute", (module.VERSION_GUARD,), {})
+    calls.clear()
+    module.downgrade()
+    assert calls == [("execute", (module.PREVIOUS_GUARD,), {}),
+                     ("drop_column", ("deployment_versions", "universe_provenance"), {"schema": "quant"})]
+    # On SQLite the column still comes and goes; no plpgsql runs.
+    calls.clear()
+    sqlite = _Recorder(calls)
+    sqlite.get_context = lambda: SimpleNamespace(dialect=SimpleNamespace(name="sqlite"))
+    module.op = sqlite
+    module.upgrade()
+    module.downgrade()
+    assert [name for name, _, _ in calls] == ["add_column", "drop_column"]

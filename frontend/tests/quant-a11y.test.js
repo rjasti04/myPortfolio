@@ -253,3 +253,65 @@ describe('Quant accessibility (R54)', () => {
     }
   });
 });
+
+describe('Quant accessibility, P2 (R150, R151)', () => {
+  const ROW = (id, name, stage, version) => ({
+    id, name, template: 'momentum_rotation', template_label: 'T3', family: 'trend', stage, mode: 'shadow', current_version: version,
+    active_version: null, activation_label: null, latest_verdict: null, verdict_state: 'none', verdict_note: null, allocated_capital: null,
+    hindsight_selected: false, updated_at: '2026-11-30T12:00:00Z',
+  });
+  const A = '11111111-1111-4111-8111-111111111111';
+  const B = '66666666-6666-4666-8666-666666666666';
+
+  it('R150: the Overview filters are labelled groups of toggle buttons with aria-pressed, no native select, and keep their state across a poll', async () => {
+    const api = await import('../js/quant/api.js');
+    api.setListPollTiming({ initial: 0, max: 0, factor: 1 });
+    let overview = OVERVIEW({ deployments: [ROW(A, 'Trend A', 'shadow', 3), ROW(B, 'Idea B', 'draft', 1)] });
+    admitAdmin();
+    route('GET /api/quant/overview', () => ok(overview));
+    try {
+      await main.initQuantPage();
+      click($('quant-tab-overview'));
+      await settle(5);
+      const panel = $('quant-panel-overview');
+      assert.equal(panel.querySelector('select:not(.sr-only)'), null);
+      const groups = [...panel.querySelectorAll('.quant-filter[role="group"]')];
+      assert.deepEqual(groups.map((group) => document.getElementById(group.getAttribute('aria-labelledby')).textContent), ['Stage', 'Verdict']);
+      for (const toggle of panel.querySelectorAll('.quant-filter button')) {
+        assert.match(toggle.getAttribute('aria-pressed'), /^(true|false)$/);
+        assert.ok(toggle.textContent.trim(), 'a visible name');
+      }
+      const draft = byText(groups[0], 'button', 'Draft');
+      assert.equal(draft.getAttribute('aria-pressed'), 'false', 'Draft hidden by default');
+      assert.equal(byText(groups[0], 'button', 'Stopped').getAttribute('aria-pressed'), 'false');
+      assert.equal(panel.querySelector('.quant-filter-count').getAttribute('aria-live'), 'polite');
+      draft.focus();
+      click(draft);
+      assert.equal(draft.getAttribute('aria-pressed'), 'true');
+      // A poll brings a change: the table is redrawn, the filter kept and focus on the same toggle.
+      overview = OVERVIEW({ deployments: [ROW(A, 'Trend A', 'paper', 3), ROW(B, 'Idea B', 'draft', 1)] });
+      await settle(20);
+      const after = byText(panel.querySelector('.quant-filter'), 'button', 'Draft');
+      assert.notEqual(after, draft, 'redrawn');
+      assert.equal(after.getAttribute('aria-pressed'), 'true', 'the filter survives the redraw');
+      assert.equal(document.activeElement, after, 'focus kept');
+      assert.equal(byText(panel, '.quant-dep-table tr', 'Idea B').hidden, false);
+    } finally {
+      api.stopPolls();
+      api.setListPollTiming({ initial: 5000, max: 30000, factor: 1.5 });
+    }
+  });
+
+  it('R151: names each "Queue a backtest" checkbox by deployment and version, never its id', async () => {
+    admitAdmin();
+    route('GET /api/quant/deployments', ok({ deployments: [ROW(A, 'Trend A', 'shadow', 3), ROW(B, 'Idea B', 'draft', 1)] }));
+    route('GET /api/quant/backtests', ok({ runs: [] }));
+    await main.initQuantPage();
+    click($('quant-tab-backtests'));
+    await settle();
+    const panel = $('quant-panel-backtests');
+    const names = [...panel.querySelectorAll('.quant-options input[type="checkbox"]')].map((box) => document.querySelector(`label[for="${box.id}"]`).textContent);
+    assert.deepEqual(names, ['Trend A v3', 'Idea B v1']);
+    assert.doesNotMatch(panel.querySelector('.quant-options').outerHTML, /11111111|66666666/, 'no id in the form');
+  });
+});

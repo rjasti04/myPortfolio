@@ -60,7 +60,7 @@ import numpy as np
 from server.quant_worker.catalog import cross_section as X
 from server.quant_worker.catalog import primitives as A0
 from server.quant_worker.catalog.base import TemplateSpec
-from server.quant_worker.catalog.context import OK, Panel, SignalContext, TargetResult
+from server.quant_worker.catalog.context import OK, SF1_FIELDS, Panel, SignalContext, TargetResult
 from server.quant_worker.catalog.params import ConservativeFormulaParams
 from server.quant_worker.catalog.registry import TEMPLATES
 
@@ -71,6 +71,7 @@ CAP_FLOOR, CAP_MULTIPLE = 0.02, 1.5
 PAYOUT_COVERAGE = 1.5
 DRAWDOWN_WINDOW, DRAWDOWN_GAP = 63, 0.15
 FIELDS = ("ncfdiv", "ncfcommon", "ncfo", "capex")
+assert set(FIELDS) <= set(SF1_FIELDS), "the panel loads SF1_FIELDS only (catalog/context.py)"
 
 
 def quarter_schedule(panel: Panel, tranches: int) -> dict[int, int]:

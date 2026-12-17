@@ -588,7 +588,7 @@ health step only warns if it will not stay up:
 | `/etc/systemd/system/quant-worker.service` | The unit, rendered by hand from `server/quant_worker/deploy/quant-worker.service` |
 | `/etc/systemd/system/quant-worker.service.d/allow.conf` | The operator drop-in carrying `IPAddressAllow` for the database host and the resolver |
 | `/etc/quant-worker/worker.env` | The worker's own environment file (root, `0600`). Never the API's `.env` |
-| `/var/lib/quant/` | The unit's `StateDirectory` (`0700`) and the default `QUANT_DATA_DIR`: the Parquet lake under `lake/`, downloads in flight, and the worker's `HOME` and cache. Needs a few GB |
+| `/var/lib/quant/` | The unit's `StateDirectory` (`0700`) and the default `QUANT_DATA_DIR`: the Parquet lake under `lake/`, downloads in flight, research scratch under `research/`, and the worker's `HOME` and cache. Needs a few GB, on a disk (never `tmpfs`) |
 
 ---
 
@@ -604,7 +604,7 @@ health step only warns if it will not stay up:
 | `GET /api/hunter/automation/status` | Staff only. `worker_enabled`, and `worker_online`, true while the worker has pinged the broker within the last 60 s, with `last_ping_at` |
 | `journalctl -u hunter-worker.service` | The browser worker's log: ids, job kinds, outcomes and reason codes, never an answer, a mailed code, a URL's query string or a lease token |
 | `journalctl -u quant-worker.service` | The Quant worker's log: `quant_worker_*` and `quant_ingest_*` lines with job ids, kinds, outcomes and snapshot summaries, never a key or the database URL |
-| `quant.worker_heartbeats` | One row per worker id, upserted every `QUANT_HEARTBEAT_SECONDS` (60): `beat_at`, `started_at`, `pid`, `code_version`, the job in flight. A stale `beat_at` means the worker is down |
+| `quant.worker_heartbeats` | One row per worker id, upserted every `QUANT_HEARTBEAT_SECONDS` (15) from its own thread, so it beats while a job runs: `beat_at`, `started_at`, `pid`, `code_version`, and `state` - `phase` (`running`, `idle`, or `stopped` after a stop that ran its course; a crash leaves the last running phase), `job_kind` and `jobs` (each running job's id, kind, weight, deployment, start, child pid, memory cap and peak MB). A stale `beat_at` means the worker is down |
 | `quant.data_snapshots` | One row per ingest; a `failed` newest row holds trading cycles ([Set up the Quant worker](#set-up-the-quant-worker), "Reading a snapshot") |
 | `client_error` events | Client-side exceptions, forwarded through the analytics pipeline into `user_activity_events` |
 | `/admin` → Logs tab | Configured admin only. The newest `LOGS_MAX_ENTRIES` journald and log-file lines from the Valkey buffer, filterable by service, level, text and request id, with a live tail (`GET /admin/logs`) |
@@ -1970,6 +1970,26 @@ only writable path and the default `QUANT_DATA_DIR`. `MemoryMax=2G`,
 `CPUQuota=100%` and `Nice=10` are starting points; size them so a backtest
 leaves the API, PostgreSQL and the Hunter worker their share.
 
+**Memory.** Each job runs in its own child process under a cap of its own
+(`QUANT_JOB_MEMORY_MB`, 1536, for the heavy kinds - `backtest`,
+`sensitivity_grid`, `ingest`, `trading_cycle`; `QUANT_LIGHT_JOB_MEMORY_MB`, 256,
+for `monitoring` and `broker_check`), sampled from the child's anonymous RSS. A child past its cap
+is killed and its job failed "MemoryCapExceeded: the job's process passed its N
+MB memory cap (peak X MB); the worker kept running"; a child the kernel kills
+fails its job "JobProcessKilled: the job's process was killed by signal 9, most
+likely out of memory". A child that cannot be started (`EAGAIN`, `ENOMEM`,
+`TasksMax`) fails its job "JobProcessFailed", a result over 8 MB
+"JobResultTooLarge" (refused before it is read), and one that cannot be read
+"JobResultUnreadable". Either way the worker keeps claiming jobs. The child
+raises its own OOM score, and the unit's `OOMPolicy=continue` keeps a kernel OOM
+kill from stopping the service (the default would stop it and abandon every
+job). Keep `QUANT_MAX_HEAVY_JOBS` heavy caps, one light cap and about 200M for
+the worker under `MemoryMax`, and raise `MemoryMax` before
+`QUANT_MAX_HEAVY_JOBS`. At the defaults a `conservative_formula` backtest on
+the full stock universe and its whole 233-point grid both complete inside 2
+GiB with the same verdict and DSR as an uncapped run; a larger `MemoryMax` (4G
+or more) makes them faster, not possible.
+
 **4. Load the data.** `BULK_EXPORT_HOSTS` in `server/quant_worker/data/fetch.py`
 allows `aws-gis-link-pro-us-east-1-datahub.s3.amazonaws.com` (the presigned S3
 export host returned by `data.nasdaq.com`), and any link or redirect to
@@ -2004,6 +2024,7 @@ sudo systemctl daemon-reload && sudo systemctl start quant-worker
 | `ingest --daily` | TICKERS and ACTIONS in full, replacing the base's copy (ACTIONS has no `lastupdated`, and the vendor rejects the filter on it), the rest rows with `lastupdated` on or after the base snapshot's session, merged by key, so vendor corrections land |
 | `ingest --tbill <CSV>` | FRED's `DTB3` CSV, the 3-month T-bill spliced before BIL. Copy the file into `/var/lib/quant` first (the only path the sandbox gives the worker) and name it there. Needs no vendor key. CLI-only: a queued `tbill` job is rejected |
 | `cycle --kind {post_close,protective,rebalance} --date YYYY-MM-DD [--dry-run]` | One trading cycle for one session, then a one-line JSON summary; see [Run Quant paper trading](#run-quant-paper-trading) |
+| `repair-runs [--apply]` | Lists, one JSON line each, the backtest runs a dead job left `running` and the runs whose grid failed, then a count; `--apply` closes them. With `--apply` it takes the advisory lock and exits 75 while the worker holds it - the running worker closes them itself at start and every ten minutes, so this is for a stopped worker |
 | `run` (or no subcommand) | The worker loop the unit runs |
 
 An ingest exits `0` when its snapshot passed, `1` when it failed (the row is
@@ -2072,6 +2093,31 @@ WHERE kind = 'instruments_refresh_failed' ORDER BY occurred_at DESC LIMIT 5;
 SELECT max(last_price_date), count(*) FROM quant.instruments;
 ```
 
+**Checking the presets.** A preset is frozen and never edited, but the
+reference it is judged against moves, so check the list presets when one is
+frozen and after a reference refresh. Run the read-only CLI on the **API host**
+with the API's environment (it uses the API's database session and the same
+rules as Create, `deployments.check_universe`):
+
+```bash
+python -m server.services.quant.preset_check [--preset KEY]... [--template KEY] [--tickers A,B,...]
+python -m server.services.quant.preset_check --template trend_ensemble --tickers SPY,IWM,EFA
+```
+
+With no option it judges every list preset against every template it fits;
+`--preset` (repeatable) and `--template` narrow that. `--tickers` judges a
+typed list instead (exclusive with `--preset`), against `--template` or every
+template that takes a list. It prints one JSON line per check: `valid`, the
+`refusals` and `warnings` (`{ticker, code, rule}`), `rules` giving each rule
+family `passed`, `warned` or `refused`, `reference_as_of`, and `derivable` -
+the list "Use this preset without the refused tickers" would create, with each
+dropped ticker's rule, median dollar volume and sessions - when a preset is
+refused over named tickers only and the rest passes. The broker rule reads
+`warned` (`alpaca_unchecked`) for every fund the broker has not checked. It
+exits `0` when nothing checked is refused, `1` when anything is, and `2` on a
+usage error. It writes nothing. A refused preset stays as it is: the owner
+either derives a list from it in the wizard or a new preset key is frozen.
+
 **Research jobs.** The loop also runs `backtest` and `sensitivity_grid` jobs
 when they are queued; the admin queues them from `/quant.html`
 (`POST /api/quant/backtests` and the holdout), one active job per dedupe key. A backtest is pinned to one passed
@@ -2095,6 +2141,42 @@ directory behind; a grid queued again for the same run resumes from it, and
 otherwise it is safe to delete. Count these directories in the disk budget
 alongside the lake.
 
+**Broker checks.** The wizard's Universe step queues a `broker_check` job
+(`POST /api/quant/tickers/broker-check`, one at a time, at most six an hour by
+anyone, else 429 `broker_check_rate_limited`) for funds the broker
+has not yet answered for. The worker asks Alpaca's paper API for each symbol's
+tradable and fractionable flags - at most 100 symbols, one request at a time
+at least 1 s apart, so the trading cycle keeps most of the shared rate
+budget; the worker never starts one while a trading cycle runs, and it
+claims after monitoring (priority 50) - and records them on `quant.instruments` in one commit. Its client
+(`broker.factory.make_assets_client`) can only read an asset and is built
+whenever both `QUANT_ALPACA_KEY_ID` and `QUANT_ALPACA_SECRET_KEY` are in the
+worker's file, whether `QUANT_PAPER_TRADING_ENABLED` is on or off. Without the
+keys the job is refused ("broker_check: the worker has no Alpaca paper
+keys ..."); a broker error fails it with "BrokerCheckFailed: the broker did
+not answer (<code>); nothing was recorded". Downgrading below revision
+`c4d5e6f7a8b0` deletes every `broker_check` job (the recorded flags stay), and
+below `d5e6f7a8b9c1` drops `deployments.activation_reason` and every recorded
+activation override reason (the `quant.deployment.activated` audit events
+keep their copies).
+
+A rule-universe job keeps its wide (sessions x symbols) arrays in scratch files
+under `<QUANT_DATA_DIR>/research/scratch/`, each unlinked as soon as it is made,
+so its space is freed with the array and at the latest when the job's process
+exits: there is nothing to sweep, and `ls` shows nothing. Their pages are page
+cache the kernel writes back and reclaims under pressure, which is why
+`QUANT_DATA_DIR` must be on a disk, never `tmpfs`. At full width each array is
+about 120 MB and a run makes some twenty over its life (an estimate, not a
+measured peak), so allow a few GB free on that disk; the space is reserved up
+front, so a full disk fails the job cleanly rather than crashing it.
+
+A backtest run left `running` by a job that ended without closing it (killed
+past its cap, or the worker stopped under it) is closed `failed` with the job's
+own error at the next start, after every job and every ten minutes; a single
+run whose grid job failed records `sensitivity = {status: "failed", job_id,
+error}` and keeps no verdict; the API reports it as `sensitivity_status`
+`failed`.
+
 **Exit codes.** `journalctl -u quant-worker.service -n 60` shows why it stopped;
 `systemctl show quant-worker -p ExecMainStatus` gives the code.
 
@@ -2115,7 +2197,10 @@ runs to its end within `TimeoutStopSec=300`. A job still `running` when the
 unit kills it, or when the host dies, is failed with "abandoned: the worker
 stopped while this job was running" at the next start, which is safe because
 the lock means no other worker can be running it. Failing it frees its dedupe
-key, so the scheduler may queue it again under its own retry rules.
+key, so the scheduler may queue it again under its own retry rules. A start that
+finds the last heartbeat not `stopped`, or jobs left running, raises
+`worker:restart` (P2) naming the previous worker, its last beat and phase, and
+the abandoned job ids, plus a `worker:job_failed` for each abandoned job.
 
 **Upgrades.** Where the unit is installed, a deploy restarts the worker with
 `--no-block` (it stops between jobs, so a running backfill can hold the stop for
@@ -2147,8 +2232,9 @@ QUANT_PAPER_TRADING_ENABLED=true
 Set the env ceilings too (`QUANT_MAX_ORDER_NOTIONAL`, `QUANT_MAX_DAILY_NOTIONAL`,
 `QUANT_MAX_GROSS`; `docs/CONFIGURATION.md`): they bind under whatever the page
 allows. With the worker's flag off or either key unset the worker never builds
-a broker client; a paper deployment is then skipped each cycle with one P2
-(`worker:paper_disabled`).
+a trading broker client; a paper deployment is then skipped each cycle with one P2
+(`worker:paper_disabled`). The keys alone (flag off) still serve the read-only
+[broker checks](#set-up-the-quant-worker), which can place no order.
 
 **2. Arm paper.** Both flags are needed (CB12): `QUANT_PAPER_TRADING_ENABLED=true`
 in the worker's file (step 1) **and** in the API's environment (restart
@@ -2276,9 +2362,22 @@ on the page's Alerts tab:
 
 | Severity | Mail | Means |
 | :--- | :--- | :--- |
-| **P1** | At once, then every 30 min until acknowledged | Act now: the kill switch engaged, an order whose outcome is unknown (symbol frozen), an unexplained ledger mismatch or unknown corporate action, a broker auth failure (all trading halted), the worker's heartbeat over 2 min old in market hours (`api:heartbeat`, raised by the API), a second worker, a monitoring `stop` request |
-| **P2** | Once per incident | Look today: stale data, a rejected or frozen symbol, a broker error streak or 429, a paused deployment, paper disabled while a paper deployment exists, a spin-off or cash merger booked, a monitoring `pause` or `review` |
-| **P3** | One digest after 18:00 New York, only on a day with something to report | For the record: the account's equity, day return and drawdown, the day's orders and fills, open allocation proposals, and the P3 alerts (a split applied, a partial fill) |
+| **P1** | At once, then every 30 min until acknowledged | Act now: the kill switch engaged, an order whose outcome is unknown (symbol frozen), an unexplained ledger mismatch or unknown corporate action, a broker auth failure (all trading halted), the worker's heartbeat over 2 min old in market hours (`api:heartbeat`, raised by the API), a second worker, a monitoring `stop` request, a failed snapshot while a deployment is in the paper book, a failed trading cycle |
+| **P2** | Once per incident | Look today: stale data, a rejected or frozen symbol, a broker error streak or 429, a paused deployment, paper disabled while a paper deployment exists, a spin-off or cash merger booked, a monitoring `pause` or `review`, a failed snapshot otherwise, a worker restart that abandoned work, any other failed job, a refused trading cycle, the heartbeat over 10 min old outside market hours (`api:heartbeat_gap`, raised by the API) |
+| **P3** | One digest after 18:00 New York, only on a day with something to report | For the record: the account's equity, day return and drawdown, the day's orders and fills, open allocation proposals, and the P3 alerts (a split applied, a partial fill, a refused job other than a trading cycle) |
+
+The worker's own incidents, raised best effort (a write that fails is logged,
+and the job's outcome stands):
+
+| Key | Severity | Raised when |
+| :--- | :--- | :--- |
+| `worker:snapshot:<kind>` | P1 while a deployment is in the paper book, else P2 | A snapshot did not pass, from the ingest job or the CLI; names the session and the blocking codes. An ingest that failed because its snapshot failed raises only this |
+| `worker:restart` | P2 | A start found the last beat not `stopped` or jobs left running; names the previous worker, its last beat and phase, and the abandoned job ids |
+| `worker:job_failed:<kind>[:<deployment id>]` | P1 for `trading_cycle`, else P2 | A job failed, with its stored error; abandoned jobs raise it at start |
+| `worker:job_refused:<kind>[:<deployment id>]` | P2 for `trading_cycle` (that day's cycle did not run), else P3 | A job was refused (`JobRejected`: its payload was not runnable) |
+
+An open incident keeps the severity and title it opened with; a repeat bumps
+its count and detail. Nothing acknowledges an alert but the admin.
 
 A mail never carries an alert's `detail`, a key or the account number; the
 page has the detail.

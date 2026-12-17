@@ -269,6 +269,27 @@ def _config_key(params: Mapping[str, Any], settings: Mapping[str, Any]) -> str:
     return hashlib.sha256(blob.encode()).hexdigest()[:16]
 
 
+def params_key(template: str, params: Optional[Mapping[str, Any]]) -> Optional[str]:
+    """The key `params` take at the default run settings - the key a grid built around them gives
+    its default point (R127). None when the template is unknown or the parameters do not validate."""
+    model = PARAMS_MODELS.get(template)
+    if model is None:
+        return None
+    try:
+        validated = model.model_validate(dict(params or {})).model_dump(mode="json")
+    except ValidationError:
+        return None
+    return _config_key(validated, DEFAULT_SETTINGS)
+
+
+def stress_keys(template: str, base: Optional[Mapping[str, Any]]) -> frozenset[str]:
+    """The keys of the grid around `base` that run at a non-default setting: B3's cost stress,
+    never a selection trial (R127). They come from the heatmaps alone, so the joint draws (the
+    only part that depends on the seed) are not built."""
+    grid = build_grid(template, base, n_joint=0)
+    return frozenset(p.config_key for p in grid.points if p.valid and p.settings != DEFAULT_SETTINGS)
+
+
 def _repair(template: str, values: dict[str, Any]) -> dict[str, Any]:
     """The one documented coupling: F3's minimum observations never exceed their window."""
     if template == "residual_momentum":

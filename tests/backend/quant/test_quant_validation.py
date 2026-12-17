@@ -785,7 +785,7 @@ def test_protocol_fills_every_gate_input():
         if name in pending or name in ("subsamples", "factor_alpha_t", "ic_t"):
             continue
         assert all(metrics.has_path(d, k) for k in keys), name
-    assert {g["name"] for g in out.gate_results if g["applicable"] and not g["passed"]} >= pending
+    assert {g["name"] for g in out.gate_results if g["status"] == "pending"} == pending  # R133
     grid = protocol.run_sensitivity(panel, config, diagnostics=d, preregistration=pre, settings=SMALL)
     assert set(grid.diagnostics) >= {"sensitivity", "pbo"} and grid.pbo["n_configs"] == grid.grid["n_configs"]
     assert grid.verdict in gates.VALIDATION_VERDICTS
@@ -793,6 +793,66 @@ def test_protocol_fills_every_gate_input():
                              grid.pbo["pbo"])
     assert grid.verdict == expected
     json.dumps(grid.grid, allow_nan=False)
+
+
+def test_provisional_gates_are_pending():
+    """R133: before the grid, the gates whose input only the grid makes - and the DSR while its
+    variance waits for it - are `pending` with no value and `passed` None; a walk-forward run's
+    skipped robustness and placebo gates too. A pending gate is no failure, and no verdict is
+    formed while one is pending."""
+    panel = _trend_panel(n=1100)
+    config = DeploymentConfig(name="t2", template="sma_timing", members=("A", "B", "C"), start=259)
+    pre = prereg.Preregistration(**PREREG)
+
+    def table(trials, *, full=True):
+        out = protocol.run_backtest(panel, config, preregistration=pre, settings=SMALL, full=full,
+                                    family_trials=trials)
+        return {g["name"]: g for g in out.gate_results}
+
+    known = table(protocol.FamilyTrials(n_trials=4, trial_sharpe_variance=0.2))
+    assert {n for n, g in known.items() if g["status"] == "pending"} == set(gates.GRID_GATES)
+    for name in gates.GRID_GATES:
+        g = known[name]
+        assert g["passed"] is None and g["value"] is None and g["applicable"]
+        assert g["note"] == "waits for the sensitivity grid" and g["threshold"] is not None
+    assert known["dsr"]["status"] in ("passed", "failed") and isinstance(known["dsr"]["passed"], bool)
+    assert {g["status"] for g in known.values()} <= set(gates.GATE_STATUSES)
+    assert all(g["status"] == "not_applicable" for g in known.values() if not g["applicable"])
+
+    waiting = table(protocol.FamilyTrials(n_trials=3))  # N > 1, no variance yet: the grid gives it
+    assert waiting["dsr"]["status"] == "pending"
+    assert waiting["dsr"]["note"] == "waits for the trial-Sharpe variance from the sensitivity grid"
+    assert table(protocol.FamilyTrials(n_trials=1))["dsr"]["status"] != "pending"  # nothing to deflate
+
+    walk = table(protocol.FamilyTrials(n_trials=4, trial_sharpe_variance=0.2), full=False)
+    skipped = {n for n in gates.WALK_FORWARD_SKIPS if walk[n]["applicable"]}
+    assert skipped and all(walk[n]["status"] == "pending" for n in skipped)
+    assert {"leave_one_out", "placebos"} <= skipped  # trend: subsamples is a factor gate
+
+    results = gates.evaluate({}, gates.GateThresholds(max_drawdown_limit=0.2), family="trend",
+                             pending=gates.GRID_GATES)
+    assert not {g.name for g in gates.failures(results)} & gates.GRID_GATES
+    with pytest.raises(ValueError, match="pending"):
+        gates.verdict(results, None)
+    with pytest.raises(ValueError, match="unknown gates"):
+        gates.evaluate({}, family="trend", pending={"no_such_gate"})
+
+
+def test_final_gates_unchanged():
+    """R133: the grid's final table names nothing pending - a missing value still fails, as it
+    always has - and the verdict is the same rule over the same results."""
+    thresholds = gates.GateThresholds(max_drawdown_limit=0.25)
+    diag = _passing_diagnostics()
+    for name in ("pbo", "sensitivity"):
+        diag.pop(name, None)
+    final = gates.evaluate(diag, thresholds, family="trend")
+    assert not [g for g in final if g.status == "pending"]
+    missing = {g.name for g in gates.failures(final)}
+    assert missing == set(gates.GRID_GATES)  # absent inputs fail the final table
+    assert all(g.passed is False and g.status == "failed" for g in final if g.name in missing)
+    assert gates.verdict(final, None) == "rejected"
+    passing = gates.evaluate(_passing_diagnostics(), thresholds, family="trend")
+    assert gates.verdict(passing, 0.1) == "validated" and all(g.status == "passed" for g in passing if g.applicable)
 
 
 # --- R37: pre-registration -------------------------------------------------------------------------------------
@@ -1092,16 +1152,27 @@ async def test_holdout_rerun_counts(tmp_path, quant_db):
 # --- B3: a grid counts as trials once the owner edits after seeing it -------------------------------------------
 
 
-def test_grid_trials_after_edit_rule():
+def test_grid_trial_points_rule():
     t0 = dt.datetime(2026, 11, 1, 12, 0)  # naive, as SQLite returns it
-    complete = {"status": "complete", "n_run": 40}
-    grids = [(complete, t0), ({"status": "in_progress", "done": 3}, t0), (None, t0), (complete, None)]
-    # No version after the grid: diagnostic only.
-    assert research.grid_trials_after_edit(grids, [t0 - dt.timedelta(days=1)]) == 0
-    # A version created after it (aware or naive timestamps alike): the 39 non-default points become trials.
+    grid = sensitivity.build_grid("sma_timing", {}, seed=0, n_joint=3)
+    results = {key: {"sharpe": 0.1} for key in grid.configs()}
+    complete = {"status": "complete", "n_run": len(results), "default_key": grid.default_key, "results": results}
+    records = [research.GridRecord(complete, t0, {}), research.GridRecord({"status": "in_progress", "done": 3}, t0, {}),
+               research.GridRecord(None, t0, {}), research.GridRecord(complete, None, {})]
+    # No configuration new to the family after the grid: diagnostic only.
+    assert research.grid_trial_points(records, [t0 - dt.timedelta(days=1)], template="sma_timing").count == 0
+    # One created after it (aware or naive timestamps alike): its points count once, less the default point.
     later = (t0 + dt.timedelta(hours=1)).replace(tzinfo=dt.timezone.utc)
-    assert research.grid_trials_after_edit(grids, [t0 - dt.timedelta(days=1), later]) == 39
+    points = research.grid_trial_points(records, [t0 - dt.timedelta(days=1), later], template="sma_timing")
+    assert points.count == len(results) - 1 and grid.default_key not in points.sharpes
+    # A grid stored without its results cannot be deduplicated: its points count, less the default.
+    bare = research.grid_trial_points([research.GridRecord({"status": "complete", "n_run": 40}, t0, {})], [later],
+                                      template="sma_timing")
+    assert bare.count == 39 and bare.sharpes == {}
     assert research.count_trials(["a"], [0], 0, None, 39) == 40
+    assert research.first_seen([("a", t0), ("a", later), ("b", later)]) == [
+        t0.replace(tzinfo=dt.timezone.utc), later]
+    assert research.offline_by_hash([("a", 2), ("a", 5), ("b", None)]) == [5, 0]
 
 
 @pytest.mark.asyncio
@@ -1190,7 +1261,8 @@ def test_trial_variance_includes_the_run():
     unknown, gate = run(protocol.FamilyTrials(n_trials=3))
     assert unknown["trials"]["variance_source"] is None and unknown["trials"]["trial_sharpe_variance"] is None
     assert unknown["significance"]["dsr"] is None and unknown["significance"]["expected_max_sharpe"] is None
-    assert gate["dsr"]["applicable"] and not gate["dsr"]["passed"]  # a missing value fails its gate
+    # Unknown until the grid supplies the variance: pending, not failed (R133); the final table fails it.
+    assert gate["dsr"]["status"] == "pending" and gate["dsr"]["passed"] is None
 
     single, _ = run(protocol.FamilyTrials(n_trials=1))
     assert single["significance"]["dsr"] == single["significance"]["psr_zero"]  # nothing to deflate
@@ -1198,6 +1270,55 @@ def test_trial_variance_includes_the_run():
     declared, _ = run(protocol.FamilyTrials(n_trials=3, trial_sharpe_variance=0.2, sharpes=(9.0,)))
     assert declared["trials"]["variance_source"] == "declared"
     assert declared["trials"]["trial_sharpe_variance"] == 0.2
+
+
+def test_significance_records_its_method():
+    """R124: every run stores how its DSR was deflated (`significance.method`), and its headline
+    metrics carry SR0, the trial-Sharpe variance and the method beside the DSR; a DSR the grid
+    deflates records the grid as its source. Nothing about the values changes."""
+    panel = _trend_panel(n=1100)
+    config = DeploymentConfig(name="t2", template="sma_timing", members=("A", "B", "C"), start=259)
+    pre = prereg.Preregistration(**PREREG)
+
+    def run(trials):
+        return protocol.run_backtest(panel, config, preregistration=pre, settings=SMALL, full=False,
+                                     family_trials=trials)
+
+    def method(source, n_variance):
+        return {"version": protocol.DSR_METHOD_VERSION, "variance_source": source, "n_variance": n_variance}
+
+    family = run(protocol.FamilyTrials(n_trials=3, sharpes=(0.2, float("nan"))))
+    declared = run(protocol.FamilyTrials(n_trials=3, trial_sharpe_variance=0.2))
+    unknown = run(protocol.FamilyTrials(n_trials=3))
+    single = run(protocol.FamilyTrials(n_trials=1))
+    assert protocol.DSR_METHOD_VERSION == 2
+    assert family.diagnostics["significance"]["method"] == method("trials", 2)  # 0.2 and the run's own
+    assert declared.diagnostics["significance"]["method"] == method("declared", None)
+    assert unknown.diagnostics["significance"]["method"] == method(None, 1)
+    assert single.diagnostics["significance"]["method"] == method(None, 1)
+
+    for out in (family, declared, unknown, single):
+        sig, headline = out.diagnostics["significance"], out.metrics
+        assert headline["sr0"] == sig["expected_max_sharpe"]
+        assert headline["trial_sharpe_variance"] == sig["trial_sharpe_variance"]
+        assert headline["dsr_method"] == sig["method"]
+        assert headline["dsr"] == sig["dsr"] and headline["psr_zero"] == sig["psr_zero"]
+    assert family.metrics["sr0"] > 0 and family.metrics["dsr"] < family.metrics["psr_zero"]
+    assert unknown.metrics["sr0"] is None and unknown.metrics["dsr"] is None
+    assert single.metrics["sr0"] == 0.0 and single.metrics["dsr"] == single.metrics["psr_zero"]
+
+    grid = protocol.run_sensitivity(panel, config, diagnostics=unknown.diagnostics, preregistration=pre,
+                                    settings=SMALL)
+    keys = protocol.default_setting_keys(protocol.grid_plan(config, SMALL).configs())
+    finite = [k for k in keys if np.isfinite(grid.grid["results"][k]["sharpe"])]
+    assert grid.diagnostics["significance"]["method"] == method("grid", len(finite))
+    headline = protocol.significance_metrics(grid.diagnostics)
+    assert headline["sr0"] == grid.diagnostics["significance"]["expected_max_sharpe"] > 0
+    assert headline["dsr_method"]["variance_source"] == "grid"
+    # A family that already had a variance keeps its method: the grid does not replace it.
+    again = protocol.run_sensitivity(panel, config, diagnostics=family.diagnostics, preregistration=pre,
+                                     settings=SMALL)
+    assert again.diagnostics["significance"]["method"] == method("trials", 2)
 
 
 def test_grid_supplies_the_trial_variance():

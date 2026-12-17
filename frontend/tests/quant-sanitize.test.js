@@ -8,6 +8,7 @@ import {
   DEPLOYMENT,
   ID,
   OVERVIEW,
+  PLATEAU,
   RUN_ID,
   SUMMARY,
   admitAdmin,
@@ -160,8 +161,10 @@ describe('Quant sanitisation (R53)', () => {
           preregistration: { hypothesis: BOLD, metrics: [XSS], gates: {}, max_drawdown_limit: 0.3, published_sharpe: null, published_source: null },
           sensitivity: {
             ...BACKTEST().sensitivity,
-            tornado: [{ param: XSS, metric: BOLD, values: [1, 2, 3], r: [0.5, 1, 0.9], passed: false }],
-            heatmaps: [{ name: XSS, x: BOLD, y: XSS, x_values: [1, 2], y_values: [1, 2], r: [[1, 0.9], [0.8, 0.7]], share: 1, passed: true }],
+            plateau: PLATEAU({
+              tornado: [{ param: XSS, metric: BOLD, values: [1, 2, 3], r: [0.5, 1, 0.9], passed: false }],
+              heatmaps: [{ name: XSS, x: BOLD, y: XSS, x_values: [1, 2], y_values: [1, 2], r: [[1, 0.9], [0.8, 0.7]], share: 1, passed: true }],
+            }),
           },
         })
       )

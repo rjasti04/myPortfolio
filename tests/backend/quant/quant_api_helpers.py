@@ -21,7 +21,9 @@ from server.models.quant import (
     QuantDeployment,
     QuantDeploymentVersion,
     QuantInstrument,
+    QuantJob,
 )
+from server.models.quant._base import JOB_PRIORITIES
 from server.models.user import User
 from tests.backend.hunter_helpers import Account, db_session, make_account
 
@@ -140,13 +142,13 @@ async def preregister(ctx: Ctx, deployment_id) -> dict:
 
 async def seed_run(version_id, snapshot_id, config_hash: str, *, status: str = "succeeded",
                    verdict: Optional[str] = "validated", sensitivity=None, diagnostics=None,
-                   created_at: Optional[datetime] = None) -> uuid.UUID:
+                   created_at: Optional[datetime] = None, job_id=None) -> uuid.UUID:
     run_id = uuid.uuid4()
     now = created_at or datetime.now(timezone.utc)
     async with db_session() as db:
         db.add(QuantBacktestRun(
             id=run_id, deployment_version_id=uuid.UUID(str(version_id)), snapshot_id=uuid.UUID(str(snapshot_id)),
-            config_hash=config_hash,
+            config_hash=config_hash, job_id=job_id,
             status=status, verdict=verdict, sensitivity=sensitivity, diagnostics=diagnostics,
             start_date=date(2012, 1, 3),
             end_date=date(2023, 11, 30), metrics={"sharpe": 0.61, "cagr": 0.07}, created_at=now, updated_at=now,
@@ -154,6 +156,19 @@ async def seed_run(version_id, snapshot_id, config_hash: str, *, status: str = "
         ))
         await db.commit()
     return run_id
+
+
+async def seed_job(kind: str = "backtest", *, status: str = "running", error: Optional[str] = None,
+                   dedupe_key: Optional[str] = None, created_at: Optional[datetime] = None) -> uuid.UUID:
+    """A job row as the worker leaves it; a run points at it by `seed_run(..., job_id=)`."""
+    job_id = uuid.uuid4()
+    now = created_at or datetime.now(timezone.utc)
+    async with db_session() as db:
+        db.add(QuantJob(id=job_id, kind=kind, priority=JOB_PRIORITIES[kind], status=status, payload={}, error=error,
+                        dedupe_key=dedupe_key, created_at=now, updated_at=now,
+                        finished_at=None if status in ("queued", "running") else now))
+        await db.commit()
+    return job_id
 
 
 async def put_limits(ctx: Ctx, deployment_id, *, glob: bool = True, **override):

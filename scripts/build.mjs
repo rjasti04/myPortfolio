@@ -479,7 +479,24 @@ const isHunterAsset = (rel) => /^hunter-/.test(rel);
    research flag that leaves trading controls unrendered for a superuser
    holding Quant, its notice, and the page's copy of permissions.js. Measured
    152.4 KiB. Same rule: 158. CSS stays inside 18 (measured 15.9). */
-const QUANT_BUDGETS_KIB = { js: 158, css: 18 };
+/* JS raised 158 -> 172 for the console review fixes (2026-12-16,
+   .claude/specs/2026-11-28-quant.md R133-R141): job and list polling that
+   survives a reload, verdict states with their not-judged notes, the
+   Universe-step ticker check with the derived-list path and its provenance,
+   the run's data snapshot and the trial family's holdout notice - code and
+   the sentences that explain each state, with no new import. Measured 166.7
+   KiB (154.5 before). Same rule: 172. CSS stays inside 18 (measured 16.5). */
+/* JS raised 172 -> 190 and CSS 18 -> 24 for the console's P2 fixes
+   (2026-12-17, .claude/specs/2026-11-28-quant.md R142-R151): budget, limits
+   and risk as sub-views of the launch step, the default deployment name and
+   its inline error, the catalog-prefilled hypothesis, readiness per step,
+   gate values in words with a tooltip per gate (prose, which does not
+   minify), diagnostics tables and the IC-decay sparkline, Eastern-time
+   stamps, labelled data-issue examples, the running-jobs worker card and the
+   Overview table with its stage and verdict filters - code and copy, with no
+   new import. Measured 184.7 KiB JS (171.4 before) and 18.2 KiB CSS (16.5
+   before). Same rule: 190 and 24. */
+const QUANT_BUDGETS_KIB = { js: 190, css: 24 };
 const isQuantAsset = (rel) => /^quant-/.test(rel);
 
 const hash8 = (contents) =>

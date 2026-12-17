@@ -284,6 +284,141 @@ describe('Quant research access (R24)', () => {
     assert.equal(document.getElementById('quant-stepup'), null, 'no dialog');
   });
 });
+
+  describe('Quant console P2: names, times and the Overview table (R147-R150)', () => {
+    let main;
+    let dom$;
+    let data;
+    let apiModule;
+    const ROW = (overrides) => ({
+      id: ID, name: 'Momentum test', template: 'momentum_rotation', template_label: 'T3', family: 'trend', stage: 'shadow', mode: 'shadow',
+      current_version: 1, active_version: 1, activation_label: null, latest_verdict: 'validated', verdict_state: 'judged', verdict_note: null,
+      allocated_capital: 25000, hindsight_selected: false, updated_at: NOW, ...overrides,
+    });
+    const HEARTBEAT = (running) => ({ worker_id: 'quant-1', beat_at: NOW, age_seconds: 2, current_job_id: null, code_version: '0.2.0', running });
+
+    before(async () => {
+      main = await import('../js/quant/main.js');
+      dom$ = await import('../js/quant/dom.js');
+      data = await import('../js/quant/data.js');
+      apiModule = await import('../js/quant/api.js');
+    });
+
+    it('R147: prints times in New York time with "ET", a session date unshifted, and "—" for nothing', () => {
+      const plain = (text) => text.replace(/\s/g, ' ');
+      assert.equal(plain(dom$.formatDate('2026-11-30T12:00:00Z')), 'Nov 30, 2026, 7:00 AM ET');
+      assert.equal(plain(dom$.formatDate('2026-07-01T03:30:00')), 'Jun 30, 2026, 11:30 PM ET', 'naive UTC, in daylight time');
+      assert.equal(dom$.formatDate('2026-11-30T12:00:00Z', { time: false }), 'Nov 30, 2026');
+      assert.equal(dom$.formatDate('2026-03-01'), 'Mar 1, 2026', 'a session date is that calendar day, with no time');
+      assert.equal(dom$.formatDate(null), '—');
+      assert.equal(dom$.formatDate(''), '—');
+    });
+
+    it('R147: shows a version\'s config hash as 12 characters with the whole hash on hover', async () => {
+      admitAdmin();
+      route('GET /api/quant/deployments', ok({ deployments: [] }));
+      route(`GET /api/quant/deployments/${ID}`, ok(DEPLOYMENT()));
+      await main.initQuantPage();
+      main.ctx.openDeployment(ID);
+      await settle();
+      const hash = $('quant-panel-deployments').querySelector('abbr.quant-hash');
+      assert.equal(hash.textContent, 'abc123def456');
+      assert.equal(hash.title, 'abc123def4567890');
+      assert.match($('quant-panel-deployments').textContent, /ET/);
+    });
+
+    it('R148: prints issue examples as labelled text with the ticker, and ids without separators', () => {
+      const tickers = { 196884: 'SPY' };
+      assert.equal(data.exampleText('unexplained_moves', 'sep', [196884, '2026-03-18', 1.099], tickers), 'SPY (permaticker 196884), date 2026-03-18, return +109.9%');
+      assert.equal(data.exampleText('unexplained_moves', 'sep', [120001, '2026-03-18', -0.55], tickers), 'permaticker 120001, date 2026-03-18, return -55.0%');
+      assert.equal(data.exampleText('gaps', 'sep', [196884, 4], tickers), 'SPY (permaticker 196884), missing sessions 4');
+      assert.equal(data.exampleText('held_symbols_missing', null, 196884, tickers), 'SPY (permaticker 196884)');
+      assert.equal(data.exampleText('duplicate_keys', 'sf1', [196884, 'ARQ', '2026-01-01', '2025-12-31'], tickers), 'SPY (permaticker 196884), dimension ARQ, datekey 2026-01-01, reportperiod 2025-12-31');
+      assert.equal(data.exampleText('duplicate_keys', 'actions', [196884, '2026-01-02', 'split', null], tickers), 'SPY (permaticker 196884), date 2026-01-02, action split, contraticker —');
+      assert.equal(data.exampleText('duplicate_keys', 'tbill', ['2026-01-02']), 'date 2026-01-02');
+      assert.equal(data.exampleText('something_new', null, [196884, '<b>x</b>']), '196884, <b>x</b>', 'any other code: its values as text');
+      assert.equal(data.exampleText('gaps', 'sep', { odd: 1 }), '{"odd":1}', 'an unexpected shape stays text');
+    });
+
+    it('R148, R149: the Data tab lists issues as text and each running job with its deployment, kind and a counting elapsed time', async () => {
+      admitAdmin();
+      const started = new Date(Date.now() - 125000).toISOString();
+      route('GET /api/quant/data/health', ok({
+        latest: {
+          id: ID, kind: 'daily', session_date: '2026-11-27', status: 'passed', issue_count: 1, row_counts: null, created_at: NOW,
+          issues: [{ code: 'unexplained_moves', severity: 'warning', dataset: 'sep', count: 1099, examples: [[196884, '2026-03-18', 1.099]], detail: '<img src=x>' }],
+          tickers: { 196884: 'SPY' },
+        },
+        snapshots: [],
+        heartbeat: HEARTBEAT([
+          { id: ID, kind: 'backtest', deployment_id: ID, deployment_name: 'Trend A', started_at: started },
+          { id: ID, kind: 'ingest', deployment_id: null, deployment_name: null, started_at: null },
+        ]),
+        instruments: { count: 0, as_of: null },
+      }));
+      await main.initQuantPage();
+      $('quant-tab-data').click();
+      await settle();
+      const panel = $('quant-panel-data');
+      const issue = panel.querySelector('.quant-issue');
+      assert.match(issue.textContent, /Warning/);
+      assert.match(issue.textContent, /Unexplained price moves in SEP: 1,099/);
+      assert.match(issue.textContent, /<img src=x>/, 'the detail is text');
+      assert.equal(issue.querySelector('.quant-examples li').textContent, 'SPY (permaticker 196884), date 2026-03-18, return +109.9%');
+      assert.doesNotMatch(panel.textContent, /196,884/);
+      const jobs = [...panel.querySelectorAll('.quant-running li')].map((li) => li.textContent);
+      assert.equal(jobs[0], 'Trend A · Backtest · 2 min');
+      assert.equal(jobs[1], 'Account-wide · Data ingest · start not reported');
+      assert.equal(panel.querySelector('.quant-running .quant-age').dataset.elapsed, '1', 'on the live-age ticker');
+      apiModule.stopPolls();
+    });
+
+    it('R149: the Overview\'s worker card says idle with no job, and names a running one', async () => {
+      admitAdmin(OVERVIEW({ heartbeat: HEARTBEAT([]) }));
+      await main.initQuantPage();
+      $('quant-tab-overview').click();
+      await settle();
+      assert.match($('quant-panel-overview').textContent, /Running\s*Idle: no job running/);
+      admitAdmin(OVERVIEW({ heartbeat: HEARTBEAT([{ id: ID, kind: 'sensitivity_grid', deployment_id: ID, deployment_name: 'Trend A', started_at: NOW }]) }));
+      await main.initQuantPage();
+      $('quant-tab-overview').click();
+      await settle();
+      assert.match($('quant-panel-overview').querySelector('.quant-running').textContent, /^Trend A · Sensitivity grid · /);
+    });
+
+    it('R150: the Overview is a compact table with Draft and Stopped hidden, a count of hidden rows and a way to show them', async () => {
+      const OTHER = '66666666-6666-4666-8666-666666666666';
+      const THIRD = '99999999-9999-4999-8999-999999999999';
+      admitAdmin(OVERVIEW({ deployments: [ROW(), ROW({ id: OTHER, name: 'Old idea', stage: 'stopped', latest_verdict: 'rejected' }), ROW({ id: THIRD, name: 'Fresh', stage: 'draft', latest_verdict: null, verdict_state: 'none' })] }));
+      await main.initQuantPage();
+      $('quant-tab-overview').click();
+      await settle();
+      const panel = $('quant-panel-overview');
+      const table = panel.querySelector('.quant-dep-table table');
+      assert.deepEqual([...table.querySelectorAll('thead th')].map((th) => th.textContent), ['Name', 'Template', 'Stage', 'Verdict', 'Mode', 'Allocated capital', 'Updated']);
+      assert.equal(panel.querySelector('.quant-dep-card'), null, 'no tall cards');
+      const visible = () => [...table.querySelectorAll('tbody tr')].filter((tr) => !tr.hidden).map((tr) => tr.querySelector('.quant-dep-name').textContent);
+      assert.deepEqual(visible(), ['Momentum test']);
+      const row = table.querySelector('tbody tr');
+      assert.match(row.textContent, /\$25,000/);
+      assert.match(row.textContent, /Nov 30, 2026.*ET/);
+      assert.match(panel.querySelector('.quant-filter-count').textContent, /2 of 3 deployments hidden by the filters/);
+      const showAll = byText(panel, 'button', 'Show all');
+      showAll.click();
+      assert.deepEqual(visible(), ['Momentum test', 'Old idea', 'Fresh']);
+      assert.match(panel.querySelector('.quant-filter-count').textContent, /Showing all 3 deployments/);
+      assert.equal(showAll.hidden, true);
+      // A verdict filter hides the Rejected one, and the choice survives a poll's redraw.
+      byText(panel, '.quant-filter button', 'Rejected').click();
+      assert.deepEqual(visible(), ['Momentum test', 'Fresh']);
+      route('GET /api/quant/deployments', ok({ deployments: [] }));
+      route(`GET /api/quant/deployments/${ID}`, ok(DEPLOYMENT()));
+      byText(table, 'button', 'Momentum test').click();
+      await settle();
+      assert.equal($('quant-tab-deployments').getAttribute('aria-selected'), 'true', 'the name opens the deployment');
+      apiModule.stopPolls();
+    });
+  });
 });
 
 /* The tab strip and the wizard's steps scroll sideways on a phone. jsdom has
