@@ -767,12 +767,26 @@ class BacktestsOut(BaseModel):
 # --- monitoring (the ledgers fill in PR 4) ------------------------------------------------------
 
 
+class RunningJobOut(BaseModel):
+    """R149: a job the worker reported running at its last beat (`worker_heartbeat.state.jobs`)."""
+
+    id: UUID
+    kind: JobKind
+    deployment_id: Optional[UUID] = None
+    # None for a job about no one deployment: an ingest, monitoring, a broker check, a combined run.
+    # The `deployments.name` column's width: a longer value is not a name, and the entry is skipped.
+    deployment_name: Optional[str] = Field(None, max_length=120)
+    started_at: Optional[datetime] = None
+
+
 class HeartbeatOut(BaseModel):
     worker_id: str
     beat_at: datetime
     age_seconds: float
     current_job_id: Optional[UUID]
     code_version: Optional[str]
+    # R149: heavy jobs first, then by start; an entry the API cannot read is left out.
+    running: list[RunningJobOut] = []
 
 
 class SnapshotOut(BaseModel):
@@ -784,6 +798,10 @@ class SnapshotOut(BaseModel):
     row_counts: Optional[dict[str, Any]]
     issues: Optional[Any]
     created_at: datetime
+    # R148: the ticker `instruments` lists for each permaticker that opens an issue example (the
+    # worker writes examples keyed on permaticker), keyed by the permaticker as text. Filled on the
+    # latest snapshot only - the one whose issues the page prints; empty in the history list.
+    tickers: dict[str, str] = {}
 
 
 class InstrumentsStatus(BaseModel):

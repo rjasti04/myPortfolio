@@ -1538,3 +1538,79 @@ async def test_broker_check_hourly_cap(async_client, monkeypatch):
         await db.commit()
     again = await async_client.post(url, json={"tickers": ["TLT"]}, headers=ctx.headers)
     assert again.status_code == 202, again.text
+
+
+# --- P2: what the worker card and the data tab print (R148, R149) ---------------------------------
+
+
+@pytest.mark.asyncio
+async def test_worker_card_and_issue_examples_name_things(async_client, monkeypatch):
+    """R149: the heartbeat lists the jobs the worker reported running - kind, deployment, start -
+    skipping an entry it cannot read. R148: the latest snapshot maps each issue example's
+    permaticker to the ticker `instruments` lists (a permaticker it does not list, a date-keyed
+    example and a malformed one get no entry); the history list carries no map."""
+    from server.models.quant import QuantDataSnapshot, QuantInstrument, QuantWorkerHeartbeat
+
+    ctx = await setup(async_client, monkeypatch)
+    async with db_session() as db:
+        perma = {t: p for p, t in (await db.execute(
+            select(QuantInstrument.permaticker, QuantInstrument.ticker))).all()}
+        issues = [
+            {"code": "unexplained_moves", "severity": "warning", "dataset": "sfp", "count": 1,
+             "examples": [[perma["SPY"], "2026-03-18", 1.099]]},
+            {"code": "held_symbols_missing", "severity": "blocking", "count": 2, "examples": [perma["TLT"], 999_999_999]},
+            {"code": "duplicate_keys", "severity": "blocking", "dataset": "tbill", "count": 1, "examples": [["2026-01-02"]]},
+            {"code": "gaps", "severity": "warning", "dataset": "sfp", "count": 3,
+             "examples": [[perma["GLD"], 3], [True, 1], "x", []]},
+        ]
+        db.add(QuantDataSnapshot(id=uuid.uuid4(), kind="daily", session_date=date(2026, 11, 30), status="passed",
+                                 checksum="1" * 64, issues=issues, created_at=datetime.now(timezone.utc)))
+        now = datetime.now(timezone.utc)
+        job_id, dep_id = uuid.uuid4(), uuid.uuid4()
+        db.add(QuantWorkerHeartbeat(worker_id="w-1", beat_at=now, started_at=now - timedelta(hours=1), state={
+            "phase": "running", "job_kind": "backtest", "jobs": [
+                {"id": str(job_id), "kind": "backtest", "weight": "heavy", "deployment_id": str(dep_id),
+                 "deployment_name": "Trend A", "started_at": (now - timedelta(minutes=7)).isoformat(), "pid": 42},
+                {"id": str(uuid.uuid4()), "kind": "unheard_of", "deployment_id": None},
+                "not a job",
+                {"id": "not-a-uuid", "kind": "monitoring"},
+                {"id": str(uuid.uuid4()), "kind": "monitoring", "weight": "light", "deployment_id": None,
+                 "deployment_name": None, "started_at": None},
+            ]}))
+        await db.commit()
+
+    want = {str(perma["SPY"]): "SPY", str(perma["TLT"]): "TLT", str(perma["GLD"]): "GLD"}
+    health = (await async_client.get(f"{BASE}/data/health", headers=ctx.headers)).json()
+    assert health["latest"]["session_date"] == "2026-11-30" and health["latest"]["tickers"] == want
+    assert all(row["tickers"] == {} for row in health["snapshots"])
+    overview = (await async_client.get(f"{BASE}/overview", headers=ctx.headers)).json()
+    assert overview["latest_snapshot"]["tickers"] == {}  # the status card prints no examples
+    for running in (health["heartbeat"]["running"], overview["heartbeat"]["running"]):
+        assert [(j["kind"], j["deployment_name"]) for j in running] == [("backtest", "Trend A"), ("monitoring", None)]
+        assert running[0]["id"] == str(job_id) and running[0]["deployment_id"] == str(dep_id)
+        assert running[0]["started_at"] is not None and running[1]["started_at"] is None
+
+
+def test_issue_example_lookup_is_bounded(monkeypatch):
+    """R148: however many examples a snapshot row holds, one read looks up at most
+    `TICKERS_LOOKED_UP` permatickers."""
+    from server.services.quant import monitoring
+
+    monkeypatch.setattr(monitoring, "TICKERS_LOOKED_UP", 3)
+    issues = [{"code": "gaps", "examples": [[n, 4] for n in range(1, 50)]},
+              {"code": "held_symbols_missing", "examples": list(range(100, 150))}]
+    assert len(monitoring._example_permatickers(issues)) == 3
+    assert monitoring._example_permatickers([{"examples": [[7, 1], 8, [True], ["x"], [], [2**63]]}]) == {7, 8}
+
+
+def test_running_jobs_read_is_bounded():
+    """R149: only the first `RUNNING_SHOWN` entries of the heartbeat's job list are read, and a
+    deployment name wider than the `deployments.name` column skips its entry."""
+    from server.services.quant import monitoring
+
+    def job(name="Trend A"):
+        return {"id": str(uuid.uuid4()), "kind": "backtest", "deployment_name": name}
+
+    assert len(monitoring._running({"jobs": [job() for _ in range(500)]})) == monitoring.RUNNING_SHOWN
+    assert monitoring._running({"jobs": ["junk"] * monitoring.RUNNING_SHOWN + [job()]}) == []
+    assert [j.deployment_name for j in monitoring._running({"jobs": [job("x" * 121), job("y" * 120)]})] == ["y" * 120]
