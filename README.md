@@ -584,7 +584,7 @@ ruff check server tests                     # Backend lint
 including `uiux-flows.test.js` covering icon-only mobile bottom nav, section
 bridges, `#activity` onboarding intros, AI chat, customizer contrast/undo, Dev
 Tools shortcuts and Hunter quick-filters, plus `scripts/tests/build.test.js` —
-1,850 tests across 270 suites).
+1,870 tests across 274 suites).
 
 `tests/backend/conftest.py` injects `TESTING=true` plus throwaway values for
 `DATABASE_URL` (in-memory SQLite), `AWS_REGION`, `DEFAULT_MODEL_ID` and

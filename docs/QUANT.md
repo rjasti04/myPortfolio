@@ -11,8 +11,7 @@ trading controls stay the admin's: step-up, activate, pause, stop, resuming a
 paused deployment, every limit, risk threshold and budget, the kill switch and
 acknowledging an alert. For a research-access account the page shows a
 "Research access" notice and draws none of those controls; in the New wizard
-the budget, limits and risk steps show a notice instead, and launch offers
-shadow only. The code reference is
+the launch step offers shadow only, with no budget, limits or risk controls. The code reference is
 [`BACKEND.md`](BACKEND.md#quant_worker), the HTTP contract is
 [`API.md`](API.md#quant-), and the operator runbook is
 [`OPERATIONS.md`](OPERATIONS.md#run-quant-paper-trading).

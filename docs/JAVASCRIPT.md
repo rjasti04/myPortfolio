@@ -3388,7 +3388,8 @@ The admin's research and paper-trading console (ADR-035;
 `.claude/specs/2026-11-28-quant.md`, R51-R55). Its own esbuild entry
 (`js/quant/main.js`), built apart from the SPA and from Hunter, so every byte it
 ships is named `quant-*` and counts against `QUANT_BUDGETS_KIB`. The modules
-draw with `admin-ui.js`'s helpers, re-exported by `dom.js`, and reach the
+draw with `admin-ui.js`'s helpers, re-exported by `dom.js` (apart from
+`formatDate`, which `dom.js` defines itself), and reach the
 document through `textContent` and `createElement` only: there is no
 `innerHTML` (or any other markup sink) under `js/quant/`, and
 `frontend/tests/quant-sanitize.test.js` fails if one appears (R53). Each
@@ -3412,8 +3413,8 @@ the retry state); an account without `quant` → "Quant is not available" with n
 `quant` gets research access (ADR-037): `ctx.research()` is true, the
 `#quant-research-note` "Research access" notice shows, and no tab draws a
 trading control - activate, pause, stop, the kill switch, limits, risk, budgets,
-an alert's Acknowledge, or Shadow on a paused deployment; the wizard's budget,
-limits and risk steps show a notice and its launch offers shadow only; step-up
+an alert's Acknowledge, or Shadow on a paused deployment; the wizard's launch
+step offers shadow only, with no budget, limits or risk controls; step-up
 never opens. The staff nav's Hunter link (`#nav-menu-hunter`) shows only for
 `hunter`. It then probes `GET /quant/overview`: a 404 (`QUANT_ENABLED` off)
 or a 403 reads as the same unavailable state, a 401 as signed out; only a
@@ -3477,8 +3478,13 @@ finished job wrote. `stopPolls()` stops every poll (sign-out, page clear,
 
 ### `dom.js` (667 lines)
 
-DOM helpers. Re-exports `badge`, `card`, `el`, `emptyState`, `formatDate` and
-`icon` from `admin-ui.js` and adds the page's own: `nextId`, `button` (an
+DOM helpers. Re-exports `badge`, `card`, `el`, `emptyState` and `icon` from
+`admin-ui.js` and adds the page's own: `formatDate(value, {time, short})`
+(`en-US` in `America/New_York`, " ET" appended when a time shows, a bare
+`YYYY-MM-DD` printed as that day), `tip(label, explanation)` (a tooltip button
+plus a `role="tooltip"` bubble, through the popover API where supported),
+`hashText(hash)` (12 characters in an `<abbr>` titled with the full hash),
+`nextId`, `button` (an
 `admin.css` variant and an optional visible second line, e.g. "needs
 re-authentication"), `field` (label plus `aria-describedby` hint), `input`,
 `textarea`, `checkbox`, `numberField`, `message` / `showMessage`,
@@ -3492,7 +3498,11 @@ yet") and `hindsightBadge`, `notJudgedNote(state, note)` ("Not judged: <why>."),
 `runningLabel(stage, activeVersion)` ("running vN" only in shadow or paper,
 "paused (vN)", "stopped (last ran vN)", else "not running"), `liveAge(seconds)`
 (a relative time one shared one-second ticker keeps counting while the page is
-visible; `stopLiveAges()` stops it), `swapKeepingFocus(old, new)` (a polled
+visible; `stopLiveAges()` stops it; `liveAge(seconds, elapsed)` counts as an
+elapsed time instead), `fmtElapsed`, `liveElapsed(startedAt)`,
+`runningJobs(running)` (the heartbeat's running jobs, each the deployment's
+name or "Account-wide" · kind · a live elapsed time; "Idle: no job running"
+when the list is empty), `swapKeepingFocus(old, new)` (a polled
 redraw that puts focus back on the same row's control), `droppedList(dropped)`
 (each ticker a derived list dropped, its rule and the reference's figures),
 `provenanceBlock(provenance)` (a version's `universe_provenance`: the preset,
@@ -3541,14 +3551,18 @@ of every value it draws (`chartTable`), so each figure is also text (R54). A
 series is told apart by dash pattern as well as colour; a heatmap cell prints
 its value and outlines one below threshold. A line chart widens its left pad
 to fit its longest axis label, and the tornado draws each parameter's label
-above its bar. Colours come from CSS tokens
+above its bar. `sparkline(values, width, height)` is a small unlabelled line
+for a table cell (the report's IC decay). Colours come from CSS tokens
 through `quant.css` classes; text enters the SVG through `textContent` only.
 
 ### `validation.js` (761 lines)
 
 The validation report for one `BacktestOut` (the contract's "Backtest JSON").
 `renderReport(run, {catalog})` draws the verdict and hindsight labels, the
-headline metrics with the trial count, DSR and PSR (`metricFacts`), the data
+headline metrics with the trial count, DSR and PSR (`metricFacts(metrics,
+significance, diagnostics)`, which in the report adds beta and information
+ratio against the benchmark and Sharpe excluding the top 10 months; final NAV
+prints through `fmtMoney`), the data
 snapshot the run read (`snapshotFact`: session, kind, status and short id) with
 its non-blocking warnings folded below (`snapshotWarningList`), a stock
 verdict's `data_quality` flag (R140: a "Data-quality flag" badge beside the
@@ -3557,11 +3571,16 @@ holdout notice (`familyHoldoutNotice`) and a derived list's source-preset notice
 (`sourceHoldoutNotice`), the
 `gate_results` table (`gateTable`; `gateState(gate, run)` reads each row's
 `status`, and a gate still `pending` on a run that will never be judged reads
-"Not run"), the NAV, frictionless-NAV and drawdown
+"Not run"; every gate name carries a `tip`, and `gateText(gate, which, run)`
+words its values - plateau parts as labelled numbers, shares as percentages,
+walk-forward as "n of m windows (x%)", average exposure as Yes/No, placebos as
+a percentile), the NAV, frictionless-NAV and drawdown
 charts from `weekly_series`, the sensitivity grid - progress while it runs
 (`sensitivityProgress`), then the plateau reading, the tornado and every
 heatmap - the holdout (`holdoutFacts`), the pre-registration
-(`preregistrationFacts`) and `diagnostics` rendered generically. Any part may
+(`preregistrationFacts`) and `diagnostics`: walk-forward windows, PBO and IC
+decay as tables (IC decay with a `sparkline`), the rest rendered generically.
+The config hash prints through `hashText`. Any part may
 be NULL and says so. A walk-forward or combined run (`mode`) wears a badge
 saying so; with `sensitivity_status: "none"` and no verdict it reads "Verdict:
 not judged" and explains why no grid follows. `showRun(host, run, {catalog,
@@ -3578,9 +3597,9 @@ report.
 ### `wizard.js` (1,789 lines)
 
 The New tab: the new-deployment wizard (R52), in the order `STEPS` fixes -
-template, parameters, universe, create, budget and dollar limits, risk
-thresholds, pre-registration, backtest, holdout, then shadow or activate on
-paper. Steps 1-3 are local: the template cards come from the catalog, the
+template, parameters, universe, create, pre-registration, backtest, holdout,
+then shadow or activate on paper. The stepper wraps above 768 px in landscape
+and is otherwise a focusable scroll strip. Steps 1-3 are local: the template cards come from the catalog, the
 parameter form is generated from each template's JSON Schema (enum, boolean,
 integer, number, with the changed-from-default fields marked), and the
 universe is a frozen preset or a custom list (`parseTickers()` splits on
@@ -3599,14 +3618,26 @@ list is chosen. Beside broker-rule issues (the preset check and the
 custom-list validation) a "Check at the broker" button (R138, `brokerCheck`)
 posts those tickers (at most 100) to `POST /quant/tickers/broker-check`,
 follows the job with `pollJob` and words its status (`brokerLine`), and checks
-the preset or validates the list again when the job succeeds. Step 4 first sends its
+the preset or validates the list again when the job succeeds. The default
+name is "<template> <universe> default" (the preset's name, "<preset> without
+<tickers>" for a derived list, "Custom N" for a custom list; cut at 80
+characters) and follows template and universe changes until it is edited; a
+new template resets it even then, so a name never carries over; an
+empty name shows an inline error tied by `aria-describedby`. Step 4 first sends its
 body to `POST /quant/deployments/preview` and, when other deployments' versions
 already have that config hash, warns "Same configuration as <name> (version n)"
 with an Open button for each (R128; a warning only, and a failed check shows
 nothing). Create posts `POST /quant/deployments`; from then on each step writes to that deployment
-(`PUT …/limits`, `…/risk`, `…/preregistration`, `POST /quant/backtests`,
-`…/holdout`, `…/shadow`, `…/activate`) and reads back its `DeploymentOut`,
-whose `readiness` lists are shown as sentences under the step. Custom-universe
+(`…/preregistration`, `POST /quant/backtests`, `…/holdout`, `…/shadow`,
+`…/activate`, and `PUT …/limits` and `…/risk`) and reads back its
+`DeploymentOut`. The hypothesis is prefilled from the catalog's edge source,
+persists-because and fails-when text, cut at `preregistration.hypothesis_max`,
+and stays editable. The readiness box shows as sentences only the codes for
+the current step (Pre-registration: `preregistration_missing`; Backtest:
+`backtest_missing`, `validation_pending`; Holdout: none; the launch step:
+every code). "Budget and limits" and "Risk thresholds" open as sub-views of the
+launch step, from its "Before activating on paper" section, for the admin only;
+research access gets neither. Custom-universe
 asset-class overrides are sent only for tickers still in the list, and the
 trailing-stop value is disabled while the trailing stop is Off. Raising a
 stored limit, loosening a threshold and activating go through `withStepUp`.
@@ -3617,7 +3648,8 @@ is enabled only when `readiness.activate` is empty, because `/activate`
 spends its grant before its readiness checks (Shadow likewise on
 `readiness.shadow`; a disabled button names its blocking reasons through
 `aria-describedby`, and Refresh re-reads the deployment in place). `resume(id)` opens an existing
-draft at its first unfinished step (Deployments' "Continue"). State lives in
+draft at its first unfinished step (Deployments' "Continue"); a draft without a
+pre-registration resumes at Pre-registration. State lives in
 the closure only.
 
 ### `deployments.js` (541 lines)
@@ -3659,7 +3691,8 @@ unfinished (`unfinishedRun`: running, or waiting on its grid's verdict) the
 list re-reads itself on `pollList`'s clock. Queued jobs are
 kept in a per-tab map (cleared on sign-out), so Refresh re-lists and re-polls
 them; their progress is spoken in the job region, and a finished job offers
-the report of the run it wrote.
+the report of the run it wrote. The queue form's checkboxes are labelled
+"<name> v<version>", with no UUID in the DOM.
 
 ### `overview.js` (403 lines)
 
@@ -3667,8 +3700,11 @@ The Overview tab (`GET /quant/overview`): the kill switch, the paper-trading
 flag, capital against its cap, active deployments against their maximum,
 today's dollars traded, equity, open alerts (the tile takes the danger tone,
 `admin-kpi--danger`, while a P1 is open), recent risk events, the worker's
-heartbeat, the latest data snapshot, and one card per deployment
-(`deploymentCard(summary, {onOpen})`). While the worker's trading cycle has
+heartbeat with the jobs running (`runningJobs`), the latest data snapshot,
+and the deployments as a compact `dataTable` (Name button, Template, Stage,
+Verdict, Mode, Allocated capital, Updated). Stage and Verdict filters are
+`aria-pressed` button groups, with Draft and Stopped hidden by default, a live
+count of the hidden rows and "Show all". While the worker's trading cycle has
 written nothing yet, equity, dollars traded and risk events say they are empty
 instead of painting a zero. Engaging the kill switch asks once; releasing it is a
 step-up. The gate's probe answer is rendered directly (`render(data)`), so the
@@ -3689,8 +3725,11 @@ contract yet, so it is described, not computed.
 
 The Data tab (`GET /quant/data/health`): the latest snapshot and the newest
 twenty, the instrument reference's size and as-of session
-(`quant.instruments`), and the worker's heartbeat with its age (a `liveAge`).
-A snapshot's issues render generically, as text. The tab re-reads
+(`quant.instruments`), and the worker's heartbeat with its age (a `liveAge`)
+and "Running" (`runningJobs`). A snapshot's issues render as a badge, a
+readable name, the dataset, count and detail; `exampleText(code, dataset,
+example, tickers)` prints each example as ticker (permaticker), date and
+labelled values, with no thousands separators in ids. The tab re-reads
 `/quant/data/health` on `pollList`'s clock, redrawing the heartbeat each time
 and the snapshot cards only when a snapshot or the reference moved.
 
