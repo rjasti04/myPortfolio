@@ -331,9 +331,18 @@ export function fmtAge(seconds) {
   return `${Math.round(seconds / 86400)} days ago`;
 }
 
+/** How long something has run: "45 s", "12 min", "2 h 5 min" (R149). */
+export function fmtElapsed(seconds) {
+  if (!isNum(seconds)) return "—";
+  if (seconds < 90) return `${Math.max(0, Math.round(seconds))} s`;
+  const minutes = Math.round(seconds / 60);
+  return minutes < 90 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
+}
+
 /* Relative times that keep counting (R135): each `liveAge` node holds the moment it
    stands for, and one shared one-second ticker rewrites the visible ones. The ticker
-   skips while the page is hidden and stops itself once no such node is on the page. */
+   skips while the page is hidden and stops itself once no such node is on the page.
+   An elapsed time (`liveElapsed`, R149) rides the same ticker. */
 let ageTicker = null;
 
 function tickAges() {
@@ -343,19 +352,44 @@ function tickAges() {
   if (!nodes.length) return stopLiveAges();
   const now = Date.now();
   for (const node of nodes) {
-    const text = fmtAge((now - Number(node.dataset.since)) / 1000);
+    const text = (node.dataset.elapsed ? fmtElapsed : fmtAge)((now - Number(node.dataset.since)) / 1000);
     if (node.textContent !== text) node.textContent = text;
   }
   return undefined;
 }
 
 /** "12 s ago" that reads "13 s ago" a second later: `seconds` old as of now. */
-export function liveAge(seconds) {
-  const node = el("span", "quant-age", fmtAge(seconds));
+export function liveAge(seconds, elapsed = false) {
+  const node = el("span", "quant-age", (elapsed ? fmtElapsed : fmtAge)(seconds));
   if (!isNum(seconds)) return node;
   node.dataset.since = String(Date.now() - seconds * 1000);
+  if (elapsed) node.dataset.elapsed = "1";
   if (!ageTicker) ageTicker = setInterval(tickAges, 1000);
   return node;
+}
+
+/** "3 min" that reads "4 min" later: the time since `startedAt` (R149). */
+export function liveElapsed(startedAt) {
+  const date = toDate(startedAt);
+  return liveAge(date ? (Date.now() - date.getTime()) / 1000 : null, true);
+}
+
+/**
+ * The jobs the worker reported running at its last beat (`heartbeat.running`, R149): each one's
+ * deployment ("Account-wide" for none), its kind in words and how long it has run, counting.
+ */
+export function runningJobs(running) {
+  const jobs = Array.isArray(running) ? running : [];
+  if (!jobs.length) return el("span", "", "Idle: no job running");
+  const list = el("ul", "quant-running");
+  for (const job of jobs) {
+    const item = el("li");
+    const kind = job?.kind === "ingest" ? "Data ingest" : humanize(job?.kind);
+    item.append(`${String(job?.deployment_name ?? "Account-wide")} · ${kind} · `);
+    item.append(job?.started_at ? liveElapsed(job.started_at) : "start not reported");
+    list.appendChild(item);
+  }
+  return list;
 }
 
 /** Stops the relative-time ticker (sign-out; tests' teardown). */

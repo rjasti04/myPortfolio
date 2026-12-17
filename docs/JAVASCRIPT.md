@@ -3475,7 +3475,7 @@ finished job wrote. `stopPolls()` stops every poll (sign-out, page clear,
 (`main.js`'s `pageshow` listener), so its polls start over;
 `setPollTiming()` and `setListPollTiming()` shorten the delays for the tests.
 
-### `dom.js` (633 lines)
+### `dom.js` (667 lines)
 
 DOM helpers. Re-exports `badge`, `card`, `el`, `emptyState`, `formatDate` and
 `icon` from `admin-ui.js` and adds the page's own: `nextId`, `button` (an
@@ -3647,7 +3647,7 @@ detail's title. A draft can
 be resumed in the wizard. The contract has no endpoint for older versions, so
 only the current one is shown.
 
-### `backtests.js` (263 lines)
+### `backtests.js` (265 lines)
 
 The Backtests tab: every run, newest first (`GET /quant/backtests`), each
 opening its report on the Validation tab, and a form that queues runs
@@ -3661,7 +3661,7 @@ kept in a per-tab map (cleared on sign-out), so Refresh re-lists and re-polls
 them; their progress is spoken in the job region, and a finished job offers
 the report of the run it wrote.
 
-### `overview.js` (325 lines)
+### `overview.js` (403 lines)
 
 The Overview tab (`GET /quant/overview`): the kill switch, the paper-trading
 flag, capital against its cap, active deployments against their maximum,
@@ -3685,7 +3685,7 @@ trading cycle fills them once a deployment is in paper; until then each
 section says it is empty. Slippage has no field in the
 contract yet, so it is described, not computed.
 
-### `data.js` (150 lines)
+### `data.js` (224 lines)
 
 The Data tab (`GET /quant/data/health`): the latest snapshot and the newest
 twenty, the instrument reference's size and as-of session

@@ -2,8 +2,8 @@
  * The Overview tab (`GET /quant/overview`): the kill switch, the paper
  * trading flag, capital against its cap, active deployments against their
  * maximum, today's dollars traded, equity, open alerts, recent risk events,
- * the worker's heartbeat, the latest data snapshot and one card per
- * deployment.
+ * the worker's heartbeat and running jobs, the latest data snapshot and a
+ * compact table of deployments with stage and verdict filters (R150).
  *
  * Until PR 4's trading cycle fills the ledgers, equity, dollars traded and
  * risk events are empty; each says so rather than painting a zero nobody
@@ -14,7 +14,7 @@
  * did, and the heartbeat's age counts between reads.
  */
 
-import { statTile } from "../admin-ui.js";
+import { dataTable, statTile } from "../admin-ui.js";
 import { confirmAction } from "../confirm-dialog.js";
 import { describe, listGone, pollList, send } from "./api.js";
 import { withStepUp } from "./step-up.js";
@@ -37,7 +37,9 @@ import {
   liveAge,
   loading,
   message,
+  nextId,
   notJudgedNote,
+  runningJobs,
   runningLabel,
   stageBadge,
   stateVerdictBadge,
@@ -45,38 +47,45 @@ import {
   verdictBadge,
 } from "./dom.js";
 
-export function deploymentCard(summary, { onOpen = null } = {}) {
-  const node = el("article", "quant-dep-card");
-  const head = el("div", "quant-dep-head");
-  head.appendChild(el("h3", "quant-dep-name", summary.name));
-  head.appendChild(stageBadge(summary.stage));
-  node.appendChild(head);
-  const labels = el("div", "quant-badges");
-  labels.appendChild(stateVerdictBadge(summary.verdict_state, summary.latest_verdict, "Latest verdict"));
-  if (summary.activation_label) labels.appendChild(verdictBadge(summary.activation_label, "At activation"));
-  if (summary.hindsight_selected) labels.appendChild(hindsightBadge());
-  node.appendChild(labels);
-  const why = notJudgedNote(summary.verdict_state, summary.verdict_note);
-  if (why) node.appendChild(why);
-  node.appendChild(
-    facts([
-      ["Template", `${summary.template_label} · ${humanize(summary.template)}`],
-      ["Mode", humanize(summary.mode)],
-      // One phrase for the stage and the version it ran, never "Stopped" beside "running" (R139).
-      ["Version", `${summary.current_version} · ${runningLabel(summary.stage, summary.active_version)}`],
-      ["Allocated capital", summary.allocated_capital ? fmtMoney(summary.allocated_capital) : "Not set"],
-    ])
-  );
-  if (onOpen) {
-    const open = button("Open", { iconName: "chevron-right", label: `Open ${summary.name}` });
-    open.addEventListener("click", () => onOpen(summary.id));
-    node.appendChild(open);
+const STAGES = ["draft", "backtested", "shadow", "paper", "paused", "stopped"];
+const VERDICTS = ["validated", "unvalidated", "rejected", "none"];
+const verdictOf = (summary) => (VERDICTS.includes(summary.latest_verdict) ? summary.latest_verdict : "none");
+
+/** One row's cell of the Overview's deployments table (R150). */
+function deploymentCell(summary, column, onOpen) {
+  const wrap = el("span", "quant-inline");
+  if (column.key === "name") {
+    const open = el("button", "admin-btn admin-btn--quiet quant-dep-open");
+    open.type = "button";
+    open.appendChild(el("span", "quant-dep-name", summary.name));
+    open.addEventListener("click", () => onOpen?.(summary.id));
+    wrap.appendChild(open);
+    if (summary.hindsight_selected) wrap.append(" ", hindsightBadge());
+    return wrap;
   }
-  return node;
+  if (column.key === "template") return `${summary.template_label} · ${humanize(summary.template)}`;
+  if (column.key === "stage") {
+    // One phrase for the stage and the version it ran, never "Stopped" beside "running" (R139).
+    wrap.append(stageBadge(summary.stage), el("span", "quant-hint", `v${summary.current_version} · ${runningLabel(summary.stage, summary.active_version)}`));
+    return wrap;
+  }
+  if (column.key === "verdict") {
+    wrap.appendChild(stateVerdictBadge(summary.verdict_state, summary.latest_verdict, "Latest verdict"));
+    if (summary.activation_label) wrap.appendChild(verdictBadge(summary.activation_label, "At activation"));
+    const why = notJudgedNote(summary.verdict_state, summary.verdict_note);
+    if (why) wrap.appendChild(why);
+    return wrap;
+  }
+  if (column.key === "mode") return humanize(summary.mode);
+  if (column.key === "capital") return summary.allocated_capital ? fmtMoney(summary.allocated_capital) : "Not set";
+  return formatDate(summary.updated_at);
 }
 
 export function createOverview(panel, ctx) {
   let seq = 0;
+  // The filters (R150) outlive a poll's redraw: Draft and Stopped start hidden.
+  const shownStages = new Set(STAGES.filter((stage) => stage !== "draft" && stage !== "stopped"));
+  const shownVerdicts = new Set(VERDICTS);
 
   function killSwitch(controls) {
     const { node, body } = card({ title: "Kill switch", iconName: "stop-circle", className: controls.kill_switch_engaged ? "quant-kill is-engaged" : "quant-kill" });
@@ -163,6 +172,7 @@ export function createOverview(panel, ctx) {
     flags.body.appendChild(
       facts([
         ["Worker heartbeat", heartbeat ? beat() : "No heartbeat yet"],
+        ...(heartbeat ? [["Running", runningJobs(heartbeat.running)]] : []),
         [
           "Latest data snapshot",
           snapshot
@@ -241,22 +251,90 @@ export function createOverview(panel, ctx) {
     return events.node;
   }
 
-  function deploymentsCard(data) {
-    const deps = card({ title: "Deployments", iconName: "layer-group", meta: `${(data.deployments || []).length}` });
-    if (!(data.deployments || []).length) {
-      deps.body.appendChild(emptyState("No deployments yet. Start one in the New deployment tab."));
-    } else {
-      const grid = el("div", "quant-dep-grid");
-      for (const summary of data.deployments) grid.appendChild(deploymentCard(summary, { onOpen: ctx.openDeployment }));
-      deps.body.appendChild(grid);
+  /* A labelled group of toggle buttons (aria-pressed), one per value in `values`. */
+  function toggles(labelText, values, chosen, word, apply) {
+    const group = el("div", "quant-filter");
+    group.setAttribute("role", "group");
+    const label = el("span", "quant-label", labelText);
+    label.id = nextId("quant-filter");
+    group.setAttribute("aria-labelledby", label.id);
+    group.appendChild(label);
+    for (const value of values) {
+      const toggle = button(word(value));
+      toggle.classList.add("quant-toggle");
+      toggle.setAttribute("aria-pressed", String(chosen.has(value)));
+      toggle.addEventListener("click", () => {
+        if (!chosen.delete(value)) chosen.add(value);
+        toggle.setAttribute("aria-pressed", String(chosen.has(value)));
+        apply();
+      });
+      group.appendChild(toggle);
     }
+    return group;
+  }
+
+  function deploymentsCard(data) {
+    const list = data.deployments || [];
+    const deps = card({ title: "Deployments", iconName: "layer-group", meta: `${list.length}`, className: "admin-card--table" });
+    if (!list.length) {
+      deps.body.appendChild(emptyState("No deployments yet. Start one in the New deployment tab."));
+      return deps.node;
+    }
+    const byId = new Map(list.map((summary) => [String(summary.id), summary]));
+    const count = el("p", "quant-hint quant-filter-count");
+    count.setAttribute("aria-live", "polite");
+    count.tabIndex = -1;
+    const showAll = button("Show all", { iconName: "eye" });
+    const table = dataTable({
+      caption: "Deployments",
+      columns: [
+        { key: "name", label: "Name" },
+        { key: "template", label: "Template" },
+        { key: "stage", label: "Stage" },
+        { key: "verdict", label: "Verdict" },
+        { key: "mode", label: "Mode" },
+        { key: "capital", label: "Allocated capital", align: "end" },
+        { key: "updated", label: "Updated" },
+      ],
+      rows: list,
+      rowKey: (summary) => summary.id,
+      cell: (summary, column) => deploymentCell(summary, column, ctx.openDeployment),
+    });
+    table.classList.add("quant-dep-table");
+    const plural = list.length === 1 ? "" : "s";
+    const apply = () => {
+      let hidden = 0;
+      for (const row of table.querySelectorAll("tbody tr[data-key]")) {
+        const summary = byId.get(row.dataset.key) || {};
+        row.hidden = !(shownStages.has(summary.stage) && shownVerdicts.has(verdictOf(summary)));
+        if (row.hidden) hidden += 1;
+      }
+      count.textContent = hidden ? `${hidden} of ${list.length} deployment${plural} hidden by the filters.` : `Showing all ${list.length} deployment${plural}.`;
+      showAll.hidden = !hidden;
+    };
+    const filters = el("div", "quant-filters");
+    filters.append(
+      toggles("Stage", STAGES, shownStages, humanize, apply),
+      toggles("Verdict", VERDICTS, shownVerdicts, (value) => (value === "none" ? "No verdict" : humanize(value)), apply)
+    );
+    showAll.addEventListener("click", () => {
+      STAGES.forEach((stage) => shownStages.add(stage));
+      VERDICTS.forEach((verdict) => shownVerdicts.add(verdict));
+      for (const toggle of filters.querySelectorAll(".quant-toggle")) toggle.setAttribute("aria-pressed", "true");
+      apply();
+      count.focus();
+    });
+    const status = el("div", "quant-filter-status");
+    status.append(count, showAll);
+    apply();
+    deps.body.append(filters, status, table);
     return deps.node;
   }
 
   /* Each part, the data it is drawn from, and how it is drawn. */
   const PARTS = {
     kill: [(data) => data.controls || {}, (data) => killSwitch(data.controls || {})],
-    status: [(data) => [data.paper_trading_enabled, data.heartbeat?.worker_id, data.heartbeat?.beat_at, data.latest_snapshot], statusCard],
+    status: [(data) => [data.paper_trading_enabled, data.heartbeat?.worker_id, data.heartbeat?.beat_at, data.heartbeat?.running, data.latest_snapshot], statusCard],
     tiles: [(data) => [data.global_limits, data.allocated_total, data.active_deployments, data.traded_today, data.equity, data.equity_date, data.open_alerts, data.open_p1_alerts], tilesRow],
     deps: [(data) => data.deployments || [], deploymentsCard],
     events: [(data) => data.recent_risk_events || [], eventsCard],

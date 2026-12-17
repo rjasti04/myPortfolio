@@ -1,17 +1,91 @@
 /**
  * The Data tab (`GET /quant/data/health`): the latest snapshot and the
  * newest twenty, the instrument reference's size and as-of session, and the
- * worker's heartbeat. A snapshot's issues are rendered generically, as text.
+ * worker's heartbeat. A snapshot's issues are rendered as text: each one's code, severity,
+ * dataset, count and detail, and its examples as labelled lines naming the ticker (R148).
  * The tab re-reads itself on the list clock while it is drawn, and the
  * heartbeat's age counts between reads (R135).
  */
 
 import { dataTable } from "../admin-ui.js";
 import { describe, listGone, pollList, send } from "./api.js";
-import { badge, card, el, emptyState, facts, failure, fmtNum, formatDate, humanize, keyValue, liveAge, loading } from "./dom.js";
+import { badge, card, el, emptyState, facts, failure, fmtNum, formatDate, humanize, keyValue, liveAge, loading, runningJobs } from "./dom.js";
 
 function statusBadge(status) {
   return status === "passed" ? badge("Passed", "ok", "circle-check") : badge(humanize(status) || "Unknown", "danger", "times-circle");
+}
+
+const ISSUE_NAMES = {
+  gaps: "Gaps in price history",
+  unexplained_moves: "Unexplained price moves",
+  stale: "Stale snapshot",
+  issues_truncated: "More issues not listed",
+};
+
+/* What each place of a `duplicate_keys` example holds, by dataset (the dataset's key); "p" is the
+   permaticker. server/quant_worker/data/snapshots.py writes the examples positionally. */
+const DUPLICATE_KEYS = {
+  sep: "p date",
+  sfp: "p date",
+  daily: "p date",
+  sf1: "p dimension datekey reportperiod",
+  actions: "p date action contraticker",
+  tickers: "p table",
+  tbill: "date",
+};
+
+const plain = (value) => (value === null || value === undefined ? "—" : typeof value === "object" ? JSON.stringify(value) : String(value));
+const scalar = (value) => value !== null && value !== undefined && typeof value !== "object";
+
+/**
+ * One issue example as a labelled line (R148). A permaticker reads "SPY (permaticker 196884)", or
+ * "permaticker 196884" where `tickers` has none, and never takes thousands separators. Every value
+ * is untrusted text; an unexpected shape prints its values joined by ", ".
+ */
+export function exampleText(code, dataset, example, tickers = {}) {
+  const who = (id) => {
+    const ticker = tickers && Object.hasOwn(tickers, String(id)) ? tickers[String(id)] : null;
+    return ticker ? `${String(ticker)} (permaticker ${String(id)})` : `permaticker ${String(id)}`;
+  };
+  const row = Array.isArray(example) ? example : null;
+  if (code === "held_symbols_missing" && scalar(example)) return who(example);
+  if (code === "unexplained_moves" && row?.length === 3 && row.slice(0, 2).every(scalar) && typeof row[2] === "number") {
+    return `${who(row[0])}, date ${row[1]}, return ${row[2] > 0 ? "+" : ""}${(row[2] * 100).toFixed(1)}%`;
+  }
+  if (code === "gaps" && row?.length === 2 && row.every(scalar)) return `${who(row[0])}, missing sessions ${row[1]}`;
+  const labels = code === "duplicate_keys" ? DUPLICATE_KEYS[dataset]?.split(" ") : null;
+  if (labels && row?.length === labels.length && row.every((value) => value === null || scalar(value))) {
+    return labels.map((label, i) => (label === "p" ? who(row[i]) : `${label} ${plain(row[i])}`)).join(", ");
+  }
+  return row ? row.map(plain).join(", ") : plain(example);
+}
+
+/** A snapshot's issues as a list of text (R148); anything but a list falls back to the generic view. */
+function issueList(issues, tickers) {
+  if (!Array.isArray(issues)) return keyValue(issues);
+  if (!issues.length) return emptyState("No issues.");
+  const list = el("ul", "quant-issue-list");
+  for (const item of issues) {
+    const li = el("li", "quant-issue");
+    const code = String(item?.code ?? "unknown");
+    const head = el("p", "quant-issue-head");
+    const blocking = item?.severity === "blocking";
+    head.append(
+      badge(blocking ? "Blocking" : humanize(item?.severity) || "Warning", blocking ? "danger" : "warn", blocking ? "times-circle" : "circle-exclamation"),
+      ` ${ISSUE_NAMES[code] || humanize(code)}${item?.dataset ? ` in ${String(item.dataset).toUpperCase()}` : ""}: ${fmtNum(item?.count ?? null, 0)}`
+    );
+    li.appendChild(head);
+    if (item?.detail) li.appendChild(el("p", "quant-hint", String(item.detail)));
+    const examples = Array.isArray(item?.examples) ? item.examples : [];
+    if (examples.length) {
+      const ul = el("ul", "quant-examples");
+      ul.setAttribute("aria-label", "Examples");
+      for (const example of examples) ul.appendChild(el("li", "", exampleText(code, item?.dataset, example, tickers)));
+      li.appendChild(ul);
+    }
+    list.appendChild(li);
+  }
+  return list;
 }
 
 export function createData(panel, ctx) {
@@ -29,7 +103,7 @@ export function createData(panel, ctx) {
         ? facts([
             ["Worker", heartbeat.worker_id],
             ["Last beat", last()],
-            ["Current job", heartbeat.current_job_id || "Idle"],
+            ["Running", runningJobs(heartbeat.running)],
             ["Code version", heartbeat.code_version || "—"],
           ])
         : emptyState("No heartbeat yet: the worker has not started.")
@@ -60,7 +134,7 @@ export function createData(panel, ctx) {
       if (latest.issues) {
         const details = el("details", "quant-diagnostics");
         details.appendChild(el("summary", "", "Issues"));
-        details.appendChild(keyValue(latest.issues));
+        details.appendChild(issueList(latest.issues, latest.tickers || {}));
         snap.body.appendChild(details);
       }
     }

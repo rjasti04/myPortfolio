@@ -776,7 +776,7 @@ describe('Quant console fixes: lists that keep up, and ages that count (R135)', 
     reason.value = 'checking a fill';
     overview = OVERVIEW({ deployments: [{ ...LIST_ROW, latest_verdict: 'rejected' }], open_alerts: 2 });
     await settle(20);
-    assert.match(byText(panel, '.quant-dep-card', 'Momentum test').textContent, /Latest verdict: Rejected/);
+    assert.match(byText(panel, '.quant-dep-table tr', 'Momentum test').textContent, /Latest verdict: Rejected/);
     assert.match(byText(panel, '.admin-kpis > *', 'Open alerts').textContent, /2/);
     assert.equal(panel.querySelector('.quant-kill'), kill, 'the kill switch was not redrawn');
     assert.equal(document.activeElement, reason);
@@ -811,7 +811,7 @@ describe('Quant console fixes: lists that keep up, and ages that count (R135)', 
       assert.equal(age(), '62 s ago');
       health = HEALTH({ current_job_id: null, age_seconds: 3 });
       await settle(20);
-      assert.match(panel.textContent, /Current job\s*Idle/, 'the next read shows the job finished');
+      assert.match(panel.textContent, /Running\s*Idle/, 'the next read shows the job finished');
       assert.equal(age(), '3 s ago');
     } finally {
       dom$.stopLiveAges(); // its interval was a mocked one
@@ -890,7 +890,9 @@ describe('Quant console fixes: one stage, one running version, verdicts that res
     admitAdmin(OVERVIEW({ deployments: [STOPPED] }));
     await main.initQuantPage();
     await settle(5);
-    const text = byText($('quant-panel-overview'), '.quant-dep-card', 'Trend - multi-asset').textContent.replace(/\s+/g, ' ');
+    const row = byText($('quant-panel-overview'), '.quant-dep-table tr', 'Trend - multi-asset');
+    assert.equal(row.hidden, true, 'Stopped is hidden by default (R150)');
+    const text = row.textContent.replace(/\s+/g, ' ');
     assert.match(text, /Stopped/);
     assert.match(text, /1 · stopped \(last ran v1\)/);
     assert.doesNotMatch(text, /running/);

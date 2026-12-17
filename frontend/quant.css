@@ -133,8 +133,7 @@
 .quant-shell .admin-card-body > :is(.admin-badge, .admin-btn, .admin-field),
 .quant-panel > :is(.admin-field, .admin-window),
 .quant-dep-detail > .admin-btn,
-.quant-alert > :is(.admin-badge, .admin-btn),
-.quant-dep-card > .admin-btn {
+.quant-alert > :is(.admin-badge, .admin-btn) {
   align-self: flex-start;
   max-width: 100%;
 }
@@ -147,12 +146,6 @@
 
 .quant-panel > .admin-field > .admin-combo {
   max-width: 40rem;
-}
-
-/* Cards in a row differ in length; the Open button keeps to the foot of
-   each, so a row of them lines up. */
-.quant-dep-card > .admin-btn:last-child {
-  margin-top: auto;
 }
 
 /* Five headline tiles: admin.css's four columns left the fifth alone on a
@@ -663,6 +656,61 @@
 .quant-spark {
   margin-block: var(--space-xs);
 }
+
+/* R148, R149: data issues and running jobs as lists of text. */
+.quant-issue-list,
+.quant-running,
+.quant-examples {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.quant-issue-list {
+  gap: var(--space-md);
+}
+
+.quant-issue-head {
+  margin: 0;
+}
+
+.quant-examples {
+  padding-left: var(--space-lg);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+/* R150: the Overview's deployment filters, as toggle buttons. */
+.quant-filters,
+.quant-filter,
+.quant-filter-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs) var(--space-sm);
+}
+
+.quant-filters {
+  gap: var(--space-sm) var(--space-xl);
+}
+
+.quant-toggle[aria-pressed="true"] {
+  color: var(--on-accent);
+  background: var(--accent-fill);
+  border-color: var(--accent-fill);
+}
+
+.quant-filter-count {
+  margin: 0;
+}
+
+.quant-dep-table tr[hidden] {
+  display: none;
+}
+
 .quant-diagnostics summary,
 .quant-chart-data summary,
 .quant-gates-edit summary {
@@ -876,7 +924,6 @@
 
 /* --- Cards: deployments, alerts -------------------------------------------- */
 
-.quant-dep-grid,
 .quant-alerts,
 .quant-budgets {
   display: grid;
@@ -884,7 +931,6 @@
   gap: var(--space-md);
 }
 
-.quant-dep-card,
 .quant-alert {
   display: flex;
   flex-direction: column;

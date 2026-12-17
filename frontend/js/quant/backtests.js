@@ -132,11 +132,13 @@ export function createBacktests(panel, ctx) {
     }
     const group = el("fieldset", "quant-options quant-options--compact");
     group.appendChild(el("legend", "quant-label", "Deployments"));
+    // Named by deployment and version, never its id (R151): the id stays out of the DOM.
+    const ids = new Map();
     const boxes = deployments
       .filter((dep) => dep.stage !== "stopped")
       .map((dep) => {
-        const { wrap, box } = checkbox(`${dep.name} (${dep.template_label}, v${dep.current_version})`, false);
-        box.value = dep.id;
+        const { wrap, box } = checkbox(`${dep.name} v${dep.current_version}`, false);
+        ids.set(box, dep.id);
         group.appendChild(wrap);
         return box;
       });
@@ -145,17 +147,17 @@ export function createBacktests(panel, ctx) {
     const progress = el("ul", "quant-job-list");
     const go = button("Queue", { variant: "primary", iconName: "play" });
     go.addEventListener("click", async () => {
-      const ids = boxes.filter((box) => box.checked).map((box) => box.value);
-      if (!ids.length) {
+      const chosen = boxes.filter((box) => box.checked).map((box) => ids.get(box));
+      if (!chosen.length) {
         slot.replaceChildren(message("Choose at least one deployment.", "error"));
         boxes[0]?.focus();
         return;
       }
-      if (mode === "combined" && ids.length < 2) {
+      if (mode === "combined" && chosen.length < 2) {
         slot.replaceChildren(message("A combined backtest needs at least two deployments.", "error"));
         return;
       }
-      const result = await busy(go, () => send("/backtests", { method: "POST", json: { deployment_ids: ids, mode } }));
+      const result = await busy(go, () => send("/backtests", { method: "POST", json: { deployment_ids: chosen, mode } }));
       if (!live(mine) || !result) return;
       if (!result.ok) {
         if (ctx.isDenied(result)) return ctx.onDenied();
