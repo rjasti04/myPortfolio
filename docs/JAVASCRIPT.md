@@ -3475,7 +3475,7 @@ finished job wrote. `stopPolls()` stops every poll (sign-out, page clear,
 (`main.js`'s `pageshow` listener), so its polls start over;
 `setPollTiming()` and `setListPollTiming()` shorten the delays for the tests.
 
-### `dom.js` (553 lines)
+### `dom.js` (633 lines)
 
 DOM helpers. Re-exports `badge`, `card`, `el`, `emptyState`, `formatDate` and
 `icon` from `admin-ui.js` and adds the page's own: `nextId`, `button` (an
@@ -3530,7 +3530,7 @@ portfolio; a 400 or 403 says the password or code was not accepted.
 close. Because the grant lives on the session row, one taken on `/hunter.html`
 is spent here just as well, and the other way round.
 
-### `charts.js` (332 lines)
+### `charts.js` (352 lines)
 
 Hand-drawn SVG, in `activity-charts.js`'s idiom and with no charting library.
 `lineChart({title, dates, series, format, baseline})`, `heatmap({title, xName,
@@ -3544,7 +3544,7 @@ to fit its longest axis label, and the tornado draws each parameter's label
 above its bar. Colours come from CSS tokens
 through `quant.css` classes; text enters the SVG through `textContent` only.
 
-### `validation.js` (613 lines)
+### `validation.js` (761 lines)
 
 The validation report for one `BacktestOut` (the contract's "Backtest JSON").
 `renderReport(run, {catalog})` draws the verdict and hindsight labels, the
@@ -3620,7 +3620,7 @@ spends its grant before its readiness checks (Shadow likewise on
 draft at its first unfinished step (Deployments' "Continue"). State lives in
 the closure only.
 
-### `deployments.js` (540 lines)
+### `deployments.js` (541 lines)
 
 The Deployments tab: the list (`GET /quant/deployments`) and one deployment's
 detail (`GET /quant/deployments/{id}`) - the current version's parameters

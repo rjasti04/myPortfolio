@@ -284,6 +284,39 @@ describe('Quant research access (R24)', () => {
     assert.equal(document.getElementById('quant-stepup'), null, 'no dialog');
   });
 });
+
+  describe('Quant console P2: names, times and the Overview table (R147-R150)', () => {
+    let main;
+    let dom$;
+
+    before(async () => {
+      main = await import('../js/quant/main.js');
+      dom$ = await import('../js/quant/dom.js');
+    });
+
+    it('R147: prints times in New York time with "ET", a session date unshifted, and "—" for nothing', () => {
+      const plain = (text) => text.replace(/\s/g, ' ');
+      assert.equal(plain(dom$.formatDate('2026-11-30T12:00:00Z')), 'Nov 30, 2026, 7:00 AM ET');
+      assert.equal(plain(dom$.formatDate('2026-07-01T03:30:00')), 'Jun 30, 2026, 11:30 PM ET', 'naive UTC, in daylight time');
+      assert.equal(dom$.formatDate('2026-11-30T12:00:00Z', { time: false }), 'Nov 30, 2026');
+      assert.equal(dom$.formatDate('2026-03-01'), 'Mar 1, 2026', 'a session date is that calendar day, with no time');
+      assert.equal(dom$.formatDate(null), '—');
+      assert.equal(dom$.formatDate(''), '—');
+    });
+
+    it('R147: shows a version\'s config hash as 12 characters with the whole hash on hover', async () => {
+      admitAdmin();
+      route('GET /api/quant/deployments', ok({ deployments: [] }));
+      route(`GET /api/quant/deployments/${ID}`, ok(DEPLOYMENT()));
+      await main.initQuantPage();
+      main.ctx.openDeployment(ID);
+      await settle();
+      const hash = $('quant-panel-deployments').querySelector('abbr.quant-hash');
+      assert.equal(hash.textContent, 'abc123def456');
+      assert.equal(hash.title, 'abc123def4567890');
+      assert.match($('quant-panel-deployments').textContent, /ET/);
+    });
+  });
 });
 
 /* The tab strip and the wizard's steps scroll sideways on a phone. jsdom has

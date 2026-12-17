@@ -33,6 +33,7 @@ import {
   fmtNum,
   fmtPct,
   formatDate,
+  hashText,
   hindsightBadge,
   humanize,
   input,
@@ -97,7 +98,7 @@ export function createDeployments(panel, ctx) {
         ["Optional rules on", version.enabled_optional_rules?.length ? version.enabled_optional_rules.join(", ") : "None"],
         ["Tickers", version.tickers?.length ? version.tickers.join(" ") : "Built by rule"],
         ["Offline trials", fmtNum(version.offline_trials, 0)],
-        ["Config hash", version.config_hash ? String(version.config_hash).slice(0, 16) : "—"],
+        ["Config hash", hashText(version.config_hash)],
         ["Created", formatDate(version.created_at)],
       ])
     );

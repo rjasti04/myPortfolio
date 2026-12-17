@@ -14,7 +14,7 @@
  */
 
 import { describe, pollRun, send } from "./api.js";
-import { heatmap, lineChart, tornado } from "./charts.js";
+import { chartTable, heatmap, lineChart, sparkline, tornado } from "./charts.js";
 import { selectField } from "../admin-ui.js";
 import {
   badge,
@@ -24,10 +24,12 @@ import {
   facts,
   failure,
   familyHoldoutNotice,
+  fmtMoney,
   fmtNum,
   fmtPct,
   formatDate,
   gateBadge,
+  hashText,
   hindsightBadge,
   humanize,
   keyValue,
@@ -38,6 +40,7 @@ import {
   passBadge,
   sentenceList,
   sourceHoldoutNotice,
+  tip,
   verdictBadge,
 } from "./dom.js";
 
@@ -97,15 +100,25 @@ const METRICS = [
   ["cost_drag_bp", "Cost drag (bp a year)", (v) => fmtNum(v, 1)],
   ["break_even_cost_multiple", "Break-even cost multiple", (v) => fmtNum(v, 2)],
   ["total_return", "Total return", (v) => fmtPct(v)],
-  ["final_nav", "Final NAV", (v) => fmtNum(v, 3)],
+  ["final_nav", "Final NAV", (v) => fmtMoney(v)],
   ["start", "Start", (v) => v],
   ["end", "End", (v) => v],
   ["n_sessions", "Sessions", (v) => fmtNum(v, 0)],
-  ["config_hash", "Config hash", (v) => (typeof v === "string" ? v.slice(0, 12) : v)],
+  ["config_hash", "Config hash", (v) => hashText(v)],
 ];
 
-/** The headline metrics; `significance` is the run's `diagnostics.significance` where it is at hand (R124). */
-export function metricFacts(metrics, significance = null) {
+/* R146: three checks from the diagnostics that join the headline metrics in a report. */
+const DIAGNOSTIC_METRICS = [
+  [["benchmark", "equity", "beta"], "Beta vs equity benchmark"],
+  [["benchmark", "template", "information_ratio"], "Information ratio vs benchmark"],
+  [["concentration", "ex_top10_months_sharpe"], "Sharpe excluding the top 10 months"],
+];
+
+/**
+ * The headline metrics; `significance` is the run's `diagnostics.significance` where it is at hand
+ * (R124). With the run's `diagnostics` (a report) the three R146 rows follow, "—" when absent.
+ */
+export function metricFacts(metrics, significance = null, diagnostics = null) {
   if (!metrics || typeof metrics !== "object") return emptyState("No metrics yet.");
   const preFix = preFixDsr(metrics, significance);
   // A pre-fix run stored no method: name the old one in its place.
@@ -114,6 +127,9 @@ export function metricFacts(metrics, significance = null) {
     label,
     show(shown[key], shown, preFix) ?? "—",
   ]);
+  if (diagnostics && typeof diagnostics === "object") {
+    for (const [path, label] of DIAGNOSTIC_METRICS) rows.push([label, fmtNum(path.reduce((at, key) => at?.[key], diagnostics) ?? null, 2)]);
+  }
   return rows.length ? facts(rows, "quant-metrics") : emptyState("No metrics yet.");
 }
 
@@ -121,9 +137,67 @@ function cellText(value) {
   if (value === null || value === undefined) return "—";
   if (typeof value === "number") return fmtNum(value, 3);
   if (typeof value === "boolean") return value ? "Yes" : "No";
-  if (typeof value === "object") return JSON.stringify(value);
+  if (typeof value === "object") return Object.entries(value).map(([key, item]) => partText(key, item)).join(" · ");
   return String(value);
 }
+
+/* A plateau gate's parts (R145): "r10 0.917", "largest step 0.120", "sign change: no". */
+const PARTS = { max_step: "largest step", sign_change: "sign change", positive_share: "positive share", median_r: "median ratio" };
+
+function partText(key, value) {
+  const label = PARTS[key] ?? humanize(key).replace(/^R(\d)/, "r$1");
+  if (typeof value === "boolean") return `${label}: ${value ? "yes" : "no"}`;
+  return `${label} ${key.endsWith("share") ? fmtPct(value, 0) : cellText(value)}`;
+}
+
+/* "97th percentile" from 0.97. */
+function percentile(value) {
+  if (!isNum(value)) return "—";
+  const n = Math.round(value * 100);
+  const suffix = n % 100 >= 11 && n % 100 <= 13 ? "th" : ["th", "st", "nd", "rd"][n % 10] || "th";
+  return `${n}${suffix} percentile`;
+}
+
+const SHARE_GATES = new Set(["subsamples", "plateau_heatmaps", "max_drawdown"]);
+
+/**
+ * A gate's value or threshold as words (R145, display only): parts labelled, shares as
+ * percentages, the walk-forward share as "1 of 3 windows (33%)", the placebo percentile ranked.
+ */
+export function gateText(gate, which, run = null) {
+  const value = gate?.[which];
+  const name = gate?.name;
+  if (name === "placebos" && isNum(value)) return percentile(value);
+  if ((SHARE_GATES.has(name) || name === "walk_forward") && isNum(value)) {
+    const windows = run?.diagnostics?.walkforward?.n_windows;
+    if (name === "walk_forward" && which === "value" && isNum(windows) && windows > 0) {
+      return `${Math.round(value * windows)} of ${windows} windows (${fmtPct(value, 0)})`;
+    }
+    return fmtPct(value, 0);
+  }
+  return cellText(value);
+}
+
+/* What each gate checks and when it passes, in plain words (R145); gates.py's table. */
+const GATE_HELP = {
+  dsr: "Deflated Sharpe ratio: the chance the true Sharpe is above zero once every trial of this idea is allowed for. Passes at or above the threshold.",
+  pbo: "Probability of backtest overfitting: how often the configuration that looked best in-sample did worse than the median out-of-sample. Passes at or below the threshold.",
+  bootstrap_sharpe: "The 5th percentile of the Sharpe over resampled returns: an unlucky draw. Passes above the threshold.",
+  break_even_costs: "How many times the modelled trading costs the strategy survives before its edge is gone. Passes at or above the threshold.",
+  execution_lag: "The Sharpe with every trade a day late, as a ratio of the on-time Sharpe. Passes at or above the threshold.",
+  double_costs: "The Sharpe with trading costs doubled. Passes above the threshold.",
+  leave_one_out: "The lowest Sharpe after removing any one asset or asset class, so no single holding carries the result. Passes above the threshold.",
+  subsamples: "The share of sub-periods with a positive result. Passes at or above the threshold.",
+  walk_forward: "After a three-year warm-up, the history is cut into 12-month windows, each judged on returns from that window alone. Passes when the share of windows with a positive Sharpe is at or above the threshold.",
+  factor_alpha_t: "The t-statistic of the return left after the standard factors explain what they can. Passes at or above the threshold.",
+  ic_t: "The t-statistic of the information coefficient: how reliably the signal's ranking predicts the next month's returns. Passes at or above the threshold.",
+  average_exposure: "Whether the strategy beats simply holding its average exposure all the time. Yes: its timing added return. No: a constant position of the same size did as well. Passes on Yes.",
+  placebos: "The signal against random placebo signals: the percentile its Sharpe reaches among them, and whether the placebo checks behaved. Passes when they behaved and the percentile is at or above the threshold.",
+  max_drawdown: "The deepest fall from a peak. Passes at or below the limit set at pre-registration.",
+  plateau_one_at_a_time: "Each parameter moved alone: r10 and r20 are the worst Sharpe ratios to the default at 10% and 20% moves, the largest step the biggest jump between neighbouring values. Passes when r10 and r20 reach their thresholds, the step stays below its own and the Sharpe never changes sign.",
+  plateau_heatmaps: "Two parameters moved together: the share of heatmap cells whose Sharpe stays near the default's. Passes at or above the threshold.",
+  plateau_joint: "Random draws moving every parameter at once: the share with a positive Sharpe, and their median ratio to the default. Passes when both reach their thresholds.",
+};
 
 /* Gates a run's provisional table cannot judge (R133): the grid's own, and the DSR while its trial
    variance waits on the grid; a walk-forward run never computes the robustness and placebo gates.
@@ -187,12 +261,13 @@ export function gateTable(gates, run = null) {
   const body = el("tbody");
   for (const gate of gates) {
     const tr = el("tr");
-    const name = el("th", "", humanize(gate?.name));
+    const name = el("th");
+    name.appendChild(tip(humanize(gate?.name), GATE_HELP[gate?.name] || "A validation gate: it passes when the value meets the threshold beside it."));
     name.scope = "row";
     name.dataset.label = "Gate";
     const cells = [
-      ["Value", cellText(gate?.value), "is-num"],
-      ["Threshold", cellText(gate?.threshold), "is-num"],
+      ["Value", gateText(gate, "value", run), "is-num"],
+      ["Threshold", gateText(gate, "threshold", run), "is-num"],
     ];
     tr.appendChild(name);
     for (const [label, text, cls] of cells) {
@@ -432,6 +507,79 @@ function dataQualityNote(quality) {
   return box;
 }
 
+/* A captioned table that scrolls on its own at phone width. */
+function diagTable(title, columns, rows) {
+  const wrap = el("div", "admin-table-wrap");
+  wrap.appendChild(chartTable({ caption: title, columns, rows }));
+  const section = el("section", "quant-diag-section");
+  section.append(el("h4", "quant-subhead", title), wrap);
+  return section;
+}
+
+const PBO_ROWS = [
+  ["pbo", "Probability of backtest overfitting"],
+  ["n_splits", "Splits"],
+  ["n_blocks", "Blocks"],
+  ["n_configs", "Configurations"],
+  ["logit_mean", "Logit mean"],
+  ["logit_p5", "Logit 5th percentile"],
+  ["logit_p25", "Logit 25th percentile"],
+  ["logit_median", "Logit median"],
+  ["logit_p75", "Logit 75th percentile"],
+  ["logit_p95", "Logit 95th percentile"],
+  ["most_selected_config", "Most selected configuration"],
+  ["most_selected_share", "Most selected share"],
+  ["note", "Note"],
+];
+
+/**
+ * Diagnostics (B2, R146): the walk-forward windows, PBO and IC decay (with a sparkline the
+ * table repeats) as tables; everything else generically, without repeating those three.
+ */
+function diagnosticsBody(diag) {
+  const wrap = el("div", "quant-stack");
+  const rest = { ...diag };
+  const wf = diag.walkforward;
+  if (Array.isArray(wf?.windows) && wf.windows.length) {
+    const { windows, ...others } = wf;
+    rest.walkforward = others;
+    wrap.appendChild(
+      diagTable(
+        "Walk-forward windows",
+        [{ label: "Window" }, { label: "Test period" }, { label: "Trained from" }, { label: "Sessions", align: "end" }, { label: "Sharpe", align: "end" }],
+        windows.map((w, i) => [String(i + 1), `${w?.test_start ?? "—"} to ${w?.test_end ?? "—"}`, `${w?.train_start ?? "—"} to ${w?.train_end ?? "—"}`, fmtNum(w?.n_sessions ?? null, 0), fmtNum(w?.sharpe ?? null, 2)])
+      )
+    );
+  }
+  const pbo = diag.pbo;
+  if (pbo && typeof pbo === "object" && !Array.isArray(pbo)) {
+    delete rest.pbo;
+    const rows = PBO_ROWS.filter(([key]) => key in pbo).map(([key, label]) => {
+      const v = pbo[key];
+      if (key === "pbo" && v === null) return [label, "Not computed"];
+      if (key === "most_selected_share") return [label, fmtPct(v, 0)];
+      return [label, key === "note" ? String(v ?? "—") : fmtNum(v, 3)];
+    });
+    wrap.appendChild(diagTable("Probability of backtest overfitting (PBO)", [{ label: "Measure" }, { label: "Value", align: "end" }], rows));
+  }
+  const decay = diag.signal?.ic_decay;
+  if (decay && typeof decay === "object" && !Array.isArray(decay)) {
+    rest.signal = { ...diag.signal };
+    delete rest.signal.ic_decay;
+    const horizons = Object.keys(decay).sort((a, b) => Number(a) - Number(b));
+    const values = horizons.map((h) => (isNum(decay[h]) ? decay[h] : null));
+    const section = diagTable(
+      "IC decay: mean information coefficient by horizon",
+      [{ label: "Horizon" }, { label: "Mean IC", align: "end" }],
+      horizons.map((h, i) => [`${h} month${h === "1" ? "" : "s"}`, fmtNum(values[i], 4)])
+    );
+    section.insertBefore(sparkline(values), section.lastChild);
+    wrap.appendChild(section);
+  }
+  wrap.appendChild(keyValue(rest));
+  return wrap;
+}
+
 /**
  * The full report. `catalog` (CatalogOut) supplies the default heatmap
  * threshold when the pre-registration did not tighten it.
@@ -478,7 +626,7 @@ export function renderReport(run, { catalog = null } = {}) {
   }
 
   const metrics = card({ title: "Headline metrics", iconName: "chart-line" });
-  metrics.body.appendChild(metricFacts(run?.metrics, run?.diagnostics?.significance));
+  metrics.body.appendChild(metricFacts(run?.metrics, run?.diagnostics?.significance, run?.diagnostics || {}));
   root.appendChild(metrics.node);
 
   const gates = card({ title: "Validation gates", iconName: "circle-check" });
@@ -501,7 +649,7 @@ export function renderReport(run, { catalog = null } = {}) {
 
   const diagnostics = el("details", "quant-diagnostics");
   diagnostics.appendChild(el("summary", "", "Diagnostics (B2)"));
-  diagnostics.appendChild(run?.diagnostics ? keyValue(run.diagnostics) : emptyState("No diagnostics in this run."));
+  diagnostics.appendChild(run?.diagnostics ? diagnosticsBody(run.diagnostics) : emptyState("No diagnostics in this run."));
   root.appendChild(diagnostics);
   return root;
 }

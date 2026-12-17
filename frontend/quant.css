@@ -609,6 +609,60 @@
   padding-left: var(--space-lg);
 }
 
+/* R145: a label that explains itself. The bubble is a popover in the top layer where the
+   browser has them (no table clips it); elsewhere it floats on the combo menu's layer. */
+.quant-tip-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2xs);
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  text-align: start;
+  background: none;
+  border: 0;
+  cursor: help;
+}
+
+.quant-tip-btn > .fa-solid {
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+
+.quant-tip-btn:focus-visible {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+
+.quant-tip-bubble {
+  position: fixed;
+  inset: auto;
+  z-index: 20;
+  max-width: min(22rem, calc(100vw - 2 * var(--space-sm)));
+  margin: 0;
+  padding: var(--space-sm) var(--space-md);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-regular);
+  line-height: var(--leading-snug);
+  color: var(--text);
+  text-align: start;
+  white-space: normal;
+  background: var(--glass-solid);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--glass-rim), var(--elev-3);
+}
+
+/* R146: diagnostics tables, and the IC decay's sparkline above its table. */
+.quant-subhead {
+  margin: 0 0 var(--space-xs);
+  font-size: var(--text-base);
+}
+
+.quant-spark {
+  margin-block: var(--space-xs);
+}
 .quant-diagnostics summary,
 .quant-chart-data summary,
 .quant-gates-edit summary {
@@ -1128,6 +1182,10 @@
 @media (pointer: coarse) {
   .quant-input {
     font-size: max(16px, var(--text-base));
+  }
+
+  .quant-tip-btn {
+    min-height: var(--min-touch-target);
   }
 }
 

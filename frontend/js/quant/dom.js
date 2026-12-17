@@ -9,10 +9,90 @@
  * fails if one appears.
  */
 
-import { badge, card, el, emptyState, formatDate, icon } from "../admin-ui.js";
+import { badge, card, el, emptyState, icon } from "../admin-ui.js";
 import { droppedSentence } from "./api.js";
 
-export { badge, card, el, emptyState, formatDate, icon };
+export { badge, card, el, emptyState, icon };
+
+/* A server time as a Date: the SQLite dev backend sends naive UTC, so say so. */
+function toDate(value) {
+  if (value === null || value === undefined || value === "") return null;
+  const text = String(value);
+  const date = new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(text) ? text : `${text}Z`);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+/**
+ * A time in New York, the market's clock, marked "ET" when it shows the time (R147). A date-only
+ * `YYYY-MM-DD` (a session) is that calendar day, never shifted by a time zone. "—" for nothing.
+ */
+export function formatDate(value, { time = true, short = false } = {}) {
+  const day = /^\d{4}-\d{2}-\d{2}$/.test(String(value ?? ""));
+  const date = toDate(day ? `${value}T00:00:00Z` : value);
+  if (!date) return "—";
+  const shown = time && !day;
+  const options = short && shown ? { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" } : shown ? { dateStyle: "medium", timeStyle: "short" } : { dateStyle: "medium" };
+  const text = date.toLocaleString("en-US", { ...options, timeZone: day ? "UTC" : "America/New_York" }).replace(/\u202f/g, " ");
+  return shown ? `${text} ET` : text;
+}
+
+/** A config hash: 12 characters, the whole hash on hover (R147). */
+export function hashText(hash) {
+  if (!hash) return "—";
+  const node = el("abbr", "quant-hash", String(hash).slice(0, 12));
+  node.title = String(hash);
+  return node;
+}
+
+/**
+ * A label with a WAI-ARIA tooltip (R145): the label is a button that describes itself by a
+ * `role="tooltip"` bubble, shown on hover, focus and press, hidden on blur, mouse-out and Escape.
+ * The bubble sits in the top layer where the browser has popovers, so no table clips it.
+ */
+export function tip(labelText, explanation) {
+  const wrap = el("span", "quant-tip");
+  const trigger = el("button", "quant-tip-btn");
+  trigger.type = "button";
+  trigger.append(el("span", "", labelText), icon("circle-info"));
+  const bubble = el("span", "quant-tip-bubble", explanation);
+  bubble.id = nextId("quant-tip");
+  bubble.setAttribute("role", "tooltip");
+  bubble.hidden = true;
+  trigger.setAttribute("aria-describedby", bubble.id);
+  const popover = typeof bubble.showPopover === "function";
+  if (popover) bubble.popover = "manual";
+  const onKey = (event) => {
+    // A redraw can remove the tip while its bubble shows; the next key press lets go of the page.
+    if (!wrap.isConnected) {
+      document.removeEventListener("keydown", onKey);
+      return;
+    }
+    if (event.key === "Escape") hide();
+  };
+  function hide() {
+    if (bubble.hidden) return;
+    if (popover) bubble.hidePopover();
+    bubble.hidden = true;
+    document.removeEventListener("keydown", onKey);
+  }
+  function show() {
+    if (!bubble.hidden) return;
+    bubble.hidden = false;
+    if (popover) bubble.showPopover();
+    const box = trigger.getBoundingClientRect();
+    const below = box.bottom + 4 + bubble.offsetHeight <= window.innerHeight;
+    bubble.style.left = `${Math.max(4, Math.min(box.left, window.innerWidth - bubble.offsetWidth - 4))}px`;
+    bubble.style.top = `${below ? box.bottom + 4 : Math.max(4, box.top - bubble.offsetHeight - 4)}px`;
+    document.addEventListener("keydown", onKey);
+  }
+  trigger.addEventListener("focus", show);
+  trigger.addEventListener("click", show);
+  trigger.addEventListener("blur", hide);
+  wrap.addEventListener("mouseenter", show);
+  wrap.addEventListener("mouseleave", hide);
+  wrap.append(trigger, bubble);
+  return wrap;
+}
 
 let seq = 0;
 /** A page-unique id. */

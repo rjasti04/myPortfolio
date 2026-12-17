@@ -1392,3 +1392,130 @@ describe('Quant console fixes: a report names its data, and a family names its s
     assert.match(byText(detail, '.quant-fact', 'At activation').textContent, /Rejected - no override reason recorded/);
   });
 });
+
+describe('Quant console P2: readable reports (R145, R146, R147)', () => {
+  const row = (table, name) => [...table.querySelectorAll('tbody tr')].find((tr) => tr.querySelector('.quant-tip-btn')?.textContent === name);
+  const cells = (tr) => [tr.querySelector('[data-label="Value"]').textContent, tr.querySelector('[data-label="Threshold"]').textContent];
+  const GATES = [
+    { name: 'plateau_one_at_a_time', value: { r10: 0.9168112359132874, r20: 0.8021, max_step: 0.12, sign_change: false }, threshold: { r10: 0.7, r20: 0.5, max_step: 0.3 }, passed: true, applicable: true, status: 'passed' },
+    { name: 'plateau_joint', value: { positive_share: 0.94, median_r: 0.81 }, threshold: { positive_share: 0.9, median_r: 0.7 }, passed: true, applicable: true, status: 'passed' },
+    { name: 'walk_forward', value: 0.3333333, threshold: 0.6, passed: false, applicable: true, status: 'failed' },
+    { name: 'average_exposure', value: false, threshold: true, passed: false, applicable: true, status: 'failed' },
+    { name: 'placebos', value: 0.972, threshold: 0.95, passed: true, applicable: true, status: 'passed' },
+    { name: 'plateau_heatmaps', value: 0.667, threshold: 0.6, passed: true, applicable: true, status: 'passed' },
+  ];
+
+  it('R145: prints each gate in words, never raw JSON, and the walk-forward share as windows', () => {
+    const run = { diagnostics: { walkforward: { n_windows: 3, oos_positive_share: 0.3333333 } }, verdict: 'unvalidated', sensitivity_status: 'done' };
+    const table = validation.gateTable(GATES, run);
+    assert.doesNotMatch(table.textContent, /[{}"]/, 'no JSON');
+    assert.deepEqual(cells(row(table, 'Plateau one at a time')), ['r10 0.917 · r20 0.802 · largest step 0.120 · sign change: no', 'r10 0.700 · r20 0.500 · largest step 0.300']);
+    assert.deepEqual(cells(row(table, 'Plateau joint')), ['positive share 94% · median ratio 0.810', 'positive share 90% · median ratio 0.700']);
+    assert.deepEqual(cells(row(table, 'Walk forward')), ['1 of 3 windows (33%)', '60%']);
+    assert.deepEqual(cells(row(table, 'Average exposure')), ['No', 'Yes']);
+    assert.deepEqual(cells(row(table, 'Placebos')), ['97th percentile', '95th percentile']);
+    assert.deepEqual(cells(row(table, 'Plateau heatmaps')), ['67%', '60%']);
+    // Without diagnostics the walk-forward share falls back to a percentage.
+    assert.equal(cells(row(validation.gateTable(GATES), 'Walk forward'))[0], '33%');
+  });
+
+  it('R145: gives every gate name an accessible tooltip, shown on focus and hover, hidden on blur, mouse-out and Escape', () => {
+    const table = validation.gateTable([...GATES, { name: 'dsr_min', value: 0.9, threshold: 0.95, passed: false, applicable: true }]);
+    document.body.appendChild(table);
+    try {
+      for (const trigger of table.querySelectorAll('tbody th')) {
+        const btn = trigger.querySelector('button.quant-tip-btn');
+        assert.ok(btn, 'a focusable trigger');
+        const bubble = document.getElementById(btn.getAttribute('aria-describedby'));
+        assert.equal(bubble.getAttribute('role'), 'tooltip');
+        assert.ok(bubble.textContent.length > 20, 'it says something');
+        assert.equal(bubble.hidden, true);
+      }
+      const exposure = row(table, 'Average exposure').querySelector('.quant-tip-btn');
+      const bubble = document.getElementById(exposure.getAttribute('aria-describedby'));
+      assert.match(bubble.textContent, /average exposure/i);
+      assert.match(bubble.textContent, /Passes on Yes/);
+      exposure.focus();
+      assert.equal(bubble.hidden, false, 'shown on focus');
+      document.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      assert.equal(bubble.hidden, true, 'Escape hides it');
+      exposure.blur();
+      const wrap = exposure.parentElement;
+      wrap.dispatchEvent(new dom.window.MouseEvent('mouseenter'));
+      assert.equal(bubble.hidden, false, 'shown on hover');
+      wrap.dispatchEvent(new dom.window.MouseEvent('mouseleave'));
+      assert.equal(bubble.hidden, true, 'hidden on mouse-out');
+      exposure.focus();
+      exposure.blur();
+      assert.equal(bubble.hidden, true, 'hidden on blur');
+      assert.match(document.getElementById(row(table, 'Walk forward').querySelector('.quant-tip-btn').getAttribute('aria-describedby')).textContent, /12-month windows/);
+      // A redraw that removes the tip while its bubble shows: the next key press lets go of the page.
+      wrap.dispatchEvent(new dom.window.MouseEvent('mouseenter'));
+      assert.equal(bubble.hidden, false);
+      const released = [];
+      const remove = document.removeEventListener;
+      document.removeEventListener = function (type, ...rest) {
+        released.push(type);
+        return remove.call(this, type, ...rest);
+      };
+      try {
+        wrap.remove();
+        document.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'a', bubbles: true }));
+      } finally {
+        document.removeEventListener = remove;
+      }
+      assert.deepEqual(released, ['keydown'], 'the detached tip releases its Escape listener');
+    } finally {
+      table.remove();
+    }
+  });
+
+  it('R146: shows walk-forward windows, PBO and IC decay as tables, and the rest without repeating them', () => {
+    const diagnostics = {
+      walkforward: { n_windows: 2, oos_positive_share: 0.5, scheme: 'expanding', windows: [
+        { train_start: '2006-01-03', train_end: '2008-12-31', test_start: '2009-01-02', test_end: '2009-12-31', n_sessions: 252, sharpe: 0.84 },
+        { train_start: '2006-01-03', train_end: '2009-12-31', test_start: '2010-01-04', test_end: '2010-12-31', n_sessions: 252, sharpe: -0.2 },
+      ] },
+      pbo: { pbo: 0.125, n_splits: 70, n_blocks: 8, n_configs: 40, logit_mean: 1.2, logit_p5: -0.4, most_selected_config: 7, most_selected_share: 0.3 },
+      signal: { ic_mean: 0.03, ic_decay: { 1: 0.0276, 2: 0.0233, 3: null, 6: 0.01 } },
+      return_risk: { sharpe: 0.71 },
+    };
+    const report = validation.renderReport(BACKTEST({ diagnostics }));
+    const box = report.querySelector('details.quant-diagnostics:last-of-type');
+    const tables = [...box.querySelectorAll('table')];
+    assert.equal(tables.length, 3);
+    const text = (table) => [...table.querySelectorAll('tbody tr')].map((tr) => [...tr.children].map((cell) => cell.textContent).join(' | '));
+    assert.deepEqual(text(tables[0])[0], '1 | 2009-01-02 to 2009-12-31 | 2006-01-03 to 2008-12-31 | 252 | 0.84');
+    assert.ok(text(tables[1]).includes('Probability of backtest overfitting | 0.125'));
+    assert.ok(text(tables[1]).includes('Most selected share | 30%'));
+    assert.deepEqual(text(tables[2]), ['1 month | 0.0276', '2 months | 0.0233', '3 months | —', '6 months | 0.0100']);
+    const spark = box.querySelector('svg.quant-spark');
+    assert.equal(spark.getAttribute('aria-hidden'), 'true', 'the table is the accessible version');
+    assert.match(spark.querySelector('path').getAttribute('d'), /^M.*L.*M/, 'a null breaks the line');
+    const generic = box.querySelector('.quant-kv').textContent;
+    assert.match(generic, /Return risk/);
+    assert.match(generic, /Ic mean/i);
+    assert.doesNotMatch(generic, /2009-01-02|Ic decay|Logit/i, 'nothing tabled is repeated');
+    assert.match(validation.renderReport(BACKTEST({ diagnostics: { pbo: { pbo: null, n_configs: 1, note: 'one configuration' } } })).textContent, /Probability of backtest overfittingNot computed/);
+  });
+
+  it('R146: adds beta, information ratio and ex-top-10-months Sharpe to the headline metrics, "—" when absent', () => {
+    const facts = (run) => Object.fromEntries([...validation.renderReport(run).querySelector('.quant-metrics').querySelectorAll('.quant-fact')].map((item) => [item.querySelector('dt').textContent, item.querySelector('dd').textContent]));
+    const shown = facts(BACKTEST({ diagnostics: { benchmark: { equity: { beta: 0.4213 }, template: { information_ratio: 0.38 } }, concentration: { ex_top10_months_sharpe: 0.21 } } }));
+    assert.equal(shown['Beta vs equity benchmark'], '0.42');
+    assert.equal(shown['Information ratio vs benchmark'], '0.38');
+    assert.equal(shown['Sharpe excluding the top 10 months'], '0.21');
+    const empty = facts(BACKTEST({ diagnostics: null }));
+    assert.equal(empty['Beta vs equity benchmark'], '—');
+    assert.equal(empty['Sharpe excluding the top 10 months'], '—');
+    assert.equal('Beta vs equity benchmark' in Object.fromEntries([...validation.metricFacts({ sharpe: 1 }).querySelectorAll('dt')].map((dt) => [dt.textContent, 1])), false, 'a holdout\'s metrics stay as they were');
+  });
+
+  it('R147: prints Final NAV as currency and the config hash as 12 characters with the whole hash on hover', () => {
+    const metrics = validation.metricFacts({ final_nav: 1753072.242, config_hash: 'abc123def4567890ffff' });
+    assert.match(metrics.textContent, /Final NAV\$1,753,072/);
+    const hash = metrics.querySelector('abbr.quant-hash');
+    assert.equal(hash.textContent, 'abc123def456');
+    assert.equal(hash.title, 'abc123def4567890ffff');
+  });
+});
