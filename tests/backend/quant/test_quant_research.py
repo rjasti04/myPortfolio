@@ -17,7 +17,7 @@ import numpy as np
 import polars as pl
 import pytest
 import pytest_asyncio
-from sqlalchemy import event, select
+from sqlalchemy import event, select, update
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool
 
@@ -30,7 +30,7 @@ from server.quant_worker.catalog import registry
 from server.quant_worker.data.lake import LakeWriter
 from server.quant_worker.engine import research
 from server.quant_worker.engine.simulator import config_hash
-from server.quant_worker.engine.validation import gates, protocol
+from server.quant_worker.engine.validation import gates, protocol, sensitivity
 
 SMALL = protocol.ProtocolSettings(bootstrap_paths=100, random_portfolios=60, subsample_draws=4, n_joint=3,
                                   walkforward_warmup=126, walkforward_test=63)
@@ -631,3 +631,149 @@ def test_the_api_reads_snapshot_issues_as_the_worker_writes_them():
     assert api_research.SNAPSHOT_BLOCKING == snapshots.BLOCKING
     sample = snapshots.issue("stale", snapshots.WARNING, dataset="SEP", count=3)
     assert {"code", "severity", "dataset", "count"} <= set(sample)
+
+
+# --- R126, R127: what counts as a trial (the owner's D2) ------------------------------------------------------
+
+T0 = dt.datetime(2026, 12, 1, 12, 0, tzinfo=dt.timezone.utc)
+
+
+def _grid_summary(template, params, sharpe=lambda i: 0.1 + i / 1000):
+    """A finished grid's stored summary, as `protocol.finish_sensitivity` writes it, around `params`."""
+    grid = sensitivity.build_grid(template, params, seed=0, n_joint=sensitivity.JOINT_DRAWS)
+    results = {key: {"sharpe": sharpe(i), "calmar": 0.5, "max_dd": -0.2} for i, key in enumerate(grid.configs())}
+    return grid, {"status": "complete", "template": template, "seed": 0, "n_points": len(grid.points),
+                  "n_configs": len(results), "n_run": len(results), "default_key": grid.default_key,
+                  "results": results, "plateau": {}}
+
+
+async def _finished_run(factory, version_id, snapshot_id, digest, *, sharpe, minute, grid=None):
+    """A succeeded run finished (and its grid written) `minute` minutes after T0."""
+    at = T0 + dt.timedelta(minutes=minute)
+    async with factory() as session:
+        session.add(QuantBacktestRun(deployment_version_id=version_id, snapshot_id=snapshot_id, config_hash=digest,
+                                     status="succeeded", metrics={"sharpe": sharpe}, finished_at=at,
+                                     sensitivity=grid, updated_at=at))
+        await session.commit()
+
+
+async def _created(factory, version_id, minute):
+    async with factory() as session:
+        await session.execute(update(QuantDeploymentVersion).where(QuantDeploymentVersion.id == version_id)
+                              .values(created_at=T0 + dt.timedelta(minutes=minute)))
+        await session.commit()
+
+
+async def _trials(factory, version_id, current_hash):
+    async with factory() as session:
+        return await research.family_trials(session, await research.load_version(session, version_id),
+                                            current_hash=current_hash)
+
+
+@pytest.mark.asyncio
+async def test_identical_reruns_add_no_trials(quant_db):
+    """Item 4: the family behind "805 trials" - four versions of one hash, three grids - is one trial."""
+    snapshot_id = uuid.uuid4()
+    await _snapshot(quant_db, snapshot_id, dt.date(2026, 12, 9))
+    grid, summary = _grid_summary("trend_ensemble", {})
+    assert 1 + 3 * (len(grid.configs()) - 1) == 805  # the old rule: every grid again after each identical version
+    versions = []
+    for i in range(4):  # a new deployment or a rerun with the same configuration each time
+        _, version_id, digest = await _version(quant_db, name=f"trend {i}", template="trend_ensemble",
+                                               preset="sector_spdrs_11", offline=2 * i)
+        await _created(quant_db, version_id, 10 * i)
+        versions.append((version_id, digest))
+    assert len({digest for _, digest in versions}) == 1
+    for i in range(3):
+        await _finished_run(quant_db, versions[i][0], snapshot_id, versions[i][1], sharpe=0.4, minute=10 * i + 5,
+                            grid=summary)
+    trials = await _trials(quant_db, *versions[3])
+    assert trials.detail["grid_trials"] == 0 and trials.detail["distinct_configs"] == 1
+    # One configuration: one trial, plus the largest offline count declared for it (6), not 0 + 2 + 4 + 6.
+    assert trials.n_trials == 1 + 6 and trials.detail["offline_trials"] == 6
+    # The grids' points are no trial yet, so the variance has only the one configuration: unknown (R102).
+    assert trials.sharpes == () and trials.variance_with(0.4) == (None, None)
+
+
+@pytest.mark.asyncio
+async def test_grid_points_counted_once(quant_db):
+    """R127: each grid configuration once across the family's grids; never a cost-stress point, the
+    default point, or a point the owner adopted as a version (its hash already counts)."""
+    snapshot_id = uuid.uuid4()
+    await _snapshot(quant_db, snapshot_id, dt.date(2026, 12, 9))
+    grid, summary = _grid_summary("trend_ensemble", {})
+    stress = sensitivity.stress_keys("trend_ensemble", {})
+    neighbourhood = set(grid.configs()) - stress - {grid.default_key}
+    assert len(stress) == 20 and len(neighbourhood) == 248  # B3's buffer x cost heatmap holds the stress points
+    _, v1, h1 = await _version(quant_db, name="trend", template="trend_ensemble", preset="sector_spdrs_11")
+    await _created(quant_db, v1, 0)
+    await _finished_run(quant_db, v1, snapshot_id, h1, sharpe=0.4, minute=5, grid=summary)
+    await _finished_run(quant_db, v1, snapshot_id, h1, sharpe=0.4, minute=15, grid=summary)  # the same grid again
+    adopted = next(p for p in grid.layer("oat") if p.valid and p.config_key in neighbourhood)
+    _, v2, h2 = await _version(quant_db, name="trend tuned", template="trend_ensemble", preset="sector_spdrs_11",
+                               params=adopted.params)
+    await _created(quant_db, v2, 20)
+    trials = await _trials(quant_db, v2, h2)
+    assert trials.detail["grid_trials"] == 247 and trials.n_trials == 2 + 247
+
+    points = research.grid_trial_points([research.GridRecord(summary, T0, {})], [T0 + dt.timedelta(minutes=1)],
+                                        template="trend_ensemble")
+    assert set(points.sharpes) == neighbourhood and not set(points.sharpes) & stress
+
+
+@pytest.mark.asyncio
+async def test_grid_counts_only_after_a_new_hash(quant_db):
+    """R127: an identical version after the grid, or a new configuration created before it finished,
+    leaves the grid diagnostic; a configuration new to the family created after it makes it count."""
+    snapshot_id = uuid.uuid4()
+    await _snapshot(quant_db, snapshot_id, dt.date(2026, 12, 9))
+    grid, summary = _grid_summary("sma_timing", {})
+    _, v1, h1 = await _version(quant_db, name="sma", preset="sma_family")
+    await _created(quant_db, v1, 0)
+    _, early, h_early = await _version(quant_db, name="sma early", preset="sma_family", params={"sma_months": 11})
+    await _created(quant_db, early, 5)
+    await _finished_run(quant_db, v1, snapshot_id, h1, sharpe=0.4, minute=10, grid=summary)
+    _, same, h_same = await _version(quant_db, name="sma again", preset="sma_family")
+    await _created(quant_db, same, 20)
+    assert h_same == h1 and h_early != h1
+    assert (await _trials(quant_db, same, h_same)).detail["grid_trials"] == 0
+    assert (await _trials(quant_db, early, h_early)).detail["grid_trials"] == 0
+
+    new_params = {"sma_months": 15}
+    _, late, h_late = await _version(quant_db, name="sma late", preset="sma_family", params=new_params)
+    await _created(quant_db, late, 30)
+    trials = await _trials(quant_db, late, h_late)
+    expected = set(grid.configs()) - {grid.default_key, sensitivity.params_key("sma_timing", new_params)}
+    assert trials.detail["grid_trials"] == len(expected) > 0
+    assert trials.n_trials == 2 + len(expected)  # h1 and the run in hand's hash, then the grid
+
+
+@pytest.mark.asyncio
+async def test_variance_covers_the_counted_trials(quant_db):
+    """R126: the trial-Sharpe variance is over the trials N counts whose Sharpe is known - the other
+    hashes' latest Sharpes and the counted grid points' - plus the run's own; offline trials only
+    count in N, and a grid point without a Sharpe counts in N but not in the variance."""
+    snapshot_id = uuid.uuid4()
+    await _snapshot(quant_db, snapshot_id, dt.date(2026, 12, 9))
+    grid, summary = _grid_summary("sma_timing", {}, sharpe=lambda i: None if i == 3 else 0.2 + i / 100)
+    _, v1, h1 = await _version(quant_db, name="sma", preset="sma_var")
+    await _created(quant_db, v1, 0)
+    await _finished_run(quant_db, v1, snapshot_id, h1, sharpe=0.5, minute=5, grid=summary)
+    two = {"sma_months": 14}
+    _, v2, h2 = await _version(quant_db, name="sma two", preset="sma_var", params=two)
+    await _created(quant_db, v2, 10)
+    await _finished_run(quant_db, v2, snapshot_id, h2, sharpe=0.3, minute=12)
+    three = {"sma_months": 15}
+    _, v3, h3 = await _version(quant_db, name="sma three", preset="sma_var", params=three, offline=4)
+    await _created(quant_db, v3, 20)
+    trials = await _trials(quant_db, v3, h3)
+
+    keys = set(grid.configs()) - {grid.default_key, sensitivity.params_key("sma_timing", two),
+                                  sensitivity.params_key("sma_timing", three)}
+    grid_sharpes = [summary["results"][k]["sharpe"] for k in keys if summary["results"][k]["sharpe"] is not None]
+    assert len(grid_sharpes) == len(keys) - 1  # the point without a Sharpe
+    assert trials.n_trials == 3 + 4 + len(keys)  # h1, h2, the run in hand; offline 4; the grid points
+    assert sorted(trials.sharpes) == pytest.approx(sorted([0.5, 0.3, *grid_sharpes]))
+    variance, source = trials.variance_with(0.6)
+    assert source == "trials" and variance == pytest.approx(np.var([0.5, 0.3, *grid_sharpes, 0.6], ddof=1))
+    assert trials.variance_count(0.6) == 2 + len(grid_sharpes) + 1

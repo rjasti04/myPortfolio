@@ -1152,16 +1152,27 @@ async def test_holdout_rerun_counts(tmp_path, quant_db):
 # --- B3: a grid counts as trials once the owner edits after seeing it -------------------------------------------
 
 
-def test_grid_trials_after_edit_rule():
+def test_grid_trial_points_rule():
     t0 = dt.datetime(2026, 11, 1, 12, 0)  # naive, as SQLite returns it
-    complete = {"status": "complete", "n_run": 40}
-    grids = [(complete, t0), ({"status": "in_progress", "done": 3}, t0), (None, t0), (complete, None)]
-    # No version after the grid: diagnostic only.
-    assert research.grid_trials_after_edit(grids, [t0 - dt.timedelta(days=1)]) == 0
-    # A version created after it (aware or naive timestamps alike): the 39 non-default points become trials.
+    grid = sensitivity.build_grid("sma_timing", {}, seed=0, n_joint=3)
+    results = {key: {"sharpe": 0.1} for key in grid.configs()}
+    complete = {"status": "complete", "n_run": len(results), "default_key": grid.default_key, "results": results}
+    records = [research.GridRecord(complete, t0, {}), research.GridRecord({"status": "in_progress", "done": 3}, t0, {}),
+               research.GridRecord(None, t0, {}), research.GridRecord(complete, None, {})]
+    # No configuration new to the family after the grid: diagnostic only.
+    assert research.grid_trial_points(records, [t0 - dt.timedelta(days=1)], template="sma_timing").count == 0
+    # One created after it (aware or naive timestamps alike): its points count once, less the default point.
     later = (t0 + dt.timedelta(hours=1)).replace(tzinfo=dt.timezone.utc)
-    assert research.grid_trials_after_edit(grids, [t0 - dt.timedelta(days=1), later]) == 39
+    points = research.grid_trial_points(records, [t0 - dt.timedelta(days=1), later], template="sma_timing")
+    assert points.count == len(results) - 1 and grid.default_key not in points.sharpes
+    # A grid stored without its results cannot be deduplicated: its points count, less the default.
+    bare = research.grid_trial_points([research.GridRecord({"status": "complete", "n_run": 40}, t0, {})], [later],
+                                      template="sma_timing")
+    assert bare.count == 39 and bare.sharpes == {}
     assert research.count_trials(["a"], [0], 0, None, 39) == 40
+    assert research.first_seen([("a", t0), ("a", later), ("b", later)]) == [
+        t0.replace(tzinfo=dt.timezone.utc), later]
+    assert research.offline_by_hash([("a", 2), ("a", 5), ("b", None)]) == [5, 0]
 
 
 @pytest.mark.asyncio
