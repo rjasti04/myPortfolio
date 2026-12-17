@@ -155,7 +155,7 @@ No Three.js, React, Vue, Tailwind, or CSS preprocessor is used anywhere.
 │   │                            #   services/quant/ for the Quant API: deployments, limits, monitoring, presets, preset_check (a read-only operator CLI), research, tickers, instruments_catalog, alerts (the `quant-alert-watcher` lifespan task); limits also runs the `quant-arming` lifespan task, which publishes the API's half of the paper-trading gate
 │   ├── hunter_worker/           # Hunter's Playwright browser worker (no AWS credential; secrets via the broker socket)
 │   │   └── adapters/            # ATS form adapters (greenhouse, lever, ashby, workday) and portal adapters (portal, icims, successfactors, taleo, oracle, mygreenhouse); drivers.py picks one
-│   ├── quant_worker/            # Quant's numerics worker (no JWT secret, no AWS credential): guard, config, jobs, scheduler, child (each job in its own memory-capped process), runs (closes runs a dead job left open), incidents (its own alerts); runs ingest, backtest, sensitivity_grid, trading_cycle and monitoring jobs
+│   ├── quant_worker/            # Quant's numerics worker (no JWT secret, no AWS credential): guard, config, jobs, scheduler, child (each job in its own memory-capped process), runs (closes runs a dead job left open), incidents (its own alerts), broker_check (checks tickers against Alpaca's asset flags); runs ingest, backtest, sensitivity_grid, trading_cycle, monitoring and broker_check jobs
 │   │   ├── data/                # Sharadar ingest, Parquet lake, point-in-time helpers, snapshots, in-house Fama-French factors, the `quant.instruments` reference (instruments.py)
 │   │   ├── catalog/             # Six strategy templates, their Pydantic parameter schemas, write-once pre-registration, A0 primitives
 │   │   ├── engine/              # Panel builder, cost table, fills, simulator (incl. combined netted runs), B2 metrics, research.py (the backtest and sensitivity_grid jobs)
@@ -168,7 +168,7 @@ No Three.js, React, Vue, Tailwind, or CSS preprocessor is used anywhere.
 │   ├── auth/                    # JWT helpers, dependencies, analytics session tokens
 │   ├── middlewares/             # request id, body size, rate limit, server timing
 │   ├── utils/                   # IP resolution, role normalisation, logging config
-│   ├── alembic/                 # Migrations (46 revisions, single head; c5d6e7f8a9b0 adds the `quant` schema, d6e7f8a9b0c1 adds `quant.instruments`, e8f9a0b1c2d3 adds the superuser `perm_*` columns, f9a0b1c2d3e4 adds `quant.controls.api_paper_armed`/`api_armed_at`, a0b1c2d3e4f5 stops the `quant_worker` role writing them, head b1c2d3e4f5a7 records where a derived universe came from)
+│   ├── alembic/                 # Migrations (48 revisions, single head; c5d6e7f8a9b0 adds the `quant` schema, d6e7f8a9b0c1 adds `quant.instruments`, e8f9a0b1c2d3 adds the superuser `perm_*` columns, f9a0b1c2d3e4 adds `quant.controls.api_paper_armed`/`api_armed_at`, a0b1c2d3e4f5 stops the `quant_worker` role writing them, b1c2d3e4f5a7 records where a derived universe came from, c4d5e6f7a8b0 adds the `broker_check` job kind, head d5e6f7a8b9c1 adds a deployment's activation reason)
 │   └── requirements*.{in,txt}   # Direct deps (.in) and generated hash-pinned locks (.txt)
 ├── tests/                       # Automated test suites
 │   ├── backend/                 # pytest suites (unit + integration; quant/ for the Quant models, grants, worker guard, jobs, ingest, factors, catalog, templates, engine, costs, metrics, validation, monitor, research, instruments, deployments, the /quant routes, and PR 4's broker, allocation, limits, risk, alerts, cycle, scheduler and fault suites)
@@ -584,7 +584,7 @@ ruff check server tests                     # Backend lint
 including `uiux-flows.test.js` covering icon-only mobile bottom nav, section
 bridges, `#activity` onboarding intros, AI chat, customizer contrast/undo, Dev
 Tools shortcuts and Hunter quick-filters, plus `scripts/tests/build.test.js` —
-1,784 tests across 260 suites).
+1,850 tests across 270 suites).
 
 `tests/backend/conftest.py` injects `TESTING=true` plus throwaway values for
 `DATABASE_URL` (in-memory SQLite), `AWS_REGION`, `DEFAULT_MODEL_ID` and

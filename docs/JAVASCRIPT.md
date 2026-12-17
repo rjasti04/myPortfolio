@@ -3452,7 +3452,7 @@ failure is `status: 0`. `code` is the bare `detail` string, or `detail.code`
 for ticker validation's 422 (`ticker_validation_failed`, whose `issues` are
 the `TickerIssue` list, blocking refusals first). `READINESS` words every readiness code, `MESSAGES`
 every other coded refusal (route table, Hunter's step-up codes and the
-derived universe's `universe_drop_stale` and `preset_not_refused` included),
+derived universe's `universe_drop_stale` and `preset_not_refused` and the broker check's `broker_check_nothing_to_check` included),
 `TICKER_ISSUES` every ticker rule and `TICKER_RULES` each rule family
 (`TickerIssue.rule`); `droppedSentence(item)` words one ticker a derived list
 dropped ("RWX: dropped by the liquidity rule - it ..."); `issueSentence(issue)` and
@@ -3499,6 +3499,9 @@ redraw that puts focus back on the same row's control), `droppedList(dropped)`
 its frozen date, the reference date and the dropped tickers; nothing for a
 preset or a typed list), `familyHoldoutNotice(holdout)` ("Holdout used on
 <date> by <deployment>", the window no longer out-of-sample for the family),
+`sourceHoldoutNotice(holdout)` (a derived list's `source_holdout`: "<preset>'s
+family used its holdout on <date> by <deployment> (version n)", display only;
+null when unused),
 the formatters `fmtMoney`, `fmtPct`, `fmtNum`, `fmtAge` and
 `humanize` (which upper-cases the acronyms ADV, API, ATR, CAGR, DSR, ETF, NAV,
 OAT, PBO and PSR: `dsr_min` → "DSR min"), the labels `modeLabel(mode)` and
@@ -3547,8 +3550,11 @@ The validation report for one `BacktestOut` (the contract's "Backtest JSON").
 `renderReport(run, {catalog})` draws the verdict and hindsight labels, the
 headline metrics with the trial count, DSR and PSR (`metricFacts`), the data
 snapshot the run read (`snapshotFact`: session, kind, status and short id) with
-its non-blocking warnings folded below (`snapshotWarningList`), the family's
-holdout notice (`familyHoldoutNotice`), the
+its non-blocking warnings folded below (`snapshotWarningList`), a stock
+verdict's `data_quality` flag (R140: a "Data-quality flag" badge beside the
+verdict and each reason as a sentence, `dataQualityNote`; display only), the family's
+holdout notice (`familyHoldoutNotice`) and a derived list's source-preset notice
+(`sourceHoldoutNotice`), the
 `gate_results` table (`gateTable`; `gateState(gate, run)` reads each row's
 `status`, and a gate still `pending` on a run that will never be judged reads
 "Not run"), the NAV, frictionless-NAV and drawdown
@@ -3589,7 +3595,11 @@ preset without the refused tickers", which keeps the preset picked, labels the
 list hindsight-selected and shows each dropped ticker's rule, and is sent as
 `{kind: "derived", preset, drop}` (`universeBody`) so the server re-derives
 it. Next is refused on a refused preset until another universe or the derived
-list is chosen. Step 4 first sends its
+list is chosen. Beside broker-rule issues (the preset check and the
+custom-list validation) a "Check at the broker" button (R138, `brokerCheck`)
+posts those tickers (at most 100) to `POST /quant/tickers/broker-check`,
+follows the job with `pollJob` and words its status (`brokerLine`), and checks
+the preset or validates the list again when the job succeeds. Step 4 first sends its
 body to `POST /quant/deployments/preview` and, when other deployments' versions
 already have that config hash, warns "Same configuration as <name> (version n)"
 with an Open button for each (R128; a warning only, and a failed check shows
@@ -3621,8 +3631,14 @@ trailing stop prints as "Percentage, 10.0%", "ATR multiple, 3 × ATR(20)" or
 "Off"; the research card reads an unjudged run as "not judged" and its grid
 through `sensitivityLabel`, with the verdict by `verdict_state` and the
 `verdict_note`. The version card's meta is `runningLabel`; it shows the
-version's `provenanceBlock` for a derived list and the `family_holdout`
-notice. While a deployment's verdict is still coming the list re-reads itself
+version's `provenanceBlock` for a derived list, the `family_holdout`
+notice and, for a derived list, the `source_holdout` notice. When
+`activation_override_required` (the run is Rejected, R141), the Readiness card
+says so and the Lifecycle card asks for a written reason (20-500 characters,
+checked before the step-up is spent) and confirms before sending
+`{override_reason}` with `…/activate`; a Rejected activation's detail reads
+"At activation: Rejected - override: <reason>", or "Rejected - no override
+reason recorded" for an older one. While a deployment's verdict is still coming the list re-reads itself
 (`pollList`) and redraws with `swapKeepingFocus`. The lifecycle actions each ask first: pause
 (offered only in `shadow` or `paper`, its confirmation saying how to resume),
 stop and hold, stop and liquidate, liquidate now (step-up), shadow, and

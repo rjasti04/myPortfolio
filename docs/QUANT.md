@@ -535,7 +535,12 @@ POST /api/quant/deployments
   broker included (`POST /quant/universe/check`), refusals first
   and warnings apart, each named by its rule family. While the broker has not
   checked a fund, the broker rule reads as a warning (`alpaca_unchecked`), not
-  a pass.
+  a pass. Beside a broker-rule issue, "Check at the broker" queues a
+  read-only lookup (`POST /quant/tickers/broker-check`, a `broker_check`
+  job, one at a time and at most six an hour): the worker asks Alpaca whether each fund is tradable
+  and fractionable, records the answer, and the step checks the universe
+  again. It needs both Alpaca paper keys in the worker's environment, not
+  paper trading itself, and places no order.
 - **"Use this preset without the refused tickers".** When a list preset is
   refused over named tickers only and the rest passes, the wizard offers it
   (`{"kind": "derived", "preset": …, "drop": [...]}`). The result is a
@@ -556,14 +561,25 @@ exists"). Creating it anyway is allowed, but it is the same configuration run
 again.
 
 **Every distinct configuration is a trial.** The validation protocol counts
-trials per family (template + preset or ticker set): each version with its
-own `config_hash`, plus `offline_trials`, later holdouts and, once a new
-version follows it, a finished sensitivity grid's points. It deflates the
+trials per family (template + preset or ticker set): each distinct
+`config_hash` once, plus each hash's largest declared `offline_trials` (not
+their sum), later holdouts and, once a version with a configuration new to
+the family is created after it, a finished sensitivity grid's points. An
+identical re-run, or a new deployment repeating a configuration the family
+already has, adds no trial. Each grid configuration counts once across the
+family's grids; the default point, the cost-stress points and a point whose
+parameters a counted version already has never count (a grid stored without
+its results counts its points less one). Re-running an older version can
+therefore face a smaller N than it did when judged; stored verdicts are not
+recomputed. It deflates the
 Sharpe for them, so ten tweaked versions need a far better backtest to pass
 than the published defaults would. A typed or derived list is a family of its
 own (its sorted ticker set; `family_key` in
 `server/quant_worker/catalog/family.py`), so the trials and holdouts already
-run on the source preset are not counted against it. If you tried
+run on the source preset are not counted against it; the version card and
+its reports still say when the source preset's family used its holdout
+("<preset>'s family used its holdout on <date> by <deployment> (version
+n)"; `source_holdout` in the API), for display only. If you tried
 configurations on the preset before deriving the list, enter them as
 `offline_trials`.
 
@@ -656,7 +672,11 @@ will never get one reads **Not judged**, with the reason: the backtest failed,
 its sensitivity grid failed or was never queued, or it is a walk-forward or
 combined run. Each report also shows the data snapshot the run read (its
 session date and status) and the non-blocking warnings that snapshot passed
-with.
+with. A stock (factor-family) report wears a **Data-quality flag** beside the
+verdict, with each reason, when its snapshot's unexplained price moves exceed
+0.5% of the equity-price rows, or its unresolved-ticker rows exceed 1% of any
+stock dataset's rows (`data_quality` in the API). The flag is display only:
+it changes no verdict, gate or readiness check.
 
 **Reading the DSR.** The deflated Sharpe tests the run's Sharpe against
 **SR0**, the Sharpe the best of the family's N trials would show by luck alone;
@@ -722,7 +742,10 @@ what the backtest measured.
    - room under `max_active_deployments`.
 
    The verdict is shown as a label and does not block activation, but
-   activating a `rejected` version defeats the protocol's purpose.
+   activating a `rejected` version defeats the protocol's purpose, so it
+   needs a written reason as well (`{"override_reason": …}`, 20 to 500
+   characters). The reason is stored beside the verdict and in the audit
+   log, and the detail shows "At activation: Rejected - override: <reason>".
 3. **Ramp.** A paper deployment trades 25% of its target and rises 25 points
    for each completed month whose tracking error against shadow stays inside
    its 2% band.
@@ -775,6 +798,9 @@ of them together may diversify less than their names suggest.
 | 422 `preset_not_for_template` | e.g. `us_stocks_rule` with a trend template, or a list preset with F2 | Pick a preset from the "Fits" column above |
 | 422 `ticker_validation_failed`, `cash_like` | BIL or SGOV in a T1-T3 list | Remove it: BIL is already the safe asset |
 | 422 `universe_drop_stale` | A derived universe's `drop` is no longer exactly the tickers the preset is refused over (the reference changed) | Check the preset again and use the list it offers now |
+| 422 `override_reason_required` | Activating a version whose backtest is `rejected` without a reason of at least 20 characters | Write why it should run on paper, or fix the version |
+| 422 `broker_check_nothing_to_check` | A broker check where none of the tickers is in the instrument reference | Check the symbols |
+| 429 `broker_check_rate_limited` | Six broker checks were queued in the last hour, by anyone | Wait; the oldest stops counting an hour after it was queued |
 | 422 `preset_not_refused` | A derived universe from a preset that passes as it is, or from the rule preset | Use the preset itself |
 | 422 parameter error | Out of bounds, unknown key, `exit < enter`, `min_regression_obs > regression_months` | Use `GET /quant/catalog` for the JSON Schema |
 | 422 on `top_k` | `top_k > ⌊N/2⌋` for T3 | Lower `top_k` or lengthen the list |

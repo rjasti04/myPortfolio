@@ -1672,7 +1672,10 @@ are read from the live row on every request (ADR-026).
 `tests/backend/quant/test_quant_routes.py` builds its auth and 404 matrices
 from the OpenAPI schema - a Quant-only superuser is 403 on exactly its
 `ADMIN_ONLY` set - so a route without the gate fails CI. Every write
-commits an `audit_events` row (`quant.<action>`, ids only); no response
+commits an `audit_events` row (`quant.<action>`, ids and kinds only, except
+that `quant.deployment.activated` also keeps the verdict and, when a Rejected
+version is activated, the owner's written override reason, at most 500
+characters); no response
 carries a secret, and a 422 never echoes the request's input.
 
 **Step-up follows risk.** Anything that raises risk needs a fresh step-up;
@@ -1818,7 +1821,7 @@ host outside `ALLOWED_HOSTS`, redirects included:
 | :--- | :--- | :--- |
 | `data.nasdaq.com` | Sharadar datasets through Nasdaq Data Link; the API key goes only here, as the `api_key` query parameter | Live |
 | `aws-gis-link-pro-us-east-1-datahub.s3.amazonaws.com` | The presigned bulk-export link the datatables API returns (`BULK_EXPORT_HOSTS`); never receives the API key | Live |
-| `paper-api.alpaca.markets` | Alpaca **paper** trading, through the broker client (`server/quant_worker/broker/alpaca.py`), not the fetcher | Live, but dark: only while the worker's `QUANT_PAPER_TRADING_ENABLED` is on, both paper keys are set, the API has published `controls.api_paper_armed` and a deployment is in the paper book |
+| `paper-api.alpaca.markets` | Alpaca **paper** trading, through the broker client (`server/quant_worker/broker/alpaca.py`), not the fetcher | Live, but dark: trading only while the worker's `QUANT_PAPER_TRADING_ENABLED` is on, both paper keys are set, the API has published `controls.api_paper_armed` and a deployment is in the paper book. A `broker_check` job needs only the two keys: its client (`broker/factory.make_assets_client`) exposes the read-only asset lookup and nothing else |
 
 Both worker HTTP clients (the fetcher and the broker) are built with
 `trust_env=False`, so `HTTPS_PROXY`, `ALL_PROXY`, `SSL_CERT_FILE` and the like
@@ -1853,7 +1856,14 @@ vendor's message with both keys scrubbed - never a header or a query string.
 client, unless the worker's own `QUANT_PAPER_TRADING_ENABLED` is on and both
 keys are set; a deployment reaches the paper book only through the step-up
 `/activate`, which the API refuses while *its* copy of the flag is off, so
-arming takes both (CB12). The API's copy also reaches the worker directly: its
+arming takes both (CB12). The one client built without the flag is
+`make_assets_client`, the `broker_check` job's (R138): whenever both keys are
+set it wraps the same paper client in `AssetsOnly`, which has `asset` and
+nothing else, so it can read whether a fund is tradable but never the account,
+a position or an order. A research user can queue one (`require_quant`), so the
+worker never starts one beside a trading cycle, paces it to one request a
+second, claims it after monitoring, and the API queues at most six an hour,
+by anyone. The API's copy also reaches the worker directly: its
 `quant-arming` lifespan task writes `quant.controls.api_paper_armed =
 QUANT_ENABLED and QUANT_PAPER_TRADING_ENABLED` with a fresh `api_armed_at` at
 start-up and every 60 s, and the arming is a lease: the worker counts it only

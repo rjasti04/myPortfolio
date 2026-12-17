@@ -1973,7 +1973,7 @@ leaves the API, PostgreSQL and the Hunter worker their share.
 **Memory.** Each job runs in its own child process under a cap of its own
 (`QUANT_JOB_MEMORY_MB`, 1536, for the heavy kinds - `backtest`,
 `sensitivity_grid`, `ingest`, `trading_cycle`; `QUANT_LIGHT_JOB_MEMORY_MB`, 256,
-for `monitoring`), sampled from the child's anonymous RSS. A child past its cap
+for `monitoring` and `broker_check`), sampled from the child's anonymous RSS. A child past its cap
 is killed and its job failed "MemoryCapExceeded: the job's process passed its N
 MB memory cap (peak X MB); the worker kept running"; a child the kernel kills
 fails its job "JobProcessKilled: the job's process was killed by signal 9, most
@@ -2141,6 +2141,25 @@ directory behind; a grid queued again for the same run resumes from it, and
 otherwise it is safe to delete. Count these directories in the disk budget
 alongside the lake.
 
+**Broker checks.** The wizard's Universe step queues a `broker_check` job
+(`POST /api/quant/tickers/broker-check`, one at a time, at most six an hour by
+anyone, else 429 `broker_check_rate_limited`) for funds the broker
+has not yet answered for. The worker asks Alpaca's paper API for each symbol's
+tradable and fractionable flags - at most 100 symbols, one request at a time
+at least 1 s apart, so the trading cycle keeps most of the shared rate
+budget; the worker never starts one while a trading cycle runs, and it
+claims after monitoring (priority 50) - and records them on `quant.instruments` in one commit. Its client
+(`broker.factory.make_assets_client`) can only read an asset and is built
+whenever both `QUANT_ALPACA_KEY_ID` and `QUANT_ALPACA_SECRET_KEY` are in the
+worker's file, whether `QUANT_PAPER_TRADING_ENABLED` is on or off. Without the
+keys the job is refused ("broker_check: the worker has no Alpaca paper
+keys ..."); a broker error fails it with "BrokerCheckFailed: the broker did
+not answer (<code>); nothing was recorded". Downgrading below revision
+`c4d5e6f7a8b0` deletes every `broker_check` job (the recorded flags stay), and
+below `d5e6f7a8b9c1` drops `deployments.activation_reason` and every recorded
+activation override reason (the `quant.deployment.activated` audit events
+keep their copies).
+
 A rule-universe job keeps its wide (sessions x symbols) arrays in scratch files
 under `<QUANT_DATA_DIR>/research/scratch/`, each unlinked as soon as it is made,
 so its space is freed with the array and at the latest when the job's process
@@ -2213,8 +2232,9 @@ QUANT_PAPER_TRADING_ENABLED=true
 Set the env ceilings too (`QUANT_MAX_ORDER_NOTIONAL`, `QUANT_MAX_DAILY_NOTIONAL`,
 `QUANT_MAX_GROSS`; `docs/CONFIGURATION.md`): they bind under whatever the page
 allows. With the worker's flag off or either key unset the worker never builds
-a broker client; a paper deployment is then skipped each cycle with one P2
-(`worker:paper_disabled`).
+a trading broker client; a paper deployment is then skipped each cycle with one P2
+(`worker:paper_disabled`). The keys alone (flag off) still serve the read-only
+[broker checks](#set-up-the-quant-worker), which can place no order.
 
 **2. Arm paper.** Both flags are needed (CB12): `QUANT_PAPER_TRADING_ENABLED=true`
 in the worker's file (step 1) **and** in the API's environment (restart
