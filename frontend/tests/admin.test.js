@@ -230,7 +230,7 @@ describe('Admin page', () => {
     assert.equal(link.querySelector('.nav-label').textContent, 'Quant');
     assert.equal(link.getAttribute('aria-current'), null);
     $('nav-user-btn').click();
-    assert.equal($('nav-quant-btn').getAttribute('href'), '/quant.html');
+    assert.equal($('nav-quant-btn').getAttribute('href'), '/quant/');
     assert.equal($('nav-quant-btn').getAttribute('aria-current'), null);
 
     localStorage.setItem(ACCESS_TOKEN_KEY, 'superuser-token');
@@ -322,7 +322,7 @@ describe('Admin page', () => {
     assert.equal(visible('admin-state-denied'), false);
     assert.match($('admin-state-empty').textContent, /Nothing on this page for your account/);
     const links = [...$('admin-state-empty-links').querySelectorAll('a')].map((link) => link.getAttribute('href'));
-    assert.deepEqual(links, ['/hunter.html', '/quant.html', '/']);
+    assert.deepEqual(links, ['/hunter.html', '/quant/', '/']);
     assert.deepEqual(paths(), ['/api/auth/me'], 'nothing else is requested');
     assert.equal($('nav-menu-hunter').hidden, false);
     assert.equal($('nav-menu-quant').hidden, false);
@@ -336,7 +336,7 @@ describe('Admin page', () => {
     await initAdminPage();
     assert.deepEqual(
       [...$('admin-state-empty-links').querySelectorAll('a')].map((link) => link.getAttribute('href')),
-      ['/quant.html', '/']
+      ['/quant/', '/']
     );
     assert.equal($('nav-menu-hunter').hidden, true);
     assert.equal(document.getElementById('nav-hunter-btn'), null);

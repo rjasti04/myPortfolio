@@ -253,7 +253,7 @@ describe('Header session handling', () => {
       const link = document.getElementById('nav-quant-btn');
       assert.ok(link, 'the admin must see the link');
       assert.equal(link.tagName, 'A');
-      assert.equal(link.getAttribute('href'), '/quant.html');
+      assert.equal(link.getAttribute('href'), '/quant/');
       assert.equal(link.textContent.trim(), 'Quant');
       assert.equal(link.previousElementSibling.id, 'nav-hunter-btn');
       assert.equal(link.querySelector('i').getAttribute('aria-hidden'), 'true');

@@ -35,7 +35,6 @@ ROOT = Path(__file__).resolve().parent.parent
 MODERN_PAGES = [
     ROOT / "frontend" / "index.html",
     ROOT / "frontend" / "hunter.html",
-    ROOT / "frontend" / "quant.html",
     ROOT / "frontend" / "admin.html",
     ROOT / "frontend" / "privacy.html",
 ]
@@ -43,7 +42,6 @@ MODERN_PAGES = [
 # Modern JS module trees that construct UI controls
 MODERN_JS_ROOTS = [
     ROOT / "frontend" / "js" / "hunter",
-    ROOT / "frontend" / "js" / "quant",
     ROOT / "frontend" / "js" / "admin.js",
     ROOT / "frontend" / "js" / "admin-ui.js",
     ROOT / "frontend" / "js" / "admin-theme.js",
@@ -56,7 +54,6 @@ MODERN_CSS_FILES = [
     ROOT / "frontend" / "auth-modal.css",
     ROOT / "frontend" / "admin.css",
     ROOT / "frontend" / "hunter.css",
-    ROOT / "frontend" / "quant.css",
     ROOT / "frontend" / "privacy.css",
 ]
 

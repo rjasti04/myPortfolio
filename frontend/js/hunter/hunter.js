@@ -279,7 +279,7 @@ function renderAccountMenu(user) {
     if (holds(user, "quant")) {
       const quant = el("a", "nav-dropdown-item");
       quant.id = "nav-quant-btn";
-      quant.href = "/quant.html";
+      quant.href = "/quant/";
       quant.append(icon("scale-balanced"), " Quant");
       items.push(quant);
     }

@@ -16,6 +16,13 @@ the launch step offers shadow only, with no budget, limits or risk controls. The
 [`API.md`](API.md#quant-), and the operator runbook is
 [`OPERATIONS.md`](OPERATIONS.md#run-quant-paper-trading).
 
+**Standalone Quant frontend ([ADR-038](ADR.md)).** Quant ships as an
+independent React 19 + TypeScript + Vite 6 application in top-level `quant/`
+(served at `/quant/` via `dist/quant/`). Legacy `frontend/quant.*` has been
+retired and `frontend/sw.js` bypasses `/quant`, `/quant/*`, and `/quant.html`.
+See [`QUANT_FRONTEND.md`](QUANT_FRONTEND.md) and
+[`QUANT_DESIGN.md`](QUANT_DESIGN.md).
+
 The code is the source of truth. Each template's rules are in its module's
 docstring under `server/quant_worker/catalog/`, its parameters and bounds in
 `catalog/params.py`, and its metadata in `catalog/registry.py`. The

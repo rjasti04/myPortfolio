@@ -298,6 +298,87 @@ jobs:
           cat "$RUNNER_TEMP/shipped-audit.json"
           exit "$status"
 
+  # ─── 1b. QUANT FRONTEND QUALITY GATE (ADR-038) ────────────────────────
+  # Quant (`quant/`) is an independent React + TypeScript + Vite frontend with
+  # its own design system, lockfile, bundle budget, product-separation boundary
+  # checks, Vitest + vitest-axe tests, and headless Chromium Playwright E2E
+  # tests against the production preview build.
+  quant-frontend-check:
+    name: Quant Frontend Lint, Tests & E2E
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    concurrency:
+      group: quant-frontend-check-${{ github.ref }}
+      cancel-in-progress: true
+    defaults:
+      run:
+        working-directory: quant
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: 'npm'
+          cache-dependency-path: quant/package-lock.json
+
+      - name: Install Quant Dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Typecheck Quant TypeScript
+        run: npm run typecheck
+
+      - name: Lint Quant Frontend
+        run: npm run lint
+
+      - name: Run Quant Unit, RBAC, XSS & A11y Tests (Vitest)
+        run: npm test
+
+      - name: Build Quant Production Bundle
+        run: npm run build
+
+      - name: Enforce Quant Bundle Budget
+        run: npm run check:budget
+
+      - name: Enforce Quant Separation & Security Boundaries
+        run: npm run check:boundaries
+
+      - name: Cache Quant Playwright Browsers
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: quant-playwright-${{ runner.os }}-${{ hashFiles('quant/package-lock.json') }}
+
+      - name: Install Chromium for Quant E2E
+        timeout-minutes: 10
+        run: npx playwright install --with-deps chromium
+
+      - name: Run Quant Playwright E2E Suite
+        run: npm run test:e2e
+
+      - name: Audit Quant Shipped npm Packages
+        timeout-minutes: 3
+        env:
+          npm_config_fetch_timeout: '60000'
+          npm_config_fetch_retries: '1'
+        run: |
+          set +e
+          npm audit --omit=dev --audit-level=high --json > "$RUNNER_TEMP/quant-shipped-audit.json"
+          status=$?
+          set -e
+          if [ "$status" -eq 0 ]; then
+            echo "Quant shipped packages: no high or critical advisories."
+            exit 0
+          fi
+          if node -e "process.exit(JSON.parse(require('fs').readFileSync(process.argv[1], 'utf8')).error ? 0 : 1)" "$RUNNER_TEMP/quant-shipped-audit.json"; then
+            echo "::warning::npm's advisory endpoint could not be reached; the Quant shipped-package audit did not run."
+            exit 0
+          fi
+          cat "$RUNNER_TEMP/quant-shipped-audit.json"
+          exit "$status"
+
   # ─── 2. BACKEND QUALITY GATE ──────────────────────────────────────────
   backend-check:
     name: Backend Lint & Pytest (py${{ matrix.python-version }})

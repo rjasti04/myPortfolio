@@ -465,39 +465,9 @@ const HUNTER_BUDGETS_KIB = { js: 342, css: 60 };
    moved, so the same 1 KiB of headroom: 227 KiB JS; CSS stays inside 230. */
 const CRITICAL_BUDGETS_KIB = { js: 227, css: 230 };
 const isHunterAsset = (rel) => /^hunter-/.test(rel);
-/* Quant's own ceilings (2026-11-30, .claude/specs/2026-11-28-quant.md R51;
-   ADR-035). /quant.html is the admin's research console, which no visitor
-   loads, so - like Hunter - its bytes are measured apart and never spend the
-   SPA's or Hunter's headroom: every asset named `quant-*` (the entry, built
-   on its own with no shared chunk, and quant.css) counts here and only here.
-   The entry bundles its own copies of auth.js, analytics.js, the theme
-   modules, admin-ui.js and confirm-dialog.js. First measured at 144.6 KiB
-   JS and 13.2 KiB CSS; each ceiling is that measure rounded up to the next
-   2 KiB plus 4 KiB of headroom, Hunter's rule: 150 KiB JS, 18 KiB CSS. */
-/* JS raised 150 -> 158 for superuser research access (2026-12-13,
-   .claude/specs/2026-12-12-superuser-permissions.md R24; ADR-037): the
-   research flag that leaves trading controls unrendered for a superuser
-   holding Quant, its notice, and the page's copy of permissions.js. Measured
-   152.4 KiB. Same rule: 158. CSS stays inside 18 (measured 15.9). */
-/* JS raised 158 -> 172 for the console review fixes (2026-12-16,
-   .claude/specs/2026-11-28-quant.md R133-R141): job and list polling that
-   survives a reload, verdict states with their not-judged notes, the
-   Universe-step ticker check with the derived-list path and its provenance,
-   the run's data snapshot and the trial family's holdout notice - code and
-   the sentences that explain each state, with no new import. Measured 166.7
-   KiB (154.5 before). Same rule: 172. CSS stays inside 18 (measured 16.5). */
-/* JS raised 172 -> 190 and CSS 18 -> 24 for the console's P2 fixes
-   (2026-12-17, .claude/specs/2026-11-28-quant.md R142-R151): budget, limits
-   and risk as sub-views of the launch step, the default deployment name and
-   its inline error, the catalog-prefilled hypothesis, readiness per step,
-   gate values in words with a tooltip per gate (prose, which does not
-   minify), diagnostics tables and the IC-decay sparkline, Eastern-time
-   stamps, labelled data-issue examples, the running-jobs worker card and the
-   Overview table with its stage and verdict filters - code and copy, with no
-   new import. Measured 184.7 KiB JS (171.4 before) and 18.2 KiB CSS (16.5
-   before). Same rule: 190 and 24. */
-const QUANT_BUDGETS_KIB = { js: 190, css: 24 };
-const isQuantAsset = (rel) => /^quant-/.test(rel);
+/* Quant moved out of frontend/ into its own React/TS/Vite app under quant/
+   (ADR-038), built into dist/quant/ at deploy time and budgeted independently
+   in quant/scripts/check-budget.mjs. */
 
 const hash8 = (contents) =>
   createHash("sha256").update(contents).digest("base64url").slice(0, 8);
@@ -773,32 +743,9 @@ async function main() {
     }
   }
 
-  // Quant (/quant.html, ADR-035), the admin's research console: built apart
-  // from every group above for Hunter's reasons - one file, no splitting, so
-  // every byte it ships is named quant-* and counts against its own budget.
-  const quantResult = await esbuild.build({
-    entryPoints: { quant: join(SRC, "js/quant/main.js") },
-    bundle: true,
-    format: "esm",
-    minify: true,
-    sourcemap: true,
-    target: ["es2022"],
-    outdir: join(OUT, "assets"),
-    entryNames: "[name]-[hash]",
-    metafile: true,
-    logLevel: "warning",
-  });
-  for (const [outPath, meta] of Object.entries(quantResult.metafile.outputs)) {
-    if (outPath.endsWith(".map") || !meta.entryPoint) continue;
-    const src = relative(SRC, join(ROOT, meta.entryPoint)).replace(/\\/g, "/");
-    if (src === "js/quant/main.js") {
-      rewrites.set(src, relative(OUT, join(ROOT, outPath)).replace(/\\/g, "/"));
-    }
-  }
-
   // --- CSS -----------------------------------------------------------------
   const cssAssets = new Set();
-  for (const css of ["styles.css", "auth-modal.css", "fonts.css", "admin.css", "privacy.css", "app-chrome.css", "app-shared.css", "arcade.css", "cron.css", "crypto.css", "json.css", "diff.css", "hunter.css", "quant.css"]) {
+  for (const css of ["styles.css", "auth-modal.css", "fonts.css", "admin.css", "privacy.css", "app-chrome.css", "app-shared.css", "arcade.css", "cron.css", "crypto.css", "json.css", "diff.css", "hunter.css"]) {
     const result = await esbuild.build({
       entryPoints: [join(SRC, css)],
       bundle: true, minify: true, sourcemap: true,
@@ -885,9 +832,6 @@ async function main() {
     // Like admin.html's entry: an unrewritten module path would 404 in dist/.
     if (rel === "hunter.html" && (text.includes("js/hunter/hunter.js") || !text.includes("assets/hunter-"))) {
       throw new Error("hunter.html: its entry point or stylesheet was not rewritten to the hashed build");
-    }
-    if (rel === "quant.html" && (text.includes("js/quant/main.js") || !text.includes("assets/quant-"))) {
-      throw new Error("quant.html: its entry point or stylesheet was not rewritten to the hashed build");
     }
     if (rel.endsWith(".html")) text = stripLoopbackOrigins(rel, text);
     if (rel.endsWith(".html")) text = stripHtmlComments(text);
@@ -996,9 +940,8 @@ async function main() {
 
   const overspent = [];
   const groups = [
-    ["", BUDGETS_KIB, (rel) => !isHunterAsset(rel) && !isQuantAsset(rel)],
+    ["", BUDGETS_KIB, (rel) => !isHunterAsset(rel)],
     ["hunter ", HUNTER_BUDGETS_KIB, isHunterAsset],
-    ["quant ", QUANT_BUDGETS_KIB, isQuantAsset],
   ];
   for (const [group, budgets, include] of groups) {
     for (const [kind, ceiling] of Object.entries(budgets)) {
@@ -1034,7 +977,7 @@ async function main() {
   if (overspent.length > 0) {
     throw new Error(
       `Size budget exceeded:\n  ${overspent.join("\n  ")}\n` +
-      "Trim the bundle, or raise BUDGETS_KIB / HUNTER_BUDGETS_KIB / QUANT_BUDGETS_KIB / CRITICAL_BUDGETS_KIB in scripts/build.mjs and say why in the commit."
+      "Trim the bundle, or raise BUDGETS_KIB / HUNTER_BUDGETS_KIB / CRITICAL_BUDGETS_KIB in scripts/build.mjs and say why in the commit."
     );
   }
 }

@@ -656,6 +656,7 @@ def check_rules(errors):
         "hunter-worker.md",
         "python-async.md",
         "design-system.md",
+        "quant-frontend.md",
         "orchestration.md",
     ]
     for name in expected_rules:

@@ -177,4 +177,40 @@ describe('Service worker navigation cache', () => {
     assert.deepEqual([...stored.keys()], ['https://rjasti.com/']);
     assert.ok(![...stored.keys()].some((key) => key.includes('token')), 'a token must not become a cache key');
   });
+
+  it('bypasses /quant, /quant/*, and /quant.html completely (ADR-038)', async () => {
+    const { readFileSync } = await import('node:fs');
+    const vm = await import('node:vm');
+    const source = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
+    const listeners = {};
+    const stored = new Map();
+    const cache = {
+      put: async (key, response) => { stored.set(typeof key === 'string' ? key : key.url, response); },
+      match: async (key) => stored.get(typeof key === 'string' ? key : key.url),
+    };
+    const context = vm.createContext({
+      self: { addEventListener: (type, fn) => { listeners[type] = fn; } },
+      caches: { open: async () => cache, match: async (key) => cache.match(key) },
+      fetch: async () => new Response('<!doctype html>', { status: 200 }),
+      location: { origin: 'https://rjasti.com' },
+      URL, Response, Headers, Promise, Date, console,
+    });
+    vm.runInContext(source, context);
+
+    for (const href of [
+      'https://rjasti.com/quant',
+      'https://rjasti.com/quant/',
+      'https://rjasti.com/quant/deployments/123',
+      'https://rjasti.com/quant/assets/index-abc12345.js',
+      'https://rjasti.com/quant.html',
+    ]) {
+      let called = false;
+      listeners.fetch({
+        request: { url: href, method: 'GET', mode: 'navigate', headers: new Headers() },
+        respondWith: () => { called = true; },
+      });
+      assert.equal(called, false, `sw.js must not intercept ${href}`);
+    }
+    assert.equal(stored.size, 0, 'sw.js must not cache any /quant response');
+  });
 });

@@ -20,6 +20,9 @@ scripts/social-previews/
 
 # Generated locks and coverage artefacts.
 package-lock.json
+quant/package-lock.json
+quant/playwright-report/
+quant/test-results/
 server/requirements*.txt
 .coverage
 node_modules/

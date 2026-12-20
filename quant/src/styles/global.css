@@ -1,0 +1,108 @@
+@import "tailwindcss";
+@import "@fontsource-variable/inter";
+@import "@fontsource-variable/jetbrains-mono";
+@import "./tokens.css";
+
+@theme {
+  --font-sans: var(--q-font-sans);
+  --font-mono: var(--q-font-mono);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background-color: var(--q-bg-canvas);
+  color: var(--q-text-primary);
+  font-family: var(--q-font-sans);
+  font-size: 14px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Tabular numerals for every financial metric, price, percentage, quantity, date, and hash. */
+.q-num {
+  font-family: var(--q-font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Accessible skip link */
+.q-skip-link {
+  position: fixed;
+  top: -100px;
+  left: 12px;
+  z-index: var(--q-z-toast);
+  padding: 8px 14px;
+  border-radius: var(--q-radius-sm);
+  background: var(--q-accent-fill);
+  color: var(--q-on-accent);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.q-skip-link:focus {
+  top: 12px;
+}
+
+/* Visible focus indicator that survives forced-colors: active */
+:where(button, a, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--q-focus-ring);
+  outline-offset: 2px;
+}
+
+@media (forced-colors: active) {
+  :where(button, a, input, select, textarea, [tabindex]):focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Prevent iOS zoom on coarse pointer inputs */
+@media (pointer: coarse) {
+  input,
+  textarea,
+  select {
+    font-size: 16px;
+  }
+}
+
+/* Static CSP-safe scroll-lock & interactivity rules replacing react-style-singleton
+   runtime <style> injection so strict `style-src 'self'` stays intact with Radix overlays. */
+body[data-scroll-locked] {
+  overflow: hidden !important;
+  overscroll-behavior: contain;
+}
+
+.with-scroll-bars-hidden {
+  overflow: hidden !important;
+}
+
+[class*="block-interactivity-"] {
+  pointer-events: none;
+}
+
+[class*="allow-interactivity-"] {
+  pointer-events: all;
+}

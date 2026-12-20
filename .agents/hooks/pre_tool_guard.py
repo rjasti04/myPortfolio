@@ -18,6 +18,7 @@ Claude Code's own guard imports, so the two tools give one answer.
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import re
 import shlex
@@ -33,15 +34,36 @@ FILE_EDIT_TOOLS = (
 )
 
 
-def get_allowed_egress(root: Path) -> set[str]:
+def get_allowed_egress(root: Path) -> set[str] | None:
+    """Return the ADR-016 allowlist, or None when missing/unreadable (fail closed)."""
     policy = root / ".claude" / "hooks" / "spa-egress.json"
     if not policy.exists():
-        return set()
+        return None
     try:
         data = json.loads(policy.read_text(encoding="utf-8"))
-        return set(data.get("allowed_origins", []))
+        origins = data.get("allowed_origins")
+        return set(origins) if isinstance(origins, list) else None
     except Exception:
-        return set()
+        return None
+
+
+def load_hook_file(root: Path, filename: str, module_name: str):
+    """Load a hyphenated hook script from .claude/hooks/ so rules stay single-sourced."""
+    path = root / ".claude" / "hooks" / filename
+    if not path.exists():
+        return None
+    hooks_dir = str(root / ".claude" / "hooks")
+    if hooks_dir not in sys.path:
+        sys.path.insert(0, hooks_dir)
+    try:
+        spec = importlib.util.spec_from_file_location(module_name, path)
+        if spec is None or spec.loader is None:
+            return None
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+    except Exception:
+        return None
 
 
 def load_shared(root: Path, name: str):
@@ -82,9 +104,33 @@ def new_content(args: dict) -> str:
     return "\n".join(p for p in pieces if isinstance(p, str))
 
 
-def check_spa_egress(content: str, rel_path: str, allowed: set[str]) -> str | None:
-    if not content or not allowed:
+def is_egress_guarded_path(rel: str) -> bool:
+    if (
+        rel.startswith("frontend/")
+        and (rel.endswith(".html") or rel.endswith(".js") or rel.endswith(".css"))
+        and rel not in ("frontend/ucl.html", "frontend/worldcup.html")
+        and not rel.startswith("frontend/tests/")
+    ):
+        return True
+    if rel.startswith("quant/src/test/") or rel.startswith("quant/e2e/"):
+        return False
+    if rel == "quant/index.html":
+        return True
+    if rel.startswith("quant/public/") and rel.endswith((".js", ".mjs", ".html", ".css", ".svg")):
+        return True
+    if rel.startswith("quant/src/") and rel.endswith((".ts", ".tsx", ".js", ".jsx", ".mjs", ".css")):
+        return True
+    return False
+
+
+def check_spa_egress(content: str, rel_path: str, allowed: set[str] | None) -> str | None:
+    if not content:
         return None
+    if allowed is None:
+        return (
+            "Egress allowlist .claude/hooks/spa-egress.json is missing or unreadable; "
+            "refusing modification to guarded file rather than passing unchecked (ADR-016)."
+        )
 
     # Ref regex matching URLs and protocol-relative links
     ref_pattern = re.compile(
@@ -103,7 +149,7 @@ def check_spa_egress(content: str, rel_path: str, allowed: set[str]) -> str | No
     return None
 
 
-def check_file_edit(name: str, args: dict, root: Path, allowed_egress: set[str]) -> dict:
+def check_file_edit(name: str, args: dict, root: Path, allowed_egress: set[str] | None) -> dict:
     target_raw = (
         args.get("Path")
         or args.get("TargetFile")
@@ -151,7 +197,12 @@ def check_file_edit(name: str, args: dict, root: Path, allowed_egress: set[str])
         }
 
     # 4. Package Lockfile Direct Edit
-    if rel in ("package-lock.json", "server/requirements.txt"):
+    if rel in (
+        "package-lock.json",
+        "quant/package-lock.json",
+        "server/requirements.txt",
+        "server/requirements-dev.txt",
+    ):
         return {
             "decision": "deny",
             "reason": f"Direct file modification of '{rel}' is prohibited. Update source dependencies in package.json or server/requirements.in.",
@@ -174,14 +225,8 @@ def check_file_edit(name: str, args: dict, root: Path, allowed_egress: set[str])
                 ),
             }
 
-    # 5. SPA External Egress Protection
-    is_spa_guarded = (
-        rel.startswith("frontend/")
-        and (rel.endswith(".html") or rel.endswith(".js") or rel.endswith(".css"))
-        and rel not in ("frontend/ucl.html", "frontend/worldcup.html")
-        and not rel.startswith("frontend/tests/")
-    )
-    if is_spa_guarded:
+    # 5. SPA & Quant External Egress Protection (ADR-016, ADR-038)
+    if is_egress_guarded_path(rel):
         egress_error = check_spa_egress(full_content, rel, allowed_egress)
         if egress_error:
             return {"decision": "deny", "reason": egress_error}
@@ -201,7 +246,7 @@ def deny(reason: str) -> dict:
     return {"decision": "deny", "reason": reason}
 
 
-def shared_shell_rules(rules, cmd: str, root: Path) -> dict | None:
+def shared_shell_rules(rules, cmd: str, root: Path, allowed_egress: set[str] | None) -> dict | None:
     """What .claude/hooks/_shell_rules.py says about a command, as a decision.
 
     Antigravity documents no "ask" decision for a hook, so a live migration is
@@ -235,6 +280,11 @@ def shared_shell_rules(rules, cmd: str, root: Path) -> dict | None:
                 "written to a tracked file or published. Read it from the environment "
                 "instead; a deliberate fake belongs under tests/."
             )
+        guarded_written = [p for p in sorted(written) if is_egress_guarded_path(p)]
+        if guarded_written:
+            egress_error = check_spa_egress(cmd, guarded_written[0], allowed_egress)
+            if egress_error:
+                return deny(egress_error)
     except Exception as exc:
         return deny(
             f"The guard could not read this command ({type(exc).__name__}: {exc}); "
@@ -268,19 +318,40 @@ def fallback_migration(tokens: list[str]) -> str | None:
     return None
 
 
-def check_shell_command(cmd: str, root: Path) -> dict:
+def check_shell_command(cmd: str, root: Path, allowed_egress: set[str] | None = None) -> dict:
     if not cmd:
         return {"decision": "allow"}
 
     rules = load_shared(root, "_shell_rules")
     if rules is not None:
-        verdict = shared_shell_rules(rules, cmd, root)
+        verdict = shared_shell_rules(rules, cmd, root, allowed_egress)
         if verdict:
             return verdict
 
+    # Delegate lockfile & package-manager checks to Claude Code's protect-lockfiles.py
+    # so `npm --prefix quant install <pkg>`, `tee`, `mv`, `uninstall`, and `requirements-dev.txt`
+    # receive identical enforcement across both tools.
+    lock_guard = load_hook_file(root, "protect-lockfiles.py", "_claude_protect_lockfiles")
+    if lock_guard is not None and getattr(lock_guard, "PARSER_ERROR", None) is None:
+        lockfile = lock_guard.lockfile_written(cmd, root)
+        if lockfile:
+            return deny(
+                f"Writing {lockfile} from the shell is prohibited. Regenerate it with its "
+                "tool instead: 'npm install' for package-lock.json, 'uv pip compile' for "
+                "the requirement files."
+            )
+        violation = lock_guard.unsafe_command(cmd)
+        if violation:
+            return deny(violation)
+
     # Block direct redirection or deletion of lockfiles and migrations
-    for target in ("package-lock.json", "server/requirements.txt"):
-        if re.search(rf">\s*{re.escape(target)}", cmd):
+    for target in (
+        "package-lock.json",
+        "quant/package-lock.json",
+        "server/requirements.txt",
+        "server/requirements-dev.txt",
+    ):
+        if re.search(rf">\s*(?:\./)?{re.escape(target)}", cmd):
             return {"decision": "deny", "reason": f"Direct shell redirection to {target} is prohibited."}
         if re.search(rf"\brm\s+.*{re.escape(target)}", cmd):
             return {"decision": "deny", "reason": f"Deleting {target} is prohibited."}
@@ -370,7 +441,7 @@ def main() -> None:
 
     if name == "run_command":
         cmd = args.get("CommandLine") or ""
-        res = check_shell_command(cmd, root)
+        res = check_shell_command(cmd, root, allowed_egress)
         print(json.dumps(res))
         return
 

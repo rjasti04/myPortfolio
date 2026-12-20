@@ -1,0 +1,229 @@
+import { useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
+import type { ColumnDef } from "@tanstack/react-table";
+import { ArrowRight, Layers, Plus, RefreshCw } from "lucide-react";
+import { quantKeys, quantQueries } from "@/api/queries";
+import type { DeploymentStage, DeploymentSummary } from "@/api/types";
+import {
+  Button,
+  Card,
+  CardContent,
+  CardHeader,
+  DataTable,
+  ErrorState,
+  HindsightBadge,
+  LoadingState,
+  StageBadge,
+  VerdictBadge,
+} from "@/components/ui";
+import { cn } from "@/lib/cn";
+import { fmtDate, fmtMoney, humanize } from "@/lib/format";
+
+const STAGE_FILTERS: ReadonlyArray<{ value: "all" | DeploymentStage; label: string }> = [
+  { value: "all", label: "All" },
+  { value: "paper", label: "Paper" },
+  { value: "shadow", label: "Shadow" },
+  { value: "backtested", label: "Backtested" },
+  { value: "draft", label: "Draft" },
+  { value: "paused", label: "Paused" },
+  { value: "stopped", label: "Stopped" },
+];
+
+export function DeploymentsPage() {
+  const navigate = useNavigate();
+  const [stageFilter, setStageFilter] = useState<"all" | DeploymentStage>("all");
+
+  const query = useQuery({
+    queryKey: quantKeys.deployments(),
+    queryFn: quantQueries.deployments,
+  });
+
+  const rows = useMemo(() => {
+    const all = query.data?.deployments ?? [];
+    if (stageFilter === "all") return all;
+    return all.filter((item) => item.stage === stageFilter);
+  }, [query.data?.deployments, stageFilter]);
+
+  const stageCounts = useMemo(() => {
+    const counts: Record<string, number> = { all: 0 };
+    for (const item of query.data?.deployments ?? []) {
+      counts.all = (counts.all ?? 0) + 1;
+      counts[item.stage] = (counts[item.stage] ?? 0) + 1;
+    }
+    return counts;
+  }, [query.data?.deployments]);
+
+  const columns = useMemo<ColumnDef<DeploymentSummary, unknown>[]>(
+    () => [
+      {
+        accessorKey: "name",
+        header: "Deployment",
+        cell: ({ row }) => (
+          <div className="flex items-center gap-2">
+            <span className="font-medium text-[var(--q-text-primary)]">{row.original.name}</span>
+            {row.original.hindsight_selected && <HindsightBadge />}
+          </div>
+        ),
+      },
+      {
+        accessorKey: "template_label",
+        header: "Template",
+        cell: ({ row }) => (
+          <span className="q-num text-xs text-[var(--q-text-secondary)]">
+            {row.original.template_label} · {humanize(row.original.template)} · v
+            {row.original.current_version}
+            {row.original.active_version ? ` (live v${row.original.active_version})` : ""}
+          </span>
+        ),
+      },
+      {
+        accessorKey: "stage",
+        header: "Stage",
+        cell: ({ row }) => <StageBadge stage={row.original.stage} />,
+      },
+      {
+        accessorKey: "latest_verdict",
+        header: "Verdict",
+        cell: ({ row }) => (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <VerdictBadge verdict={row.original.latest_verdict} />
+            {row.original.activation_label && (
+              <VerdictBadge verdict={row.original.activation_label} prefix="Act" />
+            )}
+          </div>
+        ),
+      },
+      {
+        accessorKey: "allocated_capital",
+        header: "Capital",
+        meta: { align: "end" },
+        cell: ({ row }) => fmtMoney(row.original.allocated_capital),
+      },
+      {
+        accessorKey: "updated_at",
+        header: "Updated",
+        meta: { align: "end" },
+        cell: ({ row }) => fmtDate(row.original.updated_at, { time: false }),
+      },
+      {
+        id: "open",
+        header: "Workspace",
+        enableSorting: false,
+        enableHiding: false,
+        meta: { align: "end" },
+        cell: ({ row }) => (
+          <Button
+            variant="outline"
+            size="sm"
+            aria-label={`Open ${row.original.name}`}
+            onClick={() => navigate(`/deployments/${encodeURIComponent(row.original.id)}`)}
+          >
+            <span>Open</span>
+            <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+          </Button>
+        ),
+      },
+    ],
+    [navigate]
+  );
+
+  if (query.isLoading) {
+    return <LoadingState message="Loading deployments…" />;
+  }
+  if (query.isError || !query.data) {
+    return (
+      <ErrorState
+        message={query.error instanceof Error ? query.error.message : "Could not load deployments."}
+        onRetry={() => void query.refetch()}
+      />
+    );
+  }
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-semibold tracking-[-0.02em] text-[var(--q-text-primary)]">
+            Deployments
+          </h1>
+          <p className="text-xs text-[var(--q-text-secondary)]">
+            All research, shadow, paper, paused, and stopped strategy deployments.
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
+            loading={query.isFetching}
+            onClick={() => void query.refetch()}
+          >
+            Refresh
+          </Button>
+          <Button
+            variant="primary"
+            size="sm"
+            leftIcon={<Plus className="h-3.5 w-3.5" />}
+            onClick={() => navigate("/new")}
+          >
+            New deployment
+          </Button>
+        </div>
+      </div>
+
+      {/* Stage filter pills */}
+      <div role="group" aria-label="Filter deployments by stage" className="flex flex-wrap gap-1.5">
+        {STAGE_FILTERS.map((f) => {
+          const count = stageCounts[f.value] ?? 0;
+          const active = stageFilter === f.value;
+          return (
+            <button
+              key={f.value}
+              type="button"
+              aria-pressed={active}
+              onClick={() => setStageFilter(f.value)}
+              className={cn(
+                "inline-flex items-center gap-1.5 rounded-[var(--q-radius-full)] border px-3 py-1 text-xs font-medium transition-colors cursor-pointer",
+                active
+                  ? "border-[var(--q-accent)] bg-[var(--q-accent-soft)] text-[var(--q-accent)]"
+                  : "border-[var(--q-border-subtle)] bg-[var(--q-bg-surface)] text-[var(--q-text-secondary)] hover:border-[var(--q-border-strong)] hover:text-[var(--q-text-primary)]"
+              )}
+            >
+              <span>{f.label}</span>
+              <span className="q-num text-[11px] opacity-80">{count}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      <Card>
+        <CardHeader
+          title="Strategy deployments"
+          meta={rows.length}
+          icon={<Layers className="h-4 w-4" />}
+        />
+        <CardContent>
+          <DataTable
+            caption="Quant strategy deployments"
+            data={rows}
+            columns={columns}
+            searchPlaceholder="Search by name, template, or stage…"
+            csvFilename="quant-deployments"
+            emptyTitle={
+              stageFilter === "all"
+                ? "No deployments yet"
+                : `No ${humanize(stageFilter).toLowerCase()} deployments`
+            }
+            emptyDescription={
+              stageFilter === "all"
+                ? "Create a strategy deployment to start pre-registration and backtesting."
+                : "Try selecting another stage filter or create a new deployment."
+            }
+            getRowId={(row) => row.id}
+          />
+        </CardContent>
+      </Card>
+    </div>
+  );
+}

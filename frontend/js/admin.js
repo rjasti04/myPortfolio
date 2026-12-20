@@ -203,10 +203,10 @@ function renderAccountMenu(user) {
   logout.id = "nav-logout-btn";
   logout.append(icon("right-from-bracket"), " Logout");
   // Hunter and Quant are each offered only to an account holding that
-  // permission (ADR-037), as hunter.html's and quant.html's own menus do.
+  // permission (ADR-037), as the Hunter and Quant standalone pages' menus do.
   const quantLink = el("a", "nav-dropdown-item");
   quantLink.id = "nav-quant-btn";
-  quantLink.href = "/quant.html";
+  quantLink.href = "/quant/";
   quantLink.append(icon("scale-balanced"), " Quant");
   dropdownContainer.append(
     head,
@@ -502,7 +502,7 @@ function showNothingHere(user) {
   const links = $("admin-state-empty-links");
   const items = [];
   if (holds(user, "hunter")) items.push(["/hunter.html", "briefcase", "Open Hunter"]);
-  if (holds(user, "quant")) items.push(["/quant.html", "scale-balanced", "Open Quant"]);
+  if (holds(user, "quant")) items.push(["/quant/", "scale-balanced", "Open Quant"]);
   items.push(["/", "home", "Back to portfolio"]);
   links?.replaceChildren(
     ...items.map(([href, glyph, text], index) => {

@@ -48,7 +48,12 @@ try:
 except Exception as exc:  # noqa: BLE001
     PARSER_ERROR = exc
 
-LOCKFILES = ("package-lock.json", "server/requirements.txt", "server/requirements-dev.txt")
+LOCKFILES = (
+    "package-lock.json",
+    "quant/package-lock.json",
+    "server/requirements.txt",
+    "server/requirements-dev.txt",
+)
 REQUIREMENT_FILES = re.compile(r"(?:\./)?server/requirements(?:-dev)?\.txt")
 PIP = re.compile(r"pip[0-9.]*")
 # Every spelling npm accepts for install, plus the subcommands that rewrite the
