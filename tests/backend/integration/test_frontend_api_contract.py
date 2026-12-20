@@ -239,29 +239,32 @@ def test_every_hunter_path_is_served(app, path):
 
 # --- Quant (ADR-035, spec 2026-11-28 "PR 3 contract") ---------------------------------------
 #
-# `frontend/js/quant/` calls the API through one helper, `send(path, {method, json})` in
-# `api.js`, which prefixes `${API_BASE}/quant`. So the `${API_BASE}/...` scan above cannot see
-# these calls; this one reads every `send(...)` call's first argument and its `method:`.
+# `quant/src/` calls the API through `quantSend(path, { method, json })` and
+# `quantFetchOrThrow(path, { method, json })`, both of which go through `quantUrl(path)` in
+# `quant/src/api/client.ts`. This one reads every Quant helper call's first argument and method.
 # Listed rather than derived, like HUNTER_PATHS: each (method, path) the page uses, with ids as
 # `{}` and the query string dropped. Three calls pass a variable rather than a literal - the
 # lifecycle buttons (`/deployments/${id}/${path}`), the limits tab's `save(path)` and the paper
 # tab's list of ledgers - so a listed path counts as called when a `send` pattern matches it and
 # its variable segment is a string literal in the page, or when the path itself is one.
 
-QUANT_JS = sorted((REPO / "frontend" / "js" / "quant").glob("*.js"))
+QUANT_JS = sorted(
+    path
+    for root in (REPO / "quant" / "src",)
+    for path in (*root.rglob("*.ts"), *root.rglob("*.tsx"))
+    if "/test/" not in path.as_posix() and "/test." not in path.as_posix()
+)
 QUANT_CALLS = [
     ("GET", "/catalog"),
     ("GET", "/presets"),
     ("GET", "/overview"),
     ("GET", "/tickers/search"),
     ("POST", "/tickers/validate"),
-    ("POST", "/universe/check"),
-    ("POST", "/tickers/broker-check"),
     ("POST", "/step-up"),
     ("GET", "/deployments"),
     ("POST", "/deployments"),
-    ("POST", "/deployments/preview"),
     ("GET", "/deployments/{}"),
+    ("PATCH", "/deployments/{}"),
     ("PUT", "/deployments/{}/preregistration"),
     ("PUT", "/deployments/{}/limits"),
     ("PUT", "/deployments/{}/risk"),
@@ -283,6 +286,7 @@ QUANT_CALLS = [
     ("GET", "/jobs/{}"),
     ("GET", "/nav"),
     ("GET", "/exposure"),
+    ("GET", "/risk-events"),
     ("GET", "/orders"),
     ("GET", "/fills"),
     ("GET", "/data/health"),
@@ -327,15 +331,15 @@ def _call_tail(text: str, start: int) -> str:
 
 
 def _quant_sends() -> dict[tuple[str, str], set[str]]:
-    """(method, path) of every `send(<literal>, ...)` in the Quant page, mapped to its files."""
+    """(method, path) of every literal Quant helper call, mapped to its files."""
     found: dict[tuple[str, str], set[str]] = {}
     for js in QUANT_JS:
         text = js.read_text(encoding="utf-8")
-        for match in re.finditer(r"\bsend\(\s*", text):
+        for match in re.finditer(r"\b(?:quantSend|quantFetchOrThrow)\s*(?:<[^>]+>)?\s*\(\s*", text):
             if text[match.end()] not in "\"'`":
                 continue  # a variable: covered by the listed paths below
             path, end = _js_string(text, match.end())
-            method = re.search(r"method:\s*\"([A-Z]+)\"", _call_tail(text, end))
+            method = re.search(r"\b(?:method:\s*[\"']([A-Z]+)[\"'])", _call_tail(text, end))
             found.setdefault((method.group(1) if method else "GET", _normalise(path)), set()).add(js.name)
     return found
 
@@ -348,10 +352,9 @@ def _segments_match(pattern: str, path: str) -> list[str] | None:
 
 
 def test_the_quant_page_builds_every_call_on_the_quant_prefix():
-    """`send` goes through `quantUrl`, which must stay `${API_BASE}/quant${path}`; and the scan
-    must keep finding calls, or every assertion below passes vacuously."""
-    api = (REPO / "frontend" / "js" / "quant" / "api.js").read_text(encoding="utf-8")
-    assert "`${API_BASE}/quant${path}`" in api
+    """Quant helpers must stay on the `/quant` prefix; the scan must find enough calls."""
+    api = (REPO / "quant" / "src" / "api" / "client.ts").read_text(encoding="utf-8")
+    assert "return `${getApiBaseUrl()}/quant${suffix}`;" in api
     assert "authenticatedFetch(quantUrl(path), init)" in api
     assert len(_quant_sends()) >= 25
 
