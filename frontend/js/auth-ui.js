@@ -1829,7 +1829,7 @@ async function setupNavUI() {
                         </a>`
                         : '',
                     holds('quant')
-                        ? `<a href="/quant.html" class="nav-dropdown-item" id="nav-quant-btn">
+                        ? `<a href="/quant/" class="nav-dropdown-item" id="nav-quant-btn">
                             <i class="fas fa-scale-balanced" aria-hidden="true"></i> Quant
                         </a>`
                         : '',

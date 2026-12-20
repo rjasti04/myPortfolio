@@ -799,7 +799,7 @@ async def send_magic_link_email(email: str, magic_token: str) -> None:
 
 QUANT_SUBJECT_PREFIX = "[Quant]"
 QUANT_SUBJECT_MAX = 200
-QUANT_PAGE_URL = "https://rjasti.com/quant.html"
+QUANT_PAGE_URL = "https://rjasti.com/quant/"
 
 
 def _one_header_line(text: str) -> str:

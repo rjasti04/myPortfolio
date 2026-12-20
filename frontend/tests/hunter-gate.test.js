@@ -159,7 +159,7 @@ describe('Hunter page gate (R26)', () => {
       const quant = $('nav-quant-btn');
       if (role === 'admin') {
         assert.ok(quant, 'the admin must see the Quant link');
-        assert.equal(quant.getAttribute('href'), '/quant.html');
+        assert.equal(quant.getAttribute('href'), '/quant/');
         assert.equal(quant.textContent.trim(), 'Quant');
         assert.equal(quant.previousElementSibling.id, 'nav-hunter-btn');
       } else {
@@ -187,7 +187,7 @@ describe('Hunter page gate (R26)', () => {
     respond = staff('superuser', {}, ['hunter', 'quant']);
     assert.equal(await initHunterPage(), true);
     await settle();
-    assert.equal($('nav-quant-btn').getAttribute('href'), '/quant.html');
+    assert.equal($('nav-quant-btn').getAttribute('href'), '/quant/');
     assert.equal($('nav-menu-quant').hidden, false);
     assert.equal(document.getElementById('nav-admin-btn'), null, 'nothing on /admin for this account');
 
