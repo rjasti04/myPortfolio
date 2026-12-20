@@ -269,15 +269,22 @@ test("renders live Canvas ECharts across Validation 5-tab tearsheet and Compare 
 
   // 2. Performance & Curves -> verify 4 live ECharts Canvas elements render cleanly in dark AND light mode
   await page.getByRole("tab", { name: /Performance & Curves/i }).click();
-  await expect(page.locator("canvas")).toHaveCount(4);
-  const firstCanvasBox = await page.locator("canvas").first().boundingBox();
+  const performanceCharts = page.locator("figure [role=img][aria-labelledby]");
+  await expect(performanceCharts).toHaveCount(4);
+  for (const chart of await performanceCharts.all()) {
+    await expect(chart.locator("canvas").first()).toBeVisible();
+  }
+  const firstCanvasBox = await performanceCharts.first().locator("canvas").first().boundingBox();
   expect(firstCanvasBox?.width ?? 0).toBeGreaterThan(200);
   expect(firstCanvasBox?.height ?? 0).toBeGreaterThan(100);
 
   // Toggle theme while ECharts are mounted to verify zero CSP errors on re-render
   await page.getByRole("button", { name: /Theme: dark/i }).click();
   await expect(page.locator("html")).toHaveAttribute("data-quant-theme", "light");
-  await expect(page.locator("canvas")).toHaveCount(4);
+  await expect(performanceCharts).toHaveCount(4);
+  for (const chart of await performanceCharts.all()) {
+    await expect(chart.locator("canvas").first()).toBeVisible();
+  }
 
   // 3. Sensitivity (B3) -> Tornado + 2D Heatmap Canvas charts from real nested `sensitivity.plateau`
   await page.getByRole("tab", { name: /Sensitivity \(B3\)/i }).click();
@@ -285,7 +292,11 @@ test("renders live Canvas ECharts across Validation 5-tab tearsheet and Compare 
   await expect(
     page.getByText("Sensitivity Tornado (Ratio to Default)", { exact: true })
   ).toBeVisible();
-  await expect(page.locator("canvas")).toHaveCount(2);
+  const sensitivityCharts = page.locator("figure [role=img][aria-labelledby]");
+  await expect(sensitivityCharts).toHaveCount(2);
+  for (const chart of await sensitivityCharts.all()) {
+    await expect(chart.locator("canvas").first()).toBeVisible();
+  }
 
   // 4. B2 Diagnostics -> structured cards + filter
   await page.getByRole("tab", { name: /B2 Diagnostics/i }).click();
@@ -299,7 +310,9 @@ test("renders live Canvas ECharts across Validation 5-tab tearsheet and Compare 
   await expect(
     page.getByText("Normalized Equity Comparison (Base = 100)", { exact: true })
   ).toBeVisible();
-  await expect(page.locator("canvas")).toHaveCount(1);
+  const compareCharts = page.locator("figure [role=img][aria-labelledby]");
+  await expect(compareCharts).toHaveCount(1);
+  await expect(compareCharts.first().locator("canvas").first()).toBeVisible();
   await expect(page.getByText("(+0.24)").first()).toBeVisible();
 
   expect(consoleErrors).toEqual([]);
