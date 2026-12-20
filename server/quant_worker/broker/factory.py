@@ -7,6 +7,9 @@
   paper keys are set. The Alpaca class is not even constructed otherwise
   (R57), which is what the test spies on. It is looked up through the
   `alpaca` module attribute at call time so that spy can replace it.
+- `make_assets_client`: the broker check's read-only client (spec R138, the owner's D8):
+  built whenever both paper keys are set, paper trading on or off, and offering `asset`
+  alone - no account, position, order or activity call exists on it.
 - `DryRunBroker`: the first production cycle runs `--dry-run` (ADR-035).
   Reads go to the real paper account, so the dry run sees true positions and
   prices; `submit_order` and `cancel_order` are recorded and never sent (R56).
@@ -64,6 +67,42 @@ def make_broker(cfg: WorkerConfig, *, dry_run: bool = False) -> Optional[Broker]
         return None
     broker = alpaca.AlpacaPaperBroker(cfg.alpaca_key_id, cfg.alpaca_secret_key)
     return DryRunBroker(broker) if dry_run else broker
+
+
+class AssetsOnly:
+    """The paper broker with one method: `asset` (R138). Nothing else can be called through it, so
+    a lookup of whether a fund is tradable can never read the account or place an order."""
+
+    def __init__(self, inner: Broker) -> None:
+        self._inner = inner
+
+    @property
+    def host(self) -> BrokerHost:
+        return self._inner.host
+
+    def __repr__(self) -> str:
+        return f"AssetsOnly({self._inner!r})"
+
+    async def __aenter__(self) -> "AssetsOnly":
+        return self
+
+    async def __aexit__(self, *exc: object) -> None:
+        await self.aclose()
+
+    async def asset(self, symbol: str) -> Optional[Asset]:
+        return await self._inner.asset(symbol)
+
+    async def aclose(self) -> None:
+        await self._inner.aclose()
+
+
+def make_assets_client(cfg: WorkerConfig) -> Optional[AssetsOnly]:
+    """The broker check's client, or None when a paper key is missing. Unlike `make_broker` it
+    does not need `QUANT_PAPER_TRADING_ENABLED`: it reads what Alpaca says about a symbol and
+    can do nothing else (R138, D8)."""
+    if not cfg.alpaca_key_id or not cfg.alpaca_secret_key:
+        return None
+    return AssetsOnly(alpaca.AlpacaPaperBroker(cfg.alpaca_key_id, cfg.alpaca_secret_key))
 
 
 class DryRunBroker:

@@ -1,7 +1,7 @@
 """The research jobs: backtests, the one-time holdout and the sensitivity grid (intent §7, §8, B1-B3;
 R30, R37, R38).
 
-Two job kinds, run by the worker loop (`__main__.default_handlers`):
+Two job kinds, run by the worker loop (`handlers.py`, each in its own process, `child.py`):
 
 **`backtest`** - payload `{"deployment_version_id": uuid, "mode": "single" | "walk_forward" |
 "combined" | "holdout", "snapshot_id"?: uuid, "deployment_version_ids"?: [uuid, ...]}`:
@@ -35,18 +35,27 @@ Two job kinds, run by the worker loop (`__main__.default_handlers`):
    deployment's universe preset key, or the template plus the canonical sorted
    ticker set of a custom list (the canonical JSON of the universe for a
    custom rule); N = distinct config hashes among the family's succeeded
-   `backtest_runs` (the run in hand included) + Σ `offline_trials` of the
-   family's versions + every holdout after the family's first (the one in
-   hand included). A combined run stores one row per member version under the
-   combined hash, so it counts once in each member's family (B1 row 25).
-   A finished sensitivity grid is diagnostic until a version is created in the
-   family after it - the owner changing a default after seeing it - and then
-   its points that ran count too, less its default point (B3).
-   Renaming or recreating a deployment keeps its family, so it does not reset
-   N. The trial-Sharpe variance is the sample variance (ddof 1) of the latest
-   (by `finished_at`) stored Sharpe of each *other* distinct hash plus the run's
-   own (R102); below two finite values it is unknown, so with N > 1 the DSR is
-   null until the run's grid supplies a variance (`protocol.grid_deflation`).
+   `backtest_runs` (the run in hand included) + Σ over the family's distinct
+   version hashes of the largest `offline_trials` declared for it + every
+   holdout after the family's first (the one in hand included) + the grid
+   trials below (R127). A combined run stores one row per member version under
+   the combined hash, so it counts once in each member's family (B1 row 25).
+   An identical rerun, or a new deployment with a hash the family already has,
+   adds nothing. A finished sensitivity grid is diagnostic until a version
+   whose config hash is new to the family is created after it - the owner
+   choosing a different configuration after seeing it (B3, the owner's D2) -
+   and then its points count, each distinct grid configuration once across all
+   of the family's grids, never a point at a cost-stress setting
+   (`sensitivity.stress_keys`) or one whose parameters are a counted version's
+   own (its default point, or a point later adopted as a version: its hash
+   already counts). Renaming or recreating a deployment keeps its family, so it
+   does not reset N. The trial-Sharpe variance (R126) is the sample variance
+   (ddof 1) of the trials N counts whose Sharpe is known: the latest (by
+   `finished_at`) stored Sharpe of each *other* distinct hash, the Sharpes of
+   the counted grid points (each from its latest grid) and the run's own
+   (R102); offline trials count in N only. Below two finite values it is
+   unknown, so with N > 1 the DSR is null until the run's grid supplies a
+   variance (`protocol.grid_deflation`).
 5. *Runs*: one `backtest_runs` row per run (per member version for
    `combined`), inserted `running` up front and updated at the end within
    `BACKTEST_UPDATE_COLUMNS`: metrics, the weekly series, diagnostics,
@@ -118,12 +127,14 @@ from server.models.quant._base import JOB_PRIORITIES
 from server.quant_worker import jobs
 from server.quant_worker.catalog import preregistration as prereg
 from server.quant_worker.catalog import registry
+from server.quant_worker.catalog.family import family_key  # re-exported: the API reads the same key (R141)
 from server.quant_worker.data import lake as lake_store
 from server.quant_worker.data.calendar import load_calendar
 from server.quant_worker.engine import metrics
 from server.quant_worker.engine.panel import build_panel
+from server.quant_worker.engine.scratch import Scratch
 from server.quant_worker.engine.simulator import DeploymentConfig, simulate_combined
-from server.quant_worker.engine.validation import benchmarks, protocol, walkforward
+from server.quant_worker.engine.validation import benchmarks, protocol, sensitivity, walkforward
 
 logger = logging.getLogger("quant_worker")
 
@@ -204,18 +215,6 @@ class BacktestRequest:
     mode: str
     version_ids: tuple[uuid.UUID, ...]  # the primary first
     snapshot_id: Optional[uuid.UUID]
-
-
-def family_key(template: str, universe_kind: str, universe_preset: Optional[str], tickers: Iterable[str],
-               universe: Any) -> str:
-    """The trial family (R30): template + preset key, else template + sorted ticker set,
-    else (a custom rule) template + the universe's canonical JSON."""
-    if universe_kind == "preset" and universe_preset:
-        return f"{template}|preset:{universe_preset}"
-    names = sorted({str(t) for t in tickers or ()})
-    if names:
-        return f"{template}|custom:{','.join(names)}"
-    return f"{template}|rule:{json.dumps(universe, sort_keys=True, separators=(',', ':'), default=str)}"
 
 
 def _uuid(value: Any) -> uuid.UUID:
@@ -307,33 +306,89 @@ async def pin_snapshot(session, snapshot_id: Optional[uuid.UUID]) -> SnapshotInf
 
 def count_trials(hashes: Iterable[str], offline_trials: Iterable[int], n_holdouts: int,
                  current_hash: Optional[str] = None, grid_trials: int = 0) -> int:
-    """N = distinct config hashes (with the run in hand) + Σ offline trials + holdouts after the first
-    + the grid points that became trials (`grid_trials_after_edit`)."""
+    """N = distinct config hashes (with the run in hand) + offline trials (one figure per distinct
+    hash, `offline_by_hash`) + holdouts after the first + the grid points that are trials
+    (`grid_trial_points`)."""
     distinct = set(hashes)
     if current_hash is not None:
         distinct.add(current_hash)
     return len(distinct) + sum(int(x) for x in offline_trials) + max(0, int(n_holdouts) - 1) + int(grid_trials)
 
 
+def offline_by_hash(versions: Iterable[tuple[str, Any]]) -> list[int]:
+    """R127: the largest `offline_trials` declared for each distinct config hash, so versions that
+    repeat a configuration do not declare its offline work twice."""
+    best: dict[str, int] = {}
+    for config_hash, offline in versions:
+        best[config_hash] = max(best.get(config_hash, 0), int(offline or 0))
+    return list(best.values())
+
+
 def _utc(value: dt.datetime) -> dt.datetime:
     return value if value.tzinfo is not None else value.replace(tzinfo=dt.timezone.utc)
 
 
-def grid_trials_after_edit(grids: Iterable[tuple[Any, Optional[dt.datetime]]],
-                           versions_created: Iterable[Optional[dt.datetime]]) -> int:
-    """B3: a sensitivity grid is diagnostic - "if the owner changes a default after seeing
-    them, the whole grid counts as trials in the DSR". A version created in the family after
-    a grid finished is that change, so each such grid adds its points that ran, less the
-    default point (already counted as its run's config hash). `grids` are (the run's stored
-    `sensitivity` summary, the time it was last written)."""
-    created = [_utc(c) for c in versions_created if c is not None]
-    total = 0
-    for summary, finished in grids:
-        if not isinstance(summary, Mapping) or summary.get("status") != "complete" or finished is None:
+def first_seen(versions: Iterable[tuple[str, Optional[dt.datetime]]]) -> list[dt.datetime]:
+    """When each config hash first appeared in the family: a version created then was new to it."""
+    first: dict[str, dt.datetime] = {}
+    for config_hash, created in versions:
+        if created is not None and (config_hash not in first or _utc(created) < first[config_hash]):
+            first[config_hash] = _utc(created)
+    return list(first.values())
+
+
+@dataclass(frozen=True)
+class GridRecord:
+    summary: Any  # the run's stored `sensitivity`
+    finished: Optional[dt.datetime]  # when it was last written
+    base: Optional[Mapping[str, Any]]  # the run's version's parameters: the grid was built around them
+
+
+@dataclass(frozen=True)
+class GridTrials:
+    sharpes: dict[str, Optional[float]]  # grid config key -> the Sharpe of its latest counted grid
+    unnamed: int = 0  # points of a grid stored without its results: counted, not deduplicated
+
+    @property
+    def count(self) -> int:
+        return len(self.sharpes) + self.unnamed
+
+
+def grid_trial_points(grids: Iterable[GridRecord], new_configs: Iterable[dt.datetime], *, template: str,
+                      counted_keys: Iterable[Optional[str]] = ()) -> GridTrials:
+    """R127 (B3, the owner's D2): a finished grid is diagnostic until a version whose config hash
+    is new to the family is created after it (`new_configs`, from `first_seen`); its points then
+    count, each grid configuration once across the family's grids (the latest grid's Sharpe),
+    never a cost-stress point or one whose parameters a counted version already has
+    (`counted_keys`: its default point, or a point later adopted as a version). `grids` in the
+    order they were written."""
+    created = [_utc(c) for c in new_configs if c is not None]
+    known = {k for k in counted_keys if k is not None}
+    sharpes: dict[str, Optional[float]] = {}
+    unnamed = 0
+    for grid in grids:
+        summary = grid.summary
+        if not isinstance(summary, Mapping) or summary.get("status") != "complete" or grid.finished is None:
             continue
-        if any(c > _utc(finished) for c in created):
-            total += max(0, int(summary.get("n_run") or 0) - 1)
-    return total
+        if not any(c > _utc(grid.finished) for c in created):
+            continue
+        results = summary.get("results")
+        if not isinstance(results, Mapping):
+            unnamed += max(0, int(summary.get("n_run") or 0) - 1)  # cannot be told apart: counted, the stricter way
+            continue
+        default = summary.get("default_key")
+        stress: frozenset[str] = frozenset()
+        if sensitivity.params_key(template, grid.base) == default:  # the grid is the one these parameters build
+            try:
+                stress = sensitivity.stress_keys(template, grid.base)
+            except ValueError:
+                stress = frozenset()
+        for key, values in results.items():
+            if key == default or key in stress or key in known:
+                continue
+            sharpe = values.get("sharpe") if isinstance(values, Mapping) else None
+            sharpes[str(key)] = sharpe if isinstance(sharpe, (int, float)) and not isinstance(sharpe, bool) else None
+    return GridTrials(sharpes, unnamed)
 
 
 trial_variance = protocol.trial_variance
@@ -377,7 +432,7 @@ def earliest_pin(windows: Iterable[FamilyWindow]) -> Optional[dt.date]:
 
 async def family_trials(session, version: VersionInfo, *, current_hash: Optional[str],
                         holdout_in_hand: bool = False) -> protocol.FamilyTrials:
-    """The DSR inputs of `version`'s trial family (module docstring, item 4)."""
+    """The DSR inputs of `version`'s trial family (module docstring, item 4; R126, R127)."""
     key = version.family_key
     family, ids = await _family(session, version)
     runs = (await session.execute(
@@ -391,24 +446,31 @@ async def family_trials(session, version: VersionInfo, *, current_hash: Optional
     holdouts = int(await session.scalar(
         select(func.count()).select_from(QuantHoldoutRun).where(QuantHoldoutRun.deployment_version_id.in_(ids))
     ) or 0) + (1 if holdout_in_hand else 0)
-    offline = [m.offline_trials for m in family]
+    offline = offline_by_hash((m.config_hash, m.offline_trials) for m in family)
     grids = (await session.execute(
-        select(QuantBacktestRun.sensitivity, QuantBacktestRun.updated_at)
+        select(QuantBacktestRun.sensitivity, QuantBacktestRun.updated_at, QuantBacktestRun.deployment_version_id)
         .where(QuantBacktestRun.deployment_version_id.in_(ids), QuantBacktestRun.status == "succeeded",
                QuantBacktestRun.sensitivity.is_not(None))
+        .order_by(QuantBacktestRun.updated_at.asc().nulls_first(), QuantBacktestRun.id)
     )).all()
     created = (await session.execute(
-        select(QuantDeploymentVersion.created_at).where(QuantDeploymentVersion.id.in_(ids))
-    )).scalars().all()
-    grid_trials = grid_trials_after_edit(grids, created)
-    n = count_trials(latest, offline, holdouts, current_hash, grid_trials)
-    others = tuple(float(v) for h, v in latest.items()
-                   if h != current_hash and v is not None and math.isfinite(float(v)))
+        select(QuantDeploymentVersion.config_hash, QuantDeploymentVersion.created_at)
+        .where(QuantDeploymentVersion.id.in_(ids))
+    )).all()
+    counted = set(latest) | ({current_hash} if current_hash else set())
+    params = {m.id: m.params for m in family}
+    points = grid_trial_points(
+        (GridRecord(summary, written, params.get(vid)) for summary, written, vid in grids),
+        first_seen((h, c) for h, c in created), template=version.template,
+        counted_keys=(sensitivity.params_key(version.template, m.params) for m in family if m.config_hash in counted),
+    )
+    n = count_trials(latest, offline, holdouts, current_hash, points.count)
+    finite = [float(v) for v in (*(v for h, v in latest.items() if h != current_hash), *points.sharpes.values())
+              if v is not None and math.isfinite(float(v))]
     return protocol.FamilyTrials(
-        n_trials=n, sharpes=others, family_key=key,
-        detail={"distinct_configs": len(set(latest) | ({current_hash} if current_hash else set())),
-                "offline_trials": sum(offline), "holdouts": holdouts, "grid_trials": grid_trials,
-                "versions": len(ids)},
+        n_trials=n, sharpes=tuple(finite), family_key=key,
+        detail={"distinct_configs": len(counted), "offline_trials": sum(offline), "holdouts": holdouts,
+                "grid_trials": points.count, "versions": len(ids)},
     )
 
 
@@ -481,7 +543,7 @@ def prepare(data_dir: Path, snapshot: SnapshotInfo, versions: Sequence[VersionIn
     try:
         panel = build_panel(lake, start=cal.sessions[0], end=end, tickers=tickers,
                             rule_universe=any(v.rule_universe for v in versions), asset_classes=_asset_classes(versions),
-                            snapshot_id=str(snapshot.id), calendar=cal)
+                            snapshot_id=str(snapshot.id), calendar=cal, scratch=Scratch.for_data_dir(data_dir))
     except ValueError:
         raise jobs.JobRejected(R_UNIVERSE) from None
     try:
@@ -534,13 +596,15 @@ def compute_backtest(data_dir: Path, snapshot: SnapshotInfo, versions: Sequence[
         result = simulate_combined(panel, prepared.configs)
         cash = benchmarks.cash_returns(panel, result.start, result.end)
         n_trials = max(1, int(trials.n_trials))
-        variance, source = trials.variance_with(protocol.own_sharpe(result, cash))
+        own = protocol.own_sharpe(result, cash)
+        variance, source = trials.variance_with(own)
         diag = metrics.diagnostics(
             result, benchmark_returns=benchmarks.single(panel, benchmarks.SPY, result.start, result.end),
             sixty_forty_returns=benchmarks.sixty_forty(panel, result.start, result.end), cash_returns=cash,
             template=None, n_trials=n_trials, trial_sharpe_variance=variance,
             bootstrap_paths=settings.bootstrap_paths, bootstrap_seed=settings.seed, mean_block=settings.mean_block,
         )
+        protocol.record_method(diag, source, trials.variance_count(own))
         diag["walkforward"] = walkforward.walk_forward(result, cash, warmup_sessions=settings.walkforward_warmup,
                                                        test_sessions=settings.walkforward_test)
         diag["combined"] = {
@@ -755,8 +819,11 @@ async def _requeue(session_factory, job_id: uuid.UUID, progress: float) -> None:
 
 
 async def _default_preempt(session_factory) -> bool:
+    """Yield to a queued heavy job that outranks the grid; a light one runs beside it (R118)."""
+    from server.quant_worker.child import HEAVY_KINDS
+
     async with session_factory() as session:
-        found = await jobs.preempt_requested(session, JOB_PRIORITIES[SENSITIVITY_KIND])
+        found = await jobs.preempt_requested(session, JOB_PRIORITIES[SENSITIVITY_KIND], kinds=sorted(HEAVY_KINDS))
         await session.rollback()
     return found
 
@@ -822,7 +889,7 @@ async def run_sensitivity_job(payload: Mapping[str, Any], *, data_dir: Path, ses
             update(QuantBacktestRun).where(QuantBacktestRun.id == run_id)
             .values(diagnostics=outcome.diagnostics, sensitivity=outcome.grid, gate_results=outcome.gate_results,
                     verdict=outcome.verdict,
-                    metrics={**run_metrics, "dsr": metrics.get_path(outcome.diagnostics, "significance.dsr")})
+                    metrics={**run_metrics, **protocol.significance_metrics(outcome.diagnostics)})
             .execution_options(synchronize_session=False))
         await session.commit()
     await asyncio.to_thread(shutil.rmtree, directory, True)

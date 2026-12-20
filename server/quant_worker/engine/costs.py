@@ -228,15 +228,15 @@ def market_cap_rank(marketcap: np.ndarray, eligible: np.ndarray) -> np.ndarray:
 
 def adv(panel: Panel, window: int = ADV_WINDOW) -> np.ndarray:
     """(T, N) mean dollar volume over the last `window` sessions, a missing bar counting as 0."""
-    def compute():
-        dv = np.nan_to_num(primitives.dollar_volume(panel), nan=0.0)
+    def compute(cols):
+        dv = np.nan_to_num(primitives.dollar_volume(panel)[:, cols], nan=0.0)
         csum = np.cumsum(dv, axis=0)
         total = csum.copy()
         if dv.shape[0] > window:
             total[window:] -= csum[:-window]
         rows = np.minimum(np.arange(1, dv.shape[0] + 1), window).astype(np.float64)
         return total / rows[:, None]
-    return panel.memo(f"costs:adv:{window}", compute)
+    return panel.memo_columns(f"costs:adv:{window}", compute)
 
 
 def safe_asset_columns(panel: Panel) -> np.ndarray:
@@ -262,7 +262,9 @@ class CostModel:
             self._rank_eligible = self.is_stock
 
     def _cs_half_bp(self) -> np.ndarray:
-        return self.panel.memo(f"costs:cs_half_bp:{CS_WINDOW}", lambda: cs_half_spread_bp(self.panel.high, self.panel.low))
+        panel = self.panel
+        return panel.memo_columns(f"costs:cs_half_bp:{CS_WINDOW}",
+                                  lambda cols: cs_half_spread_bp(panel.high[:, cols], panel.low[:, cols]))
 
     def mcap_rank(self, t: int) -> np.ndarray:
         ranks = self.panel.cache.get("mcap_rank")

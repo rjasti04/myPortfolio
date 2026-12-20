@@ -8,6 +8,9 @@ under `worker:` keys and has no SMTP credential. Each tick:
    day), a newest `worker_heartbeats.beat_at` older than two minutes, or none,
    opens or bumps the `api:heartbeat` P1 (`source = 'api'`), the same
    `ON CONFLICT` upsert `raise_alert` uses on the open-incident index.
+   Outside those hours, a newest beat more than ten minutes old opens or bumps
+   the `api:heartbeat_gap` P2 instead (R132). A worker that has never beaten
+   is left to the in-hours P1: an empty table is a fresh install, not a gap.
 2. **P1** - every unacknowledged P1 is emailed at once, then again whenever its
    last email is 30 minutes old, until the owner acknowledges it.
 3. **P2** - every unacknowledged P2 that was never emailed, once.
@@ -66,6 +69,7 @@ logger = structlog.get_logger(__name__)
 
 WATCH_INTERVAL_SECONDS = 60
 HEARTBEAT_STALE = timedelta(minutes=2)
+HEARTBEAT_GAP = timedelta(minutes=10)  # outside regular hours (R132)
 P1_REPEAT = timedelta(minutes=30)
 DIGEST_AFTER = time(18, 0)  # New York
 MAX_EMAILS_PER_TICK = 20
@@ -82,6 +86,12 @@ API_INCIDENT_PREFIX = "api:"
 HEARTBEAT_INCIDENT = "api:heartbeat"
 HEARTBEAT_KIND = "heartbeat_missed"
 HEARTBEAT_TITLE = "Quant worker heartbeat missed during market hours"
+HEARTBEAT_GAP_INCIDENT = "api:heartbeat_gap"
+HEARTBEAT_GAP_KIND = "heartbeat_gap"
+HEARTBEAT_GAP_TITLE = "Quant worker heartbeat silent for over 10 minutes outside market hours"
+# The phases `jobs.WorkerStatus.state` writes. The worker writes the heartbeat row, and an `api:`
+# incident's detail is the API's: anything else is recorded as unknown, not copied.
+WORKER_PHASES = frozenset({"running", "idle", "stopped"})
 DIGEST_EVENT = "alert_digest_sent"
 
 Sender = Callable[[str, Sequence[str]], Awaitable[bool]]
@@ -93,6 +103,7 @@ class TickReport:
     """What one tick did, for the loop's log line and for the tests."""
 
     heartbeat_alert: bool = False
+    heartbeat_gap_alert: bool = False
     emailed: list[uuid.UUID] = field(default_factory=list)
     failed: list[uuid.UUID] = field(default_factory=list)
     digest_sent: bool = False
@@ -102,7 +113,7 @@ class TickReport:
 
     @property
     def busy(self) -> bool:
-        return bool(self.heartbeat_alert or self.attempts or self.errors)
+        return bool(self.heartbeat_alert or self.heartbeat_gap_alert or self.attempts or self.errors)
 
 
 @dataclass(frozen=True)
@@ -210,8 +221,38 @@ async def check_heartbeat(session_factory: SessionFactory, now: datetime) -> boo
     return True
 
 
+async def check_heartbeat_gap(session_factory: SessionFactory, now: datetime) -> bool:
+    """True when the `api:heartbeat_gap` P2 was opened or bumped (R132): outside
+    regular hours, the newest beat is more than `HEARTBEAT_GAP` old. A clean stop
+    counts too - nothing runs the evening ingest while the worker is down - and
+    the detail says which it was."""
+    if in_regular_hours(now):
+        return False
+    async with session_factory() as db:
+        newest = (await db.execute(
+            select(QuantWorkerHeartbeat.beat_at, QuantWorkerHeartbeat.state)
+            .order_by(QuantWorkerHeartbeat.beat_at.desc()).limit(1)
+        )).first()
+        if newest is None:
+            return False
+        beat_at = as_utc(newest.beat_at)
+        if beat_at is None or now - beat_at <= HEARTBEAT_GAP:
+            return False
+        state = newest.state if isinstance(newest.state, dict) else {}
+        phase = state.get("phase")
+        detail = {
+            "last_beat_at": beat_at.isoformat(),
+            "age_seconds": int((now - beat_at).total_seconds()),
+            "last_phase": phase if isinstance(phase, str) and phase in WORKER_PHASES else None,
+        }
+        await raise_api_alert(db, incident_key=HEARTBEAT_GAP_INCIDENT, severity="P2", kind=HEARTBEAT_GAP_KIND,
+                              title=HEARTBEAT_GAP_TITLE, detail=detail, now=now)
+    return True
+
+
 async def _heartbeat_step(session_factory: SessionFactory, now: datetime, _send: Sender, report: TickReport) -> None:
     report.heartbeat_alert = await check_heartbeat(session_factory, now)
+    report.heartbeat_gap_alert = await check_heartbeat_gap(session_factory, now)
 
 
 # --- steps 2 and 3: P1 and P2 --------------------------------------------------------------------
@@ -428,6 +469,7 @@ async def run_alert_watcher(
                 if report.busy:
                     logger.info(
                         "quant_alert_watcher_tick", heartbeat_alert=report.heartbeat_alert,
+                        heartbeat_gap_alert=report.heartbeat_gap_alert,
                         emailed=len(report.emailed), failed=len(report.failed), digest_sent=report.digest_sent,
                         errors=report.errors,
                     )

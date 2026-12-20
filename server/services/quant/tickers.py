@@ -57,11 +57,27 @@ _MESSAGES = {
     "list_too_long": "more tickers than the template's maximum ({need})",
 }
 _WARN = frozenset({"alpaca_not_fractionable", "alpaca_unchecked", "asset_class_assumed"})
+# Each code's rule family (R136): a refusal reads "dropped by the liquidity rule", not a code.
+RULES = {
+    "duplicate_ticker": "list", "list_not_allowed": "list", "list_too_short": "list", "list_too_long": "list",
+    "unknown_ticker": "reference", "delisted": "reference",
+    "insufficient_history": "history", "etf_too_new": "history",
+    "etf_illiquid": "liquidity",
+    "leveraged_or_inverse": "fund_type", "cash_like": "fund_type",
+    "alpaca_not_tradable": "broker", "alpaca_not_fractionable": "broker", "alpaca_unchecked": "broker",
+    "asset_class_assumed": "asset_class",
+}
 
 
 def issue(code: str, ticker: Optional[str] = None, **fmt) -> TickerIssue:
     return TickerIssue(code=code, level="warn" if code in _WARN else "refuse", ticker=ticker,
-                       message=_MESSAGES[code].format(**fmt))
+                       message=_MESSAGES[code].format(**fmt), rule=RULES[code])
+
+
+def blocking_first(issues: Iterable[TickerIssue]) -> list[TickerIssue]:
+    """Refusals first, then warnings, each in the order raised (R136)."""
+    issues = list(issues)
+    return [i for i in issues if i.level == "refuse"] + [i for i in issues if i.level != "refuse"]
 
 
 def normalise(symbol: str) -> str:

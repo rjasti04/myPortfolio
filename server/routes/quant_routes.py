@@ -38,6 +38,7 @@ from server.auth.permissions import Permission
 from server.db.database import get_db
 from server.models.user import User
 from server.schemas.quant import (
+    ActivateIn,
     AlertAckIn,
     AlertOut,
     AlertsOut,
@@ -45,6 +46,7 @@ from server.schemas.quant import (
     BacktestRequest,
     BacktestsOut,
     BudgetsIn,
+    BrokerCheckIn,
     BudgetsOut,
     CatalogOut,
     ControlsOut,
@@ -52,6 +54,7 @@ from server.schemas.quant import (
     DeploymentCreate,
     DeploymentOut,
     DeploymentPatch,
+    DeploymentPreviewOut,
     DeploymentsOut,
     DollarLimitsIn,
     ExposureOut,
@@ -78,6 +81,8 @@ from server.schemas.quant import (
     TickerSearchOut,
     TickerValidateIn,
     TickerValidateOut,
+    UniverseCheckIn,
+    UniverseCheckOut,
 )
 from server.services.hunter import step_up as step_up_service
 from server.services.hunter.step_up import require_step_up
@@ -144,6 +149,28 @@ async def validate_tickers(data: TickerValidateIn, db: AsyncSession = Depends(ge
                              asset_classes=result.asset_classes, issues=result.issues)
 
 
+@router.post("/tickers/broker-check", response_model=JobOut, status_code=status.HTTP_202_ACCEPTED)
+async def broker_check(
+    data: BrokerCheckIn, request: Request, response: Response, user: User = Depends(require_quant),
+    db: AsyncSession = Depends(get_db),
+):
+    """R138 (D8): queue the worker's read-only lookup of Alpaca's tradable and fractionable flags
+    for these funds, or answer the check already queued or running (200 then, not 202)."""
+    job, created = await research.enqueue_broker_check(db, user, data.tickers, request)
+    if not created:
+        response.status_code = status.HTTP_200_OK
+    return job
+
+
+@router.post("/universe/check", response_model=UniverseCheckOut)
+async def check_universe(data: UniverseCheckIn, db: AsyncSession = Depends(get_db)):
+    """R136, R137: the wizard's Universe step. The universe judged as Create would judge it -
+    blocking refusals first, warnings apart, machine-readable codes and rule families - and, for
+    a list preset refused over named tickers only, what using it without them would create.
+    Writes nothing."""
+    return await deployments.check_universe(db, data)
+
+
 # --- deployments --------------------------------------------------------------------------------
 
 
@@ -157,6 +184,13 @@ async def create_deployment(
     data: DeploymentCreate, request: Request, user: User = Depends(require_quant), db: AsyncSession = Depends(get_db)
 ):
     return await deployments.create(db, user, data, request)
+
+
+@router.post("/deployments/preview", response_model=DeploymentPreviewOut)
+async def preview_deployment(data: DeploymentCreate, db: AsyncSession = Depends(get_db)):
+    """R128: the config hash Create would store for this body and the deployment versions that
+    already have it. Writes nothing; Create's refusals apply."""
+    return await deployments.preview(db, data)
 
 
 @router.get("/deployments/{deployment_id}", response_model=DeploymentOut)
@@ -209,10 +243,11 @@ async def shadow_deployment(
 async def activate_deployment(
     deployment_id: UUID,
     request: Request,
+    data: Optional[ActivateIn] = Body(None),
     user: User = Depends(require_step_up("quant_activate", gate=require_admin)),
     db: AsyncSession = Depends(get_db),
 ):
-    return await deployments.activate(db, user, deployment_id, request)
+    return await deployments.activate(db, user, deployment_id, data or ActivateIn(), request)
 
 
 @router.post("/deployments/{deployment_id}/pause", response_model=DeploymentOut)

@@ -10,6 +10,7 @@ from decimal import Decimal
 from typing import Optional
 
 from fastapi import Request
+from pydantic import ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -47,6 +48,7 @@ from server.schemas.quant import (
     PositionOut,
     RiskEventOut,
     RiskEventsOut,
+    RunningJobOut,
     SnapshotOut,
     TickerExposureOut,
 )
@@ -56,6 +58,10 @@ from server.services.quant.common import as_utc, conflict, dec, paper_trading_en
 LEDGER_LIMIT = 200
 NAV_SESSIONS = 756
 SNAPSHOTS_SHOWN = 20
+RUNNING_SHOWN = 10
+# R148: the most permatickers one latest-snapshot read looks up. The worker keeps five examples
+# an issue (`data/snapshots.py` MAX_EXAMPLES); this bounds the IN list whatever the row holds.
+TICKERS_LOOKED_UP = 200
 RECENT_RISK_EVENTS = 5
 ALERTS_LIMIT = 200
 
@@ -67,12 +73,38 @@ def _f(value) -> Optional[float]:
 # --- shared pieces ------------------------------------------------------------------------------
 
 
-def snapshot_out(row: QuantDataSnapshot) -> SnapshotOut:
+def snapshot_out(row: QuantDataSnapshot, tickers: Optional[dict[str, str]] = None) -> SnapshotOut:
     issues = row.issues
     count = len(issues) if isinstance(issues, (list, dict)) else 0
     return SnapshotOut(id=row.id, kind=row.kind, session_date=row.session_date, status=row.status, issue_count=count,
                        row_counts=row.row_counts if isinstance(row.row_counts, dict) else None, issues=issues,
-                       created_at=row.created_at)
+                       created_at=row.created_at, tickers=tickers or {})
+
+
+def _example_permatickers(issues) -> set[int]:
+    """R148: the permaticker each issue example opens with - the worker's examples are
+    `[permaticker, ...]` rows (`data/snapshots.py`), or bare permatickers for held symbols."""
+    found: set[int] = set()
+    for item in issues if isinstance(issues, list) else []:
+        examples = item.get("examples") if isinstance(item, dict) else None
+        for example in examples if isinstance(examples, list) else []:
+            first = example[0] if isinstance(example, list) and example else example
+            if isinstance(first, int) and not isinstance(first, bool) and 0 < first < 2**63:
+                found.add(first)
+                if len(found) >= TICKERS_LOOKED_UP:
+                    return found
+    return found
+
+
+async def latest_snapshot_out(db: AsyncSession, row: QuantDataSnapshot) -> SnapshotOut:
+    """The latest snapshot with its examples' tickers (R148): one bounded read of `instruments`."""
+    ids = _example_permatickers(row.issues)
+    names = {}
+    if ids:
+        names = {str(p): t for p, t in (await db.execute(
+            select(QuantInstrument.permaticker, QuantInstrument.ticker).where(QuantInstrument.permaticker.in_(ids))
+        )).all()}
+    return snapshot_out(row, names)
 
 
 async def latest_snapshot(db: AsyncSession) -> Optional[QuantDataSnapshot]:
@@ -91,7 +123,25 @@ async def heartbeat(db: AsyncSession) -> Optional[HeartbeatOut]:
         return None
     age = max(0.0, (utcnow() - as_utc(row.beat_at)).total_seconds())
     return HeartbeatOut(worker_id=row.worker_id, beat_at=row.beat_at, age_seconds=age,
-                        current_job_id=row.current_job_id, code_version=row.code_version)
+                        current_job_id=row.current_job_id, code_version=row.code_version,
+                        running=_running(row.state))
+
+
+def _running(state) -> list[RunningJobOut]:
+    """R149: the jobs the worker listed at its last beat (`jobs.WorkerState.state`), in its order;
+    an entry that does not read as one is skipped rather than failing the page."""
+    jobs = state.get("jobs") if isinstance(state, dict) else None
+    out: list[RunningJobOut] = []
+    # Only the first RUNNING_SHOWN entries are read, so a row of any size costs ten validations.
+    for item in jobs[:RUNNING_SHOWN] if isinstance(jobs, list) else []:
+        if not isinstance(item, dict):
+            continue
+        try:
+            out.append(RunningJobOut(**{k: item.get(k) for k in ("id", "kind", "deployment_id", "deployment_name",
+                                                               "started_at")}))
+        except ValidationError:
+            continue
+    return out
 
 
 def risk_event_out(row: QuantRiskEvent) -> RiskEventOut:
@@ -142,6 +192,7 @@ async def overview(db: AsyncSession) -> OverviewOut:
         equity=None if nav is None else dec(nav.equity), equity_date=None if nav is None else nav.session_date,
         traded_today=dec(traded) or Decimal("0"), open_alerts=int(open_alerts or 0), open_p1_alerts=int(open_p1 or 0),
         recent_risk_events=[risk_event_out(e) for e in events], heartbeat=await heartbeat(db),
+        # The status card prints no issue examples, so the Overview skips the tickers read.
         latest_snapshot=None if snapshot is None else snapshot_out(snapshot),
     )
 
@@ -231,7 +282,8 @@ async def data_health(db: AsyncSession) -> DataHealthOut:
     )).scalars().all()
     count = await db.scalar(select(func.count()).select_from(QuantInstrument))
     return DataHealthOut(
-        latest=snapshot_out(snapshots[0]) if snapshots else None, snapshots=[snapshot_out(s) for s in snapshots],
+        latest=await latest_snapshot_out(db, snapshots[0]) if snapshots else None,
+        snapshots=[snapshot_out(s) for s in snapshots],
         heartbeat=await heartbeat(db),
         instruments=InstrumentsStatus(count=int(count or 0), as_of=await tickers.reference_as_of(db)),
     )

@@ -71,6 +71,7 @@ def lake_panel_loader(data_dir: Path) -> PanelLoader:
         from server.quant_worker.data.calendar import load_calendar
         from server.quant_worker.engine import research
         from server.quant_worker.engine.panel import build_panel
+        from server.quant_worker.engine.scratch import Scratch
 
         lake = research.open_lake(data_dir, snapshot)
         cal = load_calendar(lake)
@@ -87,7 +88,7 @@ def lake_panel_loader(data_dir: Path) -> PanelLoader:
                 classes.update({str(k): str(c) for k, c in v.universe["asset_classes"].items()})
         return build_panel(lake, start=cal.sessions[0], end=snapshot.session_date, tickers=tickers,
                            rule_universe=any(v.rule_universe for v in versions), asset_classes=classes,
-                           snapshot_id=str(snapshot.id), calendar=cal)
+                           snapshot_id=str(snapshot.id), calendar=cal, scratch=Scratch.for_data_dir(data_dir))
     return load
 
 

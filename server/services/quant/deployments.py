@@ -16,6 +16,10 @@ for the new version. Limits and thresholds change in place (`limits.py`).
 function the simulator stamps on a run - over the template, the params with
 every default applied, the tickers and the universe value.
 
+**Duplicates (R128).** `preview` answers the hash Create would store and every
+other deployment's version that already has it, writing nothing; Create returns
+the same list. A warning only: an identical configuration is allowed.
+
 **Stage (A6).** The stored status stays `draft` until `/shadow` or
 `/activate`; `stage` reads `backtested` when the current version has a
 succeeded run of its exact hash on a passed snapshot.
@@ -26,8 +30,9 @@ worker advances it), and `stop` (`{"immediate": bool}`) at `/stop`. Every
 other key is the worker's, and both sides merge rather than replace.
 """
 
-from datetime import datetime
-from typing import Any, Optional
+from dataclasses import dataclass
+from datetime import date, datetime
+from typing import Any, Iterable, Optional
 
 from fastapi import HTTPException, Request
 from pydantic import ValidationError
@@ -48,16 +53,24 @@ from server.quant_worker.catalog import preregistration as prereg
 from server.quant_worker.catalog import registry
 from server.quant_worker.data.calendar import MARKET_TZ
 from server.schemas.quant import (
+    ActivateIn,
     DeploymentCreate,
     DeploymentOut,
     DeploymentPatch,
+    DeploymentPreviewOut,
     DeploymentsOut,
     DeploymentSummary,
+    DerivableOut,
+    DerivedUniverse,
+    DroppedTicker,
+    DuplicateOut,
     PauseIn,
     RampOut,
     Readiness,
     StopIn,
     TickerIssue,
+    UniverseCheckIn,
+    UniverseCheckOut,
     VersionOut,
 )
 from server.services.quant import common, limits, presets, research, tickers
@@ -73,6 +86,7 @@ from server.services.quant.common import (
 )
 
 SHADOW_CODES = ("invalid_status", "preregistration_missing", "backtest_missing")
+MAX_DUPLICATES = 20  # named in a warning; more would not change what it says
 
 
 # --- universes ----------------------------------------------------------------------------------
@@ -80,26 +94,120 @@ SHADOW_CODES = ("invalid_status", "preregistration_missing", "backtest_missing")
 
 class Resolved:
     """A universe as stored: the version's tickers, universe value and hindsight flag, plus the
-    deployment's universe kind and preset key, and the warnings validation raised."""
+    deployment's universe kind and preset key, the warnings validation raised, and where a
+    derived list came from (R137; None otherwise)."""
 
     def __init__(self, *, tickers: list[str], universe: dict, hindsight: bool, kind: str,
-                 preset: Optional[str], warnings: list[TickerIssue]):
+                 preset: Optional[str], warnings: list[TickerIssue], provenance: Optional[dict] = None):
         self.tickers, self.universe, self.hindsight = tickers, universe, hindsight
         self.kind, self.preset, self.warnings = kind, preset, warnings
+        self.provenance = provenance
 
 
-def _ticker_refusal(issues: list[TickerIssue]) -> HTTPException:
+def _ticker_refusal(issues: Iterable[TickerIssue]) -> HTTPException:
+    """422 `ticker_validation_failed`: `issues` blocking refusals first (R136), and the same
+    issues split into `refusals` and `warnings`."""
+    ordered = tickers.blocking_first(issues)
     return HTTPException(status_code=422, detail={
-        "code": common.TICKER_VALIDATION_FAILED, "issues": [i.model_dump() for i in issues]})
+        "code": common.TICKER_VALIDATION_FAILED,
+        "issues": [i.model_dump() for i in ordered],
+        "refusals": [i.model_dump() for i in ordered if i.level == "refuse"],
+        "warnings": [i.model_dump() for i in ordered if i.level != "refuse"],
+    })
+
+
+def _preset_for(template: str, key: str) -> presets.Preset:
+    preset = presets.get(key)
+    if preset is None or not preset.fits(template):
+        raise unprocessable(common.PRESET_NOT_FOR_TEMPLATE)
+    return preset
+
+
+DERIVED_SOURCE = common.DERIVED_SOURCE
+
+
+@dataclass
+class Derivation:
+    """A list preset without the tickers it is refused over (R137). `remaining` is the rest
+    validated as Create validates a custom list; `ok` when it passes."""
+
+    preset: presets.Preset
+    drop: list[str]  # in the preset's order
+    dropped: list[DroppedTicker]  # one per refusal, so a ticker refused twice shows both rules
+    remaining: tickers.Validation
+
+    @property
+    def ok(self) -> bool:
+        return self.remaining.valid
+
+    def out(self) -> DerivableOut:
+        return DerivableOut(preset=self.preset.key, preset_created=self.preset.created, drop=self.drop,
+                            tickers=self.remaining.tickers, asset_classes=self.remaining.asset_classes,
+                            dropped=self.dropped, warnings=self.remaining.warnings)
+
+    def provenance(self, reference_as_of: Optional[date]) -> dict:
+        """What the version records: the audit trail's "the liquidity rule removed RWX"."""
+        return {
+            "source": DERIVED_SOURCE, "preset": self.preset.key, "preset_created": self.preset.created.isoformat(),
+            "dropped": [d.model_dump(mode="json") for d in self.dropped],
+            "reference_as_of": None if reference_as_of is None else reference_as_of.isoformat(),
+        }
+
+
+async def derive(db: AsyncSession, template: str, preset: presets.Preset,
+                 full: tickers.Validation) -> Optional[Derivation]:
+    """The preset without every ticker it is refused over, the rest re-validated with the
+    preset's own asset classes. None when there is nothing to drop or a refusal is about the
+    list rather than a ticker; dropping tickers cannot cure that."""
+    refusals = full.refusals
+    if not refusals or any(i.ticker is None for i in refusals):
+        return None
+    refused = {i.ticker for i in refusals}
+    rest = [t for t in preset.tickers if t not in refused]
+    remaining = await tickers.validate(db, template, rest, {t: preset.asset_classes[t] for t in rest})
+    dropped = []
+    for i in refusals:
+        instrument = full.instruments.get(i.ticker)
+        volume = None if instrument is None else instrument.median_dollar_volume
+        dropped.append(DroppedTicker(
+            ticker=i.ticker, code=i.code, rule=i.rule, message=i.message,
+            median_dollar_volume=None if volume is None else float(volume),
+            sessions=None if instrument is None else int(instrument.sessions or 0)))
+    return Derivation(preset=preset, drop=[t for t in preset.tickers if t in refused], dropped=dropped,
+                      remaining=remaining)
+
+
+async def _resolve_derived(db: AsyncSession, template: str, universe: DerivedUniverse) -> Resolved:
+    """R137: re-derived here, never taken from the client. 422 `preset_not_refused` for a preset
+    that passes as it is (or the rule preset), `universe_drop_stale` when `drop` is not exactly
+    the set refused now, and `ticker_validation_failed` when dropping is not enough."""
+    preset = _preset_for(template, universe.preset)
+    if preset.kind == "rule":
+        raise unprocessable(common.PRESET_NOT_REFUSED)
+    full = await tickers.validate(db, template, list(preset.tickers), dict(preset.asset_classes))
+    if full.valid:
+        raise unprocessable(common.PRESET_NOT_REFUSED)
+    derivation = await derive(db, template, preset, full)
+    if derivation is None:
+        raise _ticker_refusal(full.issues)
+    if {tickers.normalise(t) for t in universe.drop} != set(derivation.drop):
+        raise unprocessable(common.UNIVERSE_DROP_STALE)
+    if not derivation.ok:
+        raise _ticker_refusal(derivation.remaining.issues)
+    remaining = derivation.remaining
+    return Resolved(tickers=remaining.tickers, universe={"preset": None, "asset_classes": remaining.asset_classes},
+                    hindsight=True, kind="custom", preset=None, warnings=remaining.warnings,
+                    provenance=derivation.provenance(await tickers.reference_as_of(db)))
 
 
 async def resolve_universe(db: AsyncSession, template: str, universe) -> Resolved:
-    """The contract's Universes paragraph: a preset list, the rule preset, or a custom list
-    (labelled `hindsight_selected`). Lists are validated against every §8 rule."""
+    """The contract's Universes paragraph: a preset list, the rule preset, a custom list
+    (labelled `hindsight_selected`), or a list preset without its refused tickers (stored as a
+    custom list, labelled the same, R137). Lists are validated against every §8 rule."""
+    if universe.kind == "derived":
+        return await _resolve_derived(db, template, universe)
     if universe.kind == "preset":
-        preset = presets.get(universe.preset)
-        if preset is None or not preset.fits(template):
-            raise unprocessable(common.PRESET_NOT_FOR_TEMPLATE)
+        preset = _preset_for(template, universe.preset)
         if preset.kind == "rule":
             return Resolved(tickers=[], universe=preset.universe(), hindsight=False, kind="preset",
                             preset=preset.key, warnings=[])
@@ -113,6 +221,36 @@ async def resolve_universe(db: AsyncSession, template: str, universe) -> Resolve
         raise _ticker_refusal(result.issues)
     return Resolved(tickers=result.tickers, universe={"preset": None, "asset_classes": result.asset_classes},
                     hindsight=True, kind="custom", preset=None, warnings=result.warnings)
+
+
+async def check_universe(db: AsyncSession, data: UniverseCheckIn) -> UniverseCheckOut:
+    """`POST /quant/universe/check` (R136): the universe judged as Create would judge it,
+    blocking refusals first and warnings apart, and - for a list preset refused over named
+    tickers only, whose rest passes - what "use it without them" would create. Writes nothing.
+    A derived universe answers as Create would: valid, or the same 422."""
+    as_of = await tickers.reference_as_of(db)
+    universe = data.universe
+    if universe.kind == "derived":
+        resolved = await _resolve_derived(db, data.template, universe)
+        return UniverseCheckOut(valid=True, kind="derived", preset=universe.preset, hindsight_selected=True,
+                                tickers=resolved.tickers, asset_classes=resolved.universe["asset_classes"],
+                                refusals=[], warnings=resolved.warnings, reference_as_of=as_of)
+    if universe.kind == "preset":
+        preset = _preset_for(data.template, universe.preset)
+        if preset.kind == "rule":
+            return UniverseCheckOut(valid=True, kind="preset", preset=preset.key, hindsight_selected=False,
+                                    tickers=[], asset_classes={}, refusals=[], warnings=[], reference_as_of=as_of)
+        full = await tickers.validate(db, data.template, list(preset.tickers), dict(preset.asset_classes))
+        derivation = None if full.valid else await derive(db, data.template, preset, full)
+        return UniverseCheckOut(
+            valid=full.valid, kind="preset", preset=preset.key, hindsight_selected=False, tickers=full.tickers,
+            asset_classes=full.asset_classes, refusals=full.refusals, warnings=full.warnings,
+            derivable=derivation.out() if derivation is not None and derivation.ok else None,
+            reference_as_of=as_of)
+    full = await tickers.validate(db, data.template, universe.tickers, universe.asset_classes)
+    return UniverseCheckOut(valid=full.valid, kind="custom", preset=None, hindsight_selected=True,
+                            tickers=full.tickers, asset_classes=full.asset_classes, refusals=full.refusals,
+                            warnings=full.warnings, reference_as_of=as_of)
 
 
 def validated_params(template: str, values, universe_tickers: list[str], loc: tuple = ("body", "params")) -> dict:
@@ -158,6 +296,7 @@ def version_out(template: str, version: QuantDeploymentVersion) -> VersionOut:
         config_hash=version.config_hash, offline_trials=int(version.offline_trials or 0),
         hindsight_selected=bool(version.hindsight_selected), preregistration=version.preregistration,
         preregistered_at=version.preregistered_at, created_at=version.created_at,
+        universe_provenance=version.universe_provenance if isinstance(version.universe_provenance, dict) else None,
     )
 
 
@@ -225,11 +364,12 @@ def _ramp(state) -> Optional[RampOut]:
         return None
 
 
-async def deployment_out(db: AsyncSession, deployment_id, warnings: Optional[list[TickerIssue]] = None) -> DeploymentOut:
+async def deployment_out(db: AsyncSession, deployment_id, warnings: Optional[list[TickerIssue]] = None,
+                         duplicates: Optional[list[DuplicateOut]] = None) -> DeploymentOut:
     d = await fresh_deployment(db, deployment_id)
     version = await fresh_current(db, deployment_id)
     spec = registry.spec(d.template)
-    ready, _ = await readiness(db, d, version)
+    ready, run = await readiness(db, d, version)
     return DeploymentOut(
         id=d.id, name=d.name, template=d.template, template_label=spec.label, family=spec.family,
         status=d.status, stage=await stage_of(db, d, version), mode=d.mode, universe_kind=d.universe_kind,
@@ -240,9 +380,13 @@ async def deployment_out(db: AsyncSession, deployment_id, warnings: Optional[lis
         budget=limits.budget_out(await limits._get(db, QuantRiskBudget, d.id)),
         paused_at=d.paused_at, paused_by=d.paused_by, pause_reason=d.pause_reason, activated_at=d.activated_at,
         activation_label=d.activation_label, activation_backtest_run_id=d.activation_backtest_run_id,
+        activation_reason=d.activation_reason, activation_override_required=_override_required(run),
         stopped_at=d.stopped_at, stop_mode=d.stop_mode, latest_backtest=await research.latest_run(db, version),
-        holdout=research.holdout_out(await research.holdout_for(db, version.id)), readiness=ready,
-        ramp=_ramp(d.state), warnings=list(warnings or []), created_at=d.created_at, updated_at=d.updated_at,
+        holdout=research.holdout_out(await research.holdout_for(db, version.id)),
+        family_holdout=await research.family_holdout(db, d, version),
+        source_holdout=await research.source_holdout(db, d, version), readiness=ready,
+        ramp=_ramp(d.state), warnings=list(warnings or []), duplicates=list(duplicates or []),
+        created_at=d.created_at, updated_at=d.updated_at,
     )
 
 
@@ -256,6 +400,8 @@ async def summary(db: AsyncSession, d: QuantDeployment) -> DeploymentSummary:
         stage=await stage_of(db, d, version), mode=d.mode, current_version=version.version,
         active_version=d.active_version, activation_label=d.activation_label,
         latest_verdict=None if latest is None else latest.verdict,
+        verdict_state="none" if latest is None else latest.verdict_state,
+        verdict_note=None if latest is None else latest.verdict_note,
         allocated_capital=None if own is None else dec(own.allocated_capital),
         hindsight_selected=bool(version.hindsight_selected), updated_at=d.updated_at,
     )
@@ -286,8 +432,36 @@ def _new_version(deployment_id, number: int, template: str, params: dict, resolv
         deployment_id=deployment_id, version=number, params=params, tickers=list(resolved.tickers),
         universe=resolved.universe,
         config_hash=registry.config_hash(template, params, resolved.tickers, resolved.universe),
-        offline_trials=offline, hindsight_selected=resolved.hindsight, created_by=user.id, created_at=utcnow(),
+        offline_trials=offline, hindsight_selected=resolved.hindsight, universe_provenance=resolved.provenance,
+        created_by=user.id, created_at=utcnow(),
     )
+
+
+async def duplicates_of(db: AsyncSession, config_hash: str, exclude=None) -> list[DuplicateOut]:
+    """Every deployment version with this config hash, oldest deployment first - but
+    `exclude`'s, the one just created (R128). At most `MAX_DUPLICATES`."""
+    statement = (
+        select(QuantDeploymentVersion.version, QuantDeployment)
+        .join(QuantDeployment, QuantDeployment.id == QuantDeploymentVersion.deployment_id)
+        .where(QuantDeploymentVersion.config_hash == config_hash)
+        .order_by(QuantDeployment.created_at, QuantDeployment.name, QuantDeploymentVersion.version)
+        .limit(MAX_DUPLICATES)
+    )
+    if exclude is not None:
+        statement = statement.where(QuantDeployment.id != exclude)
+    rows = (await db.execute(statement)).all()
+    return [DuplicateOut(deployment_id=d.id, name=d.name, version=number, stage=await stage_of(db, d))
+            for number, d in rows]
+
+
+async def preview(db: AsyncSession, data: DeploymentCreate) -> DeploymentPreviewOut:
+    """R128: the hash `create` would store for this body, and the versions that already have it.
+    Validates the universe and params as Create does (the same refusals); writes nothing, and
+    leaves the name to Create."""
+    resolved = await resolve_universe(db, data.template, data.universe)
+    params = validated_params(data.template, data.params, resolved.tickers)
+    digest = registry.config_hash(data.template, params, resolved.tickers, resolved.universe)
+    return DeploymentPreviewOut(config_hash=digest, duplicates=await duplicates_of(db, digest))
 
 
 async def create(db: AsyncSession, user, data: DeploymentCreate, request: Optional[Request]) -> DeploymentOut:
@@ -311,7 +485,8 @@ async def create(db: AsyncSession, user, data: DeploymentCreate, request: Option
     await db.flush()
     common.audit(db, user, "deployment.created", request, deployment_id=deployment.id, version_id=version.id)
     await db.commit()
-    return await deployment_out(db, deployment.id, resolved.warnings)
+    duplicates = await duplicates_of(db, version.config_hash, exclude=deployment.id)
+    return await deployment_out(db, deployment.id, resolved.warnings, duplicates)
 
 
 async def patch(db: AsyncSession, user, deployment_id, data: DeploymentPatch, request: Optional[Request]) -> DeploymentOut:
@@ -330,7 +505,7 @@ async def patch(db: AsyncSession, user, deployment_id, data: DeploymentPatch, re
         else:
             resolved = Resolved(tickers=[str(t) for t in (current.tickers or [])], universe=current.universe,
                                 hindsight=bool(current.hindsight_selected), kind=d.universe_kind,
-                                preset=d.universe_preset, warnings=[])
+                                preset=d.universe_preset, warnings=[], provenance=current.universe_provenance)
         values = data.params if data.params is not None else current.params
         params = validated_params(d.template, values, resolved.tickers)
         offline = data.offline_trials if data.offline_trials is not None else int(current.offline_trials or 0)
@@ -411,9 +586,27 @@ async def shadow(db: AsyncSession, user, deployment_id, request: Optional[Reques
     return await deployment_out(db, d.id)
 
 
-async def activate(db: AsyncSession, user, deployment_id, request: Optional[Request]) -> DeploymentOut:
+def _override_required(run) -> bool:
+    """R141 (the owner's D4): activating on a Rejected run needs a written reason."""
+    return run is not None and run.verdict == "rejected"
+
+
+def _override_reason(run, data: ActivateIn) -> Optional[str]:
+    """The reason to store: None when the run is not Rejected (a reason sent anyway is not
+    kept); else the trimmed text, or 422 `override_reason_required` under 20 characters."""
+    if not _override_required(run):
+        return None
+    reason = (data.override_reason or "").strip()
+    if len(reason) < common.OVERRIDE_REASON_MIN:
+        raise unprocessable(common.OVERRIDE_REASON_REQUIRED)
+    return reason
+
+
+async def activate(db: AsyncSession, user, deployment_id, data: ActivateIn,
+                   request: Optional[Request]) -> DeploymentOut:
     """Paper activation (R49). The route has already spent the step-up (A7: the one route whose
-    step-up is the dependency form). The verdict is stored as the label, not gated (§8).
+    step-up is the dependency form). The verdict is stored as the label, not gated (§8) - except
+    that a `rejected` one needs a written reason, kept with the label and in the audit (R141, D4).
 
     The global-limits row is locked first: two activations at once would otherwise both pass
     the capital and active-count checks, each blind to the other. Capital raises and global
@@ -424,15 +617,18 @@ async def activate(db: AsyncSession, user, deployment_id, request: Optional[Requ
     ready, run = await readiness(db, d, version)
     if ready.activate:
         raise conflict(ready.activate[0])
+    reason = _override_reason(run, data)
     now = utcnow()
     d.status, d.mode, d.active_version, d.activated_at = "paper", "paper", version.version, now
     d.activation_label, d.activation_backtest_run_id = run.verdict, run.id
+    d.activation_reason = reason
     _clear_pause(d)
     # The New York session date, as the worker's ramp check reads it (R86).
     _merge_state(d, "ramp", policy.ramp_initial(datetime.now(MARKET_TZ).date()), only_if_absent=True)
     d.updated_at = now
+    extra = {"override_reason": reason} if reason is not None else {}
     common.audit(db, user, "deployment.activated", request, deployment_id=d.id, version_id=version.id,
-                 backtest_run_id=run.id)
+                 backtest_run_id=run.id, verdict=run.verdict, override=reason is not None, **extra)
     await db.commit()
     return await deployment_out(db, d.id)
 

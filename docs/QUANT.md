@@ -11,8 +11,7 @@ trading controls stay the admin's: step-up, activate, pause, stop, resuming a
 paused deployment, every limit, risk threshold and budget, the kill switch and
 acknowledging an alert. For a research-access account the page shows a
 "Research access" notice and draws none of those controls; in the New wizard
-the budget, limits and risk steps show a notice instead, and launch offers
-shadow only. The code reference is
+the launch step offers shadow only, with no budget, limits or risk controls. The code reference is
 [`BACKEND.md`](BACKEND.md#quant_worker), the HTTP contract is
 [`API.md`](API.md#quant-), and the operator runbook is
 [`OPERATIONS.md`](OPERATIONS.md#run-quant-paper-trading).
@@ -535,15 +534,60 @@ POST /api/quant/deployments
   ETFs, leveraged or inverse funds, cash-like funds (trend templates only),
   and anything Alpaca cannot trade. `asset_classes` overrides the curated
   class, which matters for T1's buckets.
+- **Presets are checked too.** A preset is frozen, but the instrument
+  reference behind the rules is refreshed, so a preset can later fail one,
+  the liquidity rule for instance. When a universe is chosen at the Universe
+  step, the wizard checks it against the rules Create applies, liquidity and
+  broker included (`POST /quant/universe/check`), refusals first
+  and warnings apart, each named by its rule family. While the broker has not
+  checked a fund, the broker rule reads as a warning (`alpaca_unchecked`), not
+  a pass. Beside a broker-rule issue, "Check at the broker" queues a
+  read-only lookup (`POST /quant/tickers/broker-check`, a `broker_check`
+  job, one at a time and at most six an hour): the worker asks Alpaca whether each fund is tradable
+  and fractionable, records the answer, and the step checks the universe
+  again. It needs both Alpaca paper keys in the worker's environment, not
+  paper trading itself, and places no order.
+- **"Use this preset without the refused tickers".** When a list preset is
+  refused over named tickers only and the rest passes, the wizard offers it
+  (`{"kind": "derived", "preset": …, "drop": [...]}`). The result is a
+  **custom list**: it keeps the `hindsight_selected` label, like any list
+  chosen after the preset was fixed, and is its own trial family (below). The
+  version records the preset, its frozen date, each dropped ticker with the
+  rule that dropped it, and the reference date (`universe_provenance`,
+  immutable), so the audit trail shows a rule removed the ticker, not its
+  performance. The server re-derives the refused set; a `drop` that no longer
+  matches it is refused (`universe_drop_stale`). It does not change how the
+  list is judged.
 - **`offline_trials`** is how many configurations you tried outside the app
   before this one. It feeds the deflated Sharpe ratio, so be honest.
 
+Before Create, the page asks `POST /quant/deployments/preview` for the config
+hash and names any version that already holds it ("This configuration already
+exists"). Creating it anyway is allowed, but it is the same configuration run
+again.
+
 **Every distinct configuration is a trial.** The validation protocol counts
-trials per family (template + preset or ticker set): each version with its
-own `config_hash`, plus `offline_trials`, later holdouts and, once a new
-version follows it, a finished sensitivity grid's points. It deflates the
+trials per family (template + preset or ticker set): each distinct
+`config_hash` once, plus each hash's largest declared `offline_trials` (not
+their sum), later holdouts and, once a version with a configuration new to
+the family is created after it, a finished sensitivity grid's points. An
+identical re-run, or a new deployment repeating a configuration the family
+already has, adds no trial. Each grid configuration counts once across the
+family's grids; the default point, the cost-stress points and a point whose
+parameters a counted version already has never count (a grid stored without
+its results counts its points less one). Re-running an older version can
+therefore face a smaller N than it did when judged; stored verdicts are not
+recomputed. It deflates the
 Sharpe for them, so ten tweaked versions need a far better backtest to pass
-than the published defaults would.
+than the published defaults would. A typed or derived list is a family of its
+own (its sorted ticker set; `family_key` in
+`server/quant_worker/catalog/family.py`), so the trials and holdouts already
+run on the source preset are not counted against it; the version card and
+its reports still say when the source preset's family used its holdout
+("<preset>'s family used its holdout on <date> by <deployment> (version
+n)"; `source_holdout` in the API), for display only. If you tried
+configurations on the preset before deriving the list, enter them as
+`offline_trials`.
 
 ### 2. Pre-register it
 
@@ -590,6 +634,12 @@ The modes:
 | `combined` | Two to ten deployments in one netted book: the correlation and the combined drawdown |
 | holdout (`POST /quant/backtests/{id}/holdout`) | The sessions after the latest end date of any finished backtest in the family, to the snapshot's last session - at least 756 (about three years). Every other mode ends 756 sessions before the snapshot's end, and never later than the family's first finished run did, so the boundary stays put as data grows. Run **once** per version: a second attempt is refused, a window shorter than 756 sessions (a run has seen part of it) is refused, and each holdout after the family's first counts as a trial |
 
+**The holdout is spent per family.** Once any version in a family has run its
+holdout, that window is no longer out-of-sample for the family. The deployment
+and every report in the family say so ("Holdout used on <date> by
+<deployment>"; `family_holdout` in the API), including on versions that have
+not run one themselves.
+
 The verdict counts **hard gates**. All of them passing gives `validated`,
 exactly one failing gives `unvalidated`, and two or more failing, or PBO
 above 0.5, give `rejected`:
@@ -615,7 +665,35 @@ above 0.5, give `rejected`:
 | Signal IC t-stat (Newey-West) | ≥ 2.0 | factor |
 
 A missing value fails its gate: the default answer is reject. The sensitivity
-grid is a robustness check, not a search. A version whose result depends on
+grid is a robustness check, not a search. Until the grid has run, the gates
+that need it - PBO and the three plateau criteria, and the DSR while its
+trial-Sharpe variance waits for the grid - read **pending**, as do a
+walk-forward run's robustness and placebo gates, which it never computes. A
+pending gate has not been computed: it is neither passed nor failed, and no
+verdict is given while any gate is pending. The grid's final evaluation leaves
+none pending, so there a missing value fails as above.
+
+A run's verdict reads **Pending** only while one can still come. A run that
+will never get one reads **Not judged**, with the reason: the backtest failed,
+its sensitivity grid failed or was never queued, or it is a walk-forward or
+combined run. Each report also shows the data snapshot the run read (its
+session date and status) and the non-blocking warnings that snapshot passed
+with. A stock (factor-family) report wears a **Data-quality flag** beside the
+verdict, with each reason, when its snapshot's unexplained price moves exceed
+0.5% of the equity-price rows, or its unresolved-ticker rows exceed 1% of any
+stock dataset's rows (`data_quality` in the API). The flag is display only:
+it changes no verdict, gate or readiness check.
+
+**Reading the DSR.** The deflated Sharpe tests the run's Sharpe against
+**SR0**, the Sharpe the best of the family's N trials would show by luck alone;
+SR0 grows with N and with the variance of the trials' Sharpes. The report shows
+"Benchmark Sharpe SR0", "Variance of trial Sharpes" and "DSR method" (where
+that variance came from - a declared figure, the family's trials or the
+sensitivity grid's default points - and over how many Sharpes). A run judged
+before the method was recorded, with N > 1 and a stored SR0 of exactly 0, read
+a missing variance as 0 and deflated nothing: its DSR is its PSR, and the
+report labels it "DSR not deflated (pre-fix method)". Its stored verdict is
+unchanged; run the backtest again for a deflated one. A version whose result depends on
 the exact parameter value fails the plateau gates even when its headline
 Sharpe looks good.
 
@@ -670,7 +748,10 @@ what the backtest measured.
    - room under `max_active_deployments`.
 
    The verdict is shown as a label and does not block activation, but
-   activating a `rejected` version defeats the protocol's purpose.
+   activating a `rejected` version defeats the protocol's purpose, so it
+   needs a written reason as well (`{"override_reason": …}`, 20 to 500
+   characters). The reason is stored beside the verdict and in the audit
+   log, and the detail shows "At activation: Rejected - override: <reason>".
 3. **Ramp.** A paper deployment trades 25% of its target and rises 25 points
    for each completed month whose tracking error against shadow stays inside
    its 2% band.
@@ -722,6 +803,11 @@ of them together may diversify less than their names suggest.
 | :--- | :--- | :--- |
 | 422 `preset_not_for_template` | e.g. `us_stocks_rule` with a trend template, or a list preset with F2 | Pick a preset from the "Fits" column above |
 | 422 `ticker_validation_failed`, `cash_like` | BIL or SGOV in a T1-T3 list | Remove it: BIL is already the safe asset |
+| 422 `universe_drop_stale` | A derived universe's `drop` is no longer exactly the tickers the preset is refused over (the reference changed) | Check the preset again and use the list it offers now |
+| 422 `override_reason_required` | Activating a version whose backtest is `rejected` without a reason of at least 20 characters | Write why it should run on paper, or fix the version |
+| 422 `broker_check_nothing_to_check` | A broker check where none of the tickers is in the instrument reference | Check the symbols |
+| 429 `broker_check_rate_limited` | Six broker checks were queued in the last hour, by anyone | Wait; the oldest stops counting an hour after it was queued |
+| 422 `preset_not_refused` | A derived universe from a preset that passes as it is, or from the rule preset | Use the preset itself |
 | 422 parameter error | Out of bounds, unknown key, `exit < enter`, `min_regression_obs > regression_months` | Use `GET /quant/catalog` for the JSON Schema |
 | 422 on `top_k` | `top_k > ⌊N/2⌋` for T3 | Lower `top_k` or lengthen the list |
 | 409 `preregistration_missing` | Backtest or shadow before pre-registering | Step 2 |

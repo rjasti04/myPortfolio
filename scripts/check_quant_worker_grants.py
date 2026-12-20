@@ -15,9 +15,9 @@ against it, positively and negatively:
   covers every column). `public` and `hunter` are held to "nothing at all";
 - no sequence privilege in any of the three schemas (no Quant key is serial);
 - no default privileges name the role, so a new table stays invisible;
-- the activation label and its run (`deployments.activation_label`,
-  `activation_backtest_run_id`, PR 3 contract A3) are not the worker's to
-  update;
+- the activation label, its run and its override reason
+  (`deployments.activation_label`, `activation_backtest_run_id`, PR 3
+  contract A3; `activation_reason`, R141) are not the worker's to update;
 - the role is no superuser, has no memberships, and every guard and integrity
   trigger exists, is enabled, is BEFORE ... FOR EACH ROW on exactly its
   events, is not SECURITY DEFINER, pins `search_path = pg_catalog, pg_temp`
@@ -33,8 +33,8 @@ limits, budgets, versions or pre-registrations, acknowledge an alert, raise an
 alert as the API or bump one of the API's, queue a job naming `requested_by`,
 decide a risk event, set a deployment's activation label or run, re-key an
 instrument, DELETE anything, or read `public` or `hunter`. It also proves, for the admin
-role itself, that a pre-registration is write-once, a version's params never
-change, `offline_trials` never falls, `hindsight_selected` never clears, and a
+role itself, that a pre-registration is write-once, a version's params and
+universe provenance never change, `offline_trials` never falls, `hindsight_selected` never clears, and a
 pre-registered version cannot be deleted, directly or by deleting its
 deployment. Last, R5's
 PostgreSQL path: two connections race for `pg_try_advisory_lock` on
@@ -79,7 +79,7 @@ OWNER_ONLY_COLUMNS = {
 }
 # The API's own columns on `deployments` (PR 3 contract A3): never in the
 # worker's UPDATE. Held to the matrix by tests/backend/quant/test_quant_grants.py.
-API_ONLY_DEPLOYMENT_COLUMNS = ("activation_label", "activation_backtest_run_id")
+API_ONLY_DEPLOYMENT_COLUMNS = ("activation_label", "activation_backtest_run_id", "activation_reason")
 DENIED = "42501"
 # The `pg_trigger.tgtype` event bits read back for each guard (4, 8, 16, 32).
 TRIGGER_EVENTS = ("INSERT", "DELETE", "UPDATE", "TRUNCATE")
@@ -580,6 +580,13 @@ async def prove_behaviour(conn, role: str = qg.ROLE) -> list[str]:
         await attempt(
             "owner edits a version's params",
             "UPDATE quant.deployment_versions SET params = '{\"lookback\": 1}'::jsonb WHERE id = $1",
+            version, allowed=False, as_worker=False,
+        )
+        # R137 (b1c2d3e4f5a7): where a derived list came from is as immutable as the list.
+        await attempt(
+            "owner rewrites a version's universe provenance",
+            "UPDATE quant.deployment_versions SET universe_provenance = '{\"preset\": \"other\"}'::jsonb"
+            " WHERE id = $1",
             version, allowed=False, as_worker=False,
         )
         # Research integrity, for every role: trials never fall, hindsight never clears,

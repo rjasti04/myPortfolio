@@ -144,7 +144,8 @@ def test_the_configuration_is_validated_and_never_shows_a_secret():
     assert cfg.database_url == "postgresql+asyncpg://quant_worker:pw-secret@db/rj?ssl=require"
     assert cfg.ingest_at.hour == 19 and cfg.ingest_at.minute == 5 and len(cfg.worker_id) == 128
     assert str(cfg.max_gross) == "25000" and cfg.max_order_notional is None
-    assert cfg.heartbeat_seconds == 60 and str(cfg.data_dir) == "/var/lib/quant"
+    assert cfg.heartbeat_seconds == 15 and str(cfg.data_dir) == "/var/lib/quant"  # R119
+    assert (cfg.job_memory_mb, cfg.light_job_memory_mb, cfg.max_heavy_jobs) == (1536, 256, 1)  # R117, R118
     shown = repr(cfg)
     assert "pw-secret" not in shown and "ndl-secret" not in shown and "alpaca-secret" not in shown
     environ = {"DATABASE_URL": "postgresql+asyncpg://api:full@db/rj"}
@@ -287,6 +288,8 @@ API_WORKER_MODULES = frozenset({
     "server.quant_worker.catalog.base", "server.quant_worker.catalog.params",
     "server.quant_worker.catalog.registry", "server.quant_worker.catalog.preregistration",
     "server.quant_worker.alloc.policy", "server.quant_worker.data.calendar",
+    # R141: the trial family key, so the API names the holdout a family used with the worker's own key.
+    "server.quant_worker.catalog.family",
 })
 API_WORKER_PARENTS = frozenset({
     "server.quant_worker", "server.quant_worker.catalog", "server.quant_worker.alloc", "server.quant_worker.data",
@@ -356,7 +359,8 @@ def test_the_worker_reads_only_its_variables():
         "QUANT_DATABASE_URL", "QUANT_DATA_DIR", "QUANT_WORKER_ID", "QUANT_WORKER_POLL_SECONDS",
         "QUANT_HEARTBEAT_SECONDS", "QUANT_INGEST_AT", "NASDAQ_DATA_LINK_API_KEY", "QUANT_ALPACA_KEY_ID",
         "QUANT_ALPACA_SECRET_KEY", "QUANT_PAPER_TRADING_ENABLED", "QUANT_MAX_ORDER_NOTIONAL",
-        "QUANT_MAX_DAILY_NOTIONAL", "QUANT_MAX_GROSS",
+        "QUANT_MAX_DAILY_NOTIONAL", "QUANT_MAX_GROSS", "QUANT_JOB_MEMORY_MB", "QUANT_LIGHT_JOB_MEMORY_MB",
+        "QUANT_MAX_HEAVY_JOBS",
     }
     known = set(config.READS) | set(guard.FORBIDDEN_VARIABLES) | {config.ORM_DATABASE_URL}
     prefixes = ("QUANT_", "NASDAQ_", "AWS_", "HUNTER_", "JWT_", "SMTP_", "ALPACA_", "APCA_")

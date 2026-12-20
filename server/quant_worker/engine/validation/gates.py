@@ -47,6 +47,14 @@ toward the verdict.
 
 Verdict (R36): every applicable gate passes → `validated`; exactly one fails →
 `unvalidated`; two or more fail, or PBO > 0.5, → `rejected`.
+
+Status (R133): each result carries `status` - `passed`, `failed`, `pending` or
+`not_applicable`. The backtest's provisional table names the gates whose input this
+run has not computed yet `pending` (`passed` None): the grid's (`GRID_GATES`), the
+DSR while its trial-Sharpe variance waits for the grid, and in a walk-forward run the
+robustness and placebo gates it never runs (`evaluate(..., pending=...)`). A pending
+gate is not a failure, and `verdict` refuses a table that still holds one; the grid's
+final evaluation names none pending, so there a missing value fails as before.
 """
 
 from __future__ import annotations
@@ -54,7 +62,7 @@ from __future__ import annotations
 import dataclasses
 import math
 from dataclasses import dataclass
-from typing import Any, Callable, Mapping, Optional
+from typing import Any, Callable, Iterable, Mapping, Optional
 
 from server.models.quant._base import VALIDATION_VERDICTS
 from server.quant_worker.engine.metrics import get_path
@@ -62,6 +70,20 @@ from server.quant_worker.engine.metrics import get_path
 FAMILIES = ("trend", "factor")
 VALIDATED, UNVALIDATED, REJECTED = VALIDATION_VERDICTS
 PBO_REJECT_ABOVE = 0.5
+
+PASSED, FAILED, PENDING, NOT_APPLICABLE = "passed", "failed", "pending", "not_applicable"
+GATE_STATUSES = (PASSED, FAILED, PENDING, NOT_APPLICABLE)
+# The gates whose input only the B3 grid produces (R133): PBO over its configurations and the
+# three plateau criteria.
+GRID_GATES = frozenset({"pbo", "plateau_one_at_a_time", "plateau_heatmaps", "plateau_joint"})
+# The gates a walk-forward run never computes an input for (`protocol.run_backtest(full=False)`
+# skips robustness and placebos).
+WALK_FORWARD_SKIPS = frozenset({"execution_lag", "double_costs", "leave_one_out", "subsamples", "placebos"})
+PENDING_NOTES = {
+    "dsr": "waits for the trial-Sharpe variance from the sensitivity grid",
+    **dict.fromkeys(GRID_GATES, "waits for the sensitivity grid"),
+    **dict.fromkeys(WALK_FORWARD_SKIPS, "not computed by a walk-forward run"),
+}
 
 # Direction per threshold: "min" (value must be >= / >) may only rise; "max" may only fall.
 _DIRECTIONS: dict[str, str] = {
@@ -170,10 +192,18 @@ class GateResult:
     name: str
     value: Any
     threshold: Any
-    passed: bool
+    passed: Optional[bool]  # None while the gate is pending (R133)
     applicable: bool = True
     keys: tuple[str, ...] = ()
     note: Optional[str] = None
+    status: str = ""  # derived from `applicable` and `passed` when not given
+
+    def __post_init__(self) -> None:
+        status = self.status or (NOT_APPLICABLE if not self.applicable else PENDING if self.passed is None
+                                 else PASSED if self.passed else FAILED)
+        if status not in GATE_STATUSES:
+            raise ValueError(f"status must be one of {GATE_STATUSES}")
+        object.__setattr__(self, "status", status)
 
     def as_dict(self) -> dict[str, Any]:
         return dataclasses.asdict(self) | {"keys": list(self.keys)}
@@ -289,11 +319,17 @@ GATE_KEYS: dict[str, tuple[str, ...]] = {g.name: g.keys for g in GATES}
 
 
 def evaluate(diagnostics: Mapping[str, Any], thresholds: Optional[GateThresholds] = None, *,
-             family: str) -> list[GateResult]:
+             family: str, pending: Iterable[str] = ()) -> list[GateResult]:
     """Every hard gate, in `GATES` order; gates outside `family` come back with
-    `applicable=False, passed=True` and never count."""
+    `applicable=False, passed=True` and never count. A gate named in `pending` - one whose
+    input this run has not computed yet - comes back `pending` with no value and
+    `passed=None` (R133); the provisional table names them, the final one never does."""
     if family not in FAMILIES:
         raise ValueError(f"family must be one of {FAMILIES}")
+    waiting = frozenset(pending)
+    unknown = waiting - set(GATE_KEYS)
+    if unknown:
+        raise ValueError(f"unknown gates: {sorted(unknown)}")
     t = thresholds or GateThresholds()
     out = []
     for gate in GATES:
@@ -301,6 +337,10 @@ def evaluate(diagnostics: Mapping[str, Any], thresholds: Optional[GateThresholds
             out.append(GateResult(gate.name, None, None, True, False, gate.keys, f"{family} template: not applicable"))
             continue
         value, threshold, passed, note = gate.check(diagnostics, t)
+        if gate.name in waiting:
+            out.append(GateResult(gate.name, None, threshold, None, True, gate.keys,
+                                  PENDING_NOTES.get(gate.name, "not computed yet"), PENDING))
+            continue
         out.append(GateResult(gate.name, value, threshold, bool(passed), True, gate.keys, note))
     return out
 
@@ -319,12 +359,17 @@ def review_checks(diagnostics: Mapping[str, Any], thresholds: Optional[GateThres
 
 
 def failures(gate_results: list[GateResult]) -> list[GateResult]:
-    return [g for g in gate_results if g.applicable and not g.passed]
+    """The gates that failed. A pending gate has not failed: it has not been computed."""
+    return [g for g in gate_results if g.status == FAILED]
 
 
 def verdict(gate_results: list[GateResult], pbo: Optional[float], *, pbo_reject_above: float = PBO_REJECT_ABOVE) -> str:
     """`validated` (all pass), `unvalidated` (exactly one fails), `rejected` (two or more,
-    or PBO > `pbo_reject_above`)."""
+    or PBO > `pbo_reject_above`). Refuses (ValueError) a table that still holds a pending
+    gate: a verdict counts only gates that were computed (R133)."""
+    waiting = [g.name for g in gate_results if g.status == PENDING]
+    if waiting:
+        raise ValueError(f"no verdict while gates are pending: {waiting}")
     value = _number(pbo)
     if value is not None and value > pbo_reject_above:
         return REJECTED

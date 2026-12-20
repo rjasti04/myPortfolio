@@ -72,11 +72,12 @@ import numpy as np
 from server.quant_worker.catalog import cross_section as X
 from server.quant_worker.catalog import primitives as A0
 from server.quant_worker.catalog.base import TemplateSpec
-from server.quant_worker.catalog.context import OK, Panel, SignalContext, TargetResult
+from server.quant_worker.catalog.context import OK, SF1_FIELDS, Panel, SignalContext, TargetResult
 from server.quant_worker.catalog.params import MultiFactorParams
 from server.quant_worker.catalog.registry import TEMPLATES
 
 FUNDAMENTAL_FIELDS = ("netinccmn", "equity", "ncfo", "capex", "ebit", "debt", "cashneq", "gp", "assets")
+assert set(FUNDAMENTAL_FIELDS) <= set(SF1_FIELDS), "the panel loads SF1_FIELDS only (catalog/context.py)"
 VALUE_METRICS = ("ep", "bp", "fcfp", "ebitev")
 QUALITY_METRICS = ("gpa", "inv")
 STYLES = ("value", "momentum", "quality", "lowvol")

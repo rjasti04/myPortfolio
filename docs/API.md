@@ -1586,9 +1586,12 @@ enumerates every `/api/quant` path from the OpenAPI schema, and pins the
 admin-only set as `ADMIN_ONLY`, so a route without the gate fails CI.
 Error `detail`s are bare reason codes, as Hunter's, except ticker validation,
 whose 422 `detail` is `{"code": "ticker_validation_failed", "issues":
-[TickerIssue…]}`. A field error is Pydantic's list with no input echoed.
+[TickerIssue…], "refusals": […], "warnings": […]}` - `issues` blocking
+refusals first, then warnings, and the same issues split in two. A field error is Pydantic's list with no input echoed.
 Every write commits one `audit_events` row named `quant.<action>`, carrying
-ids only.
+ids and kinds only - except `quant.deployment.activated`, which also carries
+the run's `verdict`, `override` and, for an override, its `override_reason`
+text.
 
 **Step-up.** The rule is risk: anything that raises it needs a grant, anything
 that lowers it never does. A grant comes from `POST /quant/step-up` (or
@@ -1610,15 +1613,18 @@ and readiness and just before the write, so a refused request costs no grant.
 | `GET /quant/presets` | → `PresetsOut` | — | The frozen universes: `multi_asset_20`, `sector_spdrs_11`, `us_stocks_rule` (created 2026-11-30) |
 | `GET /quant/tickers/search?q=&template=` | → `TickerSearchOut` | — | ≤ 20 results from `quant.instruments`, exact match first; `Cache-Control: private, max-age=3600`. 422 for a `q` outside 1–16 characters of `[A-Za-z0-9.-]` |
 | `POST /quant/tickers/validate` | `TickerValidateIn` → `TickerValidateOut` | — | `valid`, the normalised tickers, the resolved asset classes and the `issues` (rules below) |
-| `GET /quant/deployments` | → `DeploymentsOut` | — | |
-| `POST /quant/deployments` → 201 | `DeploymentCreate` → `DeploymentOut` | — | 409 `name_taken`; 422 `preset_not_for_template`, `ticker_validation_failed`, parameter errors |
-| `GET /quant/deployments/{id}` | → `DeploymentOut` | — | 404 `not_found` |
+| `POST /quant/universe/check` | `UniverseCheckIn` `{template, universe}` → `UniverseCheckOut` | — | Read-only: the universe judged as create would judge it. `{valid, kind, preset, hindsight_selected, tickers, asset_classes, refusals, warnings, derivable?, reference_as_of?}` - refusals and warnings apart, each a `TickerIssue` with its `code` and `rule`; `hindsight_selected` is what create would label it (false for a preset, true for a typed or derived list); `reference_as_of` the session the instrument reference was last refreshed from (NULL: never). `derivable` (`DerivableOut {preset, preset_created, drop, tickers, asset_classes, dropped: [DroppedTicker], warnings}`) is set only for a list preset refused over named tickers whose remainder passes; `drop` is what to send back as a derived universe. A derived universe answers `valid` or the same 422s as create. 422 `preset_not_for_template` |
+| `POST /quant/tickers/broker-check` → 202 | `BrokerCheckIn` `{tickers}` (1–100) → `JobOut` | — | Queues a `broker_check` job: the worker's read-only lookup of Alpaca's tradable and fractionable flags for the tickers `quant.instruments` lists (normalised, deduplicated, in order; the others dropped). One at a time under the dedupe key `broker_check`: 200 with the job already queued or running. 422 `broker_check_nothing_to_check` (no ticker is known), 422 for a bad body, 429 `broker_check_rate_limited` once six checks (`common.BROKER_CHECK_PER_HOUR`) were queued in the last hour, by anyone - each spends the paper account's rate budget, which the trading cycle shares. Audited `quant.broker_check.requested` (`job_id`, symbol count) when it queues |
+| `GET /quant/deployments` | → `DeploymentsOut` | — | Each `DeploymentSummary` carries its latest run's `verdict_state` and `verdict_note` (as in `BacktestSummary`; `none` with no run) |
+| `POST /quant/deployments` → 201 | `DeploymentCreate` → `DeploymentOut` | — | 409 `name_taken`; 422 `preset_not_for_template`, `ticker_validation_failed`, `universe_drop_stale`, `preset_not_refused` (a derived universe, below), parameter errors |
+| `POST /quant/deployments/preview` | `DeploymentCreate` → `DeploymentPreviewOut` | — | 422 as create (the name is left to create). Writes nothing: answers the `config_hash` create would store and `duplicates`, every deployment version already holding it (`deployment_id`, `name`, `version`, `stage`; at most 20). A create's `DeploymentOut` carries the same `duplicates`, the new deployment left out (R128) |
+| `GET /quant/deployments/{id}` | → `DeploymentOut` | — | 404 `not_found`. `version.universe_provenance`, `family_holdout`, `source_holdout` and the activation override fields as below |
 | `PATCH /quant/deployments/{id}` | `DeploymentPatch` → `DeploymentOut` | — | 409 `name_taken`, `deployment_stopped`; 422 as create. Editing params, universe or `offline_trials` writes version n+1 only when the canonical config or `offline_trials` changed |
 | `PUT /quant/deployments/{id}/preregistration` | `PreregistrationIn` → `DeploymentOut` | — | 409 `preregistration_locked`, `deployment_stopped` (the row is locked first) |
 | `PUT /quant/deployments/{id}/limits` | `DollarLimitsIn` → `DeploymentOut` | **Conditional:** any value above the stored row (the first set is free) | 422 `order_above_daily`, `position_above_capital`, `above_global_limit` |
 | `PUT /quant/deployments/{id}/risk` | `RiskThresholdsIn` → `DeploymentOut` | **Conditional:** any loosening against the stored row, else the §10 defaults | 422 field bounds. `daily_loss_pct` is a positive magnitude (default 0.05) |
 | `POST /quant/deployments/{id}/shadow` | → `DeploymentOut` | — | 409 the first readiness code; 403 `"Not permitted."` resuming a `paused` deployment as anyone but the admin |
-| `POST /quant/deployments/{id}/activate` | → `DeploymentOut` | **Always** | 409 the first readiness code. Stores the run's verdict as `activation_label` (shown, not gated), sets `mode = "paper"`, `active_version`, `activated_at`, clears the pause and writes `state.ramp` at the first paper activation, its `started_on` the New York session date |
+| `POST /quant/deployments/{id}/activate` | `ActivateIn` `{override_reason?}` (optional) → `DeploymentOut` | **Always** | 409 the first readiness code; 422 `override_reason_required` when the run it rests on is `rejected` and the trimmed reason is under 20 characters (500 at most) - checked after readiness, so after the step-up is spent; the page checks first. Stores the run's verdict as `activation_label` (shown, not gated) and, for a `rejected` run, the reason as `activation_reason` (a reason sent otherwise is ignored and not stored); audited with `verdict` and `override`, sets `mode = "paper"`, `active_version`, `activated_at`, clears the pause and writes `state.ramp` at the first paper activation, its `started_on` the New York session date |
 | `POST /quant/deployments/{id}/pause` | `PauseIn` (optional) → `DeploymentOut` | — | 409 `invalid_status` (only `shadow` or `paper`) |
 | `POST /quant/deployments/{id}/stop` | `StopIn` → `DeploymentOut` | **Conditional:** `mode = "liquidate"` with `immediate = true` | 409 `invalid_status`; 422 `immediate_needs_liquidate`. Writes `state.stop = {immediate}` |
 | `GET` · `PUT /quant/limits` | `GlobalLimitsIn` → `GlobalLimitsOut` | **Conditional** (PUT): any value above the stored row (the first set is free) | 422 `order_above_daily` (`max_order_notional` above `max_daily_notional`, checked before the step-up) |
@@ -1626,12 +1632,12 @@ and readiness and just before the write, so a refused request costs no grant.
 | `GET` · `PUT /quant/budgets` | `BudgetsIn` → `BudgetsOut` | **Conditional** (PUT): anything but lowering an existing `budget_vol` with the cluster unchanged | 404 an unknown deployment; 422 repeated deployment ids |
 | `GET` · `POST /quant/kill-switch` | `KillSwitchIn` → `ControlsOut` | **Conditional** (POST): a release (engaged → off). Engaging is free | |
 | `POST /quant/backtests` → 202 | `BacktestRequest` → `JobsOut` | — | 409 `preregistration_missing`; 422 `combined_needs_two`. Modes `single`, `walk_forward`, `combined`; one active job per dedupe key, so asking again returns the queued one |
-| `GET /quant/backtests?deployment_id=&limit=` | → `BacktestsOut` | — | `limit` 1–200, default 50. Each `BacktestSummary` carries `mode` (`single`, `walk_forward`, `combined`; read off the succeeded run's stored diagnostics, NULL before then) and `sensitivity_status` (`pending`, `in_progress`, `done`, or `none` for a run no grid follows: a failed, walk-forward or combined one) |
-| `GET /quant/backtests/{id}` | → `BacktestOut` | — | 404. The summary's `mode` and `sensitivity_status` as in the list; `metrics`, `weekly_series`, `gate_results`, `sensitivity` and `diagnostics` passed through as the worker stored them; any may be NULL |
+| `GET /quant/backtests?deployment_id=&limit=` | → `BacktestsOut` | — | `limit` 1–200, default 50. Each `BacktestSummary` carries `mode` (`single`, `walk_forward`, `combined`; read off the succeeded run's stored diagnostics, NULL before then) and `sensitivity_status` (`pending`, `in_progress`, `done`, `failed` when the run's newest grid job failed - its `sensitivity` then holds `{status: "failed", job_id, error}` and the verdict stays NULL - or `none` for a run no grid follows: a failed, walk-forward or combined one, or a succeeded single run with no grid job at all), and `verdict_state` with `verdict_note` (below). A run still stored `running` whose job is no longer queued or running reads `failed`, with the job's error; a job's error is truncated to 500 characters |
+| `GET /quant/backtests/{id}` | → `BacktestOut` | — | 404. The summary's `mode`, `sensitivity_status`, `verdict_state` and `verdict_note` as in the list; `metrics`, `weekly_series`, `gate_results`, `sensitivity` and `diagnostics` passed through as the worker stored them; any may be NULL. Each gate result carries `status`: `passed`, `failed`, `pending` or `not_applicable`; before the sensitivity grid has run, the grid's gates (PBO and the three plateau criteria), the DSR while its trial-Sharpe variance waits for the grid, and a walk-forward run's robustness and placebo gates read `pending` with `passed` and `value` NULL - not computed, not passed. `snapshot` (`RunSnapshotOut {id, kind, status, session_date, warnings: [{code, dataset?, count}]}`, NULL if the row is gone) is the data snapshot the run read with its non-blocking issues only, text cut to 64 characters. `family_holdout` and `source_holdout` as below. `data_quality` (`DataQualityOut {flagged, reasons: [{code, dataset, count, rows, share, threshold}]}`) is set only for a `factor`-family run whose snapshot has row counts, else NULL: flagged when `unexplained_moves` in `sep` exceed 0.5% of its rows, or `unresolved_ticker_rows` in any of `sep`, `daily`, `sf1`, `actions` exceed 1% of that dataset's rows (strictly over; per row, as the snapshot records rows). Display only: no verdict, gate or readiness rule reads it (`DQ_*` in `server/services/quant/research.py`) |
 | `POST /quant/backtests/{id}/holdout` → 202 | → `JobOut` | — | 409 `holdout_done`, `holdout_queued`, `backtest_not_succeeded`, `not_current_version` (a combined run included) |
-| `GET /quant/jobs/{id}` | → `JobOut` | — | 404. A failed job's `error` is the worker's fixed sentence, cut to 500 characters |
-| `GET /quant/overview` | → `OverviewOut` | — | Kill switch, paper flag, committed capital and active count against their caps, `traded_today` (dollars on the New York session date, `MARKET_TZ`), alerts, recent risk events, heartbeat, latest snapshot, one summary per deployment |
-| `GET /quant/exposure` · `/orders` · `/fills` · `/nav` · `/risk-events?limit=` · `/data/health` | → `ExposureOut`, `OrdersOut`, `FillsOut`, `NavOut`, `RiskEventsOut`, `DataHealthOut` | — | Bounded reads (200 rows; NAV 756 sessions). The worker's trading cycle fills the ledgers: a shadow deployment writes NAV rows only, a paper one also orders, fills and sub-ledger positions, and the tables stay empty while no deployment is running |
+| `GET /quant/jobs/{id}` | → `JobOut` | — | 404. A failed job's `error` is the worker's fixed sentence, cut to 500 characters. `kind` is one of `trading_cycle`, `ingest`, `backtest`, `sensitivity_grid`, `monitoring`, `broker_check`; a succeeded `broker_check` job's `result` is `{symbols, checked, tradable, fractionable, unknown, rows}`, and one the broker did not answer fails with "BrokerCheckFailed: the broker did not answer (<code>); nothing was recorded" |
+| `GET /quant/overview` | → `OverviewOut` | — | Kill switch, paper flag, committed capital and active count against their caps, `traded_today` (dollars on the New York session date, `MARKET_TZ`), alerts, recent risk events, heartbeat, latest snapshot, one summary per deployment. The heartbeat's `running` lists the jobs the worker reported at its last beat (`worker_heartbeat.state.jobs`), in its order, read from the first 10 it listed, each `{id, kind, deployment_id?, deployment_name?, started_at?}` (`RunningJobOut`); an unreadable entry is skipped. `latest_snapshot.tickers` is `{}` here: the status card prints no issue examples |
+| `GET /quant/exposure` · `/orders` · `/fills` · `/nav` · `/risk-events?limit=` · `/data/health` | → `ExposureOut`, `OrdersOut`, `FillsOut`, `NavOut`, `RiskEventsOut`, `DataHealthOut` | — | Bounded reads (200 rows; NAV 756 sessions). The worker's trading cycle fills the ledgers: a shadow deployment writes NAV rows only, a paper one also orders, fills and sub-ledger positions, and the tables stay empty while no deployment is running. `/data/health` carries the same heartbeat `running` list and fills `tickers` on `latest` only - each issue example's leading permaticker mapped to the ticker `quant.instruments` lists, one read of at most `TICKERS_LOOKED_UP` (200) permatickers, an unknown one with no entry; every snapshot in the history list has `tickers: {}` |
 | `GET /quant/alerts?state=open\|all` · `POST /quant/alerts/{id}/ack` | → `AlertsOut`; `AlertAckIn` (optional) → `AlertOut` | — | 409 `already_acknowledged` |
 
 **Readiness.** `DeploymentOut.readiness.shadow` and `.activate` list the
@@ -1660,9 +1666,54 @@ template's warm-up), `etf_too_new` (a fund with < 252 sessions),
 unknown), `leveraged_or_inverse` and `cash_like` (curated, **not exhaustive**
 lists - `server/services/quant/instruments_catalog.py`), `alpaca_not_tradable`.
 Warned: `alpaca_not_fractionable`, `alpaca_unchecked` (NULL until the worker's
-broker client records Alpaca's flags, `broker/assets.py`), `asset_class_assumed`. Refused per list:
+broker client records Alpaca's flags, `broker/assets.py` - the trading cycle,
+or a `broker_check` job queued by `POST /quant/tickers/broker-check`), `asset_class_assumed`. Refused per list:
 `list_not_allowed`, `list_too_short`, `list_too_long`. A symbol held by several
 permatickers resolves to the listed one, else the latest delisted.
+Each issue also carries `rule`, its family (`TickerRule`; `RULES` in
+`server/services/quant/tickers.py`): `list` (the three list codes and
+`duplicate_ticker`), `reference` (`unknown_ticker`, `delisted`), `history`
+(`insufficient_history`, `etf_too_new`), `liquidity` (`etf_illiquid`),
+`fund_type` (`leveraged_or_inverse`, `cash_like`), `broker` (the three
+`alpaca_*` codes) and `asset_class` (`asset_class_assumed`).
+
+**Universes.** `DeploymentCreate.universe` (and a PATCH's) is one of
+`{kind: "preset", preset}`, `{kind: "custom", tickers, asset_classes}` or
+`{kind: "derived", preset, drop: [tickers]}` - "use this preset without the
+refused tickers". The server re-derives the refused set itself and never takes
+it from the client: 422 `preset_not_refused` when the preset passes as it is
+(or is the rule preset), `universe_drop_stale` when `drop` is not exactly the
+set the preset is refused over now, and `ticker_validation_failed` when a
+refusal is about the list rather than a ticker or the remainder is refused too.
+A derived list is stored as a custom list, labelled `hindsight_selected`, and
+so is its own trial family. `VersionOut.universe_provenance` records where it
+came from - `{source: "preset_without_refused_tickers", preset,
+preset_created, dropped: [DroppedTicker {ticker, code, rule, message,
+median_dollar_volume?, sessions?}], reference_as_of}` - and is NULL for a preset
+or a typed list; it is outside the config hash and immutable.
+
+**Verdict state** (`VerdictState`, on `BacktestSummary` and
+`DeploymentSummary`): `judged` (the verdict is set), `pending` (one can still
+come), `not_judged` (none ever will) or `none` (no run). `verdict_note` says
+why a run is not judged: the backtest failed, its sensitivity grid failed, it
+is a walk-forward or combined run, or no grid was queued for it
+(`NOT_JUDGED_NOTES` in `server/services/quant/research.py`).
+
+**Family holdout.** `DeploymentOut.family_holdout` and
+`BacktestOut.family_holdout` (`FamilyHoldoutOut {used_at, deployment_id,
+deployment_name, version, count, own}`, or NULL) name the first one-time
+holdout run anywhere in the version's trial family (the worker's
+`family_key`), `count` every holdout in the family, and `own` whether it was
+this version's. `DeploymentOut.source_holdout` and `BacktestOut.source_holdout`
+(`SourceHoldoutOut`: the same fields plus `preset`, or NULL) name, for a list
+derived from a preset only, the first holdout of the source preset's family -
+display only: the derived list keeps its own trial family and holdout.
+
+**Activation override.** `DeploymentOut.activation_override_required` is true
+when the run activation would rest on is `rejected`, so `/activate` needs
+`override_reason`; `activation_reason` is the reason stored at the last
+activation (NULL when it needed none, and for activations before the column
+existed).
 
 ## Contact endpoint
 
