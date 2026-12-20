@@ -127,7 +127,13 @@ alerts it raises. The admin drives it from `/quant.html`, a
 standalone staff page over the `/api/quant` router - the admin's, with research
 access for a superuser granted Quant and every trading control admin-only
 (ADR-037) - which answers
-404 while `QUANT_ENABLED` is off.
+404 while `QUANT_ENABLED` is off. An independent React + TypeScript + Vite
+replacement lives in top-level `quant/` ([ADR-038](ADR.md)): PRs 1–3 land its
+scaffold, design system, auth, AppShell, Desk Overview, Deployments Workspace,
+4-step Creation Wizard, lazy ECharts suite, Backtests, 5-tab Validation/B2
+Tearsheet, Compare Runs, and CI gates dark/unshipped while
+legacy `frontend/quant.html` stays live until the PR 4 cutover to `dist/quant/`
+at `/quant/`.
 
 **Degradation** — every backend call is wrapped so that a failure is logged and
 swallowed. With the API down, the portfolio still renders, the terminal still
@@ -206,9 +212,30 @@ never starts or stops it. Neither is the Quant worker.
 | `tests/` | Node test runner + jsdom suites (excluded from `dist/`) |
 | `worldcup.html` | Standalone side project, unrelated to the portfolio SPA, served at `/worldcup` (retired — the header link is hidden) |
 | `arcade.html` + `arcade.css` | Standalone games page served at `/arcade` — 2048, Tetris, Flapper, Stack, Snake and Breaker, each addressable by fragment (`/arcade#snake`). Reached from the SPA's **Apps** section, which links out to it in a new tab. Unlike the two predictors it keeps the SPA's no-third-party rule: it links the site's own self-hosted `fonts.css` — for the body face and for the wordmark's own subset — and draws its icons as inline SVG, and its own CSP is `script-src 'self'` with no inline script to hash |
-| `quant.html` + `quant.css`, `js/quant/` | The admin's Quant research console (ADR-035), served at `/quant`: its own esbuild entry and `QUANT_BUDGETS_KIB` budget line, Hunter's CSP, `noindex`, never precached; linked from `/admin` and from the account menu on `/` and `/hunter.html`, for the admin role only. See [`FRONTEND.md`](FRONTEND.md) and [`JAVASCRIPT.md`](JAVASCRIPT.md#quant-quanthtml-jsquant) |
 | `ucl.html` | Standalone side project, unrelated to the portfolio SPA — the 2026/27 Champions League bracket predictor, served at `/ucl`. Reached from the SPA's **Apps** section, which links out to it in a new tab rather than routing to it |
 | `cron.html` + `cron.css`, `crypto.html` + `crypto.css`, `json.html` + `json.css`, `diff.html` + `diff.css` | The four developer utilities, served at `/cron`, `/crypto`, `/json` and `/diff` and reached from the **Apps** section. All four keep the SPA's no-third-party rule and carry their own CSP with no inline script to hash; `/json` and `/diff` additionally ship `connect-src 'none'` and no `'unsafe-eval'` — for `/json` that is what its query engine's hand-written expression evaluator exists to satisfy, and for `/diff` it is the whole proposition: people compare production configs and proprietary source, and nothing they paste can leave the tab |
+
+### `quant/` — the Quant frontend (ADR-038)
+
+Independent React 19, TypeScript (strict), and Vite 6 frontend with its own
+`package.json`/`package-lock.json`, Tailwind CSS v4 `--q-*` tokens (dark-default
+plus an independent light toggle under `localStorage["quant_theme"]`),
+self-hosted Inter Variable and JetBrains Mono Variable fonts, strict CSP
+(`script-src 'self'`, `style-src 'self'`, `object-src 'none'`, `form-action
+'none'`, zero inline scripts), `noindex, nofollow`, and zero cross-product
+imports with `frontend/`. All four PRs (PR 1–PR 4) are complete:
+`.github/workflows/deploy.yml` builds `quant/` and stages `quant/dist/` into
+`release/dist/quant/` (served at `/quant/`), `frontend/sw.js` bypasses `/quant`,
+`/quant/*`, and `/quant.html`, and legacy `frontend/quant.*` has been removed.
+See [`QUANT_FRONTEND.md`](QUANT_FRONTEND.md) and
+[`QUANT_DESIGN.md`](QUANT_DESIGN.md).
+
+| Path | Role |
+| :--- | :--- |
+| `index.html`, `public/` | Quant HTML entry (strict CSP, `noindex`), `quant-prepaint.js` (first-paint theme sync), and Apache SPA fallback `.htaccess` |
+| `src/` | `api/` (typed client, error mapping, `queries.ts` + lazy `ops-queries.ts`, job tracker), `auth/` (native Password + 2FA login, `localStorage` SSO/Web Locks token refresh, ADR-035/037 AccessGate, admin-only Step-Up modal), `components/ui/` (Radix-backed primitives), `components/quant/` (schema-driven parameter forms, universe picker, limits/risk panels, write-once pre-registration, 78/78 B2 diagnostics view), `components/charts/` (lazy tree-shaken ECharts Canvas suite with PNG export & `<details>` tables), `layout/` (`AppShell`, `CommandPalette`, nav), `lib/` (theme, formatters, `params-schema`, `analytics`, `portfolio-limits`, CSP-safe style-singleton shim), `pages/` (Login, Overview, Deployments, Deployment Workspace, 4-step Creation Wizard, Backtests, 5-tab Validation Tearsheet, Compare Runs, Paper Trading, Risk & Limits, Data & Instruments, Alerts), `styles/` (`tokens.css`, `global.css`), and `test/` (13 Vitest + `vitest-axe` suites) |
+| `e2e/` | 5 Playwright Chromium end-to-end specs against `vite preview` |
+| `scripts/` | `check-budget.mjs` (`<= 120 KiB` gzip initial JS, `<= 25 KiB` gzip CSS, lazy ECharts) and `check-boundaries.mjs` (cross-product import, token, legacy-file, unsafe-sink, CSP, and ADR-016 egress checks) |
 
 ### `server/` — the API tier
 

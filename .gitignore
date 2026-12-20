@@ -47,3 +47,7 @@ portfolio-intro/
 
 # UI review sweep output (scripts/ui-review.mjs): screenshots and report.json.
 ui-review/
+
+# Quant Playwright E2E reports and failure artifacts.
+playwright-report/
+test-results/

@@ -634,38 +634,17 @@ None has an inline script, so each carries its own CSP with
   `noindex`, absent from the sitemap, and linked from the account menus (and
   the staff nav's `#nav-menu-hunter` on `/admin` and `/quant`) only for an
   account holding `hunter`.
-- **`/quant`** (`quant.html`, `quant.css` on top of `admin.css`, the
-  `js/quant/main.js` entry) is the admin's Quant research console (ADR-035,
-  R51-R55), with research access for superusers granted Quant (ADR-037). It wears the staff header, its Quant link (`#nav-menu-quant`,
-  `/quant`) current (`aria-current="page"`) beside Dashboard, Hunter and
-  View site, and its
-  gate admits the **admin and a superuser holding `quant`**: anyone else, a 404
-  (the feature off) or a 403 all read "Quant is not available", with no data
-  shown. For the superuser the page is in research mode - a "Research access"
-  notice and no trading control (activate, pause, stop, kill switch, limits,
-  risk, budgets, alert acknowledgement, step-up). Nine
-  ARIA tabs (Overview, New, Deployments, Backtests, Validation, Paper, Data,
-  Limits, Alerts). Its CSP is **byte-identical to `hunter.html`'s** -
-  `script-src 'self'` with no inline hash, `connect-src 'self'` plus the API
-  origins, `form-action 'none'`, `object-src 'none'`, no third-party origin
-  (ADR-016); the build strips the loopback pair and
-  `scripts/tests/build.test.js` checks the shipped page. It has no inline
-  script, so `check_csp_hashes.py` is not involved. Charts are hand-drawn SVG
-  with a data-table fallback each, coloured from tokens through `quant.css`.
-  Built as its own esbuild entry with its own budget line
-  (`QUANT_BUDGETS_KIB`: **158 KiB of JS** and **18 KiB of CSS**; measured
-  **152.5 KiB JS, 15.9 KiB CSS**), so it spends neither the SPA's nor
-  Hunter's headroom. `noindex, nofollow` and `no-referrer`; like Hunter it is
-  named by none of `sitemap.xml`, `robots.txt`, `sw.js` (never precached) or
-  the manifest, and `index.html`'s markup and the public app switcher never
-  link it (`frontend/tests/quant-page.test.js`, `app-shared.test.js`). The
-  ways in are rendered for the admin role alone: on `/admin` and
-  `/hunter.html` the staff nav's Quant link (`#nav-menu-quant`, R84), which
-  `js/admin.js` and `hunter/hunter.js` reveal and hide again on sign-out; on
-  `/admin` an account-menu item that `js/admin.js` reveals; and on `/` and
-  `/hunter.html` the account-menu link `#nav-quant-btn`, right after Hunter,
-  injected by `auth-ui.js` and `hunter/hunter.js` (R83). The
-  page and the API check the role again regardless.
+- **`/quant/`** (moved out of `frontend/` to standalone `quant/`, ADR-038;
+  see [`QUANT_FRONTEND.md`](QUANT_FRONTEND.md) and
+  [`QUANT_DESIGN.md`](QUANT_DESIGN.md)) is the admin's Quant research and
+  paper-trading desk, with research-only access for superusers granted Quant
+  (ADR-037). `frontend/` ships zero Quant assets, `frontend/sw.js` explicitly
+  bypasses `/quant`, `/quant/*`, and `/quant.html`, and `.github/workflows/deploy.yml`
+  stages `quant/dist/` into `dist/quant/`. Links from the staff nav
+  (`#nav-menu-quant` on `/admin` and `/hunter.html`) and account menus
+  (`#nav-quant-btn` on `/` and `/hunter.html`) remain permission-gated and
+  resolve cleanly via Apache's `.htaccess` canonical redirect (`/quant.html` →
+  `/quant` → `/quant/`).
 - **`/privacy`** (`privacy.html`, `privacy.css`) is a static document with a
   minimal pill header, readable with scripts off. Every claim names the code it
   describes; `tests/backend/unit/test_privacy_note.py` fails if an event type or
@@ -1102,11 +1081,10 @@ file from an unchanged one.
 | `theme-bootstrap.js` | Built separately as an IIFE — it runs before first paint as a plain script |
 | `app-shared/theme-prepaint.js` | Built separately as an IIFE for the same reason, and loaded by the four Dev Tools pages only |
 | `js/arcade/shell.js` | Built separately as an ESM entry for `/arcade`. Kept out of the `splitting` group on purpose: it shares no module with the SPA, and the service worker's shell list is derived from the SPA's graph |
-| CSS | `styles.css`, `auth-modal.css`, `fonts.css`, `admin.css`, `privacy.css`, `app-chrome.css`, `app-shared.css`, `arcade.css`, `cron.css`, `crypto.css`, `json.css`, `diff.css`, `hunter.css`, `quant.css` bundled and minified, font and image assets emitted as hashed file assets with `url()` references rewritten |
+| CSS | `styles.css`, `auth-modal.css`, `fonts.css`, `admin.css`, `privacy.css`, `app-chrome.css`, `app-shared.css`, `arcade.css`, `cron.css`, `crypto.css`, `json.css`, `diff.css`, `hunter.css` bundled and minified, font and image assets emitted as hashed file assets with `url()` references rewritten |
 | Static | Copied by extension allowlist; `tests/` skipped; `fonts/` and CSS assets skipped (the hashed copies come from the CSS build); vendor scripts, `.htaccess`, `worldcup.html`, `ucl.html` and `arcade.html` copied explicitly. Every other `.html` in `frontend/` (including `cron.html`, `crypto.html` and `json.html`) is discovered by the rewrite pass, so a new standalone page needs no registration here. Images and PDFs ship content-hashed and the pages point at the hashed name; `rjasti_resume.pdf`, `favicon.ico` and every root `*-preview.png` **also** ship un-hashed at their source path (`isStableAlias`), because bookmarks, crawlers and `sitemap.xml` hold those URLs and nothing can rewrite them. Shipped only hashed, all of them 404'd. `.htaccess` serves the aliases `max-age=3600, must-revalidate` |
 | `index.html` | Asset `src`/`href` attributes rewritten to hashed paths. **Inline `<script>` bodies are never touched.** Throws if no reference was rewritten |
 | `js/hunter/hunter.js` | Built separately as one ESM file with no splitting, so every byte `/hunter.html` ships is named `hunter-*` and counted against `HUNTER_BUDGETS_KIB` (**342 KiB JS / 60 KiB CSS**; measured **310.3 KiB JS / 59.6 KiB CSS**) instead of the SPA's `BUDGETS_KIB` (**506 KiB JS / 378 KiB CSS**; measured **504.9 KiB JS / 372.3 KiB CSS**). The build throws if `hunter.html`'s entry or stylesheet is left unrewritten |
-| `js/quant/main.js` | Built the same way for `/quant.html`: one ESM file, no splitting, every byte named `quant-*` and counted against `QUANT_BUDGETS_KIB` (**158 KiB JS / 18 KiB CSS**; measured **152.5 KiB JS / 15.9 KiB CSS**), apart from both the SPA's and Hunter's lines. It bundles its own copies of `auth.js`, `analytics.js`, the theme modules, `admin-ui.js` and `confirm-dialog.js`. The build throws if `quant.html`'s entry or stylesheet is left unrewritten |
 | `sw.js` | `CACHE_NAME` and `PRECACHE_URLS` rewritten from what was actually built. Throws if neither substitution matched |
 
 Two invariants the script protects:

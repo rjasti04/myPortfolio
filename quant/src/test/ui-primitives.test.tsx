@@ -1,0 +1,302 @@
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { ColumnDef } from "@tanstack/react-table";
+import { describe, expect, it, vi } from "vitest";
+import {
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  CardHeader,
+  ConfirmDialog,
+  DataTable,
+  Dialog,
+  Drawer,
+  EmptyState,
+  ErrorState,
+  HindsightBadge,
+  InlineAlert,
+  LifecycleStepper,
+  LoadingState,
+  MetricCard,
+  ReadinessList,
+  Select,
+  SeverityBadge,
+  StageBadge,
+  Switch,
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+  ToastProvider,
+  Tooltip,
+  TooltipProvider,
+  VerdictBadge,
+  useToast,
+} from "@/components/ui";
+import {
+  buildCsv,
+  fmtAge,
+  fmtBps,
+  fmtMoney,
+  fmtPct,
+  fmtSignedPct,
+  humanize,
+} from "@/lib/format";
+import { PreferencesProvider } from "@/lib/theme";
+
+interface Row {
+  id: string;
+  name: string;
+  sharpe: number;
+}
+
+const COLUMNS: ColumnDef<Row, unknown>[] = [
+  { accessorKey: "name", header: "Strategy" },
+  { accessorKey: "sharpe", header: "Sharpe", meta: { align: "end" } },
+];
+
+function ToastDemo() {
+  const { notify } = useToast();
+  return (
+    <Button
+      onClick={() =>
+        notify({
+          title: "Backtest queued",
+          description: "Run 33333333 started.",
+          tone: "positive",
+        })
+      }
+    >
+      Trigger toast
+    </Button>
+  );
+}
+
+describe("Quant formatters & UI primitives (R8)", () => {
+  it("formats financial metrics deterministically and neutralizes CSV formula injection", () => {
+    expect(fmtMoney(12345.67)).toBe("$12,345.67");
+    expect(fmtMoney(-50)).toBe("−$50.00");
+    expect(fmtMoney(null)).toBe("—");
+    expect(fmtPct(0.1234)).toBe("12.34%");
+    expect(fmtSignedPct(0.05)).toBe("+5.00%");
+    expect(fmtSignedPct(-0.025)).toBe("−2.50%");
+    expect(fmtBps(12.34)).toBe("12.3 bp");
+    expect(fmtAge(45)).toBe("45s ago");
+    expect(fmtAge(125)).toBe("2m ago");
+    expect(humanize("trend_ensemble")).toBe("Trend ensemble");
+
+    const csv = buildCsv(
+      ["Name", "Formula", "Spaced", "Newline"],
+      [["Alpha", "=CMD|' /C calc'!A0", ' =HYPERLINK("x")', "\n=1+1"]]
+    );
+    expect(csv).toContain("'=CMD");
+    expect(csv).toContain("' =HYPERLINK");
+    expect(csv).toContain("'\n=1+1");
+  });
+
+  it("supports search, sorting, density toggle, column visibility, and CSV export in DataTable", async () => {
+    const user = userEvent.setup();
+    const createUrlSpy = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:strategies-csv");
+    const revokeUrlSpy = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+    const anchorClickSpy = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(() => {});
+    const rows: Row[] = [
+      { id: "1", name: "Beta Factor", sharpe: 0.9 },
+      { id: "2", name: "Alpha Trend", sharpe: 1.4 },
+    ];
+
+    render(
+      <PreferencesProvider>
+        <DataTable
+          caption="Strategies"
+          data={rows}
+          columns={COLUMNS}
+          csvFilename="strategies"
+        />
+      </PreferencesProvider>
+    );
+
+    const sortBtn = screen.getByRole("button", { name: "Strategy" });
+    await user.click(sortBtn);
+    const cells = screen.getAllByRole("cell");
+    expect(cells[0]).toHaveTextContent("Alpha Trend");
+
+    // Toggle density
+    const densityBtn = screen.getByRole("button", { name: /Table density:/i });
+    await user.click(densityBtn);
+    expect(screen.getByRole("button", { name: /Table density: compact/i })).toBeInTheDocument();
+
+    // Toggle column visibility
+    await user.click(screen.getByRole("button", { name: "Columns" }));
+    const sharpeCheckbox = await screen.findByLabelText("Sharpe");
+    await user.click(sharpeCheckbox);
+    expect(screen.queryByRole("columnheader", { name: "Sharpe" })).not.toBeInTheDocument();
+    await user.click(sharpeCheckbox);
+    expect(screen.getByRole("columnheader", { name: "Sharpe" })).toBeInTheDocument();
+
+    // CSV export
+    await user.click(screen.getByRole("button", { name: "CSV" }));
+    expect(createUrlSpy).toHaveBeenCalledTimes(1);
+    expect(anchorClickSpy).toHaveBeenCalledTimes(1);
+    expect(revokeUrlSpy).toHaveBeenCalledWith("blob:strategies-csv");
+
+    // Search filter
+    const search = screen.getByRole("searchbox");
+    await user.type(search, "Beta");
+    expect(screen.getByText("Beta Factor")).toBeInTheDocument();
+    expect(screen.queryByText("Alpha Trend")).not.toBeInTheDocument();
+
+    anchorClickSpy.mockRestore();
+    createUrlSpy.mockRestore();
+    revokeUrlSpy.mockRestore();
+  });
+
+  it("renders LifecycleStepper, ReadinessList, Badges, Cards, and state components", async () => {
+    const user = userEvent.setup();
+    const onSelect = vi.fn();
+    const onRetry = vi.fn();
+
+    render(
+      <>
+        <Card>
+          <CardHeader title="Portfolio overview" description="Simulated paper desk" />
+          <CardContent>
+            <MetricCard label="Sharpe" value="1.18" hint="+0.12 vs prior" tone="positive" />
+            <div className="flex gap-1">
+              <Badge tone="accent">Default</Badge>
+              <StageBadge stage="paper" />
+              <VerdictBadge verdict="validated" />
+              <SeverityBadge severity="P1" />
+              <HindsightBadge />
+            </div>
+          </CardContent>
+        </Card>
+        <LifecycleStepper
+          steps={[
+            { id: "draft", label: "Draft", status: "done" },
+            { id: "prereg", label: "Pre-registration", status: "current" },
+            { id: "backtest", label: "Backtest", status: "blocked" },
+          ]}
+          onSelect={onSelect}
+        />
+        <ReadinessList
+          id="ready-activate"
+          label="To activate on paper"
+          blockers={["Set account-wide limits first."]}
+        />
+        <LoadingState message="Fetching snapshots…" />
+        <EmptyState title="No runs yet" description="Queue a backtest to begin." />
+        <ErrorState message="Worker timed out." onRetry={onRetry} />
+        <InlineAlert tone="warning" title="Paper mode">
+          No live orders are routed.
+        </InlineAlert>
+      </>
+    );
+
+    await user.click(screen.getByRole("button", { name: /Pre-registration/i }));
+    expect(onSelect).toHaveBeenCalledWith("prereg");
+    expect(screen.getByText("Set account-wide limits first.")).toBeInTheDocument();
+    expect(screen.getByText("Fetching snapshots…")).toBeInTheDocument();
+    expect(screen.getByText("No runs yet")).toBeInTheDocument();
+    expect(screen.getByText("Hindsight selected")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it("associates Select and Switch labels automatically when id is omitted", async () => {
+    const user = userEvent.setup();
+    const onSwitch = vi.fn();
+    const onSelect = vi.fn();
+
+    render(
+      <TooltipProvider>
+        <Select
+          label="Execution mode"
+          value="combined"
+          onValueChange={onSelect}
+          options={[
+            { value: "single", label: "Single run" },
+            { value: "combined", label: "Combined validation" },
+          ]}
+        />
+        <Switch label="Drawdown ladder" checked={false} onCheckedChange={onSwitch} />
+        <Tooltip content="Uses walk-forward and Monte Carlo gates">
+          <Button variant="ghost">Info</Button>
+        </Tooltip>
+      </TooltipProvider>
+    );
+
+    // Accessible name resolution proves htmlFor/id association works without explicit id
+    const selectTrigger = screen.getByRole("combobox", { name: "Execution mode" });
+    expect(selectTrigger).toBeInTheDocument();
+
+    const toggle = screen.getByRole("switch", { name: "Drawdown ladder" });
+    expect(toggle).toHaveAttribute("aria-checked", "false");
+    await user.click(toggle);
+    expect(onSwitch).toHaveBeenCalledWith(true);
+  });
+
+  it("supports Tabs switching and Toast notification lifecycle", async () => {
+    const user = userEvent.setup();
+
+    render(
+      <ToastProvider>
+        <Tabs defaultValue="summary">
+          <TabsList aria-label="Validation sections">
+            <TabsTrigger value="summary">Summary</TabsTrigger>
+            <TabsTrigger value="diagnostics">Diagnostics</TabsTrigger>
+          </TabsList>
+          <TabsContent value="summary">Summary content</TabsContent>
+          <TabsContent value="diagnostics">Diagnostics content</TabsContent>
+        </Tabs>
+        <ToastDemo />
+      </ToastProvider>
+    );
+
+    expect(screen.getByText("Summary content")).toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: "Diagnostics" }));
+    expect(screen.getByText("Diagnostics content")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Trigger toast" }));
+    expect(await screen.findByText("Backtest queued")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Dismiss notification" }));
+    await waitFor(() => {
+      expect(screen.queryByText("Backtest queued")).not.toBeInTheDocument();
+    });
+  });
+
+  it("renders Dialog, ConfirmDialog, and Drawer with modal semantics", async () => {
+    const user = userEvent.setup();
+    const onConfirm = vi.fn();
+
+    const { rerender } = render(
+      <ConfirmDialog
+        open
+        onOpenChange={() => {}}
+        title="Engage kill switch?"
+        body="Stops all new orders."
+        confirmLabel="Engage"
+        onConfirm={onConfirm}
+      />
+    );
+
+    await user.click(screen.getByRole("button", { name: "Engage" }));
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <Dialog open onOpenChange={() => {}} title="Inspect parameters" description="v2 config">
+        <p>Lookback: 63 days</p>
+      </Dialog>
+    );
+    expect(screen.getByRole("dialog", { name: "Inspect parameters" })).toBeInTheDocument();
+
+    rerender(
+      <Drawer open onOpenChange={() => {}} title="Risk drawer" description="Active constraints">
+        <p>Max order: $10,000</p>
+      </Drawer>
+    );
+    expect(screen.getByRole("dialog", { name: "Risk drawer" })).toBeInTheDocument();
+  });
+});

@@ -57,11 +57,33 @@ SEARCHERS = {"grep", "egrep", "fgrep", "rgrep", "find", "du"}
 # matched nothing and shipped unguarded. fnmatch's `*` matches `/` as well, so
 # "frontend/*.js" covers frontend/js/diff/diff.js. Kept identical to the case
 # patterns in protect-spa-egress.sh.
-SPA_GUARDED = ["frontend/*.html", "frontend/*.js", "frontend/*.css"]
+SPA_GUARDED = [
+    "frontend/*.html",
+    "frontend/*.js",
+    "frontend/*.css",
+    "quant/index.html",
+    "quant/src/*.ts",
+    "quant/src/*.tsx",
+    "quant/src/*.js",
+    "quant/src/*.jsx",
+    "quant/src/*.mjs",
+    "quant/src/*.css",
+    "quant/public/*.js",
+    "quant/public/*.mjs",
+    "quant/public/*.html",
+    "quant/public/*.css",
+    "quant/public/*.svg",
+]
 
 # The deliberate ADR-016 exception: standalone single-file predictors outside the
 # SPA's CSP (see AGENTS.md), plus test fixtures.
-SPA_EXEMPT = ["frontend/ucl.html", "frontend/worldcup.html", "frontend/tests/*"]
+SPA_EXEMPT = [
+    "frontend/ucl.html",
+    "frontend/worldcup.html",
+    "frontend/tests/*",
+    "quant/src/test/*",
+    "quant/e2e/*",
+]
 
 # Single source of truth, shared with protect-spa-egress.sh so the two guards
 # cannot drift apart.

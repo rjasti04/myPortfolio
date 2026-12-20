@@ -1,11 +1,11 @@
 # AI Agent Operating Protocol (v2.0)
 
 ## Environment Context
-- **Platform**: Static single-page portfolio/PWA frontend, optional FastAPI backend, PostgreSQL database, AWS Amazon Bedrock, optional Hunter browser worker (headless Chromium), optional Quant research and paper-trading worker (numerics; ADR-035, all four PRs shipped dark: data layer, strategy catalog, backtest engine and validation protocol, the `/api/quant` research API with its standalone `/quant.html` page - the admin's, plus research-only access for a superuser granted Quant (ADR-037), with every trading control still admin-only - 404 while `QUANT_ENABLED` is off, and the daily shadow and Alpaca paper cycle, which sends nothing unless `QUANT_PAPER_TRADING_ENABLED` is set for both the API and the worker)
+- **Platform**: Static single-page portfolio/PWA frontend, optional FastAPI backend, PostgreSQL database, AWS Amazon Bedrock, optional Hunter browser worker (headless Chromium), optional Quant research and paper-trading worker (numerics; ADR-035, all four PRs shipped dark: data layer, strategy catalog, backtest engine and validation protocol, the `/api/quant` research API with its standalone React/TS/Vite frontend in `quant/` served at `/quant/` via `dist/quant/` (ADR-038) - the admin's, plus research-only access for a superuser granted Quant (ADR-037), with every trading control still admin-only - 404 while `QUANT_ENABLED` is off, and the daily shadow and Alpaca paper cycle, which sends nothing unless `QUANT_PAPER_TRADING_ENABLED` is set for both the API and the worker)
 - **Hosting/runtime**: Static web hosting or Apache-compatible server for frontend; ASGI/Uvicorn for API, plus `hunter-worker.service` for Hunter's browser worker (`server/hunter_worker/`; `server/hunter_worker/deploy/hunter-worker.Containerfile` is its Podman/Docker fallback, and `.containerignore`/`.dockerignore` keep every `.env` out of the build context), and `quant-worker.service` for Quant's numerics worker (`server/quant_worker/`, `server/quant_worker/deploy/quant-worker.service`); production API target is `https://rjasti.com/api`
 - **Build**: `npm run build` (esbuild) emits `dist/` - bundled, minified, content-hashed - and the deploy ships that, not `frontend/`. `frontend/` stays the source of truth and still runs standalone. Fonts and the two vendored libraries are local: the SPA loads no third-party *asset* - no script, stylesheet, font or image from another origin. The contact form posts to the first-party `POST /contact`; its POST to `formsubmit.co` (`frontend/js/form.js`) survives only as a **fallback** for an unreachable API, which is why `form-action` and `connect-src` still name it. It is the sole remaining third-party origin: `get.geojs.io` and `api.open-meteo.com` were vestigial and have been removed.
-- **Languages**: HTML, CSS, JavaScript ES modules, Python 3.11+
-- **Tooling**: Node.js 22+, npm, ESLint, Stylelint, Prettier, Node test runner, jsdom; ruff, pytest (+ pytest-asyncio, pytest-cov), Alembic
+- **Languages**: HTML, CSS, JavaScript ES modules (`frontend/`), TypeScript + TSX (`quant/`, ADR-038), Python 3.11+
+- **Tooling**: Node.js 22+, npm, ESLint, Stylelint, Prettier, Node test runner, jsdom; Vite 6, Tailwind CSS v4, Vitest, Playwright (`quant/`); ruff, pytest (+ pytest-asyncio, pytest-cov), Alembic
 - **PR automation**: PR Autopilot (ADR-036, `docs/AUTOPILOT.md`) drives a labelled pull request from CI failure to merge: a deterministic orchestrator in `scripts/pr_autopilot/` run by `.github/workflows/pr-autopilot*.yml`, policy in `.github/pr-autopilot.json`, and Claude Code agents that only write patches under the `pr-autopilot` skill. Off unless the `PR_AUTOPILOT_MODE` variable is `observe` or `on`
 - **Backend stack**: FastAPI, Pydantic v2, asyncpg, boto3/botocore, orjson, structlog; Playwright for the Hunter worker only (the package is pinned in `server/requirements.txt`; its Chromium is installed by an operator step, not pip); Polars, DuckDB and NumPy for the Quant worker only (pinned in the same lock; nothing outside `server/quant_worker/` imports them, and the API never imports Polars or DuckDB)
 - **Frontend stack**: Vanilla JS modules, a CSS-painted static backdrop (the animated 2D-canvas background has been removed), service worker, web app manifest, DOMPurify and marked (vendored from npm), Font Awesome and Plus Jakarta Sans (self-hosted, subset - no Google Fonts or cdnjs request)
@@ -41,7 +41,7 @@ standing decision. Each is a recorded choice, not an oversight:
 
 | Not a goal | Why | Where it is decided |
 | :--- | :--- | :--- |
-| A frontend framework or component model | The vanilla ES-module tier is deliberate, and the long single initialisers in `chat.js` / `auth-ui.js` are its accepted cost | ADR-001 |
+| A frontend framework or component model in `frontend/` | The vanilla ES-module tier is deliberate for Portfolio, Admin, Hunter and Dev Tools, and the long single initialisers in `chat.js` / `auth-ui.js` are its accepted cost. Quant (`quant/`) is the one scoped carve-out using React + TypeScript + Vite | ADR-001, ADR-038 |
 | Any third-party **asset** origin in the SPA | Self-hosted fonts, vendored DOMPurify and marked; `script-src` is `'self'` plus three pinned inline hashes, `object-src 'none'`, and the service worker's cross-origin allowlist is empty. The contact form's POST to `formsubmit.co` is the one sanctioned runtime egress | ADR-016 |
 | Authenticating `POST /chat`, `POST /chat/summarize`, `POST /sessions` or `GET /theme` | All four are deliberately anonymous. For the chat routes and sessions the guard is the per-IP chat rate limit, the free-message cap and the stream and concurrency caps, not a login — adding auth breaks the visitor-facing demo. `GET /theme` is read-only, non-sensitive config every visitor needs (ADR-033) | `docs/SECURITY.md` "Known limitations" |
 | Horizontal scaling of the API as it stands | Rate limiting is in-memory and single-instance; shared-store rate limiting is *proposed*, not built | ADR-012 (Proposed) |
@@ -71,7 +71,7 @@ or delete them as dead code.
 
 ## Navigating This Repo Without Burning Context
 
-Seven path-scoped rules files carry domain details, so they load only when you actually touch the code
+Eight path-scoped rules files carry domain details, so they load only when you actually touch the code
 or docs they describe rather than on every session:
 
 - `.claude/rules/navigation.md` — the five files never to read end-to-end, the
@@ -81,7 +81,8 @@ or docs they describe rather than on every session:
 - `.claude/rules/database.md` — PostgreSQL table schemas, Alembic migration invariants, and worker role grants.
 - `.claude/rules/hunter-worker.md` — Hunter browser worker architecture, Unix-socket broker, and secret isolation.
 - `.claude/rules/python-async.md` — structured async concurrency, session lifecycle, cancellation safety, and non-blocking I/O.
-- `.claude/rules/design-system.md` — the styling rules for CSS, markup and theme work.
+- `.claude/rules/design-system.md` — the styling rules for `frontend/` CSS, markup and theme work.
+- `.claude/rules/quant-frontend.md` — the independent design system, separation, CSP and RBAC rules for `quant/` (ADR-038).
 - `.claude/rules/orchestration.md` — COMPLEX-work detail: the agent roster, the
   verification fix loop and its hook, gatekeeping, and intent/spec file rules.
 

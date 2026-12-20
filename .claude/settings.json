@@ -11,6 +11,8 @@
       "Edit(./.claude/templates/**)",
       "Read(./package-lock.json)",
       "Edit(./package-lock.json)",
+      "Read(./quant/package-lock.json)",
+      "Edit(./quant/package-lock.json)",
       "Read(./server/.venv/**)",
       "Read(./dist/**)",
       "Read(./node_modules/**)",

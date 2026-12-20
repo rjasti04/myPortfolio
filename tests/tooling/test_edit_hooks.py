@@ -133,6 +133,24 @@ def test_both_egress_guards_agree(label: str, text: str, refused: bool) -> None:
     )
 
 
+def test_quant_source_files_are_egress_guarded_and_tests_exempt() -> None:
+    """ADR-016 / ADR-038: quant/src/* blocks unapproved external origins; quant tests are exempt."""
+    bad = 'fetch("https://cdn.example.com/lib.js")'
+    by_edit = run_hook("protect-spa-egress.sh", edit("quant/src/App.tsx", bad))
+    cmd = f"printf '%s' {shlex.quote(bad)} >> quant/src/App.tsx"
+    by_bash = subprocess.run(
+        [sys.executable, str(HOOKS / "protect-bash-writes.py")],
+        input=json.dumps({"tool_name": "Bash", "tool_input": {"command": cmd}}),
+        cwd=ROOT, capture_output=True, text=True,
+        env={"PATH": "/usr/bin:/bin:/usr/local/bin", "CLAUDE_PROJECT_DIR": str(ROOT)},
+    )
+    assert by_edit.returncode == 2
+    assert by_bash.returncode == 2
+
+    exempt_edit = run_hook("protect-spa-egress.sh", edit("quant/src/test/foo.test.ts", bad))
+    assert exempt_edit.returncode == 0
+
+
 def load_module(path: Path, name: str):
     spec = importlib.util.spec_from_file_location(name, path)
     module = importlib.util.module_from_spec(spec)

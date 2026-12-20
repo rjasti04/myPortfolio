@@ -12,6 +12,7 @@
     "Lint Workflows (actionlint)",
     "Secret Scan (gitleaks)",
     "Frontend Lint & Tests",
+    "Quant Frontend Lint, Tests & E2E",
     "Backend Lint & Pytest (py3.11)",
     "Migrations & Schema Drift"
   ],
@@ -34,6 +35,16 @@
         "python3 scripts/check_csp_hashes.py",
         "python3 scripts/check_docs.py",
         "python3 scripts/generate_resume.py --check"
+      ]
+    },
+    "Quant Frontend Lint, Tests & E2E": {
+      "validate": [
+        "npm --prefix quant run typecheck",
+        "npm --prefix quant run lint",
+        "npm --prefix quant test",
+        "npm --prefix quant run build",
+        "npm --prefix quant run check:budget",
+        "npm --prefix quant run check:boundaries"
       ]
     },
     "Backend Lint & Pytest (py3.11)": {
@@ -67,6 +78,17 @@
     "Verify Generated Resume Copies": "lint_or_format",
     "Audit npm Dependencies": "security_finding",
     "Audit Shipped npm Packages": "security_finding",
+    "Install Quant Dependencies": "dependency_or_build",
+    "Typecheck Quant TypeScript": "lint_or_format",
+    "Lint Quant Frontend": "lint_or_format",
+    "Run Quant Unit, RBAC, XSS & A11y Tests (Vitest)": "test_failure",
+    "Build Quant Production Bundle": "dependency_or_build",
+    "Enforce Quant Bundle Budget": "test_failure",
+    "Enforce Quant Separation & Security Boundaries": "security_finding",
+    "Cache Quant Playwright Browsers": "infrastructure_transient",
+    "Install Chromium for Quant E2E": "dependency_or_build",
+    "Run Quant Playwright E2E Suite": "test_failure",
+    "Audit Quant Shipped npm Packages": "security_finding",
     "Install Pinned Backend & Test Dependencies": "dependency_or_build",
     "Audit Python Dependencies": "security_finding",
     "Lint Backend (ruff)": "lint_or_format",
@@ -78,6 +100,7 @@
   "app_paths": [
     "server/",
     "frontend/",
+    "quant/",
     "scripts/",
     "extension/"
   ],
@@ -111,6 +134,13 @@
       "server/quant_worker/**",
       "frontend/index.html",
       "frontend/sw.js",
+      "quant/index.html",
+      "quant/public/.htaccess",
+      "quant/public/quant-prepaint.js",
+      "quant/vite.config.ts",
+      "quant/src/auth/**",
+      "quant/src/api/auth.ts",
+      "quant/scripts/**",
       "deploy/**",
       "extension/**",
       ".claude/**",
@@ -166,6 +196,11 @@
         "deploy/**",
         "scripts/pr_autopilot/**",
         "scripts/check_*.py",
+        "quant/scripts/**",
+        "quant/vite.config.ts",
+        "quant/vitest.config.ts",
+        "quant/playwright.config.ts",
+        "quant/public/.htaccess",
         ".gitleaks*",
         "**/ruff.toml",
         "**/.ruff.toml",
@@ -206,6 +241,8 @@
         "deploy/**",
         "scripts/pr_autopilot/**",
         "scripts/check_*.py",
+        "quant/scripts/**",
+        "quant/public/.htaccess",
         ".gitleaks*",
         "**/ruff.toml",
         "**/.ruff.toml",

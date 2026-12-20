@@ -8,7 +8,7 @@ kept for history) · `Amended` (in force, with the correction noted) ·
 `Proposed` (not implemented).
 
 **Adding one:** take the next free number from the table below — currently
-**038** — append the record at the end of the file and add its row above. The
+**039** — append the record at the end of the file and add its row above. The
 shape is `## ADR-0NN: Title`, `**Status**:`, then `### Context` (the forces in
 play), `### Decision` (what was chosen, in the present tense), `### Rationale`
 (why — ideally with the measurement that settled it) and `### Consequences`
@@ -18,7 +18,7 @@ superseded` section, and cut the body back to a summary.
 
 | # | Decision | Status |
 | ---: | :--- | :--- |
-| 001 | Vanilla JavaScript over a framework | Accepted |
+| 001 | Vanilla JavaScript over a framework | Amended (see ADR-038) |
 | 002 | Service worker for PWA | Superseded by ADR-018 |
 | 003 | FastAPI for the backend | Amended |
 | 004 | No ORM, raw SQL | Superseded by ADR-014 |
@@ -52,15 +52,16 @@ superseded` section, and cut the body back to a summary.
 | 032 | Autonomous mode may auto-submit unverified L3 claims, logged | Accepted |
 | 033 | The site default theme lives in the database and reaches clients through a cached anonymous GET | Accepted |
 | 034 | Hunter finds employers' boards and applies to LinkedIn and Indeed jobs on the employer's ATS | Accepted |
-| 035 | Quant, an admin-only research and paper-trading workspace in a separate numerics worker | Amended (see ADR-037) |
+| 035 | Quant, an admin-only research and paper-trading workspace in a separate numerics worker | Amended (see ADR-037, ADR-038) |
 | 036 | PR Autopilot: a deterministic orchestrator drives pull requests from task to merge, with agents that only write patches | Accepted |
 | 037 | Superuser access is an explicit set of per-area permissions | Accepted |
+| 038 | Quant uses an independent React, TypeScript, and Vite frontend isolated in `quant/` | Accepted |
 
 ---
 
 ## ADR-001: Vanilla JavaScript over a framework
 
-**Status**: Accepted
+**Status**: Amended (see ADR-038; vanilla ES modules remain the standard for `frontend/`, while `quant/` uses React + TypeScript + Vite)
 
 ### Context
 Choose between vanilla JavaScript and a framework (React, Vue) for the frontend.
@@ -1491,7 +1492,7 @@ and a keyword search across job sites is a paid service.
 
 ## ADR-035: Quant, an admin-only research and paper-trading workspace in a separate numerics worker
 
-**Status**: Accepted, amended by ADR-037 (superusers granted Quant get research access) (delivered in four PRs, each dark behind its flag. PR 1 is implemented: the `quant` schema and its revision, the `quant_worker` role, the worker skeleton and the data layer. PR 2 is implemented: the six-template catalog, the backtest engine, the validation protocol and the worker's `backtest` and `sensitivity_grid` research jobs, still dark - nothing queues them until PR 3. PR 3 is implemented: the deployments, limits and research API under `/api/quant` and the standalone `/quant.html` page, 404 while `QUANT_ENABLED` is off. PR 4 is implemented: the Alpaca paper broker client, the daily trading cycle with its risk layer, reconciliation and circuit breakers, the monthly monitoring job, and the API's alert watcher. Still dark: `QUANT_PAPER_TRADING_ENABLED` is off on both the API and the worker, so no deployment can be activated and no broker client is built, and the first production cycle is `--dry-run`)
+**Status**: Accepted, amended by ADR-037 (superusers granted Quant get research access) and ADR-038 (standalone React/TS/Vite frontend in `quant/`) (delivered in four PRs, each dark behind its flag. PR 1 is implemented: the `quant` schema and its revision, the `quant_worker` role, the worker skeleton and the data layer. PR 2 is implemented: the six-template catalog, the backtest engine, the validation protocol and the worker's `backtest` and `sensitivity_grid` research jobs, still dark - nothing queues them until PR 3. PR 3 is implemented: the deployments, limits and research API under `/api/quant` and the standalone `/quant.html` page, 404 while `QUANT_ENABLED` is off. PR 4 is implemented: the Alpaca paper broker client, the daily trading cycle with its risk layer, reconciliation and circuit breakers, the monthly monitoring job, and the API's alert watcher. Still dark: `QUANT_PAPER_TRADING_ENABLED` is off on both the API and the worker, so no deployment can be activated and no broker client is built, and the first production cycle is `--dry-run`)
 
 ### Context
 The owner wants to research, validate and paper-trade systematic trend-following
@@ -1773,3 +1774,74 @@ visible place to live. The plan of record is
   route has to be mapped to a permission or stay admin-only.
 - The admin bundle and the Quant page grew (the side panel, research mode), and
   their build budgets in `scripts/build.mjs` rose with them.
+
+---
+
+## ADR-038: Quant uses an independent React, TypeScript, and Vite frontend isolated in `quant/`
+
+**Status**: Accepted (amends ADR-001 and ADR-035)
+
+### Context
+ADR-001 keeps the portfolio SPA, Admin dashboard, Hunter, and Dev Tools on
+vanilla ES modules with zero framework dependencies, and ADR-035 initially
+applied the same constraint to `/quant.html`. In practice, Quant is a separate
+quantitative research and paper-trading product with stateful multi-step
+creation workflows (`wizard.js` reached 1,431 lines of imperative DOM code),
+JSON-Schema parameter forms, a 25-row directional portfolio-limits matrix,
+60+ structured B2 institutional diagnostics (`BacktestOut.diagnostics`), and
+interactive financial charts (equity curves, underwater drawdowns, 2D
+sensitivity heatmaps, tornado bars). Layering Quant onto `styles.css` and
+`admin.css` also tied its visual identity and tokens to the portfolio website.
+The plan of record is `.claude/intents/2026-12-19-quant-ui-redesign.md`; the
+requirements are `.claude/specs/2026-12-19-quant-ui-redesign.md`.
+
+### Decision
+- **Scope ADR-001 to `frontend/`.** The portfolio SPA, Admin, Hunter, and Dev
+  Tools remain pure vanilla ES modules built by `scripts/build.mjs`, retaining
+  their existing identity, Liquid Glass design tokens, and size budgets.
+- **Isolate Quant in top-level `quant/`.** Quant is a standalone React 19,
+  TypeScript (strict), and Vite 6 application with its own `package.json`,
+  lockfile, Tailwind CSS v4 `--q-*` design tokens (dark-default with an
+  independent light-mode toggle), owned Radix UI primitives, TanStack Query,
+  React Router v7, TanStack Table, and tree-shaken Apache ECharts (lazy async
+  chunk).
+- **Serve at `https://rjasti.com/quant/` via `dist/quant/`.** Keeping Quant on
+  the same origin preserves existing `/quant` and `/quant.html` links in
+  Portfolio, Admin, and Hunter plus `localStorage` SSO tokens (`rj_access_token`,
+  `rj_refresh_token` with Web Locks refresh deduplication), while adding a
+  native Quant Password + 2FA login screen and remaining one Vite `base` change
+  away from moving to a dedicated subdomain or repository.
+- **Enforce separation technically.** ESLint `no-restricted-imports`,
+  `quant/scripts/check-boundaries.mjs`, `quant/scripts/check-budget.mjs`,
+  `quant-frontend.md` path-scoped rules (mirrored in `.claude/rules/` and
+  `.agents/rules/`), and lockfile/egress guards prevent cross-product imports,
+  style leakage, unsafe HTML sinks, or third-party asset origins (ADR-016
+  remains fully in force).
+- **Preserve ADR-035 and ADR-037 invariants.** Quant stays `noindex, nofollow`,
+  404-when-off (`QUANT_ENABLED=false`), paper-trading only, and role-enforced
+  (Admin full access; granted superusers research-only with no trading controls).
+- **Four-PR incremental rollout.** PR 1 lands governance, `quant/` scaffold,
+  design system, auth, AppShell, and CI (including Playwright E2E) while legacy
+  `frontend/quant.html` stays live in production; PRs 2–3 build all Desk and
+  Research screens; PR 4 delivers Paper/Risk/Data/Alerts, switches `deploy.yml`
+  to ship `dist/quant/`, adds the 1-line `frontend/sw.js` `/quant` bypass, and
+  removes legacy `frontend/quant.*`.
+
+### Rationale
+| Decision | Alternative rejected | Why |
+| :--- | :--- | :--- |
+| React + TypeScript + Vite in `quant/` | Keep vanilla ES modules in `frontend/js/quant/` | Typed wire contracts (`server/schemas/quant.py`), declarative state/polling (TanStack Query), accessible Radix dialogs, and interactive ECharts solve Quant's real engineering bottlenecks without touching `frontend/` |
+| Serve at `/quant/` via `dist/quant/` | Immediate `quant.rjasti.com` subdomain | Zero DNS/TLS/CORS/Apache-vhost churn and zero edits to Portfolio/Admin/Hunter links, while preserving independent build/test/deploy boundaries |
+| Tree-shaken Apache ECharts (Canvas) | TradingView Lightweight Charts + second library | One CSP-safe, theme-reactive engine covers equity/drawdown curves, 2D sensitivity heatmaps, tornado bars, rolling Sharpe, and monthly return grids |
+| 4-step Creation Wizard -> Deployment Workspace Lifecycle Rail | Keep 10-step linear wizard duplicating Deployments detail | Removes duplicate forms, makes draft resumption automatic, and exposes existing `PATCH`/`PUT` post-creation editing |
+
+### Consequences
+- A second Node package (`quant/package.json` + `quant/package-lock.json`) and
+  a dedicated `quant-frontend-check` CI job (including cached Playwright
+  Chromium E2E) run alongside the root frontend checks.
+- Initial Quant JS/CSS is budgeted independently in `quant/scripts/check-budget.mjs`
+  (`<= 120 KiB` gzipped initial JS shell, `<= 25 KiB` gzipped CSS, ECharts
+  lazy-loaded); the portfolio SPA's `BUDGETS_KIB` and `CRITICAL_BUDGETS_KIB`
+  stay strictly unaffected.
+- `frontend/sw.js` requires a 1-line `/quant` bypass at PR 4 cutover so the
+  portfolio service worker never intercepts or caches Quant routes.

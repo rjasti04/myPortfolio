@@ -128,6 +128,9 @@ self.addEventListener('fetch', event => {
   // Never cache API responses; they may contain session-scoped data.
   if (url.pathname.startsWith('/api/')) return;
 
+  // Quant is an independent SPA under /quant/ (ADR-038); never cache or fall back to portfolio index.html.
+  if (url.pathname === '/quant' || url.pathname.startsWith('/quant/') || url.pathname === '/quant.html') return;
+
   if (event.request.method !== 'GET') return;
 
   // 2a. Navigations and HTML: network-first.

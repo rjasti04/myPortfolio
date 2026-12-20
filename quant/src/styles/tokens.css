@@ -1,0 +1,185 @@
+/*
+ * Quant independent design token system (ADR-038).
+ *
+ * Every token is namespaced `--q-*` and scoped to `quant/`.
+ * Dark mode is the institutional default (`:root`, `[data-quant-theme="dark"]`);
+ * light mode switches strictly via `[data-quant-theme="light"]` on <html>.
+ * Zero portfolio variables or selectors are referenced here.
+ */
+
+:root,
+[data-quant-theme="dark"] {
+  color-scheme: dark;
+
+  /* Surfaces */
+  --q-bg-canvas: #090d16;
+  --q-bg-surface: #0f1624;
+  --q-bg-elevated: #161f32;
+  --q-bg-subtle: #1b263b;
+  --q-bg-inset: #0b111e;
+  --q-bg-overlay: rgba(4, 7, 14, 0.76);
+
+  /* Borders */
+  --q-border-subtle: rgba(148, 163, 184, 0.14);
+  --q-border-default: rgba(148, 163, 184, 0.24);
+  --q-border-strong: rgba(148, 163, 184, 0.38);
+
+  /* Text (WCAG AA >= 4.5:1 on --q-bg-surface) */
+  --q-text-primary: #f1f5f9;
+  --q-text-secondary: #b0bfd4;
+  --q-text-muted: #8496af;
+
+  /* Primary Accent */
+  --q-accent: #38bdf8;
+  --q-accent-hover: #7dd3fc;
+  --q-accent-fill: #0284c7;
+  --q-accent-fill-hover: #0369a1;
+  --q-accent-soft: rgba(56, 189, 248, 0.14);
+  --q-accent-border: rgba(56, 189, 248, 0.34);
+  --q-on-accent: #ffffff;
+
+  /* Semantic Financial & Operational States */
+  --q-positive: #34d399;
+  --q-positive-soft: rgba(16, 185, 129, 0.14);
+  --q-positive-border: rgba(52, 211, 153, 0.32);
+
+  --q-negative: #fb7185;
+  --q-negative-fill: #e11d48;
+  --q-negative-fill-hover: #be123c;
+  --q-negative-soft: rgba(244, 63, 94, 0.14);
+  --q-negative-border: rgba(251, 113, 133, 0.34);
+  --q-on-negative: #ffffff;
+
+  --q-warning: #fbbf24;
+  --q-warning-soft: rgba(245, 158, 11, 0.14);
+  --q-warning-border: rgba(251, 191, 36, 0.34);
+
+  --q-info: #60a5fa;
+  --q-info-soft: rgba(59, 130, 246, 0.14);
+  --q-info-border: rgba(96, 165, 250, 0.34);
+
+  --q-violet: #a78bfa;
+  --q-violet-soft: rgba(139, 92, 246, 0.14);
+  --q-violet-border: rgba(167, 139, 250, 0.34);
+
+  /* Focus & Shadows */
+  --q-focus-ring: #38bdf8;
+  --q-shadow-sm: 0 1px 2px rgba(2, 6, 16, 0.35);
+  --q-shadow-md: 0 8px 24px rgba(2, 6, 16, 0.45);
+  --q-shadow-lg: 0 20px 48px rgba(2, 6, 16, 0.65);
+
+  /* Chart Palette */
+  --q-chart-1: #38bdf8;
+  --q-chart-2: #a78bfa;
+  --q-chart-3: #34d399;
+  --q-chart-4: #fbbf24;
+  --q-chart-5: #fb7185;
+  --q-chart-dd: rgba(251, 113, 133, 0.24);
+  --q-chart-grid: rgba(148, 163, 184, 0.14);
+  --q-chart-axis: #8496af;
+  --q-heat-0: #4c1d2e;
+  --q-heat-1: #3b2d4a;
+  --q-heat-2: #1e3a5f;
+  --q-heat-3: #0f5266;
+  --q-heat-4: #0d6e5c;
+
+  /* Typography */
+  --q-font-sans: "Inter Variable", "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --q-font-mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  /* Radii */
+  --q-radius-xs: 4px;
+  --q-radius-sm: 6px;
+  --q-radius-md: 8px;
+  --q-radius-lg: 10px;
+  --q-radius-full: 9999px;
+
+  /* Motion */
+  --q-duration-fast: 120ms;
+  --q-duration-base: 180ms;
+  --q-ease-standard: cubic-bezier(0.2, 0, 0, 1);
+
+  /* Z-index layers */
+  --q-z-sticky: 20;
+  --q-z-sidebar: 30;
+  --q-z-topbar: 40;
+  --q-z-popover: 50;
+  --q-z-modal: 60;
+  --q-z-toast: 70;
+}
+
+[data-quant-theme="light"] {
+  color-scheme: light;
+
+  /* Surfaces */
+  --q-bg-canvas: #f8fafc;
+  --q-bg-surface: #ffffff;
+  --q-bg-elevated: #ffffff;
+  --q-bg-subtle: #f1f5f9;
+  --q-bg-inset: #f8fafc;
+  --q-bg-overlay: rgba(15, 23, 42, 0.48);
+
+  /* Borders */
+  --q-border-subtle: rgba(15, 23, 42, 0.1);
+  --q-border-default: rgba(15, 23, 42, 0.18);
+  --q-border-strong: rgba(15, 23, 42, 0.3);
+
+  /* Text (WCAG AA >= 4.5:1 on #FFFFFF and #F8FAFC) */
+  --q-text-primary: #0f172a;
+  --q-text-secondary: #334155;
+  --q-text-muted: #52637a;
+
+  /* Primary Accent */
+  --q-accent: #0369a1;
+  --q-accent-hover: #075985;
+  --q-accent-fill: #0369a1;
+  --q-accent-fill-hover: #075985;
+  --q-accent-soft: rgba(3, 105, 161, 0.1);
+  --q-accent-border: rgba(3, 105, 161, 0.28);
+  --q-on-accent: #ffffff;
+
+  /* Semantic States (WCAG AA >= 4.5:1 text) */
+  --q-positive: #047857;
+  --q-positive-soft: rgba(4, 120, 87, 0.1);
+  --q-positive-border: rgba(4, 120, 87, 0.28);
+
+  --q-negative: #be123c;
+  --q-negative-fill: #be123c;
+  --q-negative-fill-hover: #9f1239;
+  --q-negative-soft: rgba(190, 18, 60, 0.1);
+  --q-negative-border: rgba(190, 18, 60, 0.28);
+  --q-on-negative: #ffffff;
+
+  --q-warning: #b45309;
+  --q-warning-soft: rgba(180, 83, 9, 0.1);
+  --q-warning-border: rgba(180, 83, 9, 0.3);
+
+  --q-info: #1d4ed8;
+  --q-info-soft: rgba(29, 78, 216, 0.1);
+  --q-info-border: rgba(29, 78, 216, 0.28);
+
+  --q-violet: #6d28d9;
+  --q-violet-soft: rgba(109, 40, 217, 0.1);
+  --q-violet-border: rgba(109, 40, 217, 0.28);
+
+  /* Focus & Shadows */
+  --q-focus-ring: #0284c7;
+  --q-shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.06);
+  --q-shadow-md: 0 8px 24px rgba(15, 23, 42, 0.1);
+  --q-shadow-lg: 0 20px 48px rgba(15, 23, 42, 0.16);
+
+  /* Chart Palette */
+  --q-chart-1: #0284c7;
+  --q-chart-2: #6d28d9;
+  --q-chart-3: #047857;
+  --q-chart-4: #b45309;
+  --q-chart-5: #be123c;
+  --q-chart-dd: rgba(190, 18, 60, 0.16);
+  --q-chart-grid: rgba(15, 23, 42, 0.1);
+  --q-chart-axis: #52637a;
+  --q-heat-0: #fecdd3;
+  --q-heat-1: #fde68a;
+  --q-heat-2: #bae6fd;
+  --q-heat-3: #6ee7b7;
+  --q-heat-4: #34d399;
+}

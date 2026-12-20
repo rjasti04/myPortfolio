@@ -131,11 +131,18 @@ jobs:
       - name: Build Frontend
         run: npm run build
 
+      - name: Install Quant Dependencies
+        run: npm --prefix quant ci --no-audit --no-fund
+
+      - name: Build Quant Frontend
+        run: npm --prefix quant run build
+
       - name: Stage the Release
         run: |
           release="$RUNNER_TEMP/release"
           mkdir -p "$release"
           cp -a dist "$release/dist"
+          cp -a quant/dist "$release/dist/quant"
           (cd "$release/dist" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum) > "$release/dist.sha256"
           printf '%s\n' "$GITHUB_SHA" > "$release/COMMIT"
           echo "Staged $(wc -l < "$release/dist.sha256") files built from $GITHUB_SHA"
@@ -362,6 +369,8 @@ jobs:
           test -f release/dist/index.html || { echo "::error::release/dist/index.html is missing"; exit 1; }
           test -d release/dist/assets || { echo "::error::release/dist/assets is missing - the build did not run"; exit 1; }
           test -f release/dist/.htaccess || { echo "::error::release/dist/.htaccess is missing - rsync --delete would remove the live one, and with it the security headers, cache policy and redirects"; exit 1; }
+          test -f release/dist/quant/index.html || { echo "::error::release/dist/quant/index.html is missing - the Quant build did not stage into dist/quant/"; exit 1; }
+          test -f release/dist/quant/.htaccess || { echo "::error::release/dist/quant/.htaccess is missing - Quant SPA deep-link routing would break"; exit 1; }
 
       - name: Deploy FastAPI Backend (server/)
         timeout-minutes: 3

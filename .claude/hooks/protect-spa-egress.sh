@@ -32,10 +32,10 @@ REL_PATH="${FILE_PATH#$PROJECT_DIR/}"
 case "$REL_PATH" in
     # ucl.html and worldcup.html are the deliberate ADR-016 exception: standalone
     # single-file predictors outside the SPA's CSP (see AGENTS.md).
-    frontend/ucl.html|frontend/worldcup.html|frontend/tests/*)
+    frontend/ucl.html|frontend/worldcup.html|frontend/tests/*|quant/src/test/*|quant/e2e/*)
         exit 0
         ;;
-    frontend/*.html|frontend/*.js|frontend/*.css)
+    frontend/*.html|frontend/*.js|frontend/*.css|quant/index.html|quant/src/*.ts|quant/src/*.tsx|quant/src/*.js|quant/src/*.jsx|quant/src/*.mjs|quant/src/*.css|quant/public/*.js|quant/public/*.mjs|quant/public/*.html|quant/public/*.css|quant/public/*.svg)
         ;;
     *)
         exit 0
