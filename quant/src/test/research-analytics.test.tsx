@@ -70,12 +70,21 @@ describe("Quant PR 3 Research, ECharts Tables, Backtests, Validation Tearsheet &
 
     const dep1 = makeDeploymentSummary({ id: "dep-1", name: "Trend Core" });
     const dep2 = makeDeploymentSummary({ id: "dep-2", name: "Factor Core" });
+    const depDraft = makeDeploymentSummary({
+      id: "dep-draft",
+      name: "Unpreregistered Draft",
+      stage: "draft",
+      latest_verdict: null,
+      verdict_state: "none",
+      allocated_capital: null,
+    });
     const run1 = makeBacktestSummary({ id: "run-1", deployment_name: "Trend Core", mode: "single" });
     const run2 = makeBacktestSummary({
       id: "run-2",
       deployment_name: "Factor Core",
       mode: "walk_forward",
       verdict: null,
+      verdict_state: "not_judged",
       sensitivity_status: "none",
     });
 
@@ -83,7 +92,9 @@ describe("Quant PR 3 Research, ECharts Tables, Backtests, Validation Tearsheet &
       const url = String(input);
       if (url.endsWith("/auth/me")) return jsonResponse(makeAdminUser());
       if (url.endsWith("/quant/overview")) return jsonResponse(makeOverview());
-      if (url.endsWith("/quant/deployments")) return jsonResponse({ deployments: [dep1, dep2] });
+      if (url.endsWith("/quant/deployments")) {
+        return jsonResponse({ deployments: [dep1, dep2, depDraft] });
+      }
       if (url.includes("/quant/backtests?limit=")) return jsonResponse({ runs: [run1, run2] });
       if (url.endsWith("/quant/backtests/run-1")) return jsonResponse(makeBacktestOut({ id: "run-1", deployment_name: "Trend Core" }));
       if (url.endsWith("/quant/backtests/run-2")) return jsonResponse(makeBacktestOut({ id: "run-2", deployment_name: "Factor Core" }));
@@ -116,6 +127,11 @@ describe("Quant PR 3 Research, ECharts Tables, Backtests, Validation Tearsheet &
 
     expect(await screen.findByRole("heading", { level: 1, name: "Backtests" })).toBeInTheDocument();
     expect(screen.getByText("Not judged")).toBeInTheDocument();
+    // R14: Un-preregistered draft deployment shows direct Pre-register link
+    expect(screen.getByRole("link", { name: /Pre-register/i })).toHaveAttribute(
+      "href",
+      "/deployments/dep-draft?step=prereg"
+    );
 
     // Selecting 0 deployments shows validation error
     await user.click(screen.getByRole("button", { name: "Queue backtest" }));
@@ -127,10 +143,11 @@ describe("Quant PR 3 Research, ECharts Tables, Backtests, Validation Tearsheet &
     expect(await screen.findByText(/Queued 1 backtest job/i)).toBeInTheDocument();
     expect(screen.getByText(/Single · Trend Core/i)).toBeInTheDocument();
 
-    // Select 2 runs in history table and jump straight to Compare Runs
+    // Select 1 run -> R14 contextual compare bar shows 1-selected hint, then 2nd run enables Compare
     await user.click(screen.getByLabelText(/Select Trend Core v2 for comparison/i));
+    expect(screen.getByText(/1 of 2–4 runs selected/i)).toBeInTheDocument();
     await user.click(screen.getByLabelText(/Select Factor Core v2 for comparison/i));
-    await user.click(screen.getByRole("button", { name: /Compare selected \(2\)/i }));
+    await user.click(screen.getAllByRole("button", { name: /Compare selected \(2\)/i })[0]!);
     expect(await screen.findByRole("heading", { level: 1, name: "Compare Runs" })).toBeInTheDocument();
   });
 
@@ -139,6 +156,45 @@ describe("Quant PR 3 Research, ECharts Tables, Backtests, Validation Tearsheet &
     const run = makeBacktestOut({
       id: "run-full-1",
       deployment_name: "Multi-Asset Trend <script>alert(1)</script>",
+      data_quality: {
+        flagged: true,
+        reasons: [
+          {
+            code: "unexplained_moves",
+            dataset: "SEP",
+            count: 3,
+            rows: 1000,
+            share: 0.003,
+            threshold: 0.001,
+          },
+        ],
+      },
+      snapshot: {
+        id: "22222222-2222-2222-2222-222222222222",
+        kind: "daily",
+        session_date: "2026-12-18",
+        status: "passed",
+        warnings: [{ code: "corporate_action_gap", dataset: "SEP", count: 1 }],
+      },
+      family_holdout: {
+        used_at: "2026-12-10T10:00:00Z",
+        deployment_id: "11111111-1111-1111-1111-111111111111",
+        deployment_name: "Multi-Asset Trend",
+        version: 1,
+        own: false,
+        count: 1,
+      },
+      gate_results: [
+        ...makeBacktestOut().gate_results!,
+        {
+          name: "max_dd_max",
+          value: 0.24,
+          threshold: 0.2,
+          passed: false,
+          applicable: true,
+          note: "Exceeded 20% ceiling",
+        },
+      ],
     });
     window.history.replaceState({}, "", `/validation/${run.id}`);
 
@@ -180,10 +236,24 @@ describe("Quant PR 3 Research, ECharts Tables, Backtests, Validation Tearsheet &
       })
     ).toBeInTheDocument();
     expect(container.querySelector("script")).toBeNull();
+    // R13: Direct Deployment workspace link, data_quality + snapshot warnings, and Failed-only gate filter
+    expect(screen.getByRole("link", { name: /Deployment workspace/i })).toHaveAttribute(
+      "href",
+      `/deployments/${encodeURIComponent(run.deployment_id)}`
+    );
+    expect(screen.getByText(/Snapshot data-quality caveat/i)).toBeInTheDocument();
+    expect(screen.getByText(/Unexplained moves/i)).toBeInTheDocument();
+    expect(screen.getByText(/Corporate action gap \(SEP: 1\)/i)).toBeInTheDocument();
+    expect(screen.getByText("Trial-family holdout already spent")).toBeInTheDocument();
     expect(screen.getByText("Exceeds 0.95 floor across 4 trials")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Failed only \(1\)/i }));
+    expect(screen.getByText("Exceeded 20% ceiling")).toBeInTheDocument();
+    expect(screen.queryByText("Exceeds 0.95 floor across 4 trials")).not.toBeInTheDocument();
 
     // Tab 2: Performance & Curves -> Equity, Drawdown, Monthly Returns, Rolling 36m Sharpe + <details> tables + PNG buttons
     await user.click(screen.getByRole("tab", { name: /Performance & Curves/i }));
+    expect(window.location.search).toContain("tab=curves");
     expect(screen.getByText("Equity Curve (Net vs Frictionless NAV)")).toBeInTheDocument();
     expect(screen.getByText("Underwater Drawdown")).toBeInTheDocument();
     expect(screen.getByText("Monthly & Annual Returns (%)")).toBeInTheDocument();
@@ -191,16 +261,16 @@ describe("Quant PR 3 Research, ECharts Tables, Backtests, Validation Tearsheet &
     expect(screen.getByRole("button", { name: /Export Equity Curve/i })).toBeInTheDocument();
     expect(screen.getByText(/Data table: Equity Curve/i)).toBeInTheDocument();
 
-    // Tab 3: Sensitivity (B3) -> Unwraps real nested `run.sensitivity.plateau` payload
-    await user.click(screen.getByRole("tab", { name: /Sensitivity \(B3\)/i }));
-    expect(screen.getByText("Plateau summary (B3)")).toBeInTheDocument();
+    // Tab 3: Robustness & Sensitivity -> Unwraps real nested `run.sensitivity.plateau` payload (R15 cleaned labels)
+    await user.click(screen.getByRole("tab", { name: /Robustness & Sensitivity/i }));
+    expect(screen.getByText("Parameter plateau summary")).toBeInTheDocument();
     expect(screen.getByText("97%")).toBeInTheDocument();
     expect(screen.getByText("0.91")).toBeInTheDocument();
     expect(screen.getByText("Sensitivity Tornado (Ratio to Default)")).toBeInTheDocument();
     expect(screen.getByText("Heatmap: Lookback days × Cost multiplier")).toBeInTheDocument();
 
-    // Tab 4: B2 Diagnostics (60+) -> Structured sections (incl. significance.skew/kurtosis), Subperiods, Factor Betas, IC Decay, Quintiles, Filter
-    await user.click(screen.getByRole("tab", { name: /B2 Diagnostics/i }));
+    // Tab 4: Analytical Diagnostics -> Structured sections (incl. significance.skew/kurtosis), Subperiods, Factor Betas, IC Decay, Quintiles, Filter
+    await user.click(screen.getByRole("tab", { name: /Analytical Diagnostics/i }));
     expect(screen.getByText("Return & Risk")).toBeInTheDocument();
     expect(screen.getByText("Tail Risk & Distribution")).toBeInTheDocument();
     expect(screen.getByText("Return skewness (PSR/DSR)")).toBeInTheDocument();
@@ -212,7 +282,7 @@ describe("Quant PR 3 Research, ECharts Tables, Backtests, Validation Tearsheet &
     expect(screen.getByText("Signal IC Decay (1–12 Months)")).toBeInTheDocument();
     expect(screen.getByText("Signal Quintile Returns (Q1 → Q5)")).toBeInTheDocument();
 
-    await user.type(screen.getByLabelText("Filter B2 diagnostics"), "ulcer");
+    await user.type(screen.getByLabelText("Filter analytical diagnostics"), "ulcer");
     expect(screen.getByText("Ulcer index")).toBeInTheDocument();
     expect(screen.queryByText("Stationary Block Bootstrap")).not.toBeInTheDocument();
 
@@ -270,12 +340,12 @@ describe("Quant PR 3 Research, ECharts Tables, Backtests, Validation Tearsheet &
     const run1 = makeBacktestOut({
       id: "run-cmp-1",
       deployment_name: "Trend Alpha",
-      metrics: { ...makeBacktestOut().metrics, sharpe: 1.1 },
+      metrics: { ...makeBacktestOut().metrics, sharpe: 1.1, max_dd: 0.16 },
     });
     const run2 = makeBacktestOut({
       id: "run-cmp-2",
       deployment_name: "Trend Beta",
-      metrics: { ...makeBacktestOut().metrics, sharpe: 1.35 },
+      metrics: { ...makeBacktestOut().metrics, sharpe: 1.35, max_dd: 0.11 },
     });
     window.history.replaceState({}, "", "/compare?runs=run-cmp-1,run-cmp-2");
 
@@ -293,6 +363,13 @@ describe("Quant PR 3 Research, ECharts Tables, Backtests, Validation Tearsheet &
 
     expect(await screen.findByText("Normalized Equity Comparison (Base = 100)")).toBeInTheDocument();
     expect(screen.getByText("(+0.25)")).toBeInTheDocument();
+    // R14: Run header links directly to tearsheet and lower max_dd (-5.00%) is marked Improved vs Run #1
+    expect(screen.getByRole("link", { name: /#2 Trend Beta v2/i })).toHaveAttribute(
+      "href",
+      "/validation/run-cmp-2"
+    );
+    const ddDelta = screen.getByText("(−5.00%)").closest("span[title]");
+    expect(ddDelta).toHaveAttribute("title", "Improved vs Run #1");
 
     await user.click(screen.getByRole("button", { name: "Export diff CSV" }));
     await waitFor(() => expect(createUrlSpy).toHaveBeenCalledTimes(1));
@@ -403,9 +480,11 @@ describe("Quant PR 3 Research, ECharts Tables, Backtests, Validation Tearsheet &
 
     render(<App basename="/" />);
     await user.click(await screen.findByRole("tab", { name: /Pre-Reg & Holdout/i }));
-    expect(screen.getByText("1.12")).toBeInTheDocument();
+    // R13: Both Holdout summary and Committed metrics vs. achieved results table render 1.12 cleanly
+    expect(screen.getByText(/Committed metrics vs\. achieved results/i)).toBeInTheDocument();
+    expect(screen.getAllByText("1.12").length).toBeGreaterThanOrEqual(2);
     expect(screen.getByText("+11.40%")).toBeInTheDocument();
-    expect(screen.getByText("8.50%")).toBeInTheDocument();
+    expect(screen.getAllByText("8.50%").length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText(/net excess Sharpe > 0/i)).toBeInTheDocument();
     expect(document.body.textContent).not.toContain("[object Object]");
   });

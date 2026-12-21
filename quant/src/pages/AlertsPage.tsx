@@ -10,7 +10,7 @@ import {
 } from "lucide-react";
 import { quantSend } from "@/api/client";
 import { opsKeys, opsQueries } from "@/api/ops-queries";
-import { quantKeys } from "@/api/queries";
+import { quantKeys, quantQueries } from "@/api/queries";
 import type { AlertAckIn, AlertOut, AlertsOut, OverviewOut } from "@/api/types";
 import { useAuth } from "@/auth/AuthContext";
 import {
@@ -42,10 +42,12 @@ function renderInertDetail(detail: unknown): string {
 
 function AlertItemCard({
   alert,
+  deploymentName,
   readOnly,
   onAcknowledged,
 }: {
   alert: AlertOut;
+  deploymentName?: string | null;
   readOnly: boolean;
   onAcknowledged: (updated: AlertOut) => void;
 }) {
@@ -126,13 +128,13 @@ function AlertItemCard({
           </div>
           <div>
             <dt className="text-[11px] text-[var(--q-text-muted)]">Deployment</dt>
-            <dd className="q-num mt-0.5">
+            <dd className="mt-0.5">
               {alert.deployment_id ? (
                 <Link
                   to={`/deployments/${encodeURIComponent(alert.deployment_id)}`}
-                  className="text-[var(--q-accent)] hover:underline"
+                  className="font-medium text-[var(--q-accent)] hover:underline"
                 >
-                  {alert.deployment_id.slice(0, 8)}
+                  {deploymentName || alert.deployment_id.slice(0, 8)}
                 </Link>
               ) : (
                 <span className="text-[var(--q-text-muted)]">Account</span>
@@ -206,10 +208,21 @@ export function AlertsPage() {
   const [stateFilter, setStateFilter] = useState<AlertStateFilter>("open");
   const [severityFilter, setSeverityFilter] = useState<SeverityFilter>("ALL");
 
+  const overviewQuery = useQuery({
+    queryKey: quantKeys.overview(),
+    queryFn: quantQueries.overview,
+  });
+
   const alertsQuery = useQuery({
     queryKey: opsKeys.alerts(stateFilter),
     queryFn: () => opsQueries.alerts(stateFilter),
   });
+
+  const deploymentNameById = useMemo(
+    () =>
+      new Map((overviewQuery.data?.deployments ?? []).map((d) => [d.id, d.name])),
+    [overviewQuery.data?.deployments]
+  );
 
   const handleAcknowledged = (updated: AlertOut) => {
     // Update the currently viewed list + decrement live open_count immediately (R24, R89)
@@ -357,7 +370,7 @@ export function AlertsPage() {
               className={`cursor-pointer rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
                 severityFilter === sev
                   ? "border-[var(--q-accent-border)] bg-[var(--q-accent-soft)] text-[var(--q-accent)]"
-                  : "border-[var(--q-border-default)] bg-[var(--q-bg-surface)] text-[var(--q-text-secondary)] hover:bg-[var(--q-bg-hover)]"
+                  : "border-[var(--q-border-default)] bg-[var(--q-bg-surface)] text-[var(--q-text-secondary)] hover:bg-[var(--q-bg-subtle)]"
               }`}
             >
               {sev === "ALL" ? "All severities" : sev}
@@ -386,6 +399,9 @@ export function AlertsPage() {
             <AlertItemCard
               key={alert.id}
               alert={alert}
+              deploymentName={
+                alert.deployment_id ? deploymentNameById.get(alert.deployment_id) : null
+              }
               readOnly={isResearchOnly}
               onAcknowledged={handleAcknowledged}
             />

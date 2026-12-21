@@ -42,7 +42,8 @@ import {
   useToast,
 } from "@/components/ui";
 import { AppShell } from "@/layout/AppShell";
-import { PreferencesProvider, QUANT_THEME_KEY } from "@/lib/theme";
+import { CommandPalette } from "@/layout/CommandPalette";
+import { PreferencesProvider, QUANT_SIDEBAR_MODE_KEY, QUANT_THEME_KEY } from "@/lib/theme";
 import { AlertsPage } from "@/pages/AlertsPage";
 import { BacktestsPage } from "@/pages/BacktestsPage";
 import { ComparePage } from "@/pages/ComparePage";
@@ -663,6 +664,50 @@ describe("Quant WCAG 2.2 AA accessibility (vitest-axe, R8)", () => {
       expect(await screen.findByRole("heading", { level: 1, name: "Alerts" })).toBeInTheDocument();
       expect(await axe(alerts.container)).toHaveNoViolations();
       alerts.unmount();
+    });
+
+    it(`Collapsed sidebarAppShell and open CommandPalette combobox pass axe in ${theme} mode (R3, R7)`, async () => {
+      window.localStorage.setItem(QUANT_THEME_KEY, theme);
+      window.localStorage.setItem(QUANT_SIDEBAR_MODE_KEY, "collapsed");
+      window.localStorage.setItem("rj_access_token", makeJwt());
+      const overview = makeOverview({ open_alerts: 2, open_p1_alerts: 1 });
+
+      vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+        const url = String(input);
+        if (url.endsWith("/auth/me")) return jsonResponse(makeAdminUser());
+        if (url.endsWith("/quant/overview")) return jsonResponse(overview);
+        if (url.includes("/quant/backtests?limit=")) return jsonResponse({ runs: [] });
+        return jsonResponse({}, 404);
+      });
+
+      const qc = createQuantQueryClient();
+      qc.setQueryData(quantKeys.overview(), overview);
+
+      render(
+        <PreferencesProvider>
+          <QueryClientProvider client={qc}>
+            <TooltipProvider>
+              <ToastProvider>
+                <AuthProvider>
+                  <StepUpProvider>
+                    <JobTrackerProvider>
+                      <MemoryRouter>
+                        <AppShell>
+                          <h1>Collapsed Shell A11y</h1>
+                        </AppShell>
+                        <CommandPalette open onOpenChange={() => {}} />
+                      </MemoryRouter>
+                    </JobTrackerProvider>
+                  </StepUpProvider>
+                </AuthProvider>
+              </ToastProvider>
+            </TooltipProvider>
+          </QueryClientProvider>
+        </PreferencesProvider>
+      );
+
+      expect(await screen.findByRole("dialog", { name: "Quick jump" })).toBeInTheDocument();
+      expect(await axe(document.body)).toHaveNoViolations();
     });
   }
 });

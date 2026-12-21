@@ -71,9 +71,19 @@ describe("Quant AccessGate, native Login + 2FA, and ADR-035/037 RBAC (R10)", () 
       return jsonResponse({}, 404);
     });
 
-    render(<App basename="/" />);
+    const { container } = render(<App basename="/" />);
 
     expect(await screen.findByRole("heading", { name: "Sign in to Quant" })).toBeInTheDocument();
+    // R1: Headerless 50-50 split landing gate with local first-party trading hero image & theme toggle
+    expect(container.querySelector("header")).toBeNull();
+    expect(
+      screen.getByRole("region", { name: "Quant institutional desk showcase" })
+    ).toBeInTheDocument();
+    expect(screen.getByText("Paper trading only")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Theme:/i })).toBeInTheDocument();
+    const heroImg = container.querySelector('img[src="/quant/images/quant-hero-bg.jpg"]');
+    expect(heroImg).not.toBeNull();
+
     await user.type(screen.getByLabelText("Email or username"), "owner@rjasti.com");
     await user.type(screen.getByLabelText("Password"), "secret-pass");
     await user.click(screen.getByRole("button", { name: "Sign in" }));
@@ -107,9 +117,19 @@ describe("Quant AccessGate, native Login + 2FA, and ADR-035/037 RBAC (R10)", () 
       return jsonResponse({}, 404);
     });
 
-    render(<App basename="/" />);
+    const { container } = render(<App basename="/" />);
 
     expect(await screen.findByRole("heading", { name: "Sign in to Quant" })).toBeInTheDocument();
+    // R1: Headerless 50-50 split landing gate with local first-party trading hero image & theme toggle
+    expect(container.querySelector("header")).toBeNull();
+    expect(
+      screen.getByRole("region", { name: "Quant institutional desk showcase" })
+    ).toBeInTheDocument();
+    expect(screen.getByText("Paper trading only")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Theme:/i })).toBeInTheDocument();
+    const heroImg = container.querySelector('img[src="/quant/images/quant-hero-bg.jpg"]');
+    expect(heroImg).not.toBeNull();
+
     await user.type(screen.getByLabelText("Email or username"), "owner@rjasti.com");
     await user.type(screen.getByLabelText("Password"), "secret-pass");
     await user.click(screen.getByRole("button", { name: "Sign in" }));
@@ -139,10 +159,14 @@ describe("Quant AccessGate, native Login + 2FA, and ADR-035/037 RBAC (R10)", () 
       return jsonResponse({}, 404);
     });
 
-    render(<App basename="/" />);
+    const { container } = render(<App basename="/" />);
 
     expect(
       await screen.findByRole("heading", { name: "Quant is not available" })
+    ).toBeInTheDocument();
+    expect(container.querySelector("header")).toBeNull();
+    expect(
+      screen.getByRole("region", { name: "Quant institutional desk showcase" })
     ).toBeInTheDocument();
     expect(screen.queryByText(/Desk Overview/i)).not.toBeInTheDocument();
   });
@@ -360,8 +384,9 @@ describe("Quant AccessGate, native Login + 2FA, and ADR-035/037 RBAC (R10)", () 
       return jsonResponse({}, 404);
     });
 
-    render(<App basename="/" />);
+    const { container } = render(<App basename="/" />);
     expect(await screen.findByRole("heading", { name: "Could not check access" })).toBeInTheDocument();
+    expect(container.querySelector("header")).toBeNull();
     expect(window.localStorage.getItem("rj_refresh_token")).toBe("keep-refresh");
   });
 });

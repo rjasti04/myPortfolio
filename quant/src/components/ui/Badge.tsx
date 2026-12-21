@@ -5,6 +5,7 @@ import {
   CircleDashed,
   Eye,
   Info,
+  MinusCircle,
   PauseCircle,
   Send,
   ShieldAlert,
@@ -12,14 +13,17 @@ import {
   Square,
   XCircle,
 } from "lucide-react";
+import type { DeploymentStage, Verdict, VerdictState } from "@/api/types";
 import { cn } from "@/lib/cn";
-import type { DeploymentStage, Verdict } from "@/api/types";
+import { QUANT_GLOSSARY } from "@/lib/glossary";
+import { Tooltip } from "./Tooltip";
 
 export type BadgeTone = "neutral" | "accent" | "positive" | "negative" | "warning" | "info" | "violet";
 
 export interface BadgeProps {
   tone?: BadgeTone;
   icon?: ReactNode;
+  title?: string;
   children: ReactNode;
   className?: string;
 }
@@ -40,9 +44,10 @@ const TONE_CLASSES: Record<BadgeTone, string> = {
     "bg-[var(--q-violet-soft)] text-[var(--q-violet)] border-[var(--q-violet-border)]",
 };
 
-export function Badge({ tone = "neutral", icon, children, className }: BadgeProps) {
+export function Badge({ tone = "neutral", icon, title, children, className }: BadgeProps) {
   return (
     <span
+      title={title}
       className={cn(
         "inline-flex items-center gap-1.5 rounded-[var(--q-radius-full)] border px-2 py-0.5 text-xs font-medium leading-tight whitespace-nowrap",
         TONE_CLASSES[tone],
@@ -102,9 +107,13 @@ export function StageBadge({ stage }: { stage: DeploymentStage }) {
 
 export function VerdictBadge({
   verdict,
+  verdictState,
+  verdictNote,
   prefix,
 }: {
   verdict: Verdict | null | undefined;
+  verdictState?: VerdictState;
+  verdictNote?: string | null;
   prefix?: string;
 }) {
   const label = (text: string) => (prefix ? `${prefix}: ${text}` : text);
@@ -129,8 +138,23 @@ export function VerdictBadge({
       </Badge>
     );
   }
+  if (verdictState === "none") {
+    return (
+      <Badge tone="neutral" icon={<MinusCircle className="h-3 w-3" />} title={verdictNote ?? undefined}>
+        {label("No backtest")}
+      </Badge>
+    );
+  }
+  if (verdictState === "not_judged") {
+    const badge = (
+      <Badge tone="neutral" icon={<MinusCircle className="h-3 w-3" />} title={verdictNote ?? undefined}>
+        {label("Not judged")}
+      </Badge>
+    );
+    return verdictNote ? <Tooltip content={verdictNote}>{badge}</Tooltip> : badge;
+  }
   return (
-    <Badge tone="neutral" icon={<CircleDashed className="h-3 w-3" />}>
+    <Badge tone="neutral" icon={<CircleDashed className="h-3 w-3" />} title={verdictNote ?? undefined}>
       {label("Pending")}
     </Badge>
   );
@@ -160,8 +184,12 @@ export function SeverityBadge({ severity }: { severity: "P1" | "P2" | "P3" }) {
 
 export function HindsightBadge() {
   return (
-    <Badge tone="violet" icon={<AlertTriangle className="h-3 w-3" />}>
-      Hindsight selected
-    </Badge>
+    <Tooltip content={QUANT_GLOSSARY.hindsight_selected}>
+      <span className="inline-flex">
+        <Badge tone="violet" icon={<AlertTriangle className="h-3 w-3" />}>
+          Hindsight selected
+        </Badge>
+      </span>
+    </Tooltip>
   );
 }

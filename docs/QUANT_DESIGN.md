@@ -23,9 +23,19 @@ every build).
   `localStorage.quant_theme` (`"dark"` default). First-paint theme application
   is handled by `quant/public/quant-prepaint.js` (external script, CSP-safe)
   with zero coupling to the portfolio's `theme` key or `body.dark-theme`.
+- **Split-Screen Access Gate (`LoginPage.tsx` + `LoginScreenView.tsx`)**:
+  Headerless (`no <header>`) full-viewport 50–50 split gate (`lg:grid-cols-2`,
+  stacked below `lg`): left 50% dark institutional showcase over self-hosted
+  trading/market-microstructure imagery (`/quant/images/quant-hero-bg.jpg`,
+  `'self'`, ADR-016) with centered `Q · QUANT` emblem, tagline,
+  `Paper trading only` badge, and footer; right 50% clean surface housing
+  Password / 2FA sign-in (and loading/unavailable/error gate states), subtle
+  `aria-hidden` finance corner line-art motifs, and a floating corner theme
+  toggle (`LoginScreenView` lazy-loaded via `React.lazy`).
 - **Honest Operational Framing**: Persistent `Paper trading only` badge in the
-  shell and paper-ledger views; missing or unrecorded metrics render `—` or
-  explicit empty states instead of invented zeros.
+  gate, header, and paper ledger; unrecorded metrics render `—` or explicit
+  empty states; user-facing copy exposes zero leaked internal spec codes,
+  pairing plain labels with `quant/src/lib/glossary.ts` definitions.
 
 ---
 
@@ -57,7 +67,8 @@ exclusively — never raw hex literals.
   bundled locally with zero Google Fonts or external CDN requests.
 - **Tabular Numerals**: `.q-num` sets `font-family: var(--q-font-mono)` and
   `font-variant-numeric: tabular-nums` on every financial figure, date, ratio,
-  count, and identifier so columns align cleanly without layout jitter.
+  count, and identifier (including `DataTable` columns aligned `"end"` or
+  `"right"`) so columns align cleanly without layout jitter.
 - **Deterministic Formatters (`quant/src/lib/format.ts`, `quant/src/lib/analytics.ts`)**:
   - Currency (`fmtMoney`), percentages (`fmtPct`, `fmtSignedPct` with explicit
     `+`/`−` sign), basis points (`fmtBps`), fixed decimals (`fmtNum`), age
@@ -74,17 +85,26 @@ exclusively — never raw hex literals.
 Owned Radix UI + TanStack Table primitives styled strictly on `--q-*` tokens:
 
 - **Layout & Data Display**: `Card` (`CardHeader`, `CardContent`), `MetricCard`,
-  `Badge` (`StageBadge`, `VerdictBadge`, `SeverityBadge`, `HindsightBadge`),
-  `DataTable` (TanStack Table v8 with search, sorting, column visibility,
+  `Badge` (`StageBadge`, `VerdictBadge` honoring `verdict_state`:
+  `"judged" | "pending" | "not_judged" | "none"` and `verdict_note`,
+  `SeverityBadge`, `HindsightBadge`), `DataTable` (TanStack Table v8 with
+  search + 1-click `Clear search` zero-match empty state, sorting, column
+  visibility, right-aligned `.q-num` cells for `"end" | "right"`,
   compact/comfortable density persisted in `localStorage.quant_density`,
   pagination, sticky headers, and CWE-1236 formula-safe CSV export).
 - **Controls & Overlays**: `Button`, `Select` (Radix Select with auto `useId()`),
-  `Switch` (Radix Switch with auto `useId()`), `Tabs`, `Tooltip`, `Dialog`,
-  `ConfirmDialog`, `Drawer`, `Toast` (bottom-center stack so header and footer
-  CTAs are never obscured).
-- **Quant Workflow & States**: `LifecycleStepper` (guided Deployment Workspace
-  rail), `ReadinessList` (human-readable A11 blocker checklist), `EmptyState`,
-  `LoadingState`, `ErrorState` (with Retry action), and `InlineAlert`.
+  `Switch` (Radix Switch with auto `useId()`), `Tabs`, `Tooltip`
+  (`<TooltipProvider>` mounted inside lazy `AppShell` with
+  `quant/src/lib/glossary.ts` definitions for `DSR`, `PSR`, `PBO`, `MinTRL`,
+  `CDaR`, `Ulcer`, `Lo Sharpe`, `NW t-stat`, `Hindsight selected`, `Ramp`, and
+  `Internal cross`), `Dialog`, `ConfirmDialog`, `Drawer`, `Toast`
+  (bottom-center stack so header and footer CTAs are never obscured).
+- **Quant Workflow & States**: `LifecycleStepper` (5-step Deployment Workspace
+  rail ordered `1. Configuration → 2. Pre-Registration → 3. Backtest & Holdout → 4. Limits & Risk → 5. Lifecycle & Activation`,
+  plus Creation Wizard stepper disabling unreached steps), `ReadinessList`
+  (actionable blocker checklist with direct jump buttons/links to the resolving
+  step or route), `EmptyState`, `LoadingState`, `ErrorState` (with Retry
+  action), and `InlineAlert`.
 
 ---
 
@@ -109,17 +129,26 @@ Owned Radix UI + TanStack Table primitives styled strictly on `--q-*` tokens:
 
 ## Responsive Layout & Accessibility (WCAG 2.2 AA)
 
+- **Workspace Shell (`AppShell.tsx`, `lib/theme.tsx`)**: Full-width sticky top
+  `<header>` (`h-14`) housing the static `Q · Quant / Research Desk` brand
+  block (never opens, closes, or shifts with the sidebar), `Paper trading only`
+  badge, `Kill switch` status, `Worker` heartbeat (`<= 180s`), open-alerts
+  pill, `Search ⌘K`, `Jobs` popover, Dark/Light theme toggle, and Account menu.
+  Below-header desktop sidebar (`lg+`) provides a bottom-left `Sidebar control`
+  Radix `DropdownMenu.RadioGroup` persisting `localStorage.quant_sidebar_mode`
+  (`"expanded" | "collapsed" | "hover"`, default `"hover"` — reserving a `w-14`
+  rail without reflowing `<main>` or ECharts canvases while overlaying `w-60`
+  on pointer hover, `focus-within`, or open menu; collapsed icons carry
+  `aria-label`s and tooltips).
 - **Viewports Verified in Playwright E2E**: Desktop (`1440px`), Laptop
   (`1280px`), Tablet (`768px`), and Mobile (`390px` with slide-over navigation
   drawer and horizontal table scrolling).
-- **Keyboard & Focus**: Full keyboard traversal (`Cmd+K`/`Ctrl+K` Command
-  Palette, Radix roving tabindex for tabs/selects/menus, modal focus trapping
-  and return), `:focus-visible` outlines surviving Windows High Contrast
-  (`@media (forced-colors: active)`), and `prefers-reduced-motion: reduce`
-  suppressing animations/transitions.
-- **Automated Auditing**: All pages (including `LoginPage`, `AppShell`,
-  `OverviewPage`, `DeploymentsPage`, `DeploymentWorkspacePage`,
-  `NewDeploymentPage`, `BacktestsPage`, `ValidationPage`, `ComparePage`,
-  `PaperPage`, `RiskPage`, `DataPage`, `AlertsPage`) and open portal overlays
-  (`Dialog`, `ConfirmDialog`, `Drawer`) are audited with `vitest-axe` in both
-  dark and light themes (`quant/src/test/a11y.test.tsx`).
+- **Keyboard & Focus**: `CommandPalette` (`⌘K` / `Ctrl+K`) implements WAI-ARIA
+  1.2 `role="combobox"` + `role="listbox"` / `role="option"` with full
+  `ArrowDown` / `ArrowUp` / `Home` / `End` / `Enter` navigation, alongside
+  Radix roving tabindex, modal focus trapping/return, `:focus-visible` outlines
+  under `@media (forced-colors: active)`, and `prefers-reduced-motion: reduce`.
+- **Automated Auditing**: `LoginPage` / `LoginScreenView`, `AppShell` across
+  sidebar modes, all 11 workspace routes, and open Radix portals (`Dialog`,
+  `ConfirmDialog`, `Drawer`) are audited with `vitest-axe` in dark and light
+  themes (`quant/src/test/a11y.test.tsx`).

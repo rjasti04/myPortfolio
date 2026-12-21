@@ -39,6 +39,14 @@ export const API_MESSAGES: Record<string, string> = {
   backtest_not_succeeded: "The holdout needs a backtest of this version that succeeded.",
   not_current_version: "That backtest is of an older version. Run a backtest of the current version first.",
   already_acknowledged: "This alert was already acknowledged.",
+  override_reason_required:
+    "Write a 20 to 500 character override reason to activate a rejected backtest.",
+  universe_drop_stale:
+    "The preset's refused tickers changed since you checked it. Check the preset again and use the updated list.",
+  preset_not_refused: "This preset passes every check as-is; use the preset directly.",
+  broker_check_nothing_to_check: "None of those symbols are in the instrument reference.",
+  broker_check_rate_limited:
+    "Six broker checks were queued in the last hour. Wait a few minutes and try again.",
 };
 
 export const TICKER_ISSUE_CLAUSES: Record<TickerIssueCode, string> = {

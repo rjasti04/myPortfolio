@@ -1,5 +1,14 @@
 import type { ReactNode } from "react";
-import { AlertTriangle, CheckCircle2, Inbox, Info, Loader2, RefreshCw, XCircle } from "lucide-react";
+import {
+  AlertTriangle,
+  ArrowRight,
+  CheckCircle2,
+  Inbox,
+  Info,
+  Loader2,
+  RefreshCw,
+  XCircle,
+} from "lucide-react";
 import { cn } from "@/lib/cn";
 import { Button } from "./Button";
 
@@ -127,32 +136,60 @@ export function InlineAlert({
   );
 }
 
+export interface ReadinessActionItem {
+  key: string;
+  message: string;
+  actionLabel?: string;
+  onAction?: () => void;
+}
+
 export function ReadinessList({
   id,
   label,
   blockers,
+  items,
 }: {
   id?: string;
   label: string;
   blockers: string[];
+  items?: ReadinessActionItem[];
 }) {
+  const resolvedItems: ReadinessActionItem[] =
+    items ??
+    blockers.map((sentence) => ({
+      key: sentence,
+      message: sentence,
+    }));
+
   return (
     <div className="space-y-1.5">
       <p className="text-xs font-medium text-[var(--q-text-secondary)]">{label}</p>
-      {blockers.length === 0 ? (
+      {resolvedItems.length === 0 ? (
         <div className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--q-positive)]">
           <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
           <span>Ready</span>
         </div>
       ) : (
-        <ul id={id} className="space-y-1 text-xs text-[var(--q-text-secondary)]">
-          {blockers.map((sentence) => (
-            <li key={sentence} className="flex items-start gap-1.5">
-              <AlertTriangle
-                className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--q-warning)]"
-                aria-hidden="true"
-              />
-              <span>{sentence}</span>
+        <ul id={id} className="space-y-1.5 text-xs text-[var(--q-text-secondary)]">
+          {resolvedItems.map((item) => (
+            <li key={item.key} className="flex flex-wrap items-start justify-between gap-2">
+              <span className="flex min-w-0 flex-1 items-start gap-1.5">
+                <AlertTriangle
+                  className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--q-warning)]"
+                  aria-hidden="true"
+                />
+                <span>{item.message}</span>
+              </span>
+              {item.onAction && (
+                <button
+                  type="button"
+                  onClick={item.onAction}
+                  className="inline-flex shrink-0 items-center gap-0.5 font-medium text-[var(--q-accent)] hover:underline cursor-pointer"
+                >
+                  <span>{item.actionLabel || "Resolve"}</span>
+                  <ArrowRight className="h-3 w-3" aria-hidden="true" />
+                </button>
+              )}
             </li>
           ))}
         </ul>

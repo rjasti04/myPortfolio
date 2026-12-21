@@ -1,9 +1,13 @@
 import { useId, useMemo } from "react";
+import { RotateCcw } from "lucide-react";
 import type { TemplateOut } from "@/api/types";
 import { Badge } from "@/components/ui/Badge";
+import { Button } from "@/components/ui/Button";
 import { Select } from "@/components/ui/Select";
 import { Switch } from "@/components/ui/Switch";
+import { GlossaryHint } from "@/components/ui/Tooltip";
 import { cn } from "@/lib/cn";
+import { QUANT_GLOSSARY } from "@/lib/glossary";
 import {
   extractTemplateFields,
   sameParamValue,
@@ -22,6 +26,13 @@ function isFieldChanged(field: ParamFieldDescriptor, raw: string | boolean | und
   }
   const str = String(raw ?? field.defaultValue ?? "");
   return !sameParamValue(str, String(field.defaultValue ?? ""));
+}
+
+function defaultFieldInput(field: ParamFieldDescriptor): string | boolean {
+  if (field.kind === "boolean") return Boolean(field.defaultValue);
+  return field.defaultValue === null || field.defaultValue === undefined
+    ? ""
+    : String(field.defaultValue);
 }
 
 function formatBoundsHint(field: ParamFieldDescriptor): string {
@@ -55,16 +66,50 @@ export function ParamsFormFields({
     [template]
   );
 
+  const allFields = useMemo(
+    () => [...coreFields, ...optionalRuleFields],
+    [coreFields, optionalRuleFields]
+  );
+
+  const changedCount = useMemo(
+    () => allFields.filter((f) => isFieldChanged(f, values[f.key])).length,
+    [allFields, values]
+  );
+
+  const resetAllDefaults = () => {
+    for (const field of allFields) {
+      if (isFieldChanged(field, values[field.key])) {
+        onChange(field.key, defaultFieldInput(field));
+      }
+    }
+  };
+
   return (
     <div className="space-y-5">
       <div className="space-y-2.5">
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h3 className="text-sm font-semibold text-[var(--q-text-primary)]">
-            Strategy parameters
-          </h3>
-          <p className="text-xs text-[var(--q-text-muted)]">
-            Published defaults pre-filled. Every changed field is marked and counts as a trial (B1).
-          </p>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5">
+            <h3 className="text-sm font-semibold text-[var(--q-text-primary)]">
+              Strategy parameters
+            </h3>
+            <GlossaryHint term="multi-trial Sharpe deflation" definition={QUANT_GLOSSARY.n_trials} />
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="text-xs text-[var(--q-text-muted)]">
+              Published defaults pre-filled. Tweaked configurations add to the trial count for
+              Deflated Sharpe.
+            </p>
+            {!disabled && changedCount > 0 && (
+              <Button
+                variant="ghost"
+                size="sm"
+                leftIcon={<RotateCcw className="h-3 w-3" />}
+                onClick={resetAllDefaults}
+              >
+                Reset all ({changedCount})
+              </Button>
+            )}
+          </div>
         </div>
 
         <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
@@ -140,18 +185,33 @@ export function ParamsFormFields({
                   </div>
                 )}
 
-                <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                  {changed && (
-                    <Badge tone="warning">
-                      Changed (default {String(field.defaultValue ?? "—")})
-                    </Badge>
-                  )}
-                  {error && (
-                    <p role="alert" className="text-xs text-[var(--q-negative)]">
-                      {error}
-                    </p>
-                  )}
-                </div>
+                {(changed || error) && (
+                  <div className="mt-2 flex flex-wrap items-center justify-between gap-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {changed && (
+                        <Badge tone="warning">
+                          Changed (default {String(field.defaultValue ?? "—")})
+                        </Badge>
+                      )}
+                      {error && (
+                        <p role="alert" className="text-xs text-[var(--q-negative)]">
+                          {error}
+                        </p>
+                      )}
+                    </div>
+                    {changed && !disabled && (
+                      <button
+                        type="button"
+                        aria-label={`Reset ${field.label} to default`}
+                        onClick={() => onChange(field.key, defaultFieldInput(field))}
+                        className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--q-accent)] hover:underline cursor-pointer"
+                      >
+                        <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                        <span>Reset</span>
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
             );
           })}
@@ -187,10 +247,10 @@ export function ParamsFormFields({
                       disabled={disabled}
                       onCheckedChange={(next) => onChange(field.key, next)}
                     />
-                    {changed && <Badge tone="warning">Trial +1</Badge>}
+                    {changed && <Badge tone="warning">Counts as trial</Badge>}
                   </div>
                   <p className="mt-1.5 text-xs text-[var(--q-text-secondary)]">
-                    {rule?.summary ?? field.description} Turning this on counts as a trial.
+                    {rule?.summary ?? field.description} Turning this on counts as a distinct trial.
                   </p>
                 </div>
               );

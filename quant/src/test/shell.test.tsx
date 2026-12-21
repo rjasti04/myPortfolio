@@ -1,8 +1,9 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "@/App";
 import { AUTH_TOKEN_KEY } from "@/api/auth";
+import { QUANT_SIDEBAR_MODE_KEY } from "@/lib/theme";
 import {
   jsonResponse,
   makeAdminUser,
@@ -10,9 +11,12 @@ import {
   makeBacktestSummary,
   makeCatalog,
   makeDataHealthOut,
+  makeDeploymentOut,
   makeDeploymentSummary,
+  makeGlobalLimits,
   makeJwt,
   makeOverview,
+  makePresets,
   makeTicker,
 } from "./fixtures";
 
@@ -83,28 +87,30 @@ describe("Quant AppShell, Command Palette & XSS inertness (R5, R12)", () => {
     render(<App basename="/" />);
     expect(await screen.findByRole("heading", { name: "Desk Overview" })).toBeInTheDocument();
 
-    // Open with Ctrl+K shortcut and jump to a backtest run
+    // Open with Ctrl+K shortcut and jump to a backtest run via keyboard ArrowDown/Enter (R7)
     await user.keyboard("{Control>}k{/Control}");
-    const searchInput = await screen.findByLabelText(
-      "Search commands, deployments, runs, and tickers"
-    );
+    const searchInput = await screen.findByRole("combobox", {
+      name: "Search commands, deployments, runs, and tickers",
+    });
     await user.type(searchInput, "99999999");
 
-    const runBtn = await screen.findByRole("button", { name: /99999999/i });
-    await user.click(runBtn);
+    const runOpt = await screen.findByRole("option", { name: /99999999/i });
+    expect(runOpt).toHaveAttribute("aria-selected", "true");
+    await user.keyboard("{Enter}");
     expect(
       await screen.findByRole("heading", { level: 1, name: /Multi-Asset Trend Core · v2/i })
     ).toBeInTheDocument();
 
-    // Re-open with button, search live ticker, and navigate to Data & Instruments
+    // Re-open with button, search live ticker, use ArrowDown/ArrowUp, and navigate to Data & Instruments
     await user.click(screen.getByRole("button", { name: "Open quick jump command palette" }));
-    const tickerInput = await screen.findByLabelText(
-      "Search commands, deployments, runs, and tickers"
-    );
+    const tickerInput = await screen.findByRole("combobox", {
+      name: "Search commands, deployments, runs, and tickers",
+    });
     await user.type(tickerInput, "SPY");
 
     expect(await screen.findByText("SPY")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: /SPY/i }));
+    await user.keyboard("{ArrowDown}{ArrowUp}");
+    await user.click(screen.getByRole("option", { name: /SPY/i }));
     expect(
       await screen.findByRole("heading", { level: 1, name: "Data & Instruments" })
     ).toBeInTheDocument();
@@ -138,4 +144,116 @@ describe("Quant AppShell, Command Palette & XSS inertness (R5, R12)", () => {
     expect(screen.getByRole("menuitem", { name: /Hunter/i })).toHaveAttribute("href", "/hunter");
     expect(screen.getByRole("menuitem", { name: /Back to portfolio/i })).toHaveAttribute("href", "/");
   });
+
+  it("keeps full-width header brand & alert pill static across Expanded, Collapsed, and Expand-on-hover sidebar modes (R2, R3)", async () => {
+    const user = userEvent.setup();
+    const overview = makeOverview({ open_alerts: 3, open_p1_alerts: 1 });
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.endsWith("/auth/me")) return jsonResponse(makeAdminUser());
+      if (url.endsWith("/quant/overview")) return jsonResponse(overview);
+      return jsonResponse({}, 404);
+    });
+
+    const { container } = render(<App basename="/" />);
+    expect(await screen.findByRole("heading", { name: "Desk Overview" })).toBeInTheDocument();
+
+    const header = container.querySelector("header")!;
+    expect(header).not.toBeNull();
+    expect(
+      within(header).getByRole("link", { name: "Quant Research Desk home" })
+    ).toBeInTheDocument();
+    expect(
+      within(header).getByRole("button", { name: /3 open alerts/i })
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Sidebar control" }));
+    await user.click(await screen.findByRole("menuitemradio", { name: "Expanded" }));
+    expect(window.localStorage.getItem(QUANT_SIDEBAR_MODE_KEY)).toBe("expanded");
+    expect(
+      within(header).getByRole("link", { name: "Quant Research Desk home" })
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Sidebar control" }));
+    await user.click(await screen.findByRole("menuitemradio", { name: "Collapsed" }));
+    expect(window.localStorage.getItem(QUANT_SIDEBAR_MODE_KEY)).toBe("collapsed");
+    expect(
+      within(header).getByRole("link", { name: "Quant Research Desk home" })
+    ).toBeInTheDocument();
+    expect(
+      within(header).getByRole("button", { name: /3 open alerts/i })
+    ).toBeInTheDocument();
+  });
+
+  it("hydrates running jobs from heartbeat.running, routes settled holdout jobs to ?step=research, fires completion toast, and closes Jobs popover (R8)", async () => {
+    const user = userEvent.setup();
+    const dep = makeDeploymentOut();
+    let jobSettled = false;
+
+    const makeMockOverview = () =>
+      makeOverview({
+        heartbeat: {
+          ...makeOverview().heartbeat!,
+          running: jobSettled
+            ? []
+            : [
+                {
+                  id: "job-ho-live-1",
+                  kind: "backtest",
+                  deployment_id: dep.id,
+                  deployment_name: dep.name,
+                  started_at: "2026-12-19T14:54:00Z",
+                },
+              ],
+        },
+      });
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.endsWith("/auth/me")) return jsonResponse(makeAdminUser());
+      if (url.endsWith("/quant/overview")) return jsonResponse(makeMockOverview());
+      if (url.endsWith("/quant/jobs/job-ho-live-1")) {
+        return jsonResponse({
+          id: "job-ho-live-1",
+          kind: "backtest",
+          status: jobSettled ? "succeeded" : "running",
+          priority: 1,
+          progress: jobSettled ? 1 : 0.5,
+          deployment_id: dep.id,
+          error: null,
+          result: jobSettled ? { holdout_id: "holdout-uuid-99", passed: true } : null,
+          created_at: "2026-12-19T14:53:50Z",
+          started_at: "2026-12-19T14:54:00Z",
+          finished_at: jobSettled ? "2026-12-19T14:55:00Z" : null,
+        });
+      }
+      if (url.endsWith(`/quant/deployments/${dep.id}`)) return jsonResponse(dep);
+      if (url.endsWith("/quant/catalog")) return jsonResponse(makeCatalog());
+      if (url.endsWith("/quant/presets")) return jsonResponse(makePresets());
+      if (url.endsWith("/quant/limits")) return jsonResponse(makeGlobalLimits());
+      return jsonResponse({}, 404);
+    });
+
+    render(<App basename="/" />);
+    expect(await screen.findByRole("heading", { name: "Desk Overview" })).toBeInTheDocument();
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole("button", { name: "Background jobs (1 active)" })
+      ).toBeInTheDocument();
+    });
+
+    jobSettled = true;
+    expect(await screen.findByText(/finished/i, {}, { timeout: 4500 })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Background jobs (0 active)" }));
+    const viewBtn = await screen.findByRole("button", { name: /Open holdout results/i });
+    await user.click(viewBtn);
+
+    await waitFor(() => {
+      expect(screen.queryByText("Background jobs")).not.toBeInTheDocument();
+    });
+    expect(window.location.search).toContain("step=research");
+    expect(await screen.findByText("Backtest & validation")).toBeInTheDocument();
+  }, 10000);
 });

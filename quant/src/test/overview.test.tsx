@@ -6,9 +6,16 @@ import { AUTH_TOKEN_KEY } from "@/api/auth";
 import {
   jsonResponse,
   makeAdminUser,
+  makeAlertsOut,
+  makeCatalog,
   makeDeploymentSummary,
   makeJwt,
+  makeNavOut,
+  makeExposureOut,
+  makeOrdersOut,
+  makeFillsOut,
   makeOverview,
+  makePresets,
   makeResearchUser,
   makeRiskEvent,
 } from "./fixtures";
@@ -47,7 +54,17 @@ describe("Quant Desk Overview & Kill Switch (R14)", () => {
               released_at: null,
               updated_at: "2026-12-19T15:00:00Z",
             },
-            deployments: [makeDeploymentSummary({ name: "Trend Core Alpha" })],
+            deployments: [
+              makeDeploymentSummary({ name: "Trend Core Alpha" }),
+              makeDeploymentSummary({
+                id: "22222222-2222-2222-2222-222222222222",
+                name: "Untested Draft Strategy",
+                stage: "draft",
+                latest_verdict: null,
+                verdict_state: "none",
+                allocated_capital: null,
+              }),
+            ],
             recent_risk_events: [makeRiskEvent()],
           })
         );
@@ -95,7 +112,10 @@ describe("Quant Desk Overview & Kill Switch (R14)", () => {
     expect(await screen.findByRole("heading", { name: "Desk Overview" })).toBeInTheDocument();
     // Null equity renders em-dash rather than inventing zero
     expect(screen.getByText("No paper ledger yet")).toBeInTheDocument();
-    expect(screen.getByText("Trend Core Alpha")).toBeInTheDocument();
+    // R16: Deployment name appears on both deployment card and resolved recent risk event
+    expect(screen.getAllByText("Trend Core Alpha").length).toBeGreaterThanOrEqual(2);
+    // R6: Untested draft deployment shows "Latest: No backtest" instead of "Latest: Pending"
+    expect(screen.getByText("Latest: No backtest")).toBeInTheDocument();
     expect(screen.getByText(/Vol breach/i)).toBeInTheDocument();
     expect(screen.getByText("Released: trading allowed")).toBeInTheDocument();
 
@@ -138,5 +158,32 @@ describe("Quant Desk Overview & Kill Switch (R14)", () => {
     expect(screen.queryByRole("button", { name: /Engage kill switch/i })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Release kill switch/i })).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Reason (optional)")).not.toBeInTheDocument();
+  });
+
+  it("navigates to target drill-down screens when clicking KPI cards (R16)", async () => {
+    const user = userEvent.setup();
+    window.localStorage.setItem(AUTH_TOKEN_KEY, makeJwt("admin-1"));
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.endsWith("/auth/me")) return jsonResponse(makeAdminUser());
+      if (url.endsWith("/quant/overview")) return jsonResponse(makeOverview());
+      if (url.endsWith("/quant/nav")) return jsonResponse(makeNavOut());
+      if (url.endsWith("/quant/exposure")) return jsonResponse(makeExposureOut());
+      if (url.endsWith("/quant/orders")) return jsonResponse(makeOrdersOut());
+      if (url.endsWith("/quant/fills")) return jsonResponse(makeFillsOut());
+      if (url.includes("/quant/alerts")) return jsonResponse(makeAlertsOut());
+      if (url.endsWith("/quant/catalog")) return jsonResponse(makeCatalog());
+      if (url.endsWith("/quant/presets")) return jsonResponse(makePresets());
+      return jsonResponse({}, 404);
+    });
+
+    render(<App basename="/" />);
+    expect(await screen.findByRole("heading", { name: "Desk Overview" })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Open paper account equity" }));
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Paper Trading" })
+    ).toBeInTheDocument();
   });
 });

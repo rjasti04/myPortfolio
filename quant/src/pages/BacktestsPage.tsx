@@ -1,5 +1,5 @@
 import { useId, useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ColumnDef } from "@tanstack/react-table";
 import {
@@ -8,6 +8,7 @@ import {
   GitCompare,
   Play,
   RefreshCw,
+  X,
 } from "lucide-react";
 import { quantSend } from "@/api/client";
 import { useJobTracker } from "@/api/JobTrackerContext";
@@ -38,7 +39,7 @@ type BacktestMode = "single" | "walk_forward" | "combined";
 const MODE_OPTIONS: Array<{ value: BacktestMode; label: string }> = [
   { value: "single", label: "Single (runs sensitivity grid & verdict)" },
   { value: "walk_forward", label: "Walk-forward stability check" },
-  { value: "combined", label: "Combined book (2 or more deployments)" },
+  { value: "combined", label: "Combined book (2 to 10 deployments)" },
 ];
 
 export function BacktestsPage() {
@@ -51,6 +52,7 @@ export function BacktestsPage() {
   const [selectedDepIds, setSelectedDepIds] = useState<string[]>([]);
   const [mode, setMode] = useState<BacktestMode>("single");
   const [queueError, setQueueError] = useState<string | null>(null);
+  const [missingPreregDepId, setMissingPreregDepId] = useState<string | null>(null);
   const [queuing, setQueuing] = useState(false);
   const [compareIds, setCompareIds] = useState<string[]>([]);
 
@@ -70,9 +72,11 @@ export function BacktestsPage() {
   );
 
   const toggleDep = (id: string) => {
-    setSelectedDepIds((prev) =>
-      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
-    );
+    setSelectedDepIds((prev) => {
+      if (prev.includes(id)) return prev.filter((item) => item !== id);
+      if (mode === "combined" && prev.length >= 10) return prev;
+      return [...prev, id];
+    });
   };
 
   const toggleCompareRun = (runId: string) => {
@@ -85,12 +89,13 @@ export function BacktestsPage() {
 
   const handleQueue = async () => {
     setQueueError(null);
+    setMissingPreregDepId(null);
     if (selectedDepIds.length === 0) {
       setQueueError("Choose at least one deployment to backtest.");
       return;
     }
-    if (mode === "combined" && selectedDepIds.length < 2) {
-      setQueueError("A combined backtest requires at least two deployments.");
+    if (mode === "combined" && (selectedDepIds.length < 2 || selectedDepIds.length > 10)) {
+      setQueueError("A combined backtest requires 2 to 10 deployments.");
       return;
     }
 
@@ -103,6 +108,9 @@ export function BacktestsPage() {
 
     if (!res.ok || !res.data) {
       setQueueError(res.message || "Could not queue backtest.");
+      if (res.code === "preregistration_missing" && selectedDepIds[0]) {
+        setMissingPreregDepId(selectedDepIds[0]);
+      }
       return;
     }
 
@@ -113,6 +121,8 @@ export function BacktestsPage() {
         (mode === "combined" ? "Combined book" : `Job ${job.id.slice(0, 8)}`);
       trackJob({
         id: job.id,
+        kind: job.kind,
+        deploymentId: job.deployment_id,
         status: job.status,
         progress: job.progress,
         label: `${humanize(mode)} · ${targetName}`,
@@ -192,10 +202,19 @@ export function BacktestsPage() {
         header: "Verdict",
         cell: ({ row }) => {
           const run = row.original;
-          if (run.sensitivity_status === "none" && !run.verdict) {
-            return <Badge tone="neutral">Not judged</Badge>;
-          }
-          return <VerdictBadge verdict={run.verdict} />;
+          const vState =
+            run.verdict_state ??
+            ((run.sensitivity_status === "none" || run.sensitivity_status === "failed") &&
+            !run.verdict
+              ? "not_judged"
+              : undefined);
+          return (
+            <VerdictBadge
+              verdict={run.verdict}
+              verdictState={vState}
+              verdictNote={run.verdict_note}
+            />
+          );
         },
       },
       {
@@ -288,18 +307,6 @@ export function BacktestsPage() {
           </p>
         </div>
         <div className="flex items-center gap-2">
-          {compareIds.length >= 2 && (
-            <Button
-              variant="secondary"
-              size="sm"
-              leftIcon={<GitCompare className="h-3.5 w-3.5" />}
-              onClick={() =>
-                navigate(`/compare?runs=${encodeURIComponent(compareIds.join(","))}`)
-              }
-            >
-              Compare selected ({compareIds.length})
-            </Button>
-          )}
           <Button
             variant="outline"
             size="sm"
@@ -316,7 +323,7 @@ export function BacktestsPage() {
       <Card>
         <CardHeader
           title="Queue a backtest"
-          description="Queued jobs persist in the global topbar Jobs tracker across navigation."
+          description="Each version must be pre-registered first. Queued jobs persist in the global topbar Jobs tracker."
           icon={<Play className="h-4 w-4" />}
         />
         <CardContent className="space-y-4">
@@ -334,20 +341,24 @@ export function BacktestsPage() {
             <>
               <fieldset className="space-y-2">
                 <legend className="text-xs font-semibold uppercase tracking-[0.04em] text-[var(--q-text-muted)]">
-                  Select deployments ({selectedDepIds.length} chosen)
+                  Select deployments ({selectedDepIds.length} chosen
+                  {mode === "combined" ? " · 2 to 10 required" : ""})
                 </legend>
                 <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
                   {eligibleDeps.map((dep) => {
                     const checked = selectedDepIds.includes(dep.id);
+                    const capReached = mode === "combined" && !checked && selectedDepIds.length >= 10;
+                    const isDraft = dep.stage === "draft";
                     return (
-                      <label
+                      <div
                         key={dep.id}
-                        className="flex cursor-pointer items-center justify-between gap-2 rounded-[var(--q-radius-sm)] border border-[var(--q-border-subtle)] bg-[var(--q-bg-inset)] px-3 py-2 text-xs hover:border-[var(--q-border-strong)]"
+                        className="flex items-center justify-between gap-2 rounded-[var(--q-radius-sm)] border border-[var(--q-border-subtle)] bg-[var(--q-bg-inset)] px-3 py-2 text-xs hover:border-[var(--q-border-strong)]"
                       >
-                        <span className="flex min-w-0 items-center gap-2">
+                        <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2">
                           <input
                             type="checkbox"
                             checked={checked}
+                            disabled={capReached}
                             onChange={() => toggleDep(dep.id)}
                             className="accent-[var(--q-accent-fill)]"
                           />
@@ -357,9 +368,19 @@ export function BacktestsPage() {
                           <span className="q-num shrink-0 text-[var(--q-text-muted)]">
                             {dep.template_label} · v{dep.current_version}
                           </span>
-                        </span>
-                        <StageBadge stage={dep.stage} />
-                      </label>
+                        </label>
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          {isDraft && (
+                            <Link
+                              to={`/deployments/${encodeURIComponent(dep.id)}?step=prereg`}
+                              className="text-[11px] font-medium text-[var(--q-accent)] hover:underline"
+                            >
+                              Pre-register →
+                            </Link>
+                          )}
+                          <StageBadge stage={dep.stage} />
+                        </div>
+                      </div>
                     );
                   })}
                 </div>
@@ -386,7 +407,22 @@ export function BacktestsPage() {
             </>
           )}
 
-          {queueError && <InlineAlert tone="negative">{queueError}</InlineAlert>}
+          {queueError && (
+            <InlineAlert tone="negative">
+              <span>{queueError}</span>
+              {missingPreregDepId && (
+                <>
+                  {" "}
+                  <Link
+                    to={`/deployments/${encodeURIComponent(missingPreregDepId)}?step=prereg`}
+                    className="font-medium text-[var(--q-accent)] underline"
+                  >
+                    Open Pre-Registration →
+                  </Link>
+                </>
+              )}
+            </InlineAlert>
+          )}
 
           {jobs.length > 0 && (
             <div className="rounded-[var(--q-radius-sm)] border border-[var(--q-border-subtle)] bg-[var(--q-bg-inset)] p-3 text-xs">
@@ -394,25 +430,30 @@ export function BacktestsPage() {
                 Session jobs ({jobs.length})
               </p>
               <ul className="space-y-1.5">
-                {jobs.slice(0, 5).map((job) => (
-                  <li key={job.id} className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="q-num text-[var(--q-text-secondary)]">
-                      {job.label} · {humanize(job.status)}
-                      {typeof job.progress === "number"
-                        ? ` (${Math.round(job.progress * 100)}%)`
-                        : ""}
-                    </span>
-                    {job.runId && (
-                      <button
-                        type="button"
-                        onClick={() => navigate(`/validation/${encodeURIComponent(job.runId!)}`)}
-                        className="font-medium text-[var(--q-accent)] hover:underline cursor-pointer"
-                      >
-                        Open report →
-                      </button>
-                    )}
-                  </li>
-                ))}
+                {jobs.slice(0, 5).map((job) => {
+                  const navHref =
+                    job.targetHref ??
+                    (job.runId ? `/validation/${encodeURIComponent(job.runId)}` : null);
+                  return (
+                    <li key={job.id} className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="q-num text-[var(--q-text-secondary)]">
+                        {job.label} · {humanize(job.status)}
+                        {typeof job.progress === "number"
+                          ? ` (${Math.round(job.progress * 100)}%)`
+                          : ""}
+                      </span>
+                      {navHref && (
+                        <button
+                          type="button"
+                          onClick={() => navigate(navHref)}
+                          className="font-medium text-[var(--q-accent)] hover:underline cursor-pointer"
+                        >
+                          {job.targetLabel ?? "Open report →"}
+                        </button>
+                      )}
+                    </li>
+                  );
+                })}
               </ul>
             </div>
           )}
@@ -427,7 +468,40 @@ export function BacktestsPage() {
           meta={runs.length}
           icon={<FlaskConical className="h-4 w-4" />}
         />
-        <CardContent>
+        <CardContent className="space-y-3">
+          {/* Contextual Compare Selection Bar right above the table (R14) */}
+          {compareIds.length > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--q-radius-sm)] border border-[var(--q-accent-border)] bg-[var(--q-accent-soft)] px-3 py-2 text-xs">
+              <span className="font-medium text-[var(--q-text-primary)]">
+                {compareIds.length === 1
+                  ? "1 of 2–4 runs selected — select at least 1 more succeeded run to compare."
+                  : `${compareIds.length} of 4 runs selected for side-by-side comparison.`}
+              </span>
+              <div className="flex items-center gap-2">
+                {compareIds.length >= 2 && (
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    leftIcon={<GitCompare className="h-3.5 w-3.5" />}
+                    onClick={() =>
+                      navigate(`/compare?runs=${encodeURIComponent(compareIds.join(","))}`)
+                    }
+                  >
+                    Compare selected ({compareIds.length})
+                  </Button>
+                )}
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  leftIcon={<X className="h-3 w-3" />}
+                  onClick={() => setCompareIds([])}
+                >
+                  Clear
+                </Button>
+              </div>
+            </div>
+          )}
+
           <DataTable
             caption="Backtest runs"
             data={runs}
@@ -437,6 +511,7 @@ export function BacktestsPage() {
             emptyTitle="No backtest runs yet"
             emptyDescription="Queue a backtest above or from any pre-registered Deployment Workspace."
             getRowId={(row) => row.id}
+            onRowClick={(row) => navigate(`/validation/${encodeURIComponent(row.id)}`)}
           />
         </CardContent>
       </Card>

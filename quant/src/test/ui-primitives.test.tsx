@@ -49,11 +49,13 @@ interface Row {
   id: string;
   name: string;
   sharpe: number;
+  notional?: number;
 }
 
 const COLUMNS: ColumnDef<Row, unknown>[] = [
   { accessorKey: "name", header: "Strategy" },
   { accessorKey: "sharpe", header: "Sharpe", meta: { align: "end" } },
+  { accessorKey: "notional", header: "Notional", meta: { align: "right" } },
 ];
 
 function ToastDemo() {
@@ -103,9 +105,10 @@ describe("Quant formatters & UI primitives (R8)", () => {
       .spyOn(HTMLAnchorElement.prototype, "click")
       .mockImplementation(() => {});
     const rows: Row[] = [
-      { id: "1", name: "Beta Factor", sharpe: 0.9 },
-      { id: "2", name: "Alpha Trend", sharpe: 1.4 },
+      { id: "1", name: "Beta Factor", sharpe: 0.9, notional: 25000 },
+      { id: "2", name: "Alpha Trend", sharpe: 1.4, notional: 40000 },
     ];
+    const onRowClick = vi.fn();
 
     render(
       <PreferencesProvider>
@@ -114,6 +117,7 @@ describe("Quant formatters & UI primitives (R8)", () => {
           data={rows}
           columns={COLUMNS}
           csvFilename="strategies"
+          onRowClick={onRowClick}
         />
       </PreferencesProvider>
     );
@@ -122,6 +126,13 @@ describe("Quant formatters & UI primitives (R8)", () => {
     await user.click(sortBtn);
     const cells = screen.getAllByRole("cell");
     expect(cells[0]).toHaveTextContent("Alpha Trend");
+    // R4: Both align: "end" and align: "right" apply .q-num and text-right
+    expect(cells[1]).toHaveClass("q-num", "text-right");
+    expect(cells[2]).toHaveClass("q-num", "text-right");
+
+    // Row click fires on regular cells
+    await user.click(cells[0]!);
+    expect(onRowClick).toHaveBeenCalledWith(expect.objectContaining({ id: "2" }));
 
     // Toggle density
     const densityBtn = screen.getByRole("button", { name: /Table density:/i });
@@ -142,11 +153,18 @@ describe("Quant formatters & UI primitives (R8)", () => {
     expect(anchorClickSpy).toHaveBeenCalledTimes(1);
     expect(revokeUrlSpy).toHaveBeenCalledWith("blob:strategies-csv");
 
-    // Search filter
+    // Search filter + R4 zero-match filter-empty Clear search button
     const search = screen.getByRole("searchbox");
     await user.type(search, "Beta");
     expect(screen.getByText("Beta Factor")).toBeInTheDocument();
     expect(screen.queryByText("Alpha Trend")).not.toBeInTheDocument();
+
+    await user.clear(search);
+    await user.type(search, "ZZZZ_NO_MATCH");
+    expect(screen.getByText(/No rows match/i)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Clear search" }));
+    expect(screen.getByText("Alpha Trend")).toBeInTheDocument();
+    expect(screen.getByText("Beta Factor")).toBeInTheDocument();
 
     anchorClickSpy.mockRestore();
     createUrlSpy.mockRestore();
@@ -167,7 +185,14 @@ describe("Quant formatters & UI primitives (R8)", () => {
             <div className="flex gap-1">
               <Badge tone="accent">Default</Badge>
               <StageBadge stage="paper" />
-              <VerdictBadge verdict="validated" />
+              <VerdictBadge verdict="validated" verdictState="judged" />
+              <VerdictBadge verdict={null} verdictState="none" />
+              <VerdictBadge verdict={null} verdictState="pending" />
+              <VerdictBadge
+                verdict={null}
+                verdictState="not_judged"
+                verdictNote="Walk-forward exploratory run"
+              />
               <SeverityBadge severity="P1" />
               <HindsightBadge />
             </div>
@@ -200,6 +225,10 @@ describe("Quant formatters & UI primitives (R8)", () => {
     expect(screen.getByText("Set account-wide limits first.")).toBeInTheDocument();
     expect(screen.getByText("Fetching snapshots…")).toBeInTheDocument();
     expect(screen.getByText("No runs yet")).toBeInTheDocument();
+    expect(screen.getByText("No backtest")).toBeInTheDocument();
+    expect(screen.getByText("Pending")).toBeInTheDocument();
+    expect(screen.getByText("Not judged")).toBeInTheDocument();
+    expect(screen.getByText("Validated")).toBeInTheDocument();
     expect(screen.getByText("Hindsight selected")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Retry" }));
     expect(onRetry).toHaveBeenCalledTimes(1);

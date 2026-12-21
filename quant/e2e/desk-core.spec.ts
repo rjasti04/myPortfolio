@@ -271,6 +271,36 @@ test("completes Overview Kill Switch engage + Step-Up release and 4-step Wizard 
   await page.route("**/api/quant/presets", (route) =>
     route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(MOCK_PRESETS) })
   );
+  await page.route("**/api/quant/universe/check", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        valid: true,
+        kind: "preset",
+        preset: "core_etf_5",
+        tickers: ["SPY", "TLT", "GLD", "DBC", "VNQ"],
+        asset_classes: {
+          SPY: "equity",
+          TLT: "bond",
+          GLD: "commodity",
+          DBC: "commodity",
+          VNQ: "real_estate",
+        },
+        refusals: [],
+        warnings: [],
+        derivable: null,
+        reference_as_of: "2026-12-18",
+      }),
+    })
+  );
+  await page.route("**/api/quant/deployments/preview", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ config_hash: "abcdef1234567890", duplicates: [] }),
+    })
+  );
   await page.route("**/api/quant/limits", (route) =>
     route.fulfill({
       status: 200,
@@ -351,6 +381,9 @@ test("completes Overview Kill Switch engage + Step-Up release and 4-step Wizard 
   await page.getByRole("button", { name: "Create deployment" }).click();
 
   await expect(page.getByRole("heading", { level: 1, name: "Multi-Asset Trend E2E" })).toBeVisible();
+  // R9: Newly created deployment lands directly on ?step=prereg
+  await expect(page).toHaveURL(/step=prereg/);
+  await expect(page.getByLabel("Hypothesis")).toBeVisible();
 
   // 3. In-place PATCH rename + Pre-registration lock
   await page.getByRole("button", { name: /Configuration \(v1\)/i }).click();

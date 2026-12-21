@@ -44,9 +44,25 @@ export type AssetClass =
 
 export type DeploymentStage = "draft" | "backtested" | "shadow" | "paper" | "paused" | "stopped";
 export type Verdict = "validated" | "unvalidated" | "rejected";
+export type VerdictState = "judged" | "pending" | "not_judged" | "none";
 export type RunStatus = "running" | "succeeded" | "failed";
 export type JobStatus = "queued" | "running" | "succeeded" | "failed" | "cancelled";
-export type JobKind = "trading_cycle" | "ingest" | "backtest" | "sensitivity_grid" | "monitoring";
+export type JobKind =
+  | "trading_cycle"
+  | "ingest"
+  | "backtest"
+  | "sensitivity_grid"
+  | "monitoring"
+  | "broker_check";
+
+export type TickerRule =
+  | "list"
+  | "reference"
+  | "history"
+  | "liquidity"
+  | "fund_type"
+  | "broker"
+  | "asset_class";
 
 export type ReadinessCode =
   | "invalid_status"
@@ -140,6 +156,7 @@ export interface TickerIssue {
   level: "refuse" | "warn";
   ticker?: string | null;
   message: string;
+  rule?: TickerRule | null;
 }
 
 export interface TickerOut {
@@ -174,6 +191,42 @@ export interface TickerValidateOut {
   tickers: string[];
   asset_classes: Record<string, AssetClass>;
   issues: TickerIssue[];
+}
+
+export interface BrokerCheckIn {
+  tickers: string[];
+}
+
+export interface DroppedTickerOut {
+  ticker: string;
+  code: TickerIssueCode;
+  rule?: TickerRule | null;
+  message: string;
+  median_dollar_volume?: number | null;
+  sessions?: number | null;
+}
+
+export interface DerivableOut {
+  preset: string;
+  preset_created: string;
+  drop: string[];
+  tickers: string[];
+  asset_classes: Record<string, AssetClass>;
+  dropped: DroppedTickerOut[];
+  warnings: TickerIssue[];
+}
+
+export interface UniverseCheckOut {
+  valid: boolean;
+  kind: "preset" | "custom" | "derived";
+  preset: string | null;
+  hindsight_selected: boolean;
+  tickers: string[];
+  asset_classes: Record<string, AssetClass>;
+  refusals: TickerIssue[];
+  warnings: TickerIssue[];
+  derivable?: DerivableOut | null;
+  reference_as_of?: string | null;
 }
 
 export interface DollarLimitsOut {
@@ -220,6 +273,7 @@ export interface VersionOut {
   preregistration: Record<string, unknown> | null;
   preregistered_at: string | null;
   created_at: string;
+  universe_provenance?: Record<string, unknown> | null;
 }
 
 export interface BacktestSummary {
@@ -232,8 +286,10 @@ export interface BacktestSummary {
   matches_version: boolean;
   status: RunStatus;
   verdict: Verdict | null;
-  sensitivity_status: "pending" | "in_progress" | "done" | "none";
+  sensitivity_status: "pending" | "in_progress" | "done" | "failed" | "none";
   mode?: "single" | "walk_forward" | "combined" | null;
+  verdict_state?: VerdictState;
+  verdict_note?: string | null;
   snapshot_id: string;
   snapshot_session_date: string | null;
   start_date: string | null;
@@ -267,6 +323,31 @@ export interface RampOut {
   last_step_on: string | null;
 }
 
+export interface FamilyHoldoutOut {
+  used_at: string;
+  deployment_id: string;
+  deployment_name: string;
+  version: number;
+  count: number;
+  own: boolean;
+}
+
+export interface SourceHoldoutOut extends FamilyHoldoutOut {
+  preset: string;
+}
+
+export interface DuplicateOut {
+  deployment_id: string;
+  name: string;
+  version: number;
+  stage: DeploymentStage;
+}
+
+export interface DeploymentPreviewOut {
+  config_hash: string;
+  duplicates: DuplicateOut[];
+}
+
 export interface DeploymentSummary {
   id: string;
   name: string;
@@ -279,6 +360,8 @@ export interface DeploymentSummary {
   active_version: number | null;
   activation_label: Verdict | null;
   latest_verdict: Verdict | null;
+  verdict_state?: VerdictState;
+  verdict_note?: string | null;
   allocated_capital: number | null;
   hindsight_selected: boolean;
   updated_at: string;
@@ -307,13 +390,18 @@ export interface DeploymentOut {
   activated_at: string | null;
   activation_label: Verdict | null;
   activation_backtest_run_id: string | null;
+  activation_reason?: string | null;
+  activation_override_required?: boolean;
   stopped_at: string | null;
   stop_mode: "hold" | "liquidate" | null;
   latest_backtest: BacktestSummary | null;
   holdout: HoldoutOut | null;
+  family_holdout?: FamilyHoldoutOut | null;
+  source_holdout?: SourceHoldoutOut | null;
   readiness: Readiness;
   ramp: RampOut | null;
   warnings: TickerIssue[];
+  duplicates?: DuplicateOut[];
   created_at: string;
   updated_at: string;
 }
@@ -393,6 +481,34 @@ export interface JobsOut {
   jobs: JobOut[];
 }
 
+export interface SnapshotWarningOut {
+  code: string;
+  dataset?: string | null;
+  count: number;
+}
+
+export interface RunSnapshotOut {
+  id: string;
+  kind: string;
+  status: string;
+  session_date: string;
+  warnings: SnapshotWarningOut[];
+}
+
+export interface DataQualityReasonOut {
+  code: "unexplained_moves" | "unresolved_ticker_rows";
+  dataset: string;
+  count: number;
+  rows: number;
+  share: number;
+  threshold: number;
+}
+
+export interface DataQualityOut {
+  flagged: boolean;
+  reasons: DataQualityReasonOut[];
+}
+
 export interface BacktestOut extends BacktestSummary {
   template: TemplateKey;
   weekly_series: {
@@ -414,10 +530,22 @@ export interface BacktestOut extends BacktestSummary {
   error: string | null;
   preregistration: Record<string, unknown> | null;
   holdout: HoldoutOut | null;
+  snapshot?: RunSnapshotOut | null;
+  family_holdout?: FamilyHoldoutOut | null;
+  source_holdout?: SourceHoldoutOut | null;
+  data_quality?: DataQualityOut | null;
 }
 
 export interface BacktestsOut {
   runs: BacktestSummary[];
+}
+
+export interface RunningJobOut {
+  id: string;
+  kind: JobKind;
+  deployment_id?: string | null;
+  deployment_name?: string | null;
+  started_at?: string | null;
 }
 
 export interface HeartbeatOut {
@@ -426,6 +554,7 @@ export interface HeartbeatOut {
   age_seconds: number;
   current_job_id: string | null;
   code_version: string | null;
+  running?: RunningJobOut[];
 }
 
 export interface SnapshotOut {
@@ -437,6 +566,7 @@ export interface SnapshotOut {
   row_counts: Record<string, unknown> | null;
   issues: unknown;
   created_at: string;
+  tickers?: Record<string, string>;
 }
 
 export interface DataHealthOut {
@@ -607,7 +737,22 @@ export interface CustomUniverseIn {
   asset_classes: Record<string, AssetClass>;
 }
 
-export type UniverseIn = PresetUniverseIn | CustomUniverseIn;
+export interface DerivedUniverseIn {
+  kind: "derived";
+  preset: string;
+  drop: string[];
+}
+
+export type UniverseIn = PresetUniverseIn | CustomUniverseIn | DerivedUniverseIn;
+
+export interface UniverseCheckIn {
+  template: TemplateKey;
+  universe: UniverseIn;
+}
+
+export interface ActivateIn {
+  override_reason?: string;
+}
 
 export interface DeploymentCreateIn {
   name: string;

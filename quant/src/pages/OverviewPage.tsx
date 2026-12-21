@@ -1,5 +1,5 @@
 import { useId, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Activity,
@@ -48,18 +48,31 @@ function DeploymentOverviewCard({
   summary: DeploymentSummary;
   onOpen: (id: string) => void;
 }) {
+  const effectiveVerdictState =
+    summary.verdict_state ??
+    (summary.stage === "draft" && !summary.latest_verdict ? "none" : undefined);
+
   return (
     <article className="flex flex-col justify-between gap-3 rounded-[var(--q-radius-md)] border border-[var(--q-border-subtle)] bg-[var(--q-bg-inset)] p-3.5 transition-colors hover:border-[var(--q-border-strong)]">
       <div className="space-y-2.5">
         <div className="flex items-start justify-between gap-2">
-          <h3 className="min-w-0 truncate text-sm font-semibold text-[var(--q-text-primary)]">
+          <button
+            type="button"
+            onClick={() => onOpen(summary.id)}
+            className="min-w-0 truncate text-left text-sm font-semibold text-[var(--q-text-primary)] hover:text-[var(--q-accent)] cursor-pointer"
+          >
             {summary.name}
-          </h3>
+          </button>
           <StageBadge stage={summary.stage} />
         </div>
 
         <div className="flex flex-wrap gap-1.5">
-          <VerdictBadge verdict={summary.latest_verdict} prefix="Latest" />
+          <VerdictBadge
+            verdict={summary.latest_verdict}
+            verdictState={effectiveVerdictState}
+            verdictNote={summary.verdict_note}
+            prefix="Latest"
+          />
           {summary.activation_label && (
             <VerdictBadge verdict={summary.activation_label} prefix="At activation" />
           )}
@@ -143,6 +156,7 @@ export function OverviewPage() {
   const limits = data.global_limits;
   const heartbeat = data.heartbeat;
   const snapshot = data.latest_snapshot;
+  const deploymentNames = new Map(data.deployments.map((d) => [d.id, d.name]));
 
   const engageKillSwitch = async () => {
     setKillBusy(true);
@@ -350,10 +364,17 @@ export function OverviewPage() {
             }
           />
           <CardContent className="grid gap-3 text-xs sm:grid-cols-2">
-            <div className="rounded-[var(--q-radius-sm)] border border-[var(--q-border-subtle)] bg-[var(--q-bg-inset)] p-3">
-              <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--q-text-muted)]">
-                <Activity className="h-3.5 w-3.5" aria-hidden="true" />
-                Worker heartbeat
+            <button
+              type="button"
+              onClick={() => navigate("/data")}
+              className="rounded-[var(--q-radius-sm)] border border-[var(--q-border-subtle)] bg-[var(--q-bg-inset)] p-3 text-left transition-colors hover:border-[var(--q-border-strong)] cursor-pointer"
+            >
+              <p className="flex items-center justify-between gap-1.5 text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--q-text-muted)]">
+                <span className="flex items-center gap-1.5">
+                  <Activity className="h-3.5 w-3.5" aria-hidden="true" />
+                  Worker heartbeat
+                </span>
+                <ArrowRight className="h-3 w-3" aria-hidden="true" />
               </p>
               {heartbeat ? (
                 <div className="mt-1.5 space-y-0.5">
@@ -368,12 +389,19 @@ export function OverviewPage() {
               ) : (
                 <p className="mt-1.5 text-[var(--q-text-muted)]">No heartbeat yet.</p>
               )}
-            </div>
+            </button>
 
-            <div className="rounded-[var(--q-radius-sm)] border border-[var(--q-border-subtle)] bg-[var(--q-bg-inset)] p-3">
-              <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--q-text-muted)]">
-                <Database className="h-3.5 w-3.5" aria-hidden="true" />
-                Latest data snapshot
+            <button
+              type="button"
+              onClick={() => navigate("/data")}
+              className="rounded-[var(--q-radius-sm)] border border-[var(--q-border-subtle)] bg-[var(--q-bg-inset)] p-3 text-left transition-colors hover:border-[var(--q-border-strong)] cursor-pointer"
+            >
+              <p className="flex items-center justify-between gap-1.5 text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--q-text-muted)]">
+                <span className="flex items-center gap-1.5">
+                  <Database className="h-3.5 w-3.5" aria-hidden="true" />
+                  Latest data snapshot
+                </span>
+                <ArrowRight className="h-3 w-3" aria-hidden="true" />
               </p>
               {snapshot ? (
                 <div className="mt-1.5 space-y-1">
@@ -392,36 +420,44 @@ export function OverviewPage() {
               ) : (
                 <p className="mt-1.5 text-[var(--q-text-muted)]">No snapshot yet.</p>
               )}
-            </div>
+            </button>
           </CardContent>
         </Card>
       </div>
 
-      {/* 5 KPI Tiles */}
+      {/* 5 Clickable KPI Drill-Down Tiles (R16) */}
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
         <MetricCard
           label="Capital allocated"
           value={fmtMoney(data.allocated_total)}
           hint={limits ? `of ${fmtMoney(limits.total_capital_cap)} cap` : "No capital cap set"}
           icon={<Scale className="h-4 w-4" />}
+          onClick={() => navigate("/risk")}
+          actionLabel="Open capital limits on Risk & Limits"
         />
         <MetricCard
           label="Active deployments"
           value={String(data.active_deployments)}
           hint={limits ? `of max ${limits.max_active_deployments}` : "No maximum set"}
           icon={<Layers className="h-4 w-4" />}
+          onClick={() => navigate("/deployments?stage=paper")}
+          actionLabel="Open active paper deployments"
         />
         <MetricCard
           label="Traded today"
           value={fmtMoney(data.traded_today)}
           hint={limits ? `daily cap ${fmtMoney(limits.max_daily_notional)}` : "No daily cap set"}
           icon={<Send className="h-4 w-4" />}
+          onClick={() => navigate("/paper")}
+          actionLabel="Open paper trading ledger"
         />
         <MetricCard
           label="Paper equity"
           value={fmtMoney(data.equity)}
           hint={data.equity_date ? `as of ${data.equity_date}` : "No paper ledger yet"}
           icon={<LineChart className="h-4 w-4" />}
+          onClick={() => navigate("/paper")}
+          actionLabel="Open paper account equity"
         />
         <MetricCard
           label="Open alerts"
@@ -496,29 +532,45 @@ export function OverviewPage() {
             />
           ) : (
             <ul className="divide-y divide-[var(--q-border-subtle)]">
-              {data.recent_risk_events.map((event) => (
-                <li
-                  key={event.id}
-                  className="flex flex-wrap items-center justify-between gap-2 py-2.5 first:pt-0 last:pb-0 text-xs"
-                >
-                  <div className="min-w-0">
-                    <p className="font-medium text-[var(--q-text-primary)]">
-                      {humanize(event.kind)}{" "}
-                      <span className="text-[var(--q-text-muted)]">({humanize(event.scope)})</span>
-                    </p>
-                    <p className="q-num text-[var(--q-text-secondary)]">
-                      {fmtDate(event.occurred_at)}
-                      {event.action ? ` · ${humanize(event.action)}` : ""}
-                      {event.decision ? ` · ${humanize(event.decision)}` : ""}
-                    </p>
-                  </div>
-                  {event.decision && (
-                    <Badge tone={event.decision === "applied" ? "warning" : "neutral"}>
-                      {humanize(event.decision)}
-                    </Badge>
-                  )}
-                </li>
-              ))}
+              {data.recent_risk_events.map((event) => {
+                const depName = event.deployment_id
+                  ? deploymentNames.get(event.deployment_id)
+                  : null;
+                return (
+                  <li
+                    key={event.id}
+                    className="flex flex-wrap items-center justify-between gap-2 py-2.5 first:pt-0 last:pb-0 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <p className="font-medium text-[var(--q-text-primary)]">
+                        {humanize(event.kind)}{" "}
+                        <span className="text-[var(--q-text-muted)]">({humanize(event.scope)})</span>
+                        {event.deployment_id && (
+                          <>
+                            {" · "}
+                            <Link
+                              to={`/deployments/${encodeURIComponent(event.deployment_id)}`}
+                              className="text-[var(--q-accent)] hover:underline"
+                            >
+                              {depName || event.deployment_id.slice(0, 8)}
+                            </Link>
+                          </>
+                        )}
+                      </p>
+                      <p className="q-num text-[var(--q-text-secondary)]">
+                        {fmtDate(event.occurred_at)}
+                        {event.action ? ` · ${humanize(event.action)}` : ""}
+                        {event.decision ? ` · ${humanize(event.decision)}` : ""}
+                      </p>
+                    </div>
+                    {event.decision && (
+                      <Badge tone={event.decision === "applied" ? "warning" : "neutral"}>
+                        {humanize(event.decision)}
+                      </Badge>
+                    )}
+                  </li>
+                );
+              })}
             </ul>
           )}
         </CardContent>

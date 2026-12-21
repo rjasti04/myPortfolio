@@ -53,11 +53,11 @@ describe("Quant PR 4 Paper Trading, Risk & Limits, Data & Instruments, and Alert
     expect(validatePortfolioLimitRow(gross, "0.85", "0.95").error).toBeNull();
     // Zero refused on max
     expect(validatePortfolioLimitRow(gross, "0", "0.95").error).toMatch(/strictly positive/i);
-    // Looser than C2 default refused
-    expect(validatePortfolioLimitRow(gross, "0.95", "1.10").error).toMatch(/cannot exceed the C2 default/i);
+    // Looser than baseline default refused
+    expect(validatePortfolioLimitRow(gross, "0.95", "1.10").error).toMatch(/cannot exceed the baseline default/i);
     // Soft looser than hard refused on max
     expect(validatePortfolioLimitRow(gross, "0.95", "0.90").error).toMatch(/soft limit must be tighter/i);
-    // Clearing required C2 default refused
+    // Clearing required baseline default refused
     expect(validatePortfolioLimitRow(gross, "", "1.00").error).toMatch(/cannot switch off/i);
 
     const intradayKill = all25.find((r) => r.limit_key === "account_intraday_kill")!;
@@ -68,8 +68,8 @@ describe("Quant PR 4 Paper Trading, Risk & Limits, Data & Instruments, and Alert
     // Zero or positive refused on loss trigger
     expect(validatePortfolioLimitRow(intradayKill, "", "0").error).toMatch(/strictly negative/i);
     expect(validatePortfolioLimitRow(intradayKill, "", "0.05").error).toMatch(/strictly negative/i);
-    // Looser than C2 default (-0.07) refused
-    expect(validatePortfolioLimitRow(intradayKill, "", "-0.09").error).toMatch(/cannot be looser than the C2 default/i);
+    // Looser than baseline default (-0.07) refused
+    expect(validatePortfolioLimitRow(intradayKill, "", "-0.09").error).toMatch(/cannot be looser than the baseline default/i);
     // Soft looser than hard on loss (-0.06 < -0.05) refused
     expect(validatePortfolioLimitRow(intradayKill, "-0.06", "-0.05").error).toMatch(/soft limit must be tighter/i);
   });
@@ -101,6 +101,9 @@ describe("Quant PR 4 Paper Trading, Risk & Limits, Data & Instruments, and Alert
     expect(screen.getByText("Netted Exposure by Ticker")).toBeInTheDocument();
     expect(screen.getByText("Allocations by Deployment")).toBeInTheDocument();
     expect(screen.getAllByText("SPY").length).toBeGreaterThanOrEqual(2);
+    // R4: Numeric cells configured with meta.align === "right" apply .q-num and text-right
+    const costCell = screen.getAllByText("$15,050.10")[0]!.closest("td");
+    expect(costCell).toHaveClass("q-num", "text-right");
 
     await user.click(screen.getByRole("tab", { name: /Orders/i }));
     expect(screen.getByText("Rebalance")).toBeInTheDocument();
@@ -178,7 +181,7 @@ describe("Quant PR 4 Paper Trading, Risk & Limits, Data & Instruments, and Alert
     await user.type(grossSoft, "1.25");
     await user.click(screen.getByRole("button", { name: /Save portfolio limits/i }));
     expect(
-      await screen.findAllByText(/cannot exceed the C2 default/i)
+      await screen.findAllByText(/cannot exceed the baseline default/i)
     ).not.toHaveLength(0);
 
     await user.clear(grossSoft);
@@ -215,9 +218,10 @@ describe("Quant PR 4 Paper Trading, Risk & Limits, Data & Instruments, and Alert
       ],
     });
 
-    // 4. Risk Events 200-row ledger tab
+    // 4. Risk Events 200-row ledger tab -> R16 resolves deployment_id to deployment name
     await user.click(screen.getByRole("tab", { name: /Risk Events \(2\)/i }));
     expect(screen.getByText("Ex ante vol soft")).toBeInTheDocument();
+    expect(screen.getByText("Multi-Asset Trend Core")).toBeInTheDocument();
     expect(screen.getByText("Broker positions matched internal ledger")).toBeInTheDocument();
   });
 
@@ -258,7 +262,17 @@ describe("Quant PR 4 Paper Trading, Risk & Limits, Data & Instruments, and Alert
       const url = String(input);
       if (url.endsWith("/auth/me")) return jsonResponse(makeAdminUser());
       if (url.endsWith("/quant/overview")) return jsonResponse(makeOverview());
-      if (url.endsWith("/quant/data/health")) return jsonResponse(makeDataHealthOut());
+      if (url.endsWith("/quant/data/health")) {
+        const base = makeDataHealthOut();
+        return jsonResponse({
+          ...base,
+          latest: {
+            ...base.latest!,
+            tickers: { "991234": "EWJ" },
+            issues: [{ code: "stale_price", permaticker: 991234, count: 2 }],
+          },
+        });
+      }
       if (url.endsWith("/quant/catalog")) return jsonResponse(makeCatalog());
       if (url.includes("/quant/tickers/search")) {
         return jsonResponse({
@@ -289,15 +303,22 @@ describe("Quant PR 4 Paper Trading, Risk & Limits, Data & Instruments, and Alert
     expect(screen.getByText("quant-worker-ec2-1")).toBeInTheDocument();
     expect(screen.getByText("6,412")).toBeInTheDocument();
     expect(screen.getByText("Snapshot issues (1)")).toBeInTheDocument();
+    // R16: SnapshotOut.issues resolves permaticker 991234 via SnapshotOut.tickers to "EWJ"
+    await user.click(screen.getByText("Snapshot issues (1)"));
+    expect(screen.getByRole("button", { name: "EWJ" })).toBeInTheDocument();
 
     // Auto-populated ?q=SPY query resolves and renders Sharadar/Alpaca telemetry
     expect(await screen.findByText("#199059 · SFP")).toBeInTheDocument();
     expect(screen.getByText("Tradable")).toBeInTheDocument();
     expect(screen.getByText("Fractional")).toBeInTheDocument();
 
-    // Client query pattern check prevents sending illegal characters
+    // Clearing search reveals R16 1-click starter ticker chips after 250ms debounce
     const searchBox = screen.getByLabelText("Ticker symbol");
     await user.clear(searchBox);
+    expect(await screen.findByRole("button", { name: "SPY" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "QQQ" })).toBeInTheDocument();
+
+    // Client query pattern check prevents sending illegal characters
     await user.type(searchBox, "BAD QUERY!");
     expect(screen.getByText(/Use 1–16 letters, digits, dots, or hyphens only/i)).toBeInTheDocument();
   });
@@ -352,6 +373,8 @@ describe("Quant PR 4 Paper Trading, Risk & Limits, Data & Instruments, and Alert
 
     expect(await screen.findByText(xssTitle)).toBeInTheDocument();
     expect(container.querySelector("script")).toBeNull();
+    // R4: No undefined --q-bg-hover tokens remain in rendered Alerts/Risk markup
+    expect(container.querySelector('[class*="--q-bg-hover"]')).toBeNull();
     expect(screen.getByRole("button", { name: "Open (2)" })).toBeInTheDocument();
 
     // Filter to P1 only
