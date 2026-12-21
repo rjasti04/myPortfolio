@@ -81,7 +81,7 @@ function parseSingleBound(
   const trimmed = raw.trim();
   if (!trimmed) {
     if (defaultVal !== null && defaultVal !== undefined) {
-      return { value: null, error: `${label}: required (cannot switch off a C2 default).` };
+      return { value: null, error: `${label}: required (cannot switch off a baseline default).` };
     }
     return { value: null, error: null };
   }
@@ -101,7 +101,7 @@ function parseSingleBound(
     if (num > ceiling + 1e-12) {
       return {
         value: null,
-        error: `${label}: cannot exceed the C2 default (${ceiling}).`,
+        error: `${label}: cannot exceed the baseline default (${ceiling}).`,
       };
     }
   } else {
@@ -112,7 +112,7 @@ function parseSingleBound(
     if (num < floor - 1e-12) {
       return {
         value: null,
-        error: `${label}: cannot be looser than the C2 default (${floor}).`,
+        error: `${label}: cannot be looser than the baseline default (${floor}).`,
       };
     }
   }

@@ -1,0 +1,74 @@
+# Intent: Quant Application UI/UX & Intuitiveness Overhaul
+
+**Date**: 2026-12-20
+**Status**: Approved
+**Companion spec**: `.claude/specs/2026-12-20-quant-uiux-improvements.md`
+
+## 1. Problem & Persona Context
+- **Target Persona Priority**:
+  - [ ] 1. Visitor / Recruiter — not exposed; Quant remains `noindex, nofollow` behind `QUANT_ENABLED` and `Permission.QUANT` (ADR-035, ADR-037)
+  - [x] 2. Portfolio as a Work Sample — secondary: showcases institutional product ergonomics, strict TypeScript parity with backend contracts, and WCAG 2.2 AA polish
+  - [x] 3. Owner — primary: daily quantitative research and paper-trading desk (plus ADR-037 research-only superusers)
+- **Problem Statement**:
+  A full UI/UX audit of the standalone Quant app (`quant/`, ADR-038) and owner feedback surfaced five categories of friction that hurt first impression, daily ergonomics, and intuitiveness:
+  1. **Landing / Sign-In Gate Visual Impression**: The unauthenticated `/quant/` gate (`LoginPage.tsx` / `GateFrame`) renders a plain centered card under a top `<header>` bar on a flat empty background, feeling utilitarian rather than institutional. It needs a headerless, full-bleed **50–50 split-screen** layout (inspired by the owner's reference) pairing a dark institutional left showcase (bespoke self-hosted quantitative/trading background imagery, centered `Q · QUANT` emblem, tagline, `Paper trading only` framing, and desk footer) with a clean right authentication canvas accented by subtle trading/market decorative artwork.
+  2. **Shell & Sidebar Ergonomics**: Inside the authenticated workspace, the brand header block (`Q · Quant / Research Desk`) currently lives inside `<aside>` and collapses/expands with the sidebar instead of remaining anchored in a full-width top `<header>`. The sidebar only supports a binary in-flow toggle (`Expanded` / `Collapsed`, unpersisted), lacks an `Expand on hover` overlay mode (causing layout/chart reflows whenever toggled), and drops accessible link names and open-alert indicators when collapsed.
+  3. **Broken or Misleading UI States**: `PreregistrationView` defaults to a nonexistent B2 key (`return_risk.max_drawdown` instead of `drawdown.max_dd`) in a raw newline textarea; 16 numeric columns across `PaperPage` and `DataPage` pass `align: "right"` to `DataTable` (which checks `"end"`), losing right-alignment and `.q-num` tabular numerals; `VerdictBadge` labels untested `Draft` deployments `"Pending"`; `CommandPalette` (`⌘K`) lacks `ArrowUp`/`ArrowDown`/`Enter` keyboard navigation; `JobTracker` routes holdout jobs to `/validation/:holdoutId` (`404`), leaves its popover open, emits no completion toast, and loses active worker jobs on reload; and `RiskPage`/`AlertsPage` reference an undefined `--q-bg-hover` CSS variable while `DataTable` displays zero-dataset empty copy on zero-match search filters.
+  4. **Workflow Ordering & Unsurfaced `/api/quant` Safeguards**: `DeploymentWorkspacePage` places `Limits & Risk` before `Pre-Registration` and routes new drafts to `?step=limits` before any hypothesis or backtest exists; `ValidationPage` has no link back to the deployment workspace; readiness blockers are passive text rather than jump links; switching workspace steps silently discards unsaved form edits; and five existing `/api/quant` capabilities (`activation_override_required` / `override_reason`, `POST /universe/check` + `POST /tickers/broker-check` + `kind: "derived"`, `POST /deployments/preview`, `family_holdout` / `source_holdout` / `data_quality` / `snapshot.warnings`, and `SnapshotOut.tickers` + `HeartbeatOut.running`) are not wired in the UI.
+  5. **Quantitative Jargon & Readability Gaps**: `<Tooltip>` is implemented and tested but unused across the app while internal spec codes (`B1`, `B2`, `B3`, `C1`, `C2`, `A10`, `§10`) appear in user-facing labels; `ComparePage` defines `higherIsBetter` on every metric row without using it to style deltas; `ValidationPage` tabs are not URL-synced and Tab 5 never compares pre-registered metrics against achieved results; parameter/limit forms lack reset and quick-fill helpers; and `RiskPage`/`AlertsPage` print raw 8-char deployment UUIDs instead of deployment names.
+
+## 2. Goal
+Deliver a cohesive, institutional UI/UX upgrade across `quant/` — featuring a headerless 50–50 split-screen landing/sign-in gate with bespoke locally hosted quantitative trading artwork, an authenticated workspace anchored by a full-width top header and a 3-mode desktop sidebar (`Expanded`, `Collapsed`, and default `Expand on hover` overlay persisted in `localStorage.quant_sidebar_mode`), complete elimination of all seven misleading UI states, a research-first guided lifecycle rail with click-to-fix readiness links and full parity with existing `/api/quant` safeguards, and an inline quantitative glossary, directional run diffs, and human-readable operational ledgers — without changing any backend Python code, database schema, portfolio `frontend/` files, or bundle/CSP/RBAC boundaries.
+
+## 3. Scope
+- **In scope**:
+  - **50–50 Split-Screen Headerless Landing / Gate (`LoginPage.tsx`)**: Remove `<header>` from `GateFrame`; build a full-viewport 50–50 split layout (`lg:grid-cols-2`, responsive stacked banner + form on `< lg`) with a dark left brand showcase layered over locally hosted trading/financial imagery (`quant/public/` first-party assets, zero third-party requests per ADR-016), centered `Q · QUANT` crest, institutional tagline, `Paper trading only` badge, and footer, paired with a clean right sign-in / 2FA / access-status pane accented by subtle decorative market/chart corner illustrations and a floating corner theme toggle.
+  - **Shell & 3-Mode Sidebar**: Full-width sticky top `<header>` owning the static `Q · Quant` brand block, status badges, and actions; desktop sidebar positioned below the header with a bottom-left `Sidebar control` menu (`Expanded`, `Collapsed`, `Expand on hover` default, persisted under `quant_sidebar_mode`), non-reflowing overlay expansion on hover/focus, accessible collapsed icon tooltips/labels, and persistent open-alert indicators.
+  - **Phase 1 — UI Correctness & Interaction Fixes**: Fix `DataTable` `"end" | "right"` numeric alignment and filtered-search empty state; fix `PreregistrationView` default metric key (`drawdown.max_dd`) and add a searchable B2 metric chip picker; render accurate `VerdictBadge` states (`No backtest`, `Pending`, `Not judged` + note); add `ArrowUp`/`ArrowDown`/`Enter` navigation to `CommandPalette`; fix `JobTracker` holdout navigation, popover auto-close, completion/error toasts, and `heartbeat.running` hydration; replace `--q-bg-hover` with `--q-bg-subtle`.
+  - **Phase 2 — Guided Lifecycle & Existing API Parity**: Reorder workspace rail (`Configuration → Pre-Registration → Backtest & Holdout → Limits & Risk → Lifecycle & Activation`) and route new deployments to `?step=prereg`; add actionable readiness blocker jump links; add bidirectional `ValidationPage ↔ DeploymentWorkspacePage` navigation, inline workspace job progress, and formatted headline metrics; guard unsaved workspace edits, non-clickable pending wizard steps, `"Start over"` confirmation, auto-suggested deployment names, starter template pairings, contextual stop/liquidation visibility, and `BacktestsPage` un-preregistered draft indicators + sticky compare bar; wire `override_reason` on rejected activation, `POST /universe/check` + `POST /tickers/broker-check` + `kind: "derived"` preset recovery + `universe_provenance`, `POST /deployments/preview` duplicate warning, `family_holdout` / `source_holdout` / `data_quality` / `snapshot.warnings`, and `SnapshotOut.tickers` formatted issue cards.
+  - **Phase 3 — Quantitative Readability & Ergonomics**: Mount `<TooltipProvider>` inside `AppShell` (keeping initial bundle within `<= 120 KiB` gzip), add glossary tooltips on quantitative terms/gates, and remove raw internal spec codes (`B1`, `B2`, `B3`, `C1`, `C2`, `A10`, `§10`); apply `higherIsBetter` directional deltas, version quick-compare, and tearsheet links in `ComparePage`; sync `ValidationPage` `?tab=` URL state, add gate pass/fail counts, failed-only filter, `%` gate formatting, and pre-registered vs. achieved metric comparison; add parameter reset buttons, limit remaining-cap / `%` quick-fills, and Trend stop-loss guidance; make all `OverviewPage` KPIs and `DeploymentsPage`/`BacktestsPage` rows clickable, resolve deployment names + expandable JSON details in `RiskPage`/`AlertsPage`, unify heartbeat staleness (`180s`), and add starter symbol chips in `DataPage`.
+- **Explicit Non-Goals**:
+  - Any modification to `frontend/` (Portfolio SPA, Admin, Hunter, Dev Tools, Predictors), `server/` (FastAPI routes, schemas, services, Quant worker), or PostgreSQL / Alembic migrations.
+  - Live trading controls or removal of persistent `Paper trading only` framing (ADR-035).
+  - Weakening strict CSP, ADR-016 zero third-party asset rule, ADR-037 research-only RBAC boundaries, or `quant/scripts/check-budget.mjs` (`<= 120 KiB` JS / `<= 25 KiB` CSS gzip).
+
+## 4. Constraints
+- **Standing decisions**:
+  - **ADR-001 & ADR-038**: All UI work stays strictly isolated inside `quant/`; zero cross-product imports or portfolio CSS variables (`--card-bg`, `--glass-*`, `body.dark-theme`).
+  - **ADR-008**: API base URL continues to resolve at runtime from `window.location.hostname`.
+  - **ADR-014**: Zero database or Alembic changes.
+  - **ADR-016**: Self-hosted local fonts and bundled `lucide-react` icons only; strict CSP (`script-src 'self'`, `style-src 'self'`, `object-src 'none'`, `form-action 'none'`) with zero inline `<script>` tags and zero unsafe HTML sinks (`dangerouslySetInnerHTML`, `innerHTML`, etc.).
+  - **ADR-035 & ADR-037**: Preserve `noindex, nofollow`, neutral 403/404 unavailable screen, persistent `Paper trading only` badge, Step-Up re-authentication on risk-raising mutations, and full suppression of trading/limit/kill-switch/ack controls for `isResearchOnly` superusers.
+- **Other constraints**:
+  - Initial entry JS `<= 120 KiB` gzipped (currently `118.3 KiB`) and CSS `<= 25 KiB` gzipped (`check-budget.mjs`). All new UI helpers, glossary definitions, `<TooltipProvider>`, and API calls must live in lazy-loaded shell/page chunks (`AppShell` and `pages/*`) rather than static imports of `App.tsx`.
+
+## 5. Decisions
+| Decision | Alternative rejected | Reason / ADR weighed |
+| :--- | :--- | :--- |
+| Headerless 50–50 split-screen `GateFrame` with self-hosted local trading artwork (`quant/public/`) | Top `<header>` + centered login box or third-party Unsplash/CDN images | Matches owner's split-screen reference while strictly obeying ADR-016 (`img-src 'self'`, zero external requests), ADR-035 stealth/paper-only framing, and 0 KiB impact on JS/CSS gzipped budgets |
+| Full-width top `<header>` with static brand block + below-header sidebar (authenticated workspace) | Keep brand block inside collapsible `<aside>` | Prevents header/brand jitter when sidebar collapses or expands on hover; matches owner's workspace reference layout |
+| 3-mode desktop sidebar (`Expanded`, `Collapsed`, `Expand on hover` default) in `localStorage.quant_sidebar_mode` | Binary unpersisted chevron toggle | Gives maximum horizontal canvas for wide tearsheets/tables without reflowing ECharts on hover while allowing pinned expansion when preferred |
+| Reorder Lifecycle Rail so `Pre-Registration` and `Backtest & Holdout` precede `Limits & Risk` (new drafts open `?step=prereg`) | Keep `Limits & Risk` at Step 2 | Aligns UI directly with the scientific workflow in `docs/QUANT.md`; neither backtesting nor shadow mode requires dollar limits |
+| Mount `<TooltipProvider>` and glossary inside lazy `AppShell` / route chunks | Mount `<TooltipProvider>` in `App.tsx` | Keeps `@radix-ui/react-tooltip` and glossary strings out of the critical `index-*.js` entry bundle so initial JS stays `<= 120 KiB` gzipped (ADR-038) |
+| Wire existing `/api/quant` endpoints (`universe/check`, `broker-check`, `deployments/preview`, `override_reason`, `verdict_state`, `family_holdout`, `data_quality`) | Leave omitted or alter backend | Backend already implements and tests every one of these contracts in `server/routes/quant_routes.py` and `server/schemas/quant.py` |
+
+## 6. Assumptions
+None — scope (all review phases + header/sidebar redesign) and default desktop sidebar mode (`Expand on hover`) were explicitly confirmed with the owner.
+
+## 7. Impacted Layer Matrix & Quality Gates
+Tick the impacted layers; each one's gates run once, after the last edit:
+
+- [x] **Quant Frontend** (`quant/`): `npm --prefix quant run typecheck && npm --prefix quant run lint && npm --prefix quant test && npm --prefix quant run build && npm --prefix quant run check:budget && npm --prefix quant run check:boundaries && npm --prefix quant run test:e2e`
+- [ ] **Frontend SPA** (`frontend/`): untouched (`npm run lint && npm test` run as non-regression check)
+- [ ] **Backend API** (`server/`): untouched
+- [ ] **Database** (`server/models/`, `server/alembic/`): untouched
+- [ ] **Hunter worker / extension** (`server/hunter_worker/`, `extension/hunter/`): untouched
+- [ ] **CI/CD** (`.github/workflows/`): untouched
+- [ ] **Agent config** (`.claude/`, `.agents/`, `AGENTS.md`): untouched (`python3 scripts/check_agent_config.py` run as non-regression check)
+- [x] **Docs / Hashes** (`docs/QUANT_DESIGN.md`, `docs/QUANT_FRONTEND.md`): `python3 scripts/check_csp_hashes.py` && `python3 scripts/check_docs.py`
+
+## 8. Risks & Mitigations
+- **Performance / Asset Size Impact**: Initial JS is currently `118.3 KiB` against the `120 KiB` gzip ceiling. Mitigated by placing `<TooltipProvider>`, glossary copy, and new wire helpers strictly inside lazy-loaded chunks (`AppShell` and route modules) — and lazy-loading `LoginScreen` inside `AccessGate` if needed — verified by `npm --prefix quant run check:budget`.
+- **API Cost / Rate Limits**: `POST /quant/deployments/preview` and `POST /quant/universe/check` are lightweight read-only checks triggered only on wizard step transitions or explicit user actions (never on every keystroke); `POST /quant/tickers/broker-check` is user-triggered and respects the server's 6/hour `429 broker_check_rate_limited` message.
+- **Security / Authentication**: `override_reason` is collected client-side before `withStepUp` invokes `POST /deployments/{id}/activate` for admins only (never rendered for `isResearchOnly` superusers, ADR-037). All newly surfaced server strings (`verdict_note`, `activation_reason`, `snapshot.issues`, `data_quality`, `universe_provenance`) render strictly as React text nodes with zero HTML sinks (`check:boundaries`), audited by `security-reviewer`.
+- **Data / Rollback**: Pure frontend UX change in `quant/` with `localStorage.quant_sidebar_mode` falling back gracefully to `"hover"` on unknown values; cleanly revertible with zero schema or API state coupling.

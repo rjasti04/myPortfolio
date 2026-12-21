@@ -139,6 +139,14 @@ test("completes Password + 2FA login with zero CSP/console errors and zero third
 
   await page.goto("/quant/");
   await expect(page.getByRole("heading", { name: "Sign in to Quant" })).toBeVisible();
+  // R1: Headerless 50-50 split landing gate with local first-party trading showcase & theme toggle
+  await expect(page.locator("header")).toHaveCount(0);
+  await expect(
+    page.getByRole("region", { name: "Quant institutional desk showcase" })
+  ).toBeVisible();
+  await expect(page.locator('img[src="/quant/images/quant-hero-bg.jpg"]')).toBeVisible();
+  await expect(page.getByText("Paper trading only")).toBeVisible();
+  await expect(page.getByRole("button", { name: /Theme:/i })).toBeVisible();
 
   await page.getByLabel("Email or username").fill("owner@rjasti.com");
   await page.getByLabel("Password").fill("test-password");
@@ -176,6 +184,10 @@ test("renders neutral unavailable gate on 404 (QUANT_ENABLED=false)", async ({ p
 
   await page.goto("/quant/");
   await expect(page.getByRole("heading", { name: "Quant is not available" })).toBeVisible();
+  await expect(page.locator("header")).toHaveCount(0);
+  await expect(
+    page.getByRole("region", { name: "Quant institutional desk showcase" })
+  ).toBeVisible();
   await expect(page.getByRole("heading", { name: "Desk Overview" })).toHaveCount(0);
 });
 

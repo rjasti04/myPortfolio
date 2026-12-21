@@ -459,8 +459,8 @@ function PortfolioLimitsPanel({
   return (
     <Card>
       <CardHeader
-        title="Portfolio Risk Matrix (C2)"
-        description="C2 defaults are the loosest allowed values (A10). Maximum limits may only tighten downward (> 0); loss triggers only tighten nearer zero (< 0); soft bounds must be tighter than hard bounds."
+        title="Portfolio Risk Matrix"
+        description="Published defaults are the loosest allowed ceilings. Maximum limits may only tighten downward (> 0); loss triggers only tighten nearer zero (< 0); soft bounds must be tighter than hard bounds."
         icon={<Sliders className="h-4 w-4" />}
         meta={`${rows.length} rules`}
       />
@@ -474,7 +474,7 @@ function PortfolioLimitsPanel({
             className={`cursor-pointer rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
               category === "all"
                 ? "border-[var(--q-accent-border)] bg-[var(--q-accent-soft)] text-[var(--q-accent)]"
-                : "border-[var(--q-border-default)] bg-[var(--q-bg-surface)] text-[var(--q-text-secondary)] hover:bg-[var(--q-bg-hover)]"
+                : "border-[var(--q-border-default)] bg-[var(--q-bg-surface)] text-[var(--q-text-secondary)] hover:bg-[var(--q-bg-subtle)]"
             }`}
           >
             All ({categoryCounts.all ?? 0})
@@ -488,7 +488,7 @@ function PortfolioLimitsPanel({
               className={`cursor-pointer rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
                 category === cat.id
                   ? "border-[var(--q-accent-border)] bg-[var(--q-accent-soft)] text-[var(--q-accent)]"
-                  : "border-[var(--q-border-default)] bg-[var(--q-bg-surface)] text-[var(--q-text-secondary)] hover:bg-[var(--q-bg-hover)]"
+                  : "border-[var(--q-border-default)] bg-[var(--q-bg-surface)] text-[var(--q-text-secondary)] hover:bg-[var(--q-bg-subtle)]"
               }`}
             >
               {cat.label} ({categoryCounts[cat.id] ?? 0})
@@ -500,7 +500,7 @@ function PortfolioLimitsPanel({
 
         <div className="overflow-x-auto rounded-[var(--q-radius-md)] border border-[var(--q-border-subtle)]">
           <table className="w-full border-collapse text-left text-xs">
-            <caption className="sr-only">C2 portfolio risk limits matrix</caption>
+            <caption className="sr-only">Portfolio risk limits matrix</caption>
             <thead className="bg-[var(--q-bg-inset)] text-[11px] uppercase tracking-[0.04em] text-[var(--q-text-muted)]">
               <tr className="border-b border-[var(--q-border-default)]">
                 <th scope="col" className="px-3 py-2">Limit</th>
@@ -524,8 +524,8 @@ function PortfolioLimitsPanel({
                       rowErr
                         ? "bg-[var(--q-negative-soft)]"
                         : isModified
-                          ? "bg-[var(--q-accent-soft)]/40"
-                          : "hover:bg-[var(--q-bg-hover)]"
+                          ? "bg-[var(--q-accent-soft)]"
+                          : "hover:bg-[var(--q-bg-subtle)]"
                     }
                   >
                     <th scope="row" className="px-3 py-2 font-medium text-[var(--q-text-primary)]">
@@ -634,7 +634,7 @@ function PortfolioLimitsPanel({
               )}
             </div>
             <span className="text-[11px] text-[var(--q-text-muted)]">
-              Loosening any tightened limit back toward its C2 default requires Step-Up.
+              Loosening any tightened limit back toward its default requires Step-Up.
             </span>
           </div>
         )}
@@ -732,7 +732,7 @@ function RiskBudgetsPanel({
   return (
     <Card>
       <CardHeader
-        title="Risk Budgets (C1)"
+        title="Risk Budgets"
         description="Per-deployment annual volatility allocation and optional correlation cluster override."
         icon={<Layers className="h-4 w-4" />}
         meta={
@@ -857,6 +857,10 @@ export function RiskPage() {
   const { isResearchOnly } = useAuth();
   const queryClient = useQueryClient();
 
+  const overviewQuery = useQuery({
+    queryKey: quantKeys.overview(),
+    queryFn: quantQueries.overview,
+  });
   const limitsQuery = useQuery({
     queryKey: quantKeys.globalLimits(),
     queryFn: quantQueries.globalLimits,
@@ -897,6 +901,17 @@ export function RiskPage() {
       eventsQuery.refetch(),
     ]);
   };
+
+  const deploymentNameById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const d of overviewQuery.data?.deployments ?? []) {
+      map.set(d.id, d.name);
+    }
+    for (const b of budgetsQuery.data?.budgets ?? []) {
+      map.set(b.deployment_id, b.deployment_name);
+    }
+    return map;
+  }, [budgetsQuery.data?.budgets, overviewQuery.data?.deployments]);
 
   const riskEventColumns = useMemo<ColumnDef<RiskEventOut>[]>(
     () => [
@@ -952,30 +967,47 @@ export function RiskPage() {
       {
         accessorKey: "deployment_id",
         header: "Deployment",
-        cell: ({ row }) =>
-          row.original.deployment_id ? (
+        cell: ({ row }) => {
+          const depId = row.original.deployment_id;
+          if (!depId) {
+            return <span className="text-[var(--q-text-muted)]">Account</span>;
+          }
+          const depName = deploymentNameById.get(depId);
+          return (
             <Link
-              to={`/deployments/${encodeURIComponent(row.original.deployment_id)}`}
-              className="q-num text-xs text-[var(--q-accent)] hover:underline"
+              to={`/deployments/${encodeURIComponent(depId)}`}
+              className="text-xs font-medium text-[var(--q-accent)] hover:underline"
             >
-              {row.original.deployment_id.slice(0, 8)}
+              {depName || depId.slice(0, 8)}
             </Link>
-          ) : (
-            <span className="text-[var(--q-text-muted)]">Account</span>
-          ),
+          );
+        },
       },
       {
         id: "detail",
         header: "Detail",
         accessorFn: (row) => serializeDetail(row.detail),
-        cell: ({ row }) => (
-          <span className="q-num block max-w-xs truncate text-xs text-[var(--q-text-secondary)]">
-            {serializeDetail(row.original.detail)}
-          </span>
-        ),
+        cell: ({ row }) => {
+          const text = serializeDetail(row.original.detail);
+          if (text.length <= 56) {
+            return <span className="q-num text-xs text-[var(--q-text-secondary)]">{text}</span>;
+          }
+          return (
+            <details className="max-w-xs text-xs">
+              <summary className="q-num cursor-pointer truncate text-[var(--q-text-secondary)] hover:text-[var(--q-text-primary)]">
+                {text}
+              </summary>
+              <pre className="q-num mt-1 max-h-36 overflow-auto whitespace-pre-wrap break-words rounded bg-[var(--q-bg-inset)] p-2 text-[11px] text-[var(--q-text-secondary)]">
+                {typeof row.original.detail === "object" && row.original.detail !== null
+                  ? JSON.stringify(row.original.detail, null, 2)
+                  : text}
+              </pre>
+            </details>
+          );
+        },
       },
     ],
-    []
+    [deploymentNameById]
   );
 
   if (isLoading) {
@@ -1025,7 +1057,7 @@ export function RiskPage() {
             )}
           </div>
           <p className="text-xs text-[var(--q-text-secondary)]">
-            Account-wide dollar ceilings, 25-row C2 portfolio risk matrix, per-deployment risk
+            Account-wide dollar ceilings, 25-row portfolio risk matrix, per-deployment risk
             budgets, and the 200-row risk events ledger.
           </p>
         </div>
@@ -1043,7 +1075,7 @@ export function RiskPage() {
 
       {isResearchOnly && (
         <InlineAlert tone="info" title="Research access — read-only view">
-          Account limits, C2 portfolio thresholds, and risk budgets can only be modified by the
+          Account limits, portfolio thresholds, and risk budgets can only be modified by the
           admin. All rules and risk events remain inspectable below.
         </InlineAlert>
       )}

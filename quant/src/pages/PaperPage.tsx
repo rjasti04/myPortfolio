@@ -142,20 +142,20 @@ export function PaperPage() {
       {
         accessorKey: "quantity",
         header: "Quantity",
-        meta: { align: "right" as const },
+        meta: { align: "end" as const },
         cell: ({ row }) => fmtNum(row.original.quantity, 4),
       },
       {
         accessorKey: "avg_cost",
         header: "Avg cost",
-        meta: { align: "right" as const },
+        meta: { align: "end" as const },
         cell: ({ row }) =>
           isFiniteNumber(row.original.avg_cost) ? fmtMoney(row.original.avg_cost) : "—",
       },
       {
         accessorKey: "cost_basis",
         header: "Cost basis",
-        meta: { align: "right" as const },
+        meta: { align: "end" as const },
         cell: ({ row }) => fmtMoney(row.original.cost_basis),
       },
     ],
@@ -176,25 +176,25 @@ export function PaperPage() {
       {
         accessorKey: "permaticker",
         header: "Permaticker",
-        meta: { align: "right" as const },
+        meta: { align: "end" as const },
         cell: ({ row }) => String(row.original.permaticker),
       },
       {
         accessorKey: "quantity",
         header: "Net quantity",
-        meta: { align: "right" as const },
+        meta: { align: "end" as const },
         cell: ({ row }) => fmtNum(row.original.quantity, 4),
       },
       {
         accessorKey: "cost_basis",
         header: "Net cost basis",
-        meta: { align: "right" as const },
+        meta: { align: "end" as const },
         cell: ({ row }) => fmtMoney(row.original.cost_basis),
       },
       {
         accessorKey: "deployments",
         header: "Deployments",
-        meta: { align: "right" as const },
+        meta: { align: "end" as const },
         cell: ({ row }) => fmtNum(row.original.deployments, 0),
       },
     ],
@@ -243,26 +243,26 @@ export function PaperPage() {
       {
         accessorKey: "quantity",
         header: "Quantity",
-        meta: { align: "right" as const },
+        meta: { align: "end" as const },
         cell: ({ row }) => fmtNum(row.original.quantity, 4),
       },
       {
         accessorKey: "filled_quantity",
         header: "Filled",
-        meta: { align: "right" as const },
+        meta: { align: "end" as const },
         cell: ({ row }) => fmtNum(row.original.filled_quantity, 4),
       },
       {
         accessorKey: "limit_price",
         header: "Limit",
-        meta: { align: "right" as const },
+        meta: { align: "end" as const },
         cell: ({ row }) =>
           isFiniteNumber(row.original.limit_price) ? fmtMoney(row.original.limit_price) : "—",
       },
       {
         accessorKey: "avg_fill_price",
         header: "Avg fill",
-        meta: { align: "right" as const },
+        meta: { align: "end" as const },
         cell: ({ row }) =>
           isFiniteNumber(row.original.avg_fill_price)
             ? fmtMoney(row.original.avg_fill_price)
@@ -314,19 +314,19 @@ export function PaperPage() {
       {
         accessorKey: "quantity",
         header: "Quantity",
-        meta: { align: "right" as const },
+        meta: { align: "end" as const },
         cell: ({ row }) => fmtNum(row.original.quantity, 4),
       },
       {
         accessorKey: "price",
         header: "Price",
-        meta: { align: "right" as const },
+        meta: { align: "end" as const },
         cell: ({ row }) => fmtMoney(row.original.price),
       },
       {
         id: "notional",
         header: "Notional",
-        meta: { align: "right" as const },
+        meta: { align: "end" as const },
         accessorFn: (row) => row.quantity * row.price,
         cell: ({ row }) => fmtMoney(row.original.quantity * row.original.price),
       },

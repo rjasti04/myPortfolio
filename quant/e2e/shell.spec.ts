@@ -285,18 +285,24 @@ test("supports Command Palette search for backtest runs and tickers with zero er
   await expect(page.getByRole("heading", { name: "Desk Overview" })).toBeVisible();
 
   await page.keyboard.press("Control+k");
-  const paletteInput = page.getByLabel("Search commands, deployments, runs, and tickers");
+  const paletteInput = page.getByRole("combobox", {
+    name: "Search commands, deployments, runs, and tickers",
+  });
   await paletteInput.fill("99999999");
-  await expect(page.getByRole("button", { name: /99999999/i })).toBeVisible();
-  await page.getByRole("button", { name: /99999999/i }).click();
+  await expect(page.getByRole("option", { name: /99999999/i })).toBeVisible();
+  // R7: Navigate directly with keyboard Enter without clicking
+  await paletteInput.press("Enter");
   await expect(
     page.getByRole("heading", { level: 1, name: /Multi-Asset Trend Core · v2/i })
   ).toBeVisible();
 
   await page.getByRole("button", { name: "Open quick jump command palette" }).click();
-  await page.getByLabel("Search commands, deployments, runs, and tickers").fill("SPY");
-  await expect(page.getByRole("button", { name: /SPY/i })).toBeVisible();
-  await page.getByRole("button", { name: /SPY/i }).click();
+  const tickerInput = page.getByRole("combobox", {
+    name: "Search commands, deployments, runs, and tickers",
+  });
+  await tickerInput.fill("SPY");
+  await expect(page.getByRole("option", { name: /SPY/i })).toBeVisible();
+  await page.getByRole("option", { name: /SPY/i }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Data & Instruments" })).toBeVisible();
 
   expect(consoleErrors).toEqual([]);
@@ -308,17 +314,35 @@ test("adapts cleanly across desktop (1440px), laptop (1280px), tablet (768px), a
 }) => {
   const { consoleErrors, thirdPartyRequests } = attachStrictMonitors(page);
 
-  // Desktop 1440px — sidebar expanded
+  // Desktop 1440px — static header brand + 3-mode sidebar (default Expand on hover)
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/quant/");
+  const headerBrand = page.locator("header").getByRole("link", { name: "Quant Research Desk home" });
+  await expect(headerBrand).toBeVisible();
   await expect(page.getByRole("navigation", { name: "Quant navigation" })).toBeVisible();
 
-  // Laptop 1280px — sidebar visible and collapsible
+  // R3: Expand-on-hover mode overlays without reflowing <main>
+  const mainBeforeHover = await page.locator("#quant-main-content").boundingBox();
+  await page.getByRole("navigation", { name: "Quant navigation" }).hover();
+  const mainDuringHover = await page.locator("#quant-main-content").boundingBox();
+  expect(mainDuringHover?.x).toBe(mainBeforeHover?.x);
+  expect(mainDuringHover?.width).toBe(mainBeforeHover?.width);
+
+  // Laptop 1280px — switch between Expanded, Collapsed, and Expand on hover + verify reload persistence
   await page.setViewportSize({ width: 1280, height: 800 });
   await expect(page.getByRole("navigation", { name: "Quant navigation" })).toBeVisible();
-  await page.getByRole("button", { name: "Collapse sidebar" }).click();
-  await expect(page.getByRole("button", { name: "Expand sidebar" })).toBeVisible();
-  await page.getByRole("button", { name: "Expand sidebar" }).click();
+  await page.getByRole("button", { name: "Sidebar control" }).click();
+  await page.getByRole("menuitemradio", { name: "Expanded" }).click();
+  await expect(headerBrand).toBeVisible();
+
+  await page.getByRole("button", { name: "Sidebar control" }).click();
+  await page.getByRole("menuitemradio", { name: "Collapsed" }).click();
+  await expect(headerBrand).toBeVisible();
+
+  await page.reload();
+  await expect(headerBrand).toBeVisible();
+  const storedMode = await page.evaluate(() => window.localStorage.getItem("quant_sidebar_mode"));
+  expect(storedMode).toBe("collapsed");
 
   // Tablet 768px — mobile drawer trigger shown, sidebar hidden until opened
   await page.setViewportSize({ width: 768, height: 1024 });

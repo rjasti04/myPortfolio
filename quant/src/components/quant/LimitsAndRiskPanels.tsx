@@ -1,6 +1,6 @@
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Check, Shield, Sliders } from "lucide-react";
+import { Check, Shield, Sliders, Wand2 } from "lucide-react";
 import { quantSend } from "@/api/client";
 import { quantKeys, quantQueries } from "@/api/queries";
 import type {
@@ -29,12 +29,14 @@ export interface LimitsAndRiskPanelsProps {
   deployment: DeploymentOut;
   onUpdated: (updated: DeploymentOut) => void;
   disabled?: boolean;
+  onDirtyChange?: (dirty: boolean) => void;
 }
 
 export function LimitsAndRiskPanels({
   deployment,
   onUpdated,
   disabled = false,
+  onDirtyChange,
 }: LimitsAndRiskPanelsProps) {
   const idPrefix = useId();
   const { isResearchOnly } = useAuth();
@@ -103,6 +105,43 @@ export function LimitsAndRiskPanels({
   const [riskError, setRiskError] = useState<string | null>(null);
   const [savingRisk, setSavingRisk] = useState(false);
 
+  const initAllocated = deployment.limits ? String(deployment.limits.allocated_capital) : "";
+  const initMaxOrder = deployment.limits ? String(deployment.limits.max_order_notional) : "";
+  const initMaxDaily = deployment.limits ? String(deployment.limits.max_daily_notional) : "";
+  const initMaxPos = deployment.limits ? String(deployment.limits.max_position_notional) : "";
+  const initBudgetVol =
+    !deployment.budget.is_default && deployment.budget.budget_vol !== null
+      ? String(deployment.budget.budget_vol)
+      : "";
+  const initCluster = deployment.budget.cluster_override ?? "";
+  const isDirty =
+    !isResearchOnly &&
+    (allocatedText !== initAllocated ||
+      maxOrderText !== initMaxOrder ||
+      maxDailyText !== initMaxDaily ||
+      maxPosText !== initMaxPos ||
+      budgetVolText !== initBudgetVol ||
+      clusterOverride !== initCluster ||
+      stopLossOn !== (r.stop_loss_pct !== null) ||
+      stopLossText !== (r.stop_loss_pct !== null ? String(r.stop_loss_pct) : "") ||
+      trailingKind !== (r.trailing_stop_kind ?? "off") ||
+      trailingValText !== (r.trailing_stop_value !== null ? String(r.trailing_stop_value) : "") ||
+      reentryText !== String(r.reentry_cooldown_sessions) ||
+      losingText !== String(r.losing_stop_cooldown_sessions) ||
+      stopCheck !== r.stop_check ||
+      dailyLossOn !== (r.daily_loss_pct !== null) ||
+      dailyLossText !== (r.daily_loss_pct !== null ? String(r.daily_loss_pct) : "") ||
+      breakdownOn !== (r.breakdown_multiple !== null) ||
+      breakdownText !== (r.breakdown_multiple !== null ? String(r.breakdown_multiple) : "") ||
+      volBreachOn !== (r.vol_breach_multiple !== null) ||
+      volBreachText !== (r.vol_breach_multiple !== null ? String(r.vol_breach_multiple) : "") ||
+      drawdownLadder !== r.drawdown_ladder ||
+      activeBreakdown !== r.active_breakdown);
+
+  useEffect(() => {
+    onDirtyChange?.(isDirty);
+  }, [isDirty, onDirtyChange]);
+
   if (isResearchOnly) {
     return (
       <div className="space-y-4">
@@ -155,7 +194,7 @@ export function LimitsAndRiskPanels({
           <Card>
             <CardHeader
               title="Risk thresholds"
-              description={r.is_default ? "Using §10 defaults" : "Custom stored thresholds"}
+              description={r.is_default ? "Using standard defaults" : "Custom stored thresholds"}
               icon={<Shield className="h-4 w-4" />}
             />
             <CardContent>
@@ -205,6 +244,38 @@ export function LimitsAndRiskPanels({
       </div>
     );
   }
+
+  const globalLimits = globalLimitsQuery.data?.limits;
+  const allocatedTotal = globalLimitsQuery.data?.allocated_total ?? 0;
+  const currentActiveAlloc =
+    (deployment.stage === "paper" || deployment.stage === "paused") && deployment.limits
+      ? deployment.limits.allocated_capital
+      : 0;
+  const remainingCap = globalLimits
+    ? Math.max(0, globalLimits.total_capital_cap - Math.max(0, allocatedTotal - currentActiveAlloc))
+    : null;
+
+  const parsedAllocated = Number(allocatedText.trim());
+  const canQuickFillCaps = Number.isFinite(parsedAllocated) && parsedAllocated > 0 && !disabled;
+
+  const quickFillStandardCaps = () => {
+    if (!canQuickFillCaps) return;
+    const cap = parsedAllocated;
+    const pos = Math.min(cap, Math.max(1, Math.round(cap * 0.25 * 100) / 100));
+    const dailyBase = Math.max(1, Math.round(cap * 0.25 * 100) / 100);
+    const daily = globalLimits
+      ? Math.min(globalLimits.max_daily_notional, dailyBase)
+      : dailyBase;
+    const orderBase = Math.max(1, Math.round(Math.min(daily, cap * 0.1) * 100) / 100);
+    const order = globalLimits
+      ? Math.min(globalLimits.max_order_notional, daily, orderBase)
+      : orderBase;
+
+    setMaxPosText(String(pos));
+    setMaxDailyText(String(daily));
+    setMaxOrderText(String(order));
+    setLimitsError(null);
+  };
 
   const saveLimitsAndBudget = async () => {
     setLimitsError(null);
@@ -405,16 +476,26 @@ export function LimitsAndRiskPanels({
     notify({ title: "Risk thresholds saved", tone: "positive" });
   };
 
-  const globalLimits = globalLimitsQuery.data?.limits;
-
   return (
     <div className="space-y-5">
       {/* Dollar limits & risk budget */}
       <Card>
         <CardHeader
           title="Dollar limits &amp; risk budget"
-          description="Raising a stored limit or budget requires Step-Up re-authentication."
+          description="Required only before activating on paper. Raising a stored limit or budget requires Step-Up re-authentication."
           icon={<Sliders className="h-4 w-4" />}
+          actions={
+            canQuickFillCaps ? (
+              <Button
+                variant="outline"
+                size="sm"
+                leftIcon={<Wand2 className="h-3.5 w-3.5" />}
+                onClick={quickFillStandardCaps}
+              >
+                Auto-fill caps from capital
+              </Button>
+            ) : undefined
+          }
         />
         <CardContent className="space-y-4">
           {globalLimits ? (
@@ -424,9 +505,9 @@ export function LimitsAndRiskPanels({
                 <span className="q-num font-medium">{fmtMoney(globalLimits.total_capital_cap)}</span>
               </span>
               <span>
-                <span className="text-[var(--q-text-muted)]">Already allocated: </span>
-                <span className="q-num font-medium">
-                  {fmtMoney(globalLimitsQuery.data?.allocated_total)}
+                <span className="text-[var(--q-text-muted)]">Available room: </span>
+                <span className="q-num font-semibold text-[var(--q-positive)]">
+                  {fmtMoney(remainingCap)}
                 </span>
               </span>
               <span>
@@ -458,6 +539,7 @@ export function LimitsAndRiskPanels({
                 type="text"
                 inputMode="decimal"
                 disabled={disabled}
+                placeholder="e.g. 25000"
                 value={allocatedText}
                 onChange={(e) => setAllocatedText(e.target.value)}
                 className="q-num h-9 w-full rounded-[var(--q-radius-sm)] border border-[var(--q-border-default)] bg-[var(--q-bg-inset)] px-2.5 text-sm text-[var(--q-text-primary)]"
@@ -476,6 +558,7 @@ export function LimitsAndRiskPanels({
                 type="text"
                 inputMode="decimal"
                 disabled={disabled}
+                placeholder="≤ daily cap"
                 value={maxOrderText}
                 onChange={(e) => setMaxOrderText(e.target.value)}
                 className="q-num h-9 w-full rounded-[var(--q-radius-sm)] border border-[var(--q-border-default)] bg-[var(--q-bg-inset)] px-2.5 text-sm text-[var(--q-text-primary)]"
@@ -494,6 +577,7 @@ export function LimitsAndRiskPanels({
                 type="text"
                 inputMode="decimal"
                 disabled={disabled}
+                placeholder="e.g. 10000"
                 value={maxDailyText}
                 onChange={(e) => setMaxDailyText(e.target.value)}
                 className="q-num h-9 w-full rounded-[var(--q-radius-sm)] border border-[var(--q-border-default)] bg-[var(--q-bg-inset)] px-2.5 text-sm text-[var(--q-text-primary)]"
@@ -512,6 +596,7 @@ export function LimitsAndRiskPanels({
                 type="text"
                 inputMode="decimal"
                 disabled={disabled}
+                placeholder="≤ allocated capital"
                 value={maxPosText}
                 onChange={(e) => setMaxPosText(e.target.value)}
                 className="q-num h-9 w-full rounded-[var(--q-radius-sm)] border border-[var(--q-border-default)] bg-[var(--q-bg-inset)] px-2.5 text-sm text-[var(--q-text-primary)]"
@@ -584,13 +669,21 @@ export function LimitsAndRiskPanels({
           title="Risk thresholds"
           description={
             r.is_default
-              ? "Currently using §10 defaults. Loosening any threshold requires Step-Up re-authentication."
+              ? "Currently using standard defaults. Loosening any threshold requires Step-Up re-authentication."
               : "Stored thresholds. Loosening any threshold requires Step-Up re-authentication."
           }
           icon={<Shield className="h-4 w-4" />}
-          meta={r.is_default ? <Badge tone="neutral">§10 defaults</Badge> : undefined}
+          meta={r.is_default ? <Badge tone="neutral">Standard defaults</Badge> : undefined}
         />
         <CardContent className="space-y-4">
+          {deployment.family === "trend" && (
+            <InlineAlert tone="info" title="Trend template exit guidance">
+              Trend templates ({deployment.template_label}) already embed protective exits inside
+              their signal rule. Leave per-position stops off unless explicitly pre-registered, as
+              additional stops alter what the backtest measured.
+            </InlineAlert>
+          )}
+
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {/* Stop-loss */}
             <div className="space-y-2 rounded-[var(--q-radius-sm)] border border-[var(--q-border-subtle)] bg-[var(--q-bg-inset)] p-3">

@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, type MouseEvent } from "react";
 import {
   flexRender,
   getCoreRowModel,
@@ -19,12 +19,28 @@ import {
   Download,
   Rows3,
   Search,
+  X,
 } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { buildCsv } from "@/lib/format";
 import { usePreferences } from "@/lib/theme";
 import { Button } from "./Button";
 import { EmptyState } from "./States";
+
+type ColumnAlignMeta = { align?: "start" | "end" | "left" | "right" } | undefined;
+
+function isEndAligned(meta: unknown): boolean {
+  const align = (meta as ColumnAlignMeta)?.align;
+  return align === "end" || align === "right";
+}
+
+function isInteractiveTarget(target: EventTarget | null, rowEl: HTMLElement): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  const interactive = target.closest(
+    'button, a, input, select, textarea, label, summary, [role="button"], [role="checkbox"]'
+  );
+  return Boolean(interactive && interactive !== rowEl);
+}
 
 export interface DataTableProps<TData> {
   caption: string;
@@ -36,6 +52,7 @@ export interface DataTableProps<TData> {
   csvFilename?: string;
   pageSize?: number;
   getRowId?: (row: TData, index: number) => string;
+  onRowClick?: (row: TData) => void;
 }
 
 export function DataTable<TData>({
@@ -48,6 +65,7 @@ export function DataTable<TData>({
   csvFilename,
   pageSize = 25,
   getRowId,
+  onRowClick,
 }: DataTableProps<TData>) {
   const { density, toggleDensity } = usePreferences();
   const [sorting, setSorting] = useState<SortingState>([]);
@@ -72,6 +90,8 @@ export function DataTable<TData>({
   const visibleColumns = table.getVisibleLeafColumns();
   const rows = table.getRowModel().rows;
   const totalFiltered = table.getFilteredRowModel().rows.length;
+  const trimmedFilter = globalFilter.trim();
+  const isFilteredEmpty = rows.length === 0 && data.length > 0 && trimmedFilter.length > 0;
 
   const canExport = Boolean(csvFilename && totalFiltered > 0);
   const cellPad = density === "compact" ? "px-3 py-1.5 text-xs" : "px-3.5 py-2.5 text-sm";
@@ -100,6 +120,12 @@ export function DataTable<TData>({
     () => table.getAllLeafColumns().filter((col) => col.getCanHide()),
     [table]
   );
+
+  const handleRowClick = (event: MouseEvent<HTMLTableRowElement>, original: TData) => {
+    if (!onRowClick) return;
+    if (isInteractiveTarget(event.target, event.currentTarget)) return;
+    onRowClick(original);
+  };
 
   return (
     <div className="space-y-2.5">
@@ -185,7 +211,22 @@ export function DataTable<TData>({
         </div>
       </div>
 
-      {rows.length === 0 ? (
+      {isFilteredEmpty ? (
+        <EmptyState
+          title={`No rows match "${trimmedFilter}"`}
+          description={`Filtered 0 of ${data.length} available rows.`}
+          action={
+            <Button
+              variant="outline"
+              size="sm"
+              leftIcon={<X className="h-3.5 w-3.5" />}
+              onClick={() => setGlobalFilter("")}
+            >
+              Clear search
+            </Button>
+          }
+        />
+      ) : rows.length === 0 ? (
         <EmptyState title={emptyTitle} description={emptyDescription} />
       ) : (
         <div className="overflow-x-auto rounded-[var(--q-radius-md)] border border-[var(--q-border-subtle)] bg-[var(--q-bg-surface)]">
@@ -197,9 +238,7 @@ export function DataTable<TData>({
                   {group.headers.map((header) => {
                     const sorted = header.column.getIsSorted();
                     const canSort = header.column.getCanSort();
-                    const alignEnd =
-                      (header.column.columnDef.meta as { align?: "start" | "end" } | undefined)
-                        ?.align === "end";
+                    const alignEnd = isEndAligned(header.column.columnDef.meta);
                     return (
                       <th
                         key={header.id}
@@ -251,12 +290,14 @@ export function DataTable<TData>({
               {rows.map((row) => (
                 <tr
                   key={row.id}
-                  className="transition-colors hover:bg-[var(--q-bg-subtle)]"
+                  onClick={onRowClick ? (e) => handleRowClick(e, row.original) : undefined}
+                  className={cn(
+                    "transition-colors hover:bg-[var(--q-bg-subtle)]",
+                    onRowClick && "cursor-pointer"
+                  )}
                 >
                   {row.getVisibleCells().map((cell) => {
-                    const alignEnd =
-                      (cell.column.columnDef.meta as { align?: "start" | "end" } | undefined)
-                        ?.align === "end";
+                    const alignEnd = isEndAligned(cell.column.columnDef.meta);
                     return (
                       <td
                         key={cell.id}

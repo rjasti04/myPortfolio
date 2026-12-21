@@ -1,5 +1,5 @@
-import { useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useMemo } from "react";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import type { ColumnDef } from "@tanstack/react-table";
 import { ArrowRight, Layers, Plus, RefreshCw } from "lucide-react";
@@ -30,9 +30,21 @@ const STAGE_FILTERS: ReadonlyArray<{ value: "all" | DeploymentStage; label: stri
   { value: "stopped", label: "Stopped" },
 ];
 
+const VALID_STAGES = new Set<string>(STAGE_FILTERS.map((f) => f.value));
+
 export function DeploymentsPage() {
   const navigate = useNavigate();
-  const [stageFilter, setStageFilter] = useState<"all" | DeploymentStage>("all");
+  const [searchParams, setSearchParams] = useSearchParams();
+  const rawStage = searchParams.get("stage") ?? "all";
+  const stageFilter = (VALID_STAGES.has(rawStage) ? rawStage : "all") as "all" | DeploymentStage;
+
+  const setStageFilter = (next: "all" | DeploymentStage) => {
+    if (next === "all") {
+      setSearchParams({}, { replace: true });
+    } else {
+      setSearchParams({ stage: next }, { replace: true });
+    }
+  };
 
   const query = useQuery({
     queryKey: quantKeys.deployments(),
@@ -85,14 +97,21 @@ export function DeploymentsPage() {
       {
         accessorKey: "latest_verdict",
         header: "Verdict",
-        cell: ({ row }) => (
-          <div className="flex flex-wrap items-center gap-1.5">
-            <VerdictBadge verdict={row.original.latest_verdict} />
-            {row.original.activation_label && (
-              <VerdictBadge verdict={row.original.activation_label} prefix="Act" />
-            )}
-          </div>
-        ),
+        cell: ({ row }) => {
+          const r = row.original;
+          const vState =
+            r.verdict_state ?? (r.stage === "draft" && !r.latest_verdict ? "none" : undefined);
+          return (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <VerdictBadge
+                verdict={r.latest_verdict}
+                verdictState={vState}
+                verdictNote={r.verdict_note}
+              />
+              {r.activation_label && <VerdictBadge verdict={r.activation_label} prefix="Act" />}
+            </div>
+          );
+        },
       },
       {
         accessorKey: "allocated_capital",
@@ -148,7 +167,8 @@ export function DeploymentsPage() {
             Deployments
           </h1>
           <p className="text-xs text-[var(--q-text-secondary)]">
-            All research, shadow, paper, paused, and stopped strategy deployments.
+            All research, shadow, paper, paused, and stopped strategy deployments. Click any row to
+            open its workspace.
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -221,6 +241,7 @@ export function DeploymentsPage() {
                 : "Try selecting another stage filter or create a new deployment."
             }
             getRowId={(row) => row.id}
+            onRowClick={(row) => navigate(`/deployments/${encodeURIComponent(row.id)}`)}
           />
         </CardContent>
       </Card>

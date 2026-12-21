@@ -28,9 +28,11 @@ import {
   LoadingState,
   Select,
 } from "@/components/ui";
+import { HEARTBEAT_STALE_SECONDS } from "@/layout/AppShell";
 import { fmtAge, fmtDate, fmtMoney, fmtNum, humanize } from "@/lib/format";
 
 const TICKER_QUERY_RE = /^[A-Za-z0-9.-]{1,16}$/;
+const STARTER_TICKERS = ["SPY", "QQQ", "TLT", "GLD", "IEF", "VNQ"] as const;
 
 function renderInertValue(value: unknown): string {
   if (value === null || value === undefined) return "—";
@@ -40,6 +42,48 @@ function renderInertValue(value: unknown): string {
   } catch {
     return String(value);
   }
+}
+
+interface FormattedSnapshotIssue {
+  key: string;
+  title: string;
+  detail: string | null;
+  symbols: Array<{ permaticker: string; symbol: string }>;
+}
+
+function formatSnapshotIssues(
+  issues: unknown,
+  tickerMap: Record<string, string> | undefined
+): FormattedSnapshotIssue[] | null {
+  if (!Array.isArray(issues) || issues.length === 0) return null;
+  const rows: FormattedSnapshotIssue[] = [];
+  issues.forEach((raw, idx) => {
+    if (!raw || typeof raw !== "object") return;
+    const rec = raw as Record<string, unknown>;
+    const code = typeof rec.code === "string" ? humanize(rec.code) : `Issue #${idx + 1}`;
+    const dataset = typeof rec.dataset === "string" ? ` · ${rec.dataset}` : "";
+    const count = typeof rec.count === "number" ? ` (${fmtNum(rec.count, 0)} rows)` : "";
+    const msg = typeof rec.message === "string" ? rec.message : null;
+
+    const symbols: Array<{ permaticker: string; symbol: string }> = [];
+    if (rec.examples && typeof rec.examples === "object" && !Array.isArray(rec.examples)) {
+      for (const pt of Object.keys(rec.examples as Record<string, unknown>)) {
+        const sym = tickerMap?.[pt] ?? `#${pt}`;
+        symbols.push({ permaticker: pt, symbol: sym });
+      }
+    } else if (typeof rec.permaticker === "number" || typeof rec.permaticker === "string") {
+      const pt = String(rec.permaticker);
+      symbols.push({ permaticker: pt, symbol: tickerMap?.[pt] ?? `#${pt}` });
+    }
+
+    rows.push({
+      key: `${code}-${idx}`,
+      title: `${code}${dataset}${count}`,
+      detail: msg,
+      symbols,
+    });
+  });
+  return rows.length > 0 ? rows : null;
 }
 
 function SnapshotStatusBadge({ status }: { status: SnapshotOut["status"] }) {
@@ -62,13 +106,11 @@ export function DataPage() {
   const [debouncedQuery, setDebouncedQuery] = useState(urlQuery);
   const [templateFilter, setTemplateFilter] = useState<string>("all");
 
-  // Keep input synced when navigating from Cmd+K Command Palette with ?q=...
   useEffect(() => {
     setInputQuery(urlQuery);
     setDebouncedQuery(urlQuery);
   }, [urlQuery]);
 
-  // Debounce ticker search >= 250ms to respect server Cache-Control & rate limits.
   useEffect(() => {
     const trimmed = inputQuery.trim();
     const timer = window.setTimeout(() => {
@@ -102,6 +144,12 @@ export function DataPage() {
     staleTime: 5 * 60_000,
   });
 
+  const jumpToTicker = (sym: string) => {
+    setInputQuery(sym);
+    setDebouncedQuery(sym);
+    setSearchParams({ q: sym }, { replace: true });
+  };
+
   const snapshotColumns = useMemo<ColumnDef<SnapshotOut>[]>(
     () => [
       {
@@ -126,7 +174,7 @@ export function DataPage() {
       {
         accessorKey: "issue_count",
         header: "Issues",
-        meta: { align: "right" as const },
+        meta: { align: "end" as const },
         cell: ({ row }) => (
           <span
             className={
@@ -202,7 +250,7 @@ export function DataPage() {
       {
         accessorKey: "sessions",
         header: "History",
-        meta: { align: "right" as const },
+        meta: { align: "end" as const },
         cell: ({ row }) => (
           <div className="q-num text-right text-xs">
             <div className="font-medium text-[var(--q-text-primary)]">
@@ -217,7 +265,7 @@ export function DataPage() {
       {
         accessorKey: "median_dollar_volume",
         header: "63d Med $ Vol",
-        meta: { align: "right" as const },
+        meta: { align: "end" as const },
         cell: ({ row }) =>
           row.original.median_dollar_volume !== null
             ? fmtMoney(row.original.median_dollar_volume, 0)
@@ -297,7 +345,8 @@ export function DataPage() {
   const health = healthQuery.data;
   const latest = health.latest;
   const heartbeat = health.heartbeat;
-  const heartbeatStale = heartbeat ? heartbeat.age_seconds > 300 : true;
+  const heartbeatStale = heartbeat ? heartbeat.age_seconds > HEARTBEAT_STALE_SECONDS : true;
+  const structuredIssues = latest ? formatSnapshotIssues(latest.issues, latest.tickers) : null;
   const templateOptions = [
     { value: "all", label: "All templates (general eligibility)" },
     ...(catalogQuery.data?.templates ?? []).map((t) => ({
@@ -415,9 +464,42 @@ export function DataPage() {
                     <summary className="cursor-pointer font-medium text-[var(--q-text-secondary)]">
                       Snapshot issues ({fmtNum(latest.issue_count, 0)})
                     </summary>
-                    <pre className="q-num mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-words text-[11px] text-[var(--q-text-secondary)]">
-                      {renderInertValue(latest.issues)}
-                    </pre>
+                    {structuredIssues ? (
+                      <ul className="mt-2 space-y-2 text-[11px]">
+                        {structuredIssues.map((item) => (
+                          <li
+                            key={item.key}
+                            className="rounded border border-[var(--q-border-subtle)] bg-[var(--q-bg-surface)] p-2"
+                          >
+                            <p className="font-medium text-[var(--q-text-primary)]">{item.title}</p>
+                            {item.detail && (
+                              <p className="mt-0.5 text-[var(--q-text-secondary)]">{item.detail}</p>
+                            )}
+                            {item.symbols.length > 0 && (
+                              <div className="mt-1.5 flex flex-wrap items-center gap-1">
+                                <span className="text-[var(--q-text-muted)]">Examples:</span>
+                                {item.symbols.map((s) => (
+                                  <button
+                                    key={s.permaticker}
+                                    type="button"
+                                    onClick={() => {
+                                      if (!s.symbol.startsWith("#")) jumpToTicker(s.symbol);
+                                    }}
+                                    className="q-num rounded border border-[var(--q-border-default)] bg-[var(--q-bg-inset)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--q-accent)] hover:underline cursor-pointer"
+                                  >
+                                    {s.symbol}
+                                  </button>
+                                ))}
+                              </div>
+                            )}
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <pre className="q-num mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-words text-[11px] text-[var(--q-text-secondary)]">
+                        {renderInertValue(latest.issues)}
+                      </pre>
+                    )}
                   </details>
                 )}
               </>
@@ -441,45 +523,57 @@ export function DataPage() {
               )
             }
           />
-          <CardContent className="text-xs">
+          <CardContent className="space-y-2.5 text-xs">
             {!heartbeat ? (
               <EmptyState
                 title="No heartbeat yet"
                 description="The Quant numerics worker has not recorded a heartbeat."
               />
             ) : (
-              <dl className="grid grid-cols-2 gap-2.5">
-                <div className="col-span-2">
-                  <dt className="text-[var(--q-text-muted)]">Worker ID</dt>
-                  <dd className="q-num mt-0.5 font-medium text-[var(--q-text-primary)]">
-                    {heartbeat.worker_id}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-[var(--q-text-muted)]">Last beat</dt>
-                  <dd className="q-num mt-0.5 font-medium text-[var(--q-text-primary)]">
-                    {fmtAge(heartbeat.age_seconds)}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-[var(--q-text-muted)]">Timestamp</dt>
-                  <dd className="q-num mt-0.5 text-[var(--q-text-secondary)]">
-                    {fmtDate(heartbeat.beat_at)}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-[var(--q-text-muted)]">Current job</dt>
-                  <dd className="q-num mt-0.5 text-[var(--q-text-primary)]">
-                    {heartbeat.current_job_id ? heartbeat.current_job_id.slice(0, 8) : "Idle"}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-[var(--q-text-muted)]">Code version</dt>
-                  <dd className="q-num mt-0.5 text-[var(--q-text-secondary)]">
-                    {heartbeat.code_version || "—"}
-                  </dd>
-                </div>
-              </dl>
+              <>
+                <dl className="grid grid-cols-2 gap-2.5">
+                  <div className="col-span-2">
+                    <dt className="text-[var(--q-text-muted)]">Worker ID</dt>
+                    <dd className="q-num mt-0.5 font-medium text-[var(--q-text-primary)]">
+                      {heartbeat.worker_id}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-[var(--q-text-muted)]">Last beat</dt>
+                    <dd className="q-num mt-0.5 font-medium text-[var(--q-text-primary)]">
+                      {fmtAge(heartbeat.age_seconds)}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-[var(--q-text-muted)]">Timestamp</dt>
+                    <dd className="q-num mt-0.5 text-[var(--q-text-secondary)]">
+                      {fmtDate(heartbeat.beat_at)}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-[var(--q-text-muted)]">Current job</dt>
+                    <dd className="q-num mt-0.5 text-[var(--q-text-primary)]">
+                      {heartbeat.running && heartbeat.running.length > 0
+                        ? heartbeat.running
+                            .map((j) =>
+                              j.deployment_name
+                                ? `${humanize(j.kind)} (${j.deployment_name})`
+                                : humanize(j.kind)
+                            )
+                            .join(", ")
+                        : heartbeat.current_job_id
+                          ? heartbeat.current_job_id.slice(0, 8)
+                          : "Idle"}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-[var(--q-text-muted)]">Code version</dt>
+                    <dd className="q-num mt-0.5 text-[var(--q-text-secondary)]">
+                      {heartbeat.code_version || "—"}
+                    </dd>
+                  </div>
+                </dl>
+              </>
             )}
           </CardContent>
         </Card>
@@ -583,6 +677,21 @@ export function DataPage() {
             <EmptyState
               title="Enter a ticker symbol to explore the instrument catalog"
               description="Displays Sharadar table (SEP/SFP), exchange, sector, price history length, 63-day median dollar volume, Alpaca tradability, and template eligibility checks."
+              action={
+                <div className="flex flex-wrap items-center justify-center gap-1.5">
+                  <span className="text-[11px] text-[var(--q-text-muted)]">Quick lookup:</span>
+                  {STARTER_TICKERS.map((sym) => (
+                    <button
+                      key={sym}
+                      type="button"
+                      onClick={() => jumpToTicker(sym)}
+                      className="q-num rounded-[var(--q-radius-full)] border border-[var(--q-border-default)] bg-[var(--q-bg-surface)] px-2.5 py-1 text-xs font-medium text-[var(--q-accent)] transition-colors hover:border-[var(--q-accent-border)] hover:bg-[var(--q-accent-soft)] cursor-pointer"
+                    >
+                      {sym}
+                    </button>
+                  ))}
+                </div>
+              }
             />
           ) : tickerSearchQuery.isLoading ? (
             <LoadingState message={`Searching instruments for "${debouncedQuery}"…`} />

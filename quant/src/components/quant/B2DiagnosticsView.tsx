@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { Search } from "lucide-react";
 import { Card, CardContent, CardHeader } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/States";
+import { GlossaryHint } from "@/components/ui/Tooltip";
 import {
   B2_SECTIONS,
   formatMetricValue,
@@ -9,6 +10,7 @@ import {
   isFiniteNumber,
 } from "@/lib/analytics";
 import { fmtNum, fmtPct, fmtSignedPct, humanize } from "@/lib/format";
+import { lookupGlossary } from "@/lib/glossary";
 
 interface SubperiodRow {
   n?: number | null;
@@ -42,8 +44,8 @@ export function B2DiagnosticsView({
   if (!diagnostics || typeof diagnostics !== "object") {
     return (
       <EmptyState
-        title="No B2 diagnostics stored"
-        description="Complete a backtest run to populate the 60+ structured B2 analytical diagnostics."
+        title="No analytical diagnostics stored"
+        description="Complete a backtest run to populate the 60+ structured analytical diagnostics."
       />
     );
   }
@@ -78,13 +80,13 @@ export function B2DiagnosticsView({
           type="search"
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
-          placeholder="Filter B2 diagnostics (e.g. ulcer, cvar, dsr, lo)…"
-          aria-label="Filter B2 diagnostics"
+          placeholder="Filter diagnostics (e.g. ulcer, cvar, dsr, lo)…"
+          aria-label="Filter analytical diagnostics"
           className="h-9 w-full rounded-[var(--q-radius-sm)] border border-[var(--q-border-default)] bg-[var(--q-bg-inset)] pl-8 pr-3 text-xs text-[var(--q-text-primary)] placeholder:text-[var(--q-text-muted)]"
         />
       </div>
 
-      {/* Scalar B2 Sections */}
+      {/* Scalar Diagnostic Sections */}
       <div className="grid gap-4 lg:grid-cols-2">
         {filteredSections.map((section) => (
           <Card key={section.id}>
@@ -97,12 +99,16 @@ export function B2DiagnosticsView({
               <dl className="grid grid-cols-2 gap-x-4 gap-y-2.5 text-xs">
                 {section.fields.map((field) => {
                   const raw = getDiagValue(diagnostics, field.path);
+                  const hint = lookupGlossary(field.path);
                   return (
                     <div
                       key={field.path}
                       className="rounded-[var(--q-radius-sm)] border border-[var(--q-border-subtle)] bg-[var(--q-bg-inset)] px-2.5 py-2"
                     >
-                      <dt className="text-[11px] text-[var(--q-text-muted)]">{field.label}</dt>
+                      <dt className="flex items-center justify-between gap-1 text-[11px] text-[var(--q-text-muted)]">
+                        <span>{field.label}</span>
+                        {hint && <GlossaryHint term={field.label} definition={hint} />}
+                      </dt>
                       <dd className="q-num mt-0.5 text-sm font-medium text-[var(--q-text-primary)]">
                         {formatMetricValue(raw, field.format)}
                       </dd>

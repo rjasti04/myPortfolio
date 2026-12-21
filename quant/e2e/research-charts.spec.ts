@@ -266,9 +266,11 @@ test("renders live Canvas ECharts across Validation 5-tab tearsheet and Compare 
   await expect(page.getByRole("heading", { level: 1, name: "Backtests" })).toBeVisible();
   await page.getByRole("button", { name: /Open report for Trend Alpha/i }).click();
   await expect(page.getByRole("heading", { level: 1, name: /Trend Alpha · v2/i })).toBeVisible();
+  await expect(page.getByRole("link", { name: /Deployment workspace/i })).toBeVisible();
 
   // 2. Performance & Curves -> verify 4 live ECharts Canvas elements render cleanly in dark AND light mode
   await page.getByRole("tab", { name: /Performance & Curves/i }).click();
+  await expect(page).toHaveURL(/tab=curves/);
   const performanceCharts = page.locator("figure [role=img][aria-labelledby]");
   await expect(performanceCharts).toHaveCount(4);
   for (const chart of await performanceCharts.all()) {
@@ -286,8 +288,8 @@ test("renders live Canvas ECharts across Validation 5-tab tearsheet and Compare 
     await expect(chart.locator("canvas").first()).toBeVisible();
   }
 
-  // 3. Sensitivity (B3) -> Tornado + 2D Heatmap Canvas charts from real nested `sensitivity.plateau`
-  await page.getByRole("tab", { name: /Sensitivity \(B3\)/i }).click();
+  // 3. Robustness & Sensitivity -> Tornado + 2D Heatmap Canvas charts from real nested `sensitivity.plateau`
+  await page.getByRole("tab", { name: /Robustness & Sensitivity/i }).click();
   await expect(page.getByText("96%")).toBeVisible();
   await expect(
     page.getByText("Sensitivity Tornado (Ratio to Default)", { exact: true })
@@ -298,11 +300,11 @@ test("renders live Canvas ECharts across Validation 5-tab tearsheet and Compare 
     await expect(chart.locator("canvas").first()).toBeVisible();
   }
 
-  // 4. B2 Diagnostics -> structured cards + filter
-  await page.getByRole("tab", { name: /B2 Diagnostics/i }).click();
+  // 4. Analytical Diagnostics -> structured cards + filter
+  await page.getByRole("tab", { name: /Analytical Diagnostics/i }).click();
   await expect(page.getByText("Return & Risk")).toBeVisible();
   await expect(page.getByText("Regime Subperiods")).toBeVisible();
-  await page.getByLabel("Filter B2 diagnostics").fill("ulcer");
+  await page.getByLabel("Filter analytical diagnostics").fill("ulcer");
   await expect(page.getByText("Ulcer index")).toBeVisible();
 
   // 5. Compare Runs -> normalized overlay Canvas + numeric deltas

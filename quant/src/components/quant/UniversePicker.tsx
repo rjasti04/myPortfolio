@@ -1,31 +1,38 @@
-import { useId, useMemo, useState } from "react";
-import { CheckCircle2, Plus, Search } from "lucide-react";
+import { useEffect, useId, useMemo, useState } from "react";
+import { CheckCircle2, Plus, RefreshCw, Search, ShieldCheck } from "lucide-react";
 import { quantSend } from "@/api/client";
+import { useJobTracker } from "@/api/JobTrackerContext";
 import { issueSentence } from "@/api/messages";
 import type {
   AssetClass,
+  JobOut,
   PresetOut,
   TemplateOut,
+  TickerIssue,
   TickerOut,
   TickerSearchOut,
   TickerValidateOut,
+  UniverseCheckOut,
   UniverseIn,
 } from "@/api/types";
 import { Badge, HindsightBadge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Select } from "@/components/ui/Select";
 import { EmptyState, InlineAlert } from "@/components/ui/States";
+import { useToast } from "@/components/ui/Toast";
 import { cn } from "@/lib/cn";
 import { fmtMoney, fmtNum, humanize } from "@/lib/format";
 import { parseTickers, TICKER_PATTERN } from "@/lib/params-schema";
 
 export interface UniverseDraftState {
-  mode: "preset" | "custom";
+  mode: "preset" | "custom" | "derived";
   presetKey: string;
+  derivedDrop: string[];
   tickersText: string;
   assetClasses: Record<string, AssetClass>;
   validatedText: string | null;
   validation: TickerValidateOut | null;
+  presetCheck: UniverseCheckOut | null;
 }
 
 export function buildInitialUniverseDraft(
@@ -45,10 +52,12 @@ export function buildInitialUniverseDraft(
     return {
       mode: "custom",
       presetKey: fitting[0]?.key ?? "",
+      derivedDrop: [],
       tickersText: (existing.tickers ?? []).join(" "),
       assetClasses: { ...(existing.assetClasses ?? {}) },
       validatedText: null,
       validation: null,
+      presetCheck: null,
     };
   }
 
@@ -60,11 +69,23 @@ export function buildInitialUniverseDraft(
   return {
     mode: fitting.length > 0 || !listAllowed ? "preset" : "custom",
     presetKey,
+    derivedDrop: [],
     tickersText: "",
     assetClasses: {},
     validatedText: null,
     validation: null,
+    presetCheck: null,
   };
+}
+
+function collectUncheckedBrokerSymbols(issues: ReadonlyArray<TickerIssue>): string[] {
+  const out = new Set<string>();
+  for (const issue of issues) {
+    if (issue.code === "alpaca_unchecked" && issue.ticker) {
+      out.add(issue.ticker);
+    }
+  }
+  return [...out];
 }
 
 export interface UniversePickerProps {
@@ -85,6 +106,9 @@ export function UniversePicker({
   disabled = false,
 }: UniversePickerProps) {
   const idPrefix = useId();
+  const { trackJob } = useJobTracker();
+  const { notify } = useToast();
+
   const fitting = useMemo(
     () => presets.filter((preset) => preset.templates.includes(template.key)),
     [presets, template.key]
@@ -98,6 +122,83 @@ export function UniversePicker({
 
   const [validating, setValidating] = useState(false);
   const [validateError, setValidateError] = useState<string | null>(null);
+
+  const [checkingPreset, setCheckingPreset] = useState(false);
+  const [brokerBusy, setBrokerBusy] = useState(false);
+  const [brokerError, setBrokerError] = useState<string | null>(null);
+
+  // Automatically check selected preset against `/universe/check` when preset changes (R11).
+  useEffect(() => {
+    if (disabled || draft.mode !== "preset" || !draft.presetKey) return;
+    if (draft.presetCheck && draft.presetCheck.preset === draft.presetKey) return;
+
+    let cancelled = false;
+    const checkSelectedPreset = async () => {
+      setCheckingPreset(true);
+      const res = await quantSend<UniverseCheckOut>("/universe/check", {
+        method: "POST",
+        json: {
+          template: template.key,
+          universe: { kind: "preset", preset: draft.presetKey },
+        },
+      });
+      if (cancelled) return;
+      setCheckingPreset(false);
+      // Gracefully ignore 404 when running against minimal mock tests without `/universe/check`
+      if (res.ok && res.data) {
+        onChange({ ...draft, presetCheck: res.data });
+      }
+    };
+    void checkSelectedPreset();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [disabled, draft.mode, draft.presetKey, template.key]);
+
+  const recheckPreset = async () => {
+    if (!draft.presetKey) return;
+    setCheckingPreset(true);
+    setBrokerError(null);
+    const res = await quantSend<UniverseCheckOut>("/universe/check", {
+      method: "POST",
+      json: {
+        template: template.key,
+        universe: { kind: "preset", preset: draft.presetKey },
+      },
+    });
+    setCheckingPreset(false);
+    if (res.ok && res.data) {
+      onChange({ ...draft, mode: "preset", derivedDrop: [], presetCheck: res.data });
+    }
+  };
+
+  const queueBrokerCheck = async (symbols: string[]) => {
+    if (symbols.length === 0) return;
+    setBrokerBusy(true);
+    setBrokerError(null);
+    const res = await quantSend<JobOut>("/tickers/broker-check", {
+      method: "POST",
+      json: { tickers: symbols.slice(0, 100) },
+    });
+    setBrokerBusy(false);
+    if (!res.ok || !res.data) {
+      setBrokerError(res.message || "Could not queue broker lookup.");
+      return;
+    }
+    trackJob({
+      id: res.data.id,
+      kind: "broker_check",
+      status: res.data.status,
+      progress: res.data.progress,
+      label: `Broker check (${symbols.length} symbols)`,
+    });
+    notify({
+      title: "Broker lookup queued",
+      description: `Checking Alpaca tradability for ${symbols.slice(0, 5).join(", ")}${symbols.length > 5 ? "…" : ""}. Re-check once finished.`,
+      tone: "info",
+    });
+  };
 
   const runSearch = async () => {
     const q = searchQuery.trim();
@@ -126,6 +227,7 @@ export function UniversePicker({
     onChange({
       ...draft,
       mode: "custom",
+      derivedDrop: [],
       tickersText: existing.join(" "),
       validatedText: null,
       validation: null,
@@ -183,6 +285,17 @@ export function UniversePicker({
   const warningIssues = validation?.issues.filter((i) => i.level !== "refuse") ?? [];
   const assumedAssetClassIssues =
     validation?.issues.filter((i) => i.code === "asset_class_assumed" && i.ticker) ?? [];
+  const customUncheckedBroker = collectUncheckedBrokerSymbols(validation?.issues ?? []);
+
+  const pCheck =
+    (draft.mode === "preset" || draft.mode === "derived") &&
+    draft.presetCheck?.preset === draft.presetKey
+      ? draft.presetCheck
+      : null;
+  const presetUncheckedBroker = collectUncheckedBrokerSymbols([
+    ...(pCheck?.refusals ?? []),
+    ...(pCheck?.warnings ?? []),
+  ]);
 
   return (
     <div className="space-y-4">
@@ -193,7 +306,9 @@ export function UniversePicker({
 
         <div className="grid gap-2.5 md:grid-cols-2">
           {fitting.map((preset) => {
-            const selected = draft.mode === "preset" && draft.presetKey === preset.key;
+            const selected =
+              (draft.mode === "preset" || draft.mode === "derived") &&
+              draft.presetKey === preset.key;
             return (
               <label
                 key={preset.key}
@@ -214,6 +329,8 @@ export function UniversePicker({
                       ...draft,
                       mode: "preset",
                       presetKey: preset.key,
+                      derivedDrop: [],
+                      presetCheck: null,
                     })
                   }
                   className="mt-1 accent-[var(--q-accent-fill)]"
@@ -226,6 +343,7 @@ export function UniversePicker({
                     <Badge tone="neutral">
                       {preset.kind === "rule" ? "Rule" : `${preset.tickers.length} tickers`}
                     </Badge>
+                    {selected && draft.mode === "derived" && <HindsightBadge />}
                   </div>
                   <p className="text-xs text-[var(--q-text-secondary)]">{preset.description}</p>
                   {preset.tickers.length > 0 && (
@@ -260,6 +378,7 @@ export function UniversePicker({
                 onChange({
                   ...draft,
                   mode: "custom",
+                  derivedDrop: [],
                 })
               }
               className="mt-1 accent-[var(--q-accent-fill)]"
@@ -287,6 +406,141 @@ export function UniversePicker({
           />
         )}
       </fieldset>
+
+      {/* Live Preset Check, Broker Check & Derived Preset Recovery (R11) */}
+      {(draft.mode === "preset" || draft.mode === "derived") && (checkingPreset || pCheck) && (
+        <div
+          aria-live="polite"
+          className="space-y-3 rounded-[var(--q-radius-md)] border border-[var(--q-border-subtle)] bg-[var(--q-bg-surface)] p-3.5 text-xs"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-semibold text-[var(--q-text-primary)]">
+                Preset eligibility check
+              </span>
+              {pCheck?.reference_as_of && (
+                <span className="q-num text-[11px] text-[var(--q-text-muted)]">
+                  Reference as of {pCheck.reference_as_of}
+                </span>
+              )}
+              {draft.mode === "derived" && (
+                <Badge tone="warning">
+                  Derived ({draft.derivedDrop.length} dropped)
+                </Badge>
+              )}
+            </div>
+            {!disabled && (
+              <div className="flex items-center gap-1.5">
+                {presetUncheckedBroker.length > 0 && (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    leftIcon={<ShieldCheck className="h-3.5 w-3.5" />}
+                    loading={brokerBusy}
+                    onClick={() => void queueBrokerCheck(presetUncheckedBroker)}
+                  >
+                    Check at the broker
+                  </Button>
+                )}
+                <Button
+                  variant="outline"
+                  size="sm"
+                  leftIcon={<RefreshCw className="h-3 w-3" />}
+                  loading={checkingPreset}
+                  onClick={() => void recheckPreset()}
+                >
+                  Re-check
+                </Button>
+              </div>
+            )}
+          </div>
+
+          {brokerError && <InlineAlert tone="negative">{brokerError}</InlineAlert>}
+
+          {pCheck && draft.mode === "preset" && (
+            <InlineAlert tone={pCheck.valid ? "positive" : "negative"}>
+              {pCheck.valid
+                ? pCheck.tickers.length > 0
+                  ? `All ${pCheck.tickers.length} preset tickers pass current reference rules.`
+                  : "Rule-based preset passes current reference rules."
+                : "One or more symbols in this frozen preset currently fail a reference rule."}
+            </InlineAlert>
+          )}
+
+          {pCheck && draft.mode === "derived" && pCheck.derivable && (
+            <InlineAlert tone="warning" title="Using derived custom list (hindsight-selected)">
+              Dropping{" "}
+              <span className="q-num font-semibold">{pCheck.derivable.drop.join(", ")}</span> and
+              keeping the remaining{" "}
+              <span className="q-num font-semibold">{pCheck.derivable.tickers.length}</span>{" "}
+              symbols with immutable rule provenance.{" "}
+              {!disabled && (
+                <button
+                  type="button"
+                  onClick={() => onChange({ ...draft, mode: "preset", derivedDrop: [] })}
+                  className="font-medium text-[var(--q-accent)] underline cursor-pointer"
+                >
+                  Switch back to full preset
+                </button>
+              )}
+            </InlineAlert>
+          )}
+
+          {pCheck && pCheck.refusals.length > 0 && draft.mode === "preset" && (
+            <div className="space-y-1.5">
+              <p className="font-semibold text-[var(--q-negative)]">
+                Refused ({pCheck.refusals.length})
+              </p>
+              <ul className="list-disc space-y-0.5 pl-4 text-[var(--q-text-secondary)]">
+                {pCheck.refusals.map((issue, idx) => (
+                  <li key={`${issue.code}-${issue.ticker ?? idx}`}>{issueSentence(issue)}</li>
+                ))}
+              </ul>
+
+              {!disabled && pCheck.derivable && listAllowed && (
+                <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-[var(--q-radius-sm)] border border-[var(--q-warning-border)] bg-[var(--q-warning-soft)] p-2.5">
+                  <div className="space-y-0.5">
+                    <p className="font-semibold text-[var(--q-text-primary)]">
+                      Recoverable without refused tickers
+                    </p>
+                    <p className="text-[11px] text-[var(--q-text-secondary)]">
+                      Creates a derived list of {pCheck.derivable.tickers.length} tickers (dropping{" "}
+                      <span className="q-num">{pCheck.derivable.drop.join(", ")}</span>) with
+                      recorded audit provenance and the hindsight-selected label.
+                    </p>
+                  </div>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() =>
+                      onChange({
+                        ...draft,
+                        mode: "derived",
+                        derivedDrop: [...pCheck.derivable!.drop],
+                      })
+                    }
+                  >
+                    Use this preset without refused tickers
+                  </Button>
+                </div>
+              )}
+            </div>
+          )}
+
+          {pCheck && pCheck.warnings.length > 0 && (
+            <div className="space-y-1">
+              <p className="font-semibold text-[var(--q-warning)]">
+                Warnings ({pCheck.warnings.length})
+              </p>
+              <ul className="list-disc space-y-0.5 pl-4 text-[var(--q-text-secondary)]">
+                {pCheck.warnings.map((issue, idx) => (
+                  <li key={`${issue.code}-${issue.ticker ?? idx}`}>{issueSentence(issue)}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+      )}
 
       {draft.mode === "custom" && listAllowed && (
         <div className="space-y-4 rounded-[var(--q-radius-md)] border border-[var(--q-border-default)] bg-[var(--q-bg-surface)] p-4">
@@ -363,8 +617,19 @@ export function UniversePicker({
             >
               Validate list
             </Button>
+            {customUncheckedBroker.length > 0 && !disabled && (
+              <Button
+                variant="outline"
+                leftIcon={<ShieldCheck className="h-3.5 w-3.5" />}
+                loading={brokerBusy}
+                onClick={() => void queueBrokerCheck(customUncheckedBroker)}
+              >
+                Check at the broker
+              </Button>
+            )}
           </div>
 
+          {brokerError && <InlineAlert tone="negative">{brokerError}</InlineAlert>}
           {searchError && <InlineAlert tone="negative">{searchError}</InlineAlert>}
 
           {searchResult && (
@@ -510,8 +775,8 @@ export function UniversePicker({
 }
 
 /**
- * Resolves a UniverseDraftState into a wire `UniverseIn`, validating custom lists
- * against `/tickers/validate` if not yet validated for the current text.
+ * Resolves a UniverseDraftState into a wire `UniverseIn`, checking presets via
+ * `/universe/check` when available and validating custom lists via `/tickers/validate`.
  */
 export async function resolveUniverseInput(
   template: TemplateOut,
@@ -520,14 +785,63 @@ export async function resolveUniverseInput(
   | { ok: true; universe: UniverseIn; draft: UniverseDraftState }
   | { ok: false; error: string; draft: UniverseDraftState }
 > {
+  if (draft.mode === "derived") {
+    if (!draft.presetKey || draft.derivedDrop.length === 0) {
+      return { ok: false, error: "Choose a preset or custom ticker list.", draft };
+    }
+    return {
+      ok: true,
+      universe: {
+        kind: "derived",
+        preset: draft.presetKey,
+        drop: draft.derivedDrop,
+      },
+      draft,
+    };
+  }
+
   if (draft.mode === "preset") {
     if (!draft.presetKey) {
       return { ok: false, error: "Choose a preset or a custom ticker list.", draft };
     }
+    let pCheck =
+      draft.presetCheck?.preset === draft.presetKey ? draft.presetCheck : null;
+    let updatedDraft = draft;
+
+    if (!pCheck) {
+      const checkRes = await quantSend<UniverseCheckOut>("/universe/check", {
+        method: "POST",
+        json: {
+          template: template.key,
+          universe: { kind: "preset", preset: draft.presetKey },
+        },
+      });
+      if (checkRes.ok && checkRes.data) {
+        pCheck = checkRes.data;
+        updatedDraft = { ...draft, presetCheck: pCheck };
+      } else if (checkRes.status !== 404 && !checkRes.ok) {
+        return {
+          ok: false,
+          error: checkRes.message || "Could not verify preset eligibility.",
+          draft,
+        };
+      }
+    }
+
+    if (pCheck && !pCheck.valid) {
+      return {
+        ok: false,
+        error: pCheck.derivable
+          ? 'This preset has refused tickers. Choose "Use this preset without refused tickers" or pick another universe.'
+          : "This preset currently fails one or more reference checks.",
+        draft: updatedDraft,
+      };
+    }
+
     return {
       ok: true,
       universe: { kind: "preset", preset: draft.presetKey },
-      draft,
+      draft: updatedDraft,
     };
   }
 

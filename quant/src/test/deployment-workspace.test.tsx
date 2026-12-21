@@ -396,7 +396,7 @@ describe("Quant Deployments Table & Workspace Lifecycle Rail (R15)", () => {
 
     // Jump directly to Deployment Beta via Command Palette
     await user.keyboard("{Control>}k{/Control}");
-    await user.click(await screen.findByRole("button", { name: /Deployment Beta/i }));
+    await user.click(await screen.findByRole("option", { name: /Deployment Beta/i }));
     expect(
       await screen.findByRole("heading", { level: 1, name: "Deployment Beta" })
     ).toBeInTheDocument();
@@ -423,7 +423,7 @@ describe("Quant Deployments Table & Workspace Lifecycle Rail (R15)", () => {
         holdout_end: "2025-12-31",
         passed: true,
         metrics: {
-          summary: { sharpe: 1.18, cagr: 0.125, max_dd: 0.072 },
+          summary: { sharpe: 1.24, cagr: 0.125, max_dd: 0.072 },
           weekly_series: { dates: ["2024-01-05"], nav: [1.0] },
           significance: { dsr: 0.85 },
           drawdown: { max_dd: 0.072 },
@@ -452,9 +452,194 @@ describe("Quant Deployments Table & Workspace Lifecycle Rail (R15)", () => {
     render(<App basename="/" />);
 
     expect(await screen.findByText("Holdout passed")).toBeInTheDocument();
+    // Both formatted latest_backtest Sharpe (1.18) and nested holdout Sharpe (1.24) render cleanly
     expect(screen.getByText("1.18")).toBeInTheDocument();
+    expect(screen.getByText("1.24")).toBeInTheDocument();
     expect(screen.getByText("+12.50%")).toBeInTheDocument();
     expect(screen.getByText("7.20%")).toBeInTheDocument();
     expect(document.body.textContent).not.toContain("[object Object]");
+  });
+
+  it("enforces R5 B2 metric chip picker, R9 dirty-step warning & draft stop scoping, R11 provenance, R12 rejected override_reason + holdout notices, and R15 parameter reset & limit auto-fill", async () => {
+    const user = userEvent.setup();
+    window.localStorage.setItem(AUTH_TOKEN_KEY, makeJwt("admin-1"));
+
+    const activatePayloads: unknown[] = [];
+    const preregPayloads: unknown[] = [];
+
+    let dep: DeploymentOut = makeDeploymentOut({
+      id: "dep-ux-suite",
+      name: "Rejected Derived Trend",
+      stage: "draft",
+      status: "draft",
+      active_version: null,
+      universe_kind: "custom",
+      universe_preset: "core_etf_5",
+      activation_override_required: true,
+      family_holdout: {
+        used_at: "2026-12-10T10:00:00Z",
+        deployment_id: "sibling-dep-1",
+        deployment_name: "Sibling Trend v1",
+        version: 1,
+        own: false,
+        count: 1,
+      },
+      source_holdout: {
+        preset: "core_etf_5",
+        used_at: "2026-12-08T10:00:00Z",
+        deployment_id: "source-dep-1",
+        deployment_name: "Original Core Trend",
+        version: 1,
+        own: false,
+        count: 1,
+      },
+      current_version: {
+        ...makeDeploymentOut().current_version,
+        version: 1,
+        params: { lookback_days: 63, vol_target: 0.1, weighting: "inv_vol", crash_guard: false },
+        changed_from_default: ["lookback_days"],
+        universe_provenance: {
+          preset: "core_etf_5",
+          preset_created: "2026-01-01",
+          dropped: [{ ticker: "DBC", code: "insufficient_history" }],
+          reference_as_of: "2026-12-18",
+        },
+        preregistration: null,
+        preregistered_at: null,
+      },
+      latest_backtest: {
+        ...makeDeploymentOut().latest_backtest!,
+        verdict: "rejected",
+        verdict_state: "judged",
+      },
+      readiness: {
+        shadow: ["preregistration_missing"],
+        activate: [],
+      },
+    });
+    window.history.replaceState({}, "", `/deployments/${dep.id}`);
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url.endsWith("/auth/me")) return jsonResponse(makeAdminUser());
+      if (url.endsWith("/quant/overview")) return jsonResponse(makeOverview());
+      if (url.endsWith("/quant/catalog")) return jsonResponse(makeCatalog());
+      if (url.endsWith("/quant/presets")) return jsonResponse(makePresets());
+      if (url.endsWith("/quant/limits")) return jsonResponse(makeGlobalLimits());
+      if (url.endsWith("/quant/step-up")) return jsonResponse({ granted: true });
+      if (url.endsWith(`/quant/deployments/${dep.id}`)) return jsonResponse(dep);
+      if (url.endsWith(`/quant/deployments/${dep.id}/preregistration`) && init?.method === "PUT") {
+        const body = JSON.parse(String(init.body ?? "{}"));
+        preregPayloads.push(body);
+        dep = {
+          ...dep,
+          current_version: {
+            ...dep.current_version,
+            preregistration: body,
+            preregistered_at: "2026-12-20T12:00:00Z",
+          },
+          readiness: { shadow: [], activate: [] },
+        };
+        return jsonResponse(dep);
+      }
+      if (url.endsWith(`/quant/deployments/${dep.id}/activate`) && init?.method === "POST") {
+        activatePayloads.push(JSON.parse(String(init.body ?? "{}")));
+        dep = {
+          ...dep,
+          stage: "paper",
+          status: "paper",
+          mode: "paper",
+          activation_label: "rejected",
+          activation_reason: "Intentional small-allocation paper test of derived basket.",
+        };
+        return jsonResponse(dep);
+      }
+      return jsonResponse({}, 404);
+    });
+
+    render(<App basename="/" />);
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Rejected Derived Trend" })
+    ).toBeInTheDocument();
+
+    // R11: Derived universe_provenance banner renders on Configuration step
+    expect(
+      screen.getByText(/Derived universe provenance \(preset core_etf_5\)/i)
+    ).toBeInTheDocument();
+
+    // R15: Reset modified Lookback sessions back to template default -> marks form dirty
+    await user.click(screen.getByRole("button", { name: "Reset Lookback sessions to default" }));
+    expect(screen.getByLabelText("Lookback sessions")).toHaveValue("126");
+
+    // R9: Clicking actionable ReadinessList "Pre-register" button while configDirty opens ConfirmDialog
+    await user.click(screen.getByRole("button", { name: "Pre-register" }));
+    expect(
+      await screen.findByRole("dialog", { name: "Discard unsaved edits?" })
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Discard & switch" }));
+
+    // R5: PreregistrationView defaults to return_risk.sharpe and drawdown.max_dd (not return_risk.max_drawdown)
+    expect(screen.getByText("drawdown.max_dd")).toBeInTheDocument();
+    expect(screen.queryByText("return_risk.max_drawdown")).not.toBeInTheDocument();
+
+    // Search and add a B2 metric chip ("ulcer" -> drawdown.ulcer)
+    await user.type(
+      screen.getByPlaceholderText(/Search diagnostic metrics/i),
+      "ulcer"
+    );
+    await user.click(screen.getByRole("button", { name: /Ulcer index/i }));
+    expect(screen.getByText("drawdown.ulcer")).toBeInTheDocument();
+
+    await user.type(
+      screen.getByLabelText("Hypothesis"),
+      "Derived ETF trend basket maintains positive crisis convexity despite shorter commodity history."
+    );
+    await user.type(screen.getByLabelText("Max drawdown limit (required)"), "0.2");
+    await user.click(screen.getByRole("button", { name: /Pre-register v1/i }));
+    await user.click(screen.getByRole("button", { name: /^Pre-register$/ }));
+    expect(preregPayloads[0]).toMatchObject({
+      metrics: ["return_risk.sharpe", "drawdown.max_dd", "drawdown.ulcer"],
+    });
+
+    // R12: Backtest & Holdout step renders family_holdout and source_holdout notices
+    await user.click(screen.getByRole("button", { name: /Backtest & Holdout/i }));
+    expect(await screen.findByText("Trial-family holdout already spent")).toBeInTheDocument();
+    expect(screen.getByText(/Source preset \(core_etf_5\) holdout note/i)).toBeInTheDocument();
+
+    // R15: Limits & Risk shows Auto-fill caps from capital and Trend stop-loss guidance
+    await user.click(screen.getByRole("button", { name: /Limits & Risk/i }));
+    expect(
+      await screen.findByText(/Trend template exit guidance/i)
+    ).toBeInTheDocument();
+    const allocInput = screen.getByLabelText("Allocated capital ($)");
+    await user.clear(allocInput);
+    await user.type(allocInput, "20000");
+    await user.click(screen.getByRole("button", { name: "Auto-fill caps from capital" }));
+    expect(screen.getByLabelText("Max per order ($)")).toHaveValue("2000");
+    // Discard dirty limits edit when moving to Lifecycle & Activation
+    await user.click(screen.getByRole("button", { name: /Lifecycle & Activation/i }));
+    await user.click(await screen.findByRole("button", { name: "Discard & switch" }));
+
+    // R9: Draft deployment hides Stop and liquidate / Liquidate now buttons
+    expect(screen.queryByRole("button", { name: /Stop and liquidate/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Liquidate now/i })).not.toBeInTheDocument();
+
+    // R12: Activating rejected backtest enforces 20–500 char override_reason before Step-Up
+    await user.click(screen.getByRole("button", { name: /Activate on paper/i }));
+    expect(
+      await screen.findByText(/Write a 20 to 500 character override reason/i)
+    ).toBeInTheDocument();
+
+    await user.type(
+      screen.getByLabelText(/Rejected backtest override rationale/i),
+      "Intentional small-allocation paper test of derived basket."
+    );
+    await user.click(screen.getByRole("button", { name: /Activate on paper/i }));
+    expect(activatePayloads[0]).toEqual({
+      override_reason: "Intentional small-allocation paper test of derived basket.",
+    });
+    expect(
+      await screen.findByText(/Activated with rejected-verdict override/i)
+    ).toBeInTheDocument();
   });
 });

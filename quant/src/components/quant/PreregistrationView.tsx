@@ -1,5 +1,5 @@
-import { useId, useState } from "react";
-import { Lock } from "lucide-react";
+import { useEffect, useId, useMemo, useState } from "react";
+import { Lock, Plus, Search, X } from "lucide-react";
 import { quantSend } from "@/api/client";
 import type {
   DeploymentOut,
@@ -10,14 +10,73 @@ import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { ConfirmDialog } from "@/components/ui/Dialog";
 import { InlineAlert } from "@/components/ui/States";
+import { B2_SECTIONS } from "@/lib/analytics";
 import { fmtDate, fmtNum, fmtPct, humanize } from "@/lib/format";
 import { sameParamValue, validateNumberString } from "@/lib/params-schema";
+
+export interface PreregDraftState {
+  hypothesis: string;
+  metrics: string[];
+  maxDdText: string;
+  publishedSharpeText: string;
+  publishedSource: string;
+  gateDrafts: Record<string, string>;
+}
+
+const DEFAULT_PREREG_METRICS = ["return_risk.sharpe", "drawdown.max_dd"];
+
+const ALL_B2_METRIC_OPTIONS = B2_SECTIONS.flatMap((section) =>
+  section.fields.map((field) => ({
+    path: field.path,
+    label: field.label,
+    sectionTitle: section.title,
+  }))
+);
+
+const B2_LABEL_BY_PATH = new Map(
+  ALL_B2_METRIC_OPTIONS.map((opt) => [opt.path, opt.label])
+);
+
+export function buildInitialPreregDraft(rules: PreregistrationRulesOut): PreregDraftState {
+  return {
+    hypothesis: "",
+    metrics: [...DEFAULT_PREREG_METRICS],
+    maxDdText: "",
+    publishedSharpeText: "",
+    publishedSource: "",
+    gateDrafts: Object.fromEntries(
+      Object.entries(rules.gate_defaults).map(([k, v]) => [k, String(v)])
+    ),
+  };
+}
+
+export function isPreregDraftDirty(
+  draft: PreregDraftState | null | undefined,
+  rules: PreregistrationRulesOut
+): boolean {
+  if (!draft) return false;
+  if (draft.hypothesis.trim().length > 0) return true;
+  if (draft.maxDdText.trim().length > 0) return true;
+  if (draft.publishedSharpeText.trim().length > 0) return true;
+  if (draft.publishedSource.trim().length > 0) return true;
+  if (
+    draft.metrics.length !== DEFAULT_PREREG_METRICS.length ||
+    draft.metrics.some((m, i) => m !== DEFAULT_PREREG_METRICS[i])
+  ) {
+    return true;
+  }
+  return Object.entries(rules.gate_defaults).some(
+    ([k, v]) => (draft.gateDrafts[k] ?? String(v)).trim() !== String(v)
+  );
+}
 
 export interface PreregistrationViewProps {
   deployment: DeploymentOut;
   rules: PreregistrationRulesOut;
   onUpdated: (updated: DeploymentOut) => void;
   disabled?: boolean;
+  draft?: PreregDraftState;
+  onDraftChange?: (next: PreregDraftState) => void;
 }
 
 export function PreregistrationView({
@@ -25,24 +84,50 @@ export function PreregistrationView({
   rules,
   onUpdated,
   disabled = false,
+  draft: controlledDraft,
+  onDraftChange,
 }: PreregistrationViewProps) {
   const idPrefix = useId();
   const existing = deployment.current_version.preregistration;
   const lockedAt = deployment.current_version.preregistered_at;
 
-  const [hypothesis, setHypothesis] = useState("");
-  const [metricsText, setMetricsText] = useState("return_risk.sharpe\nreturn_risk.max_drawdown");
-  const [maxDdText, setMaxDdText] = useState("");
-  const [publishedSharpeText, setPublishedSharpeText] = useState("");
-  const [publishedSource, setPublishedSource] = useState("");
-  const [gateDrafts, setGateDrafts] = useState<Record<string, string>>(() =>
-    Object.fromEntries(
-      Object.entries(rules.gate_defaults).map(([k, v]) => [k, String(v)])
-    )
+  const [localDraft, setLocalDraft] = useState<PreregDraftState>(() =>
+    controlledDraft ?? buildInitialPreregDraft(rules)
   );
+  const draft = controlledDraft ?? localDraft;
+
+  const updateDraft = (patch: Partial<PreregDraftState>) => {
+    const next = { ...draft, ...patch };
+    setLocalDraft(next);
+    onDraftChange?.(next);
+  };
+
+  useEffect(() => {
+    if (controlledDraft) {
+      setLocalDraft(controlledDraft);
+    }
+  }, [controlledDraft]);
+
+  const [metricQuery, setMetricQuery] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pendingPayload, setPendingPayload] = useState<PreregistrationIn | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  const matchingMetricOptions = useMemo(() => {
+    const q = metricQuery.trim().toLowerCase();
+    const unselected = ALL_B2_METRIC_OPTIONS.filter(
+      (opt) => !draft.metrics.includes(opt.path)
+    );
+    if (!q) return unselected.slice(0, 8);
+    return unselected
+      .filter(
+        (opt) =>
+          opt.label.toLowerCase().includes(q) ||
+          opt.path.toLowerCase().includes(q) ||
+          opt.sectionTitle.toLowerCase().includes(q)
+      )
+      .slice(0, 10);
+  }, [draft.metrics, metricQuery]);
 
   if (existing) {
     const metrics = Array.isArray(existing.metrics) ? (existing.metrics as string[]) : [];
@@ -107,11 +192,15 @@ export function PreregistrationView({
               Committed metrics ({metrics.length})
             </p>
             <div className="mt-1.5 flex flex-wrap gap-1.5">
-              {metrics.map((metric) => (
-                <Badge key={metric} tone="neutral">
-                  <span className="q-num">{metric}</span>
-                </Badge>
-              ))}
+              {metrics.map((metric) => {
+                const friendly = B2_LABEL_BY_PATH.get(metric);
+                return (
+                  <Badge key={metric} tone="neutral">
+                    {friendly ? `${friendly} · ` : ""}
+                    <span className="q-num">{metric}</span>
+                  </Badge>
+                );
+              })}
             </div>
           </div>
 
@@ -140,22 +229,38 @@ export function PreregistrationView({
     );
   }
 
+  const addMetric = (path: string) => {
+    const cleaned = path.trim();
+    if (!cleaned || draft.metrics.includes(cleaned)) return;
+    if (draft.metrics.length >= rules.max_metrics) {
+      setError(`You can commit at most ${rules.max_metrics} metrics.`);
+      return;
+    }
+    setError(null);
+    updateDraft({ metrics: [...draft.metrics, cleaned] });
+    setMetricQuery("");
+  };
+
+  const removeMetric = (path: string) => {
+    updateDraft({ metrics: draft.metrics.filter((m) => m !== path) });
+  };
+
   const validateAndPrepare = () => {
     setError(null);
-    const trimmedHyp = hypothesis.trim();
-    if (trimmedHyp.length < rules.hypothesis_min || hypothesis.length > rules.hypothesis_max) {
+    const trimmedHyp = draft.hypothesis.trim();
+    if (
+      trimmedHyp.length < rules.hypothesis_min ||
+      draft.hypothesis.length > rules.hypothesis_max
+    ) {
       setError(
         `Write a hypothesis between ${rules.hypothesis_min} and ${rules.hypothesis_max} characters.`
       );
       return;
     }
 
-    const metrics = metricsText
-      .split("\n")
-      .map((line) => line.trim())
-      .filter(Boolean);
+    const metrics = draft.metrics.map((m) => m.trim()).filter(Boolean);
     if (metrics.length === 0 || metrics.length > rules.max_metrics) {
-      setError(`List 1 to ${rules.max_metrics} distinct metric names, one per line.`);
+      setError(`Select 1 to ${rules.max_metrics} distinct metrics to judge.`);
       return;
     }
     if (
@@ -168,7 +273,7 @@ export function PreregistrationView({
       return;
     }
 
-    const ddRes = validateNumberString(maxDdText, {
+    const ddRes = validateNumberString(draft.maxDdText, {
       label: "Max drawdown limit",
       required: true,
       above: 0,
@@ -179,7 +284,7 @@ export function PreregistrationView({
       return;
     }
 
-    const sharpeRes = validateNumberString(publishedSharpeText, {
+    const sharpeRes = validateNumberString(draft.publishedSharpeText, {
       label: "Published Sharpe",
       required: false,
       above: 0,
@@ -189,7 +294,7 @@ export function PreregistrationView({
       setError(sharpeRes.error);
       return;
     }
-    const cleanSource = publishedSource.trim();
+    const cleanSource = draft.publishedSource.trim();
     if ((sharpeRes.value === null) !== (cleanSource === "")) {
       setError("Provide Published Sharpe and Published source together, or leave both empty.");
       return;
@@ -202,7 +307,7 @@ export function PreregistrationView({
     const tightenedGates: Record<string, number> = {};
     for (const [key, fallback] of Object.entries(rules.gate_defaults)) {
       const direction = rules.gate_directions[key] ?? "min";
-      const raw = gateDrafts[key] ?? String(fallback);
+      const raw = draft.gateDrafts[key] ?? String(fallback);
       const res = validateNumberString(raw, {
         label: humanize(key),
         required: true,
@@ -223,7 +328,7 @@ export function PreregistrationView({
     }
 
     const payload: PreregistrationIn = {
-      hypothesis,
+      hypothesis: draft.hypothesis,
       metrics,
       gates: tightenedGates,
       max_drawdown_limit: ddRes.value,
@@ -251,6 +356,11 @@ export function PreregistrationView({
     onUpdated(res.data);
   };
 
+  const canAddCustomMetric =
+    metricQuery.trim().length > 0 &&
+    /^[a-z0-9_.]+$/i.test(metricQuery.trim()) &&
+    !draft.metrics.includes(metricQuery.trim());
+
   return (
     <div className="space-y-4">
       <InlineAlert tone="warning" title="Write once before your first backtest">
@@ -273,36 +383,113 @@ export function PreregistrationView({
             disabled={disabled}
             minLength={rules.hypothesis_min}
             maxLength={rules.hypothesis_max}
-            value={hypothesis}
-            onChange={(e) => setHypothesis(e.target.value)}
+            value={draft.hypothesis}
+            onChange={(e) => updateDraft({ hypothesis: e.target.value })}
             placeholder="Describe the economic edge, why it should persist out of sample, and what would falsify it…"
             className="w-full rounded-[var(--q-radius-sm)] border border-[var(--q-border-default)] bg-[var(--q-bg-inset)] p-2.5 text-sm text-[var(--q-text-primary)] placeholder:text-[var(--q-text-muted)]"
           />
           <p className="q-num text-[11px] text-[var(--q-text-muted)]">
-            {hypothesis.trim().length} / {rules.hypothesis_max} chars (minimum{" "}
+            {draft.hypothesis.trim().length} / {rules.hypothesis_max} chars (minimum{" "}
             {rules.hypothesis_min})
           </p>
         </div>
 
-        <div className="space-y-1">
-          <label
-            htmlFor={`${idPrefix}-metrics`}
-            className="block text-xs font-medium text-[var(--q-text-secondary)]"
-          >
-            Metrics judged (one per line)
-          </label>
-          <textarea
-            id={`${idPrefix}-metrics`}
-            rows={3}
-            spellCheck={false}
-            disabled={disabled}
-            value={metricsText}
-            onChange={(e) => setMetricsText(e.target.value)}
-            className="q-num w-full rounded-[var(--q-radius-sm)] border border-[var(--q-border-default)] bg-[var(--q-bg-inset)] p-2.5 text-sm text-[var(--q-text-primary)]"
-          />
-          <p className="text-[11px] text-[var(--q-text-muted)]">
-            Up to {rules.max_metrics} distinct B2 metric identifiers.
-          </p>
+        {/* Searchable Diagnostic Metric Chip Picker (R5) */}
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <label
+              htmlFor={`${idPrefix}-metric-search`}
+              className="block text-xs font-medium text-[var(--q-text-secondary)]"
+            >
+              Committed diagnostic metrics ({draft.metrics.length} / {rules.max_metrics})
+            </label>
+            <span className="text-[11px] text-[var(--q-text-muted)]">
+              Compared directly against backtest and holdout outcomes.
+            </span>
+          </div>
+
+          {draft.metrics.length > 0 && (
+            <div className="flex flex-wrap gap-1.5">
+              {draft.metrics.map((metric) => {
+                const friendly = B2_LABEL_BY_PATH.get(metric);
+                return (
+                  <span
+                    key={metric}
+                    className="inline-flex items-center gap-1.5 rounded-[var(--q-radius-full)] border border-[var(--q-accent-border)] bg-[var(--q-accent-soft)] px-2.5 py-1 text-xs text-[var(--q-text-primary)]"
+                  >
+                    {friendly && <span className="font-medium">{friendly}</span>}
+                    <span className="q-num text-[11px] text-[var(--q-text-secondary)]">
+                      {metric}
+                    </span>
+                    {!disabled && (
+                      <button
+                        type="button"
+                        aria-label={`Remove ${friendly ?? metric}`}
+                        onClick={() => removeMetric(metric)}
+                        className="rounded p-0.5 text-[var(--q-text-muted)] hover:text-[var(--q-text-primary)] cursor-pointer"
+                      >
+                        <X className="h-3 w-3" aria-hidden="true" />
+                      </button>
+                    )}
+                  </span>
+                );
+              })}
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative min-w-[220px] flex-1">
+              <Search
+                className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--q-text-muted)]"
+                aria-hidden="true"
+              />
+              <input
+                id={`${idPrefix}-metric-search`}
+                type="search"
+                spellCheck={false}
+                disabled={disabled}
+                value={metricQuery}
+                onChange={(e) => setMetricQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    const first = matchingMetricOptions[0];
+                    if (first) addMetric(first.path);
+                    else if (canAddCustomMetric) addMetric(metricQuery);
+                  }
+                }}
+                placeholder="Search diagnostic metrics (e.g. Sortino,SPY correlation, IC, ulcer)…"
+                className="h-8 w-full rounded-[var(--q-radius-sm)] border border-[var(--q-border-default)] bg-[var(--q-bg-inset)] pl-8 pr-3 text-xs text-[var(--q-text-primary)] placeholder:text-[var(--q-text-muted)]"
+              />
+            </div>
+            {canAddCustomMetric && (
+              <Button
+                variant="outline"
+                size="sm"
+                leftIcon={<Plus className="h-3.5 w-3.5" />}
+                onClick={() => addMetric(metricQuery)}
+              >
+                Add &ldquo;{metricQuery.trim()}&rdquo;
+              </Button>
+            )}
+          </div>
+
+          {!disabled && matchingMetricOptions.length > 0 && (
+            <div className="flex flex-wrap gap-1.5 pt-0.5">
+              {matchingMetricOptions.map((opt) => (
+                <button
+                  key={opt.path}
+                  type="button"
+                  onClick={() => addMetric(opt.path)}
+                  className="inline-flex items-center gap-1 rounded-[var(--q-radius-full)] border border-[var(--q-border-subtle)] bg-[var(--q-bg-inset)] px-2.5 py-0.5 text-[11px] text-[var(--q-text-secondary)] transition-colors hover:border-[var(--q-border-strong)] hover:text-[var(--q-text-primary)] cursor-pointer"
+                >
+                  <Plus className="h-3 w-3 text-[var(--q-accent)]" aria-hidden="true" />
+                  <span>{opt.label}</span>
+                  <span className="q-num text-[10px] text-[var(--q-text-muted)]">({opt.path})</span>
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
         <div className="grid gap-3.5 sm:grid-cols-3">
@@ -319,12 +506,12 @@ export function PreregistrationView({
               inputMode="decimal"
               disabled={disabled}
               placeholder="0.25"
-              value={maxDdText}
-              onChange={(e) => setMaxDdText(e.target.value)}
+              value={draft.maxDdText}
+              onChange={(e) => updateDraft({ maxDdText: e.target.value })}
               className="q-num h-9 w-full rounded-[var(--q-radius-sm)] border border-[var(--q-border-default)] bg-[var(--q-bg-inset)] px-2.5 text-sm text-[var(--q-text-primary)]"
             />
             <p className="text-[11px] text-[var(--q-text-muted)]">
-              Fraction in (0, 1], e.g. 0.25 for 25%.
+              Maximum acceptable peak-to-trough loss fraction in (0, 1], e.g. 0.25 for 25%.
             </p>
           </div>
 
@@ -341,12 +528,12 @@ export function PreregistrationView({
               inputMode="decimal"
               disabled={disabled}
               placeholder="0.80"
-              value={publishedSharpeText}
-              onChange={(e) => setPublishedSharpeText(e.target.value)}
+              value={draft.publishedSharpeText}
+              onChange={(e) => updateDraft({ publishedSharpeText: e.target.value })}
               className="q-num h-9 w-full rounded-[var(--q-radius-sm)] border border-[var(--q-border-default)] bg-[var(--q-bg-inset)] px-2.5 text-sm text-[var(--q-text-primary)]"
             />
             <p className="text-[11px] text-[var(--q-text-muted)]">
-              Literature Sharpe in (0, 5]; paired with source.
+              Literature Sharpe in (0, 5]; judged at 50% post-publication haircut.
             </p>
           </div>
 
@@ -363,8 +550,8 @@ export function PreregistrationView({
               maxLength={rules.source_max}
               disabled={disabled}
               placeholder="Moskowitz et al. (2012)"
-              value={publishedSource}
-              onChange={(e) => setPublishedSource(e.target.value)}
+              value={draft.publishedSource}
+              onChange={(e) => updateDraft({ publishedSource: e.target.value })}
               className="h-9 w-full rounded-[var(--q-radius-sm)] border border-[var(--q-border-default)] bg-[var(--q-bg-inset)] px-2.5 text-sm text-[var(--q-text-primary)]"
             />
             <p className="text-[11px] text-[var(--q-text-muted)]">
@@ -398,9 +585,11 @@ export function PreregistrationView({
                     type="text"
                     inputMode="decimal"
                     disabled={disabled}
-                    value={gateDrafts[key] ?? String(fallback)}
+                    value={draft.gateDrafts[key] ?? String(fallback)}
                     onChange={(e) =>
-                      setGateDrafts((prev) => ({ ...prev, [key]: e.target.value }))
+                      updateDraft({
+                        gateDrafts: { ...draft.gateDrafts, [key]: e.target.value },
+                      })
                     }
                     className="q-num h-8 w-full rounded-[var(--q-radius-sm)] border border-[var(--q-border-default)] bg-[var(--q-bg-surface)] px-2 text-xs text-[var(--q-text-primary)]"
                   />

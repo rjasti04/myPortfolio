@@ -10,9 +10,11 @@ import {
 
 export type QuantTheme = "dark" | "light";
 export type QuantDensity = "comfortable" | "compact";
+export type QuantSidebarMode = "expanded" | "collapsed" | "hover";
 
 export const QUANT_THEME_KEY = "quant_theme";
 export const QUANT_DENSITY_KEY = "quant_density";
+export const QUANT_SIDEBAR_MODE_KEY = "quant_sidebar_mode";
 
 interface PreferencesContextValue {
   theme: QuantTheme;
@@ -21,6 +23,8 @@ interface PreferencesContextValue {
   density: QuantDensity;
   setDensity: (density: QuantDensity) => void;
   toggleDensity: () => void;
+  sidebarMode: QuantSidebarMode;
+  setSidebarMode: (mode: QuantSidebarMode) => void;
 }
 
 const PreferencesContext = createContext<PreferencesContextValue | null>(null);
@@ -48,6 +52,19 @@ function readInitialDensity(): QuantDensity {
   return "comfortable";
 }
 
+function readInitialSidebarMode(): QuantSidebarMode {
+  if (typeof window === "undefined") return "hover";
+  try {
+    const stored = window.localStorage.getItem(QUANT_SIDEBAR_MODE_KEY);
+    if (stored === "expanded" || stored === "collapsed" || stored === "hover") {
+      return stored;
+    }
+  } catch {
+    // Ignore restricted storage.
+  }
+  return "hover";
+}
+
 function applyThemeToDocument(theme: QuantTheme): void {
   if (typeof document === "undefined") return;
   document.documentElement.setAttribute("data-quant-theme", theme);
@@ -60,6 +77,7 @@ function applyThemeToDocument(theme: QuantTheme): void {
 export function PreferencesProvider({ children }: { children: ReactNode }) {
   const [theme, setThemeState] = useState<QuantTheme>(readInitialTheme);
   const [density, setDensityState] = useState<QuantDensity>(readInitialDensity);
+  const [sidebarMode, setSidebarModeState] = useState<QuantSidebarMode>(readInitialSidebarMode);
 
   useEffect(() => {
     applyThemeToDocument(theme);
@@ -92,9 +110,27 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
     setDensity(density === "comfortable" ? "compact" : "comfortable");
   }, [density, setDensity]);
 
+  const setSidebarMode = useCallback((next: QuantSidebarMode) => {
+    setSidebarModeState(next);
+    try {
+      window.localStorage.setItem(QUANT_SIDEBAR_MODE_KEY, next);
+    } catch {
+      // Ignore storage quota errors.
+    }
+  }, []);
+
   const value = useMemo(
-    () => ({ theme, setTheme, toggleTheme, density, setDensity, toggleDensity }),
-    [theme, setTheme, toggleTheme, density, setDensity, toggleDensity]
+    () => ({
+      theme,
+      setTheme,
+      toggleTheme,
+      density,
+      setDensity,
+      toggleDensity,
+      sidebarMode,
+      setSidebarMode,
+    }),
+    [theme, setTheme, toggleTheme, density, setDensity, toggleDensity, sidebarMode, setSidebarMode]
   );
 
   return <PreferencesContext.Provider value={value}>{children}</PreferencesContext.Provider>;

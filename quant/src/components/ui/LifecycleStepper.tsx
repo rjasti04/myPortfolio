@@ -8,6 +8,7 @@ export interface LifecycleStep {
   label: string;
   status: StepStatus;
   detail?: string;
+  disabled?: boolean;
 }
 
 export function LifecycleStepper({
@@ -56,10 +57,16 @@ export function LifecycleStepper({
               {onSelect ? (
                 <button
                   type="button"
-                  onClick={() => onSelect(step.id)}
+                  disabled={step.disabled}
+                  onClick={() => {
+                    if (!step.disabled) onSelect(step.id);
+                  }}
                   aria-current={step.status === "current" ? "step" : undefined}
                   className={cn(
-                    "inline-flex items-center gap-1.5 rounded-[var(--q-radius-sm)] border px-2.5 py-1.5 text-xs transition-colors cursor-pointer hover:border-[var(--q-border-strong)]",
+                    "inline-flex items-center gap-1.5 rounded-[var(--q-radius-sm)] border px-2.5 py-1.5 text-xs transition-colors",
+                    step.disabled
+                      ? "cursor-not-allowed opacity-65"
+                      : "cursor-pointer hover:border-[var(--q-border-strong)]",
                     toneClass
                   )}
                 >
