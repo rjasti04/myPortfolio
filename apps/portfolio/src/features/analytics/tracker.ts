@@ -18,6 +18,8 @@ const SCROLL_MS = 500;
 const SCROLL_DEPTHS = [25, 50, 75, 90, 100];
 
 let starting: Promise<void> | null = null;
+let firstBeat: number | undefined;
+let beats: number | undefined;
 
 /** Begins a visit unless there is one. It never rejects: the chat works without. */
 export function ensureVisit(): Promise<void> {
@@ -39,6 +41,7 @@ async function beginVisit(): Promise<void> {
     if (!response.ok) return;
     const { session_id, session_token } = (await response.json()) as { session_id: string; session_token: string };
     keepVisit({ id: session_id, token: session_token, startedAt: Date.now() });
+    startHeartbeats();
     recordEvent("page_view", { referrer: referrer() });
   } catch (error) {
     console.warn("Analytics: could not start a visit (blocked or offline).", error);
@@ -70,6 +73,18 @@ async function heartbeat(): Promise<void> {
   } catch (error) {
     console.warn("Analytics: heartbeat failed (blocked or offline).", error);
   }
+}
+
+function stopHeartbeats(): void {
+  window.clearTimeout(firstBeat);
+  window.clearInterval(beats);
+}
+
+/** From the start of the visit, or of the page that takes it up again. */
+function startHeartbeats(): void {
+  stopHeartbeats();
+  firstBeat = window.setTimeout(heartbeat, FIRST_HEARTBEAT_MS);
+  beats = window.setInterval(heartbeat, HEARTBEAT_MS);
 }
 
 function endVisit(): void {
@@ -133,12 +148,14 @@ export function startAnalytics(): () => void {
 
   const isReload = currentVisit() !== null;
   restoreQueue();
-  if (isReload) recordEvent("page_view", { referrer: referrer(), is_reload: true });
-  else void ensureVisit();
+  if (isReload) {
+    startHeartbeats();
+    recordEvent("page_view", { referrer: referrer(), is_reload: true });
+  } else {
+    void ensureVisit();
+  }
   sendEventsTo(recordEvent);
 
-  const firstBeat = window.setTimeout(heartbeat, FIRST_HEARTBEAT_MS);
-  const beats = window.setInterval(heartbeat, HEARTBEAT_MS);
   const flushes = window.setInterval(() => void flush("timer"), FLUSH_MS);
   document.addEventListener("visibilitychange", onVisibility);
   window.addEventListener("pagehide", endVisit);
@@ -146,9 +163,8 @@ export function startAnalytics(): () => void {
   window.addEventListener("hashchange", onHashChange);
   const stopScroll = watchScrollDepth();
   return () => {
-    window.clearTimeout(firstBeat);
+    stopHeartbeats();
     window.clearTimeout(reviving);
-    window.clearInterval(beats);
     window.clearInterval(flushes);
     document.removeEventListener("visibilitychange", onVisibility);
     window.removeEventListener("pagehide", endVisit);

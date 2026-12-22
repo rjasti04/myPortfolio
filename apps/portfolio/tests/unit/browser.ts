@@ -66,6 +66,8 @@ export function installBrowser(): void {
   Object.assign(window, { IntersectionObserver: FakeIntersectionObserver, ResizeObserver: FakeResizeObserver });
   Object.defineProperty(document, "fonts", { configurable: true, value: { ready: Promise.resolve() } });
   window.scrollTo = vi.fn();
+  // Chrome answers with a promise, which an effect must not hand to React as its clean-up.
+  Element.prototype.scrollIntoView = vi.fn(() => Promise.resolve() as unknown as undefined);
   Element.prototype.getClientRects = function getClientRects() {
     const isHidden = this.closest("[hidden]") !== null;
     return (isHidden ? [] : [this.getBoundingClientRect()]) as unknown as DOMRectList;

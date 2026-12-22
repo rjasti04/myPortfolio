@@ -1,6 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { Icon } from "@/components/Icon";
 import { startAnalytics } from "@/features/analytics/tracker";
+import { CommandPalette } from "@/features/terminal/CommandPalette";
 import { useIsHydrated } from "@/lib/hydrated";
 import { matches, useMedia } from "@/lib/media";
 import { readStorage, writeStorage } from "@/lib/storage";
@@ -63,6 +64,7 @@ export default function AfterLoad() {
       <ScrollToTop />
       <PullToRefresh />
       <UpdateBanner />
+      <CommandPalette />
     </>
   );
 }

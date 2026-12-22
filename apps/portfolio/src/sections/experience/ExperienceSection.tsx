@@ -3,17 +3,11 @@ import { Fragment, useCallback, useEffect, useState } from "react";
 import { previewResume } from "@/app/resume";
 import { Icon } from "@/components/Icon";
 import { NextSection } from "@/components/NextSection";
+import { groupId } from "@/content/experience";
 import { RESUME_FILENAME, RESUME_PDF } from "@/content/profile";
 import { useIsHydrated } from "@/lib/hydrated";
 
 type Job = (typeof experience)[number];
-
-/** The command palette links to these ids, so they follow the résumé's own headings. */
-const groupId = (heading: string) =>
-  `exp-${heading
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-|-$/g, "")}`;
 
 const GROUP_IDS = experience.flatMap((job) => job.groups.map(({ heading }) => groupId(heading)));
 

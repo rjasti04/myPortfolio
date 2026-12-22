@@ -1,10 +1,19 @@
+import { useRef } from "react";
 import { Icon } from "@/components/Icon";
 import { SectionLink } from "@/components/SectionLink";
-import { GITHUB_URL, LINKEDIN_URL } from "@/content/profile";
-import { CONTACT_PROMPTS } from "@/content/prompts";
+import { CONTACT_EMAIL, CONTACT_PHONE, GITHUB_URL, LINKEDIN_URL } from "@/content/profile";
 import { ContactForm } from "./ContactForm";
+import { ContactPrompts } from "./ContactPrompts";
+import { CopyButton, useCopy } from "./CopyButton";
+
+const EMAIL = { text: CONTACT_EMAIL, noun: "address", done: "Email address copied.", event: "copy_email" } as const;
+const PHONE = { text: CONTACT_PHONE, noun: "number", done: "Phone number copied.", event: "copy_phone" } as const;
 
 export default function ContactSection() {
+  const messageField = useRef<HTMLTextAreaElement>(null);
+  const email = useCopy(EMAIL);
+  const phone = useCopy(PHONE);
+
   return (
     <>
       <div className="item contact-section reveal">
@@ -13,7 +22,7 @@ export default function ContactSection() {
             <h1 className="contact-title">Let's talk.</h1>
             <p className="contact-description">Email, call, or send a message below, whichever is easiest.</p>
             <div className="contact-primary">
-              <a href="mailto:inboxtorj@gmail.com" className="contact-primary-link">
+              <a href={`mailto:${CONTACT_EMAIL}`} className="contact-primary-link">
                 <span className="contact-channel-icon">
                   <Icon name="envelope" />
                 </span>
@@ -27,16 +36,8 @@ export default function ContactSection() {
                 </span>
                 <Icon name="arrow-up-right-from-square" className="contact-channel-go" />
               </a>
-              <button
-                type="button"
-                className="contact-copy-btn"
-                id="copy-email-btn"
-                aria-label="Copy email address to clipboard"
-              >
-                <Icon name="copy" />
-                <span className="contact-method-value">Copy</span>
-              </button>
-              <a href="tel:+19802168513" className="contact-primary-link">
+              <CopyButton id="copy-email-btn" label="Copy email address to clipboard" copying={email} />
+              <a href={`tel:${CONTACT_PHONE}`} className="contact-primary-link">
                 <span className="contact-channel-icon">
                   <Icon name="phone" />
                 </span>
@@ -46,18 +47,14 @@ export default function ContactSection() {
                 </span>
                 <Icon name="chevron-right" className="contact-channel-go" />
               </a>
-              <button
-                type="button"
-                className="contact-copy-btn"
-                id="copy-phone-btn"
-                aria-label="Copy phone number to clipboard"
-              >
-                <Icon name="copy" />
-                <span className="contact-method-value">Copy</span>
-              </button>
+              <CopyButton id="copy-phone-btn" label="Copy phone number to clipboard" copying={phone} />
             </div>
-            <span className="sr-only" id="copy-email-live" role="status" aria-live="polite" />
-            <span className="sr-only" id="copy-phone-live" role="status" aria-live="polite" />
+            <span className="sr-only" id="copy-email-live" role="status" aria-live="polite">
+              {email.spoken}
+            </span>
+            <span className="sr-only" id="copy-phone-live" role="status" aria-live="polite">
+              {phone.spoken}
+            </span>
             <ul className="contact-links">
               <li>
                 <a href={LINKEDIN_URL} target="_blank" rel="noopener noreferrer" className="contact-link">
@@ -78,21 +75,9 @@ export default function ContactSection() {
                 </SectionLink>
               </li>
             </ul>
-            <div className="contact-prompts js-only" id="contact-prompts">
-              <p className="contact-prompts-label" id="contact-prompts-label">
-                Pick a topic to start your message.
-              </p>
-              <div className="contact-prompt-row" role="group" aria-labelledby="contact-prompts-label">
-                {CONTACT_PROMPTS.map(({ icon, label, prompt }) => (
-                  <button key={label} type="button" className="contact-prompt" data-prompt={prompt}>
-                    <Icon name={icon} />
-                    {label}
-                  </button>
-                ))}
-              </div>
-            </div>
+            <ContactPrompts field={messageField} />
           </div>
-          <ContactForm />
+          <ContactForm messageField={messageField} />
         </div>
       </div>
     </>

@@ -103,5 +103,6 @@ function followPulls(indicator: HTMLElement, own?: HTMLElement | null): () => vo
       target.removeEventListener(type, listener as EventListener);
     }
     target.removeEventListener("touchmove", onMove as EventListener);
+    if (own) delete own.dataset.ptrScroller;
   };
 }

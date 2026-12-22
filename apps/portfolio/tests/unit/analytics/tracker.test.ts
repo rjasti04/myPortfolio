@@ -124,6 +124,30 @@ describe("a visit", () => {
     expect(heartbeats()).toHaveLength(3);
   });
 
+  it("is first kept alive a second after it began, however slow the server was to begin it", async () => {
+    let begin: (response: Response) => void = () => {};
+    startServer(({ path }) => {
+      if (path.endsWith("/sessions")) return new Promise((resolve) => (begin = resolve));
+      return path.includes("lost") && path.endsWith("/heartbeat") ? reply(404) : undefined;
+    });
+    const beats = () => heartbeats().map(({ path }) => path.split("/").at(-2));
+    await open();
+    await wait(5000);
+    begin(reply(201, { session_id: "lost", session_token: "token" }));
+    await wait(999);
+    expect(beats()).toEqual([]);
+    await wait(1);
+    expect(beats()).toEqual(["lost"]);
+    await wait(5000);
+    begin(reply(201, { session_id: "next", session_token: "token" }));
+    await wait(1000);
+    expect(beats()).toEqual(["lost", "next"]);
+    await wait(58_999);
+    expect(beats()).toHaveLength(2);
+    await wait(1);
+    expect(beats()).toEqual(["lost", "next", "next"]);
+  });
+
   it("is replaced once when the server has forgotten it, though two heartbeats hear so", async () => {
     const answers: ((response: Response) => void)[] = [];
     const isLost = ({ path }: Call) => path.endsWith(`${VISIT}/heartbeat`);

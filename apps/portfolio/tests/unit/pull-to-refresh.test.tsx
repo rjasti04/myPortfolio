@@ -137,6 +137,7 @@ describe.each([
   it("ends with its part of the page", async () => {
     const place = touched === "p" ? document.body : scroller();
     unmount();
+    expect(document.querySelector("[data-ptr-scroller]")).toBeNull();
     pull(place, 100, 300);
     await settle();
     expect(reloadPage).not.toHaveBeenCalled();

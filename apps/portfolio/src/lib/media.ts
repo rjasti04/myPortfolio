@@ -7,6 +7,8 @@ export const QUERIES = {
   highContrast: "(prefers-contrast: more), (prefers-contrast: high)",
   /** The header collapses into a menu. */
   compact: "(max-width: 1150px)",
+  /** The terminal can be folded away. */
+  tablet: "(max-width: 768px)",
   /** The skills become a carousel. */
   narrow: "(max-width: 640px)",
   hover: "(hover: hover) and (pointer: fine)",
