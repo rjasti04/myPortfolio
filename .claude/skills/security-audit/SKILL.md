@@ -87,7 +87,7 @@ minimum enforced by `server/config/settings.py`.
   `DOMPurify.sanitize()` when it is HTML; and through `safeHref()` when it is a URL.
 - Vendored libraries (`DOMPurify` and `marked`) are strictly self-hosted; never import from CDNs.
   `scripts/tests/build.test.js` fails if a copy differs from the locked npm package.
-  A repo-wide search skips them (`.ignore`), so name `frontend/vendor` to search it.
+  `permissions.deny` refuses reading them, and a repo-wide search skips them.
 
 ## 4. Rate Limiting & Denial-of-Service Defense
 - All public endpoints must have rate-limiting middleware coverage (`server/middlewares/rate_limit.py`).

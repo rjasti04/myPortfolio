@@ -499,7 +499,7 @@ def write_role_agent(tmp_path: Path, name: str, body: str = "## Contract\n", ext
 GATE_EVENTS = ("SessionStart", "SubagentStart", "SubagentStop", "Stop")
 
 
-def gate_hooks(*, matcher: str = "verifier", events=GATE_EVENTS) -> dict:
+def gate_hooks(*, matcher: str = "verifier|security-reviewer", events=GATE_EVENTS) -> dict:
     hooks = {}
     for event in events:
         group = {"hooks": [{"type": "command", "command": GATE_COMMAND}]}
@@ -571,9 +571,12 @@ def test_workflow_gate_missing_an_event_is_rejected(checker, tmp_path, missing):
     assert len(errors) == 1 and missing in errors[0]
 
 
-def test_subagent_matchers_must_cover_the_verifier(checker, tmp_path):
+@pytest.mark.parametrize("matcher", ["security-reviewer", "verifier", "docs-reviewer"])
+def test_subagent_matchers_must_cover_both_recorded_agents(checker, tmp_path, matcher):
+    """One name short, and its runs are never recorded: a review that did happen
+    would be asked for again after every sensitive edit."""
     write_role_agent(tmp_path, "verifier", body=VERDICT_BODY)
-    write_settings(tmp_path, gate_hooks(matcher="security-reviewer"))
+    write_settings(tmp_path, gate_hooks(matcher=matcher))
     errors = []
     checker.check_workflow_gate(errors)
     assert len(errors) == 2
@@ -1314,3 +1317,87 @@ def test_secret_guard_needs_its_shared_modules(checker, tmp_path, shared):
     errors = []
     checker.check_secret_guard(errors)
     assert len(errors) == 1 and f"{shared} is missing" in errors[0]
+
+
+# --- the shared path list and the shared edit checks -------------------------
+
+
+RISK_READERS = (".claude/hooks/workflow-gate.py", ".claude/hooks/plan-before-edit.py",
+                ".agents/hooks/stop_gate.py")
+LINT_READERS = (".claude/hooks/auto-lint.py", ".claude/hooks/verify-bash-edits.py",
+                ".agents/hooks/post_tool_lint.py")
+
+
+def write_shared_hooks(tmp_path: Path, matcher: str = "Write|Edit") -> None:
+    """Every hook check_risk_paths and check_edit_checks read, as they want them."""
+    for name in ("_risk_paths", "_workflow_state", "_edit_checks"):
+        path = tmp_path / ".claude/hooks" / f"{name}.py"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("HIGH_RISK = []\n" if name == "_risk_paths" else "", encoding="utf-8")
+    for reader in (*RISK_READERS, *LINT_READERS):
+        path = tmp_path / reader
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("    from _risk_paths import is_code\nfrom _workflow_state import git\n"
+                        if reader in RISK_READERS else "from _edit_checks import linters\n", encoding="utf-8")
+    write_settings(tmp_path, {"hooks": {"PreToolUse": [{"matcher": matcher, "hooks": [
+        {"type": "command", "command": '"$CLAUDE_PROJECT_DIR"/.claude/hooks/plan-before-edit.py'}]}]}})
+
+
+def shared_hook_errors(checker) -> list[str]:
+    errors = []
+    checker.check_risk_paths(errors)
+    checker.check_edit_checks(errors)
+    return errors
+
+
+def test_risk_paths_and_edit_checks_are_shared_on_the_real_tree():
+    assert shared_hook_errors(load_checker()) == []
+
+
+def test_risk_paths_accepts_a_complete_tree(checker, tmp_path):
+    write_shared_hooks(tmp_path)
+    assert shared_hook_errors(checker) == []
+
+
+@pytest.mark.parametrize("module", ["_risk_paths", "_workflow_state", "_edit_checks"])
+def test_risk_paths_and_edit_checks_need_their_module(checker, tmp_path, module):
+    write_shared_hooks(tmp_path)
+    (tmp_path / ".claude/hooks" / f"{module}.py").unlink()
+    errors = shared_hook_errors(checker)
+    assert len(errors) == 1 and f"{module}.py is missing" in errors[0]
+
+
+@pytest.mark.parametrize("reader,module", [
+    *((reader, "_risk_paths") for reader in RISK_READERS),
+    *((reader, "_edit_checks") for reader in LINT_READERS),
+])
+def test_risk_paths_and_edit_checks_must_be_imported(checker, tmp_path, reader, module):
+    """A comment that names the module is not an import of it."""
+    write_shared_hooks(tmp_path)
+    target = tmp_path / reader
+    target.write_text(target.read_text(encoding="utf-8").replace(f"from {module} import", f"# see {module}.py:"),
+                      encoding="utf-8")
+    errors = shared_hook_errors(checker)
+    assert len(errors) == 1 and reader in errors[0] and f"{module}.py" in errors[0]
+
+
+@pytest.mark.parametrize("line,name", [
+    ("HIGH_RISK_PREFIXES = ()", "HIGH_RISK_PREFIXES"),
+    ("SECURITY_SENSITIVE: tuple[str, ...] = ()", "SECURITY_SENSITIVE"),
+    ("    CODE_SUFFIXES = {'.py'}", "CODE_SUFFIXES"),
+])
+@pytest.mark.parametrize("hook", [".agents/hooks/stop_gate.py", ".claude/hooks/some-new-hook.py"])
+def test_risk_paths_refuses_a_second_list(checker, tmp_path, hook, line, name):
+    write_shared_hooks(tmp_path)
+    target = tmp_path / hook
+    text = target.read_text(encoding="utf-8") if target.exists() else ""
+    target.write_text(f"{text}{line}\n", encoding="utf-8")
+    errors = shared_hook_errors(checker)
+    assert len(errors) == 1 and hook in errors[0] and f"defines {name};" in errors[0]
+
+
+@pytest.mark.parametrize("matcher,missing", [("Write", "Edit"), ("Bash", "Edit, Write")])
+def test_risk_paths_needs_the_planning_reminder_registered(checker, tmp_path, matcher, missing):
+    write_shared_hooks(tmp_path, matcher=matcher)
+    errors = shared_hook_errors(checker)
+    assert len(errors) == 1 and f"for {missing};" in errors[0]

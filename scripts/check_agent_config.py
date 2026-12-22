@@ -464,6 +464,8 @@ def check_readonly_guard(errors):
 
 WORKFLOW_GATE = ".claude/hooks/workflow-gate.py"
 WORKFLOW_EVENTS = ("SessionStart", "SubagentStart", "SubagentStop", "Stop")
+# The agents whose runs the gate records: a verdict from one, a review from the other.
+WORKFLOW_AGENTS = {"verifier", "security-reviewer"}
 VERDICT_LINES = ("Final status: PASS", "Final status: FAIL")
 
 
@@ -497,9 +499,9 @@ def check_workflow_gate(errors):
     """AGENTS.md §2's verification loop is enforced by a hook, not only stated.
 
     workflow-gate.py needs all four registrations to work: SessionStart records
-    the base the session's changes are measured from, SubagentStart the tree
-    the verifier starts on, SubagentStop the verifier's verdict for that tree,
-    and Stop refuses to end an unverified turn once. Losing
+    the base the session's changes are measured from, SubagentStart the code the
+    verifier or the security reviewer starts on, SubagentStop the verdict or the
+    review of it, and Stop refuses to end an unverified turn once. Losing
     any one of them silently turns the loop back into prose. The verdict lines
     are what the hook parses, so they have to stay in verifier.md verbatim.
     """
@@ -523,12 +525,13 @@ def check_workflow_gate(errors):
         for item in hooks.get(event, []):
             matcher = item.get("matcher", "")
             names = {t for t in re.split(r"[|,\s]+", matcher) if t}
-            if event.startswith("Subagent") and matcher not in ("", "*") and "verifier" not in names:
+            if event.startswith("Subagent") and matcher not in ("", "*") and not WORKFLOW_AGENTS <= names:
                 continue
             if any(WORKFLOW_GATE in h.get("command", "") for h in item.get("hooks", [])):
                 registered = True
         if not registered:
-            where = " with a matcher that covers 'verifier'" if event.startswith("Subagent") else ""
+            agents = " and ".join(f"'{name}'" for name in sorted(WORKFLOW_AGENTS))
+            where = f" with a matcher that covers {agents}" if event.startswith("Subagent") else ""
             errors.append(
                 f"{WORKFLOW_GATE} is not registered under {event}{where}; the "
                 "verification loop in AGENTS.md §2 is unenforced without it."
@@ -858,6 +861,7 @@ def check_vendored_ecc(errors):
 PERMITTED_PROJECT_PLUGINS = {
     "playwright@claude-plugins-official",
     "pyright-lsp@claude-plugins-official",
+    "typescript-lsp@claude-plugins-official",
     "code-simplifier@claude-plugins-official",
     "frontend-design@anthropic-plugin-directory",
     "session-report@claude-plugins-official",
@@ -1246,6 +1250,66 @@ def check_secret_guard(errors):
         )
 
 
+RISK_PATHS = "_risk_paths"
+WORKFLOW_STATE = "_workflow_state"
+EDIT_CHECKS = "_edit_checks"
+PLAN_REMINDER = ".claude/hooks/plan-before-edit.py"
+# The hooks that ask what is high-risk, security-sensitive, code or a test, and the
+# hooks that decide what to lint. Two tools and one answer, so each imports it.
+RISK_PATH_READERS = (WORKFLOW_GATE, PLAN_REMINDER, ".agents/hooks/stop_gate.py")
+EDIT_CHECK_READERS = (".claude/hooks/auto-lint.py", ".claude/hooks/verify-bash-edits.py",
+                      ".agents/hooks/post_tool_lint.py")
+# An assignment to one of the shared names is a second copy of the list.
+OWN_RISK_LIST = re.compile(
+    r"^\s*((?:HIGH_RISK|SECURITY_SENSITIVE)\w*|CODE_SUFFIXES|TEST_DIRS)\s*(?::[^=\n]+)?=(?!=)", re.M)
+
+
+def _check_imports(errors, module, readers):
+    """Each reader imports the shared module; naming it in a comment is not enough."""
+    if not (ROOT / ".claude" / "hooks" / f"{module}.py").exists():
+        errors.append(f".claude/hooks/{module}.py is missing; {', '.join(readers)} read their lists from it.")
+    for reader in readers:
+        path = ROOT / reader
+        if not path.exists():
+            errors.append(f"{reader} is missing; it is one of the hooks that act on {module}.py.")
+        elif not re.search(rf"^\s*from {module} import\b", path.read_text(encoding="utf-8"), re.M):
+            errors.append(f"{reader} does not import {module}.py, so the tools can give different answers.")
+
+
+def check_risk_paths(errors):
+    """One list of high-risk and security-sensitive paths, read by every hook that needs it.
+
+    Claude Code's gate and Antigravity's each had their own, and they had drifted.
+    A hook that stops importing the list, or starts another one, fails here.
+    """
+    _check_imports(errors, RISK_PATHS, RISK_PATH_READERS)
+    _check_imports(errors, WORKFLOW_STATE, RISK_PATH_READERS)
+    for folder in (".claude/hooks", ".agents/hooks"):
+        for path in sorted((ROOT / folder).glob("*.py")):
+            if path.stem == RISK_PATHS:
+                continue
+            for name in OWN_RISK_LIST.findall(path.read_text(encoding="utf-8")):
+                errors.append(f"{folder}/{path.name} defines {name}; the one list is .claude/hooks/{RISK_PATHS}.py.")
+
+    try:
+        data = json.loads((ROOT / ".claude" / "settings.json").read_text(encoding="utf-8"))
+    except Exception:
+        return  # check_settings already reported it.
+    covered = set()
+    for item in data.get("hooks", {}).get("PreToolUse", []):
+        if any(PLAN_REMINDER in h.get("command", "") for h in item.get("hooks", [])):
+            covered |= {t for t in re.split(r"[|,\s]+", item.get("matcher", "")) if t}
+    missing = sorted({"Write", "Edit"} - covered)
+    if missing:
+        errors.append(f"{PLAN_REMINDER} is not registered under PreToolUse for {', '.join(missing)}; "
+                      "a high-risk edit with no plan would go unremarked.")
+
+
+def check_edit_checks(errors):
+    """Both tools lint the same files after an edit, from one module."""
+    _check_imports(errors, EDIT_CHECKS, EDIT_CHECK_READERS)
+
+
 def main():
     errors = []
     check_entrypoint(errors)
@@ -1274,6 +1338,8 @@ def main():
     check_antigravityignore(errors)
     check_search_ignore(errors)
     check_secret_guard(errors)
+    check_risk_paths(errors)
+    check_edit_checks(errors)
 
     if errors:
         print("Agent configuration check failed with errors:", file=sys.stderr)

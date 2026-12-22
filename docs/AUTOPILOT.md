@@ -219,6 +219,10 @@ head commit**:
    and agent instructions (`CLAUDE.md`, `AGENTS.md` at any depth,
    `.mcp.json`). Both agents are forbidden all of these, except that the
    Development Agent may add a `conftest.py`, which then needs an approval.
+   It also covers every security-sensitive path in
+   `.claude/hooks/_risk_paths.py` and every page that declares a CSP, which an
+   agent may change but not merge unapproved; `test_pr_autopilot_guard.py`
+   fails if either list drifts out of it.
 7. `autopilot:merge` is applied by a trusted user and is on the pull request,
    and `autopilot:hold` is not.
 

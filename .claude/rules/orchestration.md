@@ -70,10 +70,14 @@ orchestrator's own.
 - **Enforcement:** `.claude/hooks/workflow-gate.py` sends a turn back once, for
   each state of the tree, when the current tree has no PASS and the session's
   changes do any of these:
-  - touch a high-risk area: schema, auth, CI, hooks or settings;
+  - touch a high-risk area (`HIGH_RISK` in `.claude/hooks/_risk_paths.py`);
   - add an intent or spec;
-  - change frontend and backend code together;
+  - change a frontend, the SPA or Quant's, and backend code together;
   - change more than a trivial amount of non-test code.
+
+  It also sends a turn back once when no `security-reviewer` run has read the
+  current state of the security-sensitive code (`SECURITY_SENSITIVE` in the same
+  file). A PASS does not answer that, and an unrelated edit does not ask again.
 
 ## Gatekeeping and documents (COMPLEX)
 

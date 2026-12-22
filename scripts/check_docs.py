@@ -11,7 +11,7 @@ makes an agent under-budget and blow its context.
 
 Checks:
 
-  1. rules/navigation.md     - line counts and token estimates for the six
+  1. rules/navigation.md     - line counts and token estimates for the
      files agents are told never to read whole.
   2. rules/navigation.md     - the advertised grep hit counts actually match
      what the commands return.
@@ -48,6 +48,16 @@ ROOT = Path(__file__).resolve().parent.parent
 DIV_CODE = 3.7
 DIV_PROSE = 4.0
 ROUND_TO = 500
+
+# Rows in navigation.md's table: a row that stopped matching would go unchecked.
+NAV_ROWS = 10
+# Its Quant files that share one recipe, a grep for top-level functions.
+QUANT_NAV_FILES = (
+    "quant/src/pages/DeploymentWorkspacePage.tsx",
+    "quant/src/pages/ValidationPage.tsx",
+    "quant/src/pages/RiskPage.tsx",
+    "quant/src/components/charts/QuantCharts.tsx",
+)
 
 # Where JAVASCRIPT.md's `### `name.js`` headings resolve to on disk.
 JS_ROOTS = ["frontend/js/", "frontend/js/app-shared/", "frontend/js/terminal/", "frontend/js/arcade/", "frontend/js/cron/", "frontend/js/crypto/", "frontend/js/diff/", "frontend/js/json/", "frontend/js/hunter/", "frontend/"]
@@ -114,8 +124,8 @@ def check_nav_table(text: str, rep: Report, src: Path) -> None:
     rows = re.findall(
         r"^\| `([\w./-]+)` \| ([\d,]+) \| ~([\d,]+) \|", text, re.M
     )
-    if len(rows) < 5:
-        rep.missing(where, f"navigation table has {len(rows)} rows, expected 5")
+    if len(rows) < NAV_ROWS:
+        rep.missing(where, f"navigation table has {len(rows)} rows, expected {NAV_ROWS}")
     for name, claimed_lines, claimed_tokens in rows:
         path = ROOT / name
         if not path.exists():
@@ -153,6 +163,8 @@ def check_grep_recipes(text: str, rep: Report, src: Path) -> None:
         (r"^\s{2,6}(async )?function \w+", "frontend/js/auth-ui.js", True,
          r"auth-ui\.js` \((\d+) hits\)"),
     ]
+    recipes += [(r"^(export )?function \w+", path, True, rf"{re.escape(path)}` \((\d+) hits\)")
+                for path in QUANT_NAV_FILES]
     for pattern, path, extended, claim_re in recipes:
         m = re.search(claim_re, text)
         if not m:

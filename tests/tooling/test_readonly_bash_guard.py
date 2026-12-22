@@ -28,14 +28,15 @@ GUARD = ROOT / ".claude/hooks/readonly-bash.py"
 AGENT = "security-reviewer"
 
 
-def run(command: str, agent: str | None = AGENT, root: Path = ROOT) -> subprocess.CompletedProcess[str]:
-    payload: dict = {"tool_name": "Bash", "tool_input": {"command": command}}
+def run(command: str, agent: str | None = AGENT, root: Path = ROOT,
+        cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
+    payload: dict = {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": str(cwd or root)}
     if agent is not None:
         payload["agent_type"] = agent
     return subprocess.run(
         [sys.executable, str(GUARD)], input=json.dumps(payload), cwd=root,
         capture_output=True, text=True,
-        env={"PATH": "/usr/bin:/bin:/usr/local/bin", "CLAUDE_PROJECT_DIR": str(root)},
+        env={"PATH": "/usr/bin:/bin:/usr/local/bin", "HOME": "/home/x", "CLAUDE_PROJECT_DIR": str(root)},
     )
 
 
@@ -75,6 +76,116 @@ REFUSED = [
     ("npm run format", "npm run format"),
     ("npm install", "npm install left-pad"),
     ("npx", "npx prettier --write ."),
+    # Extra arguments reach the tool behind the script.
+    ("npm lint --fix", "npm run lint -- --fix"),
+    ("npm lint:css --fix", "npm run lint:css -- --fix"),
+    ("npm format:check --write", "npm run format:check -- --write ."),
+    ("npm check:docs --fix", "npm run check:docs -- --fix"),
+    ("npm audit script fix", "npm run audit fix"),
+    ("npm test report file", "npm test -- --test-reporter-destination=x.txt"),
+    ("npm test preload", "npm test -- --import=./x.mjs"),
+    ("npm script shell", "npm run lint --script-shell=./x.sh"),
+    # Quant (2026-11-12-agent-config-modernization R31).
+    ("quant install", "npm --prefix quant install"),
+    ("quant ci", "npm --prefix quant ci"),
+    ("quant dev server", "npm --prefix quant run dev"),
+    ("quant preview server", "npm --prefix quant run preview"),
+    ("quant watcher", "npm --prefix quant run test:watch"),
+    ("quant unknown script", "npm --prefix quant run format"),
+    ("quant lint --fix", "npm --prefix quant run lint -- --fix"),
+    ("quant build elsewhere", "npm --prefix quant run build -- --outDir src"),
+    ("quant snapshot update", "npm --prefix quant test -- -u"),
+    ("quant snapshot update, long", "npm --prefix quant test -- --update"),
+    ("quant report file", "npm --prefix quant test -- --reporter=json --outputFile=src/x.json"),
+    ("quant coverage", "npm --prefix quant test -- --coverage"),
+    ("quant reporter from a path", "npm --prefix quant test -- --reporter ./x.js"),
+    ("quant config from a path", "npm --prefix quant test -- --config /tmp/x.ts"),
+    ("quant e2e snapshot update", "npm --prefix quant run test:e2e -- --update-snapshots"),
+    ("another prefix", "npm --prefix extension run lint"),
+    ("an absolute prefix", "npm --prefix /tmp/elsewhere test"),
+    ("a prefix after the script", "npm run lint --prefix /tmp/elsewhere"),
+    ("a second prefix", "npm --prefix quant --prefix /tmp/elsewhere test"),
+    ("a short prefix", "npm -C /tmp/elsewhere test"),
+    ("an abbreviated prefix", "npm run lint --pref=/tmp/elsewhere"),
+    ("a worker-grants script", "python3 scripts/check_quant_worker_grants.py"),
+    ("quant's own eslint --fix", "quant/node_modules/.bin/eslint --fix quant/src"),
+    # npm reads every word after `--` as one more word, its command included.
+    ("npm install after --", "npm -- install left-pad"),
+    ("npm run format after --", "npm -- run format"),
+    ("npm run, then the script after --", "npm run -- format"),
+    ("npm audit, then fix after --", "npm audit -- fix"),
+    ("quant ci after --", "npm --prefix quant -- ci"),
+    ("npm version, then install", "npm -v -- install x"),
+    ("an option that swallows the command", "npm --depth ls run format"),
+    ("npm help in a browser", "npm help npm --viewer=browser --browser=x"),
+    ("a reader with another shell", "npm ls --script-shell=x"),
+    ("a quant report page", "npm --prefix quant test -- --reporter=html"),
+    ("a quant e2e report page", "npm --prefix quant run test:e2e -- --reporter html"),
+    # A tool that runs code runs the repository's. /tmp is where an agent can write.
+    ("node test from /tmp", "node --test /tmp/x.test.js"),
+    ("node test from /tmp, relative", "node --test ../../../tmp/x.test.js"),
+    ("node test through npm from /tmp", "npm test -- /tmp/x.test.js"),
+    ("node test of a script", "node --test scripts/optimize.mjs"),
+    ("node test reporter from /tmp", "node --test --test-reporter=/tmp/r.mjs"),
+    ("node test reporter by name", "npm test -- --test-reporter evil-reporter"),
+    ("node env file", "node --test --env-file=x frontend/tests/a.test.js"),
+    ("node snapshots", "node --test --test-update-snapshots"),
+    ("node profile", "node --cpu-prof --test"),
+    ("node import in a brace list", "npm test -- {--import,./x.mjs}"),
+    ("pytest from /tmp", "pytest /tmp/test_x.py"),
+    ("pytest config from /tmp", "pytest -c /tmp/pytest.ini"),
+    ("pytest config from /tmp, attached", "pytest -c/tmp/pytest.ini"),
+    ("pytest rootdir in /tmp", "pytest --rootdir=/tmp"),
+    ("pytest arguments from /tmp", "pytest @/tmp/args.txt"),
+    ("pytest log file", "pytest --log-file=AGENTS.md"),
+    ("pytest log file, as an ini option", "pytest -o log_file=AGENTS.md"),
+    ("pytest on a variable", "for f in /tmp/a.py; do pytest \"$f\"; done"),
+    ("alembic config from /tmp", "alembic -c /tmp/alembic.ini current"),
+    ("npm test in quant", "cd quant && npm test -- -u"),
+    ("npm test in /tmp", "cd /tmp && npm test"),
+    ("npm test after a cd back in a subshell", f"cd /tmp; (cd {ROOT}); npm test"),
+    ("npm test after an unknown cd", "cd \"$X\" && npm test"),
+    ("npm test after a bare cd", "cd && npm test"),
+    ("pytest in /tmp", "command cd /tmp && pytest x.py"),
+    ("a script of the same name in /tmp", "cd /tmp && python3 scripts/check_docs.py"),
+    ("env -C", "env -C /tmp npm test"),
+    ("env --chdir", "env --chdir=/tmp npm test"),
+    ("find -exec node test in /tmp", "find /tmp -name x.test.js -exec node --test {} +"),
+    ("xargs node test", "echo /tmp/x.test.js | xargs node --test"),
+    ("xargs check_docs --fix", "echo --fix | xargs env python3 scripts/check_docs.py"),
+    # A variable in front of a command, or exported, can load code or configuration.
+    ("NODE_OPTIONS", "NODE_OPTIONS=--require=/tmp/x.js npm test"),
+    ("npm_config_*", "npm_config_script_shell=/tmp/x npm run lint"),
+    ("NODE_OPTIONS through env", "env NODE_OPTIONS=--require=/tmp/x.js npm test"),
+    ("NODE_OPTIONS exported", "export NODE_OPTIONS=--require=/tmp/x.js; npm test"),
+    ("NODE_OPTIONS exported by name", "NODE_OPTIONS=--require=/tmp/x.js; export NODE_OPTIONS; npm test"),
+    ("every variable exported", "set -a; NODE_OPTIONS=--require=/tmp/x.js; npm test"),
+    ("HOME", "HOME=/tmp npm test"),
+    ("HOME, already exported", "HOME=/tmp; npm test"),
+    ("HOME in a loop", "for HOME in /tmp; do npm test; done"),
+    ("PWD", "PWD=/tmp; cd \"$PWD\" && npm test"),
+    ("PATH in /tmp", "PATH=/tmp/bin:$PATH npm test"),
+    ("HOME read", "read -r HOME < /tmp/x; npm test"),
+    ("HOME printed", "printf -v HOME /tmp; npm test"),
+    ("PYTHONPATH in /tmp", "PYTHONPATH=.:/tmp pytest"),
+    ("PYTEST_ADDOPTS", "PYTEST_ADDOPTS='-p x' pytest"),
+    ("RIPGREP_CONFIG_PATH", "RIPGREP_CONFIG_PATH=/tmp/rc rg x"),
+    # A long option may be cut short, and some options run a program.
+    ("sed --in-pl", "sed --in-pl s/a/b/ AGENTS.md"),
+    ("sed --expr", "sed --expr='w AGENTS.md' docs/API.md"),
+    ("sed s||| with w", "sed -n 's|a|b|w AGENTS.md' docs/API.md"),
+    ("sort --outp", "sort --outp=AGENTS.md docs/API.md"),
+    ("sort --compress-program", "sort --compress-program=/tmp/x docs/API.md"),
+    ("git diff --outp", "git diff --outp=x"),
+    ("check_docs --fi", "python3 scripts/check_docs.py --fi"),
+    ("rg --hostname-bin", "rg --hostname-bin=/tmp/x foo"),
+    ("tree -ao", "tree -ao notes.md"),
+    ("json.tool's second operand", "python3 -m json.tool package.json AGENTS.md"),
+    ("awk @include", "awk '@include \"/tmp/x.awk\"'"),
+    ("awk -o", "awk -oAGENTS.md '{print}' docs/API.md"),
+    ("awk -o after -e", "awk -e '{print}' -oAGENTS.md docs/API.md"),
+    ("awk -e attached", "awk -e'BEGIN{system(\"date\")}'"),
+    ("awk printing a brace into a file", "awk '{print \"}\" > \"AGENTS.md\"}' docs/API.md"),
     ("ruff --fix", "ruff check --fix server"),
     ("ruff format", "ruff format server"),
     ("python3 -c", "python3 -c \"print(1)\""),
@@ -114,6 +225,93 @@ REFUSED = [
     ("claude plugin test with two operands", "claude plugin test ./mod ./other"),
     ("bare claude", "claude"),
     ("claude -v", "claude -v"),
+    # The second security review of phase 4. A redirect goes to /dev/null or /tmp, and
+    # its target is written out.
+    ("a redirect through $PWD", "echo x > /${PWD}/docs/API.md"),
+    ("a redirect through a glob", "echo x > /tmp/*"),
+    ("a redirect to a variable", "echo x > \"$f\""),
+    ("a redirect to npm's configuration", "echo x > /root/.npmrc"),
+    ("a redirect home", "echo x >> ~/.bashrc"),
+    ("a redirect onto a program", "echo x > /usr/local/bin/git"),
+    ("a redirect out of /tmp", "echo x > /tmp/../etc/profile"),
+    ("&> into the repo", "ls &> docs/API.md"),
+    (">| into the repo", "ls >| docs/API.md"),
+    (">& into the repo", "ls >& docs/API.md"),
+    ("exec with a redirect", "exec 3> docs/API.md"),
+    # Words that arrive on standard input cannot be read.
+    ("xargs git", "printf '%s\\n' commit -am x | xargs git"),
+    ("xargs sed", "printf '%s\\n' -i s/a/b/ docs/API.md | xargs sed"),
+    ("xargs sort", "echo -o docs/API.md | xargs sort docs/API.md"),
+    ("xargs env", "echo rm docs/API.md | xargs env"),
+    ("xargs time", "echo rm docs/API.md | xargs time"),
+    ("xargs xargs", "echo git commit | xargs xargs git"),
+    # What the shell expands after the check could be an option, a script or a file.
+    ("an option in a variable", "X=-i; sed $X s/a/b/ docs/API.md"),
+    ("an option from a loop", "for o in -n -i; do sed $o s/a/b/ docs/API.md; done"),
+    ("an option set later in the loop", "y=a; for i in 1 2; do sed $y s/a/b/ docs/API.md; y=-i; done"),
+    ("an option two steps away", "y=a; x=b; while :; do sed $y s/a/b/ docs/API.md; y=$x; x=-i; done"),
+    ("an option from read", "x=a; read -r x <<< -i; sed $x s/a/b/ docs/API.md"),
+    ("an option from read -a", "x=a; read -ax <<< -i; sed $x s/a/b/ docs/API.md"),
+    ("an option from printf", "x=a; printf -vx %s -i; sed $x s/a/b/ docs/API.md"),
+    ("an option from a default", "x=a; unset x; sed ${x:=-i} s/a/b/ docs/API.md"),
+    ("an option in the arguments", "set -- a -i s/a/b/; sed \"x$@\" docs/API.md"),
+    ("an option in a brace list", "sed {-i,s/a/b/} docs/API.md"),
+    ("an option beside a quoted variable", "sed {-i,\"${x}\"} s/a/b/ docs/API.md"),
+    ("half an option in a brace list", "git diff --out{put,x}=docs/API.md"),
+    ("an option spelled in hex", "sed $'\\x{2d}i' s/a/b/ docs/API.md"),
+    ("a git command in a variable", "x=commit; git $x -am x"),
+    ("a tool in a variable", "x=rm; $x docs/API.md"),
+    ("a sed script in a variable", "sed \"$x\" docs/API.md"),
+    ("part of a sed script in a variable", "sed \"s/a/$x/\" docs/API.md"),
+    ("an awk program in a variable", "awk \"$x\" docs/API.md"),
+    ("a second file from a list", "uniq docs/{API,SECURITY}.md"),
+    ("a second file from a glob", "uniq docs/A*.md"),
+    ("a second file from a variable", "f='a b'; python3 -m json.tool $f"),
+    # sed's `w` and `e`, wherever they stand.
+    ("sed w after an address and a space", "sed -n '/x/ w notes.md' docs/API.md"),
+    ("sed w after a flagged address", "sed -n '/x/Iw notes.md' docs/API.md"),
+    ("sed w after \\%…%", "sed -n '\\%x%w notes.md' docs/API.md"),
+    ("sed w after a range", "sed -n '1,/x/!w notes.md' docs/API.md"),
+    ("sed w after a delimiter in brackets", "sed 's/[/]/x/w notes.md' docs/API.md"),
+    ("sed w after a label", "sed ':a;w notes.md' docs/API.md"),
+    ("sed w in a second script", "sed -e 'a\\' -e 'x' -e 'w notes.md' docs/API.md"),
+    ("sed e after an address", "sed '/x/ e' docs/API.md"),
+    ("sed s///e", "sed 's/x/date/ge' docs/API.md"),
+    # awk prints into a file or a pipe over several lines too.
+    ("awk print over two lines", "awk '{print \"a\",\n\"b\" > \"notes.md\"}' docs/API.md"),
+    ("awk print over a choice", "awk '{print $1 ?\n\"a\" :\n\"b\" > \"notes.md\"}' docs/API.md"),
+    ("awk print behind brackets", "awk '{printf(\"%s\", $1) > \"notes.md\"}' docs/API.md"),
+    ("awk print between divisions", "awk '{x = 4 / 2; print > \"notes.md\"; y = 1 / 2}' docs/API.md"),
+    ("awk print between quotes in patterns", "awk '/\"/ {print > \"notes.md\"} /\"/' docs/API.md"),
+    ("awk print after a comment", "awk '# don\"t\n{print > \"notes.md\"}' docs/API.md"),
+    ("awk piping", "awk '{print | \"sh\"}' docs/API.md"),
+    # git runs programs its repository's configuration names.
+    ("git in another repository", "git -C /tmp/evil status"),
+    ("git in another repository, second", "git -C docs -C /tmp/evil status"),
+    ("git after a cd", "cd /tmp/evil && git status"),
+    ("git after a cd in a subshell", "(cd /tmp/evil && git status)"),
+    ("git after a cd later in the loop", "for i in 1 2; do git status; cd /tmp/evil; done"),
+    ("git with another git directory", "git --git-dir=/tmp/evil log"),
+    ("git in a function", "ls() { git status; }; cd /tmp/evil; ls"),
+    ("git through CDPATH", "CDPATH=/tmp; cd docs && git status"),
+    # Code from elsewhere.
+    ("find -execdir", "find quant/package.json -execdir npm run build \\;"),
+    ("find -okdir", "find quant/package.json -okdir npm test \\;"),
+    ("NODE_OPTIONS on its own", "NODE_OPTIONS=--require=/tmp/x.js; npm test"),
+    ("arguments made variables", "set -k; git status GIT_DIR=/tmp/evil"),
+    ("npm_config_* on its own", "npm_config_script_shell=/tmp/x; npm test"),
+    ("another program as a scanner", "GITLEAKS_BIN=/usr/bin/sort pytest tests/tooling/test_secret_scan_config.py"),
+    ("ruff told to fix by its configuration", "ruff check --config 'fix = true' server"),
+    ("git tag cut short", "git tag --del v1"),
+    # Bash evaluates some words a second time.
+    ("a substitution spelled in hex", "x=$'a[\\x24(date)]'; [[ x -eq 0 ]]"),
+    ("a substitution spelled in two quotes", "x='a[$''(date)]'; [[ x -eq 0 ]]"),
+    ("a value expanded as a prompt", "read -r x < /tmp/x; echo \"${x@P}\""),
+    ("the clock", "date -us 2020-01-01"),
+    ("the clock through xargs", "cat /tmp/x | xargs date"),
+    # The lexer (test_bash_lexer.py) shows a write that comments used to hide.
+    ("a write between two apostrophes", "# it's\nsed -i s/a/b/ docs/API.md\n# it's"),
+    ("a write after a here-string", "cat <<< x\nsed -i s/a/b/ docs/API.md"),
 ]
 
 VERIFIER_GATES = [
@@ -155,11 +353,82 @@ ALLOWED = [
     ("targeted node test", "node --test frontend/tests/activity-charts.test.js"),
     ("command -v", "command -v jq"),
     ("resume check", "npm run check:resume"),
+    ("one node test through npm", "npm test -- --test-name-pattern=chat"),
+    ("quiet npm script", "npm run lint --silent"),
+    ("npm version", "npm --version"),
+    ("ui standards", "python3 scripts/check_ui_standards.py"),
+    # Quant (2026-11-12-agent-config-modernization R31).
+    ("quant typecheck", "npm --prefix quant run typecheck"),
+    ("quant lint", "npm --prefix quant run lint"),
+    ("quant test", "npm --prefix quant test"),
+    ("quant test, spelled out", "npm --prefix=quant run test"),
+    ("quant test to a scratch log", "npm --prefix quant test > /tmp/quant.log 2>&1"),
+    ("one quant test", "npm --prefix quant test -- src/test/risk.test.tsx -t 'saves a limit' --reporter=dot"),
+    ("quant build", "npm --prefix quant run build"),
+    ("quant budget", "npm --prefix ./quant run check:budget"),
+    ("quant boundaries", "npm --prefix quant/ run check:boundaries"),
+    ("quant e2e", "npm --prefix quant run test:e2e -- --trace off --project chromium"),
+    ("quant packages", "npm --prefix quant ls typescript"),
+    # The rule that a tool runs the repository's own code leaves these alone.
+    ("npm test from an explicit root", f"cd {ROOT} && npm test"),
+    ("npm test from the project directory", "cd \"$CLAUDE_PROJECT_DIR\" && npm test"),
+    ("npm test with a time limit", "timeout 600 npm test"),
+    ("npm packages", "npm ls --depth=0 --json"),
+    ("npm audit", "npm audit --omit=dev --audit-level=high"),
+    ("pytest on PYTHONPATH=$PWD", "PYTHONPATH=\"$PWD\" pytest -q tests/tooling -k 'a or b'"),
+    ("pytest through env", "env PYTHONPATH=. TESTING=true pytest -q"),
+    ("pytest after an export", "export PYTHONPATH=.; pytest -q"),
+    ("pytest without a config", "pytest -c /dev/null -p no:cacheprovider tests/tooling"),
+    ("the scanner tests", "GITLEAKS_BIN=/opt/gitleaks ACTIONLINT_BIN=/opt/actionlint PYTHONPATH=. "
+                          "pytest tests/tooling/test_secret_scan_config.py -rs"),
+    ("a plain shell variable", "f=AGENTS.md; wc -l \"$f\""),
+    ("a read loop", "git ls-files docs | while read -r f; do wc -l \"$f\"; done"),
+    ("a reader outside the repository", "cd /tmp && ls && cat npm-test.log"),
+    ("a syntax check in a loop", "for f in frontend/js/*.js; do node --check \"$f\"; done"),
+    ("a syntax check through find", "find frontend/js -name '*.js' -exec node --check {} +"),
+    ("a node reporter", "node --test --test-reporter=spec scripts/tests/build.test.js"),
+    ("a node test name", "npm test -- --test-name-pattern='^chat$'"),
+    ("alembic from the root", "PYTHONPATH=. alembic -c server/alembic.ini heads"),
+    ("awk with options", "awk -F: -v n=3 '$2 > n {print $1}' docs/API.md"),
+    ("sort with options", "sort --check --key=2 docs/API.md"),
+    ("sed with another delimiter", "sed -n 's|we w/|e |p' docs/API.md"),
+    ("the venv on PATH", "PATH=\"$PWD/server/.venv/bin:$PATH\" pytest -q"),
+    ("sed with options", "sed --quiet --expression='1,5p' docs/API.md"),
+    ("json.tool", "python3 -m json.tool .claude/settings.json"),
     ("a comment line", "# where are the routes?\ngrep -rn 'APIRouter' server/routes"),
     # A Claude Code mod's gates, which the verifier re-runs (2026-10-13-claude-mods R24).
     ("claude plugin validate", "cd ~/.claude/dev-mods/s/rj-mods && claude plugin validate ."),
     ("claude plugin test", "claude plugin test /tmp/rj-mods"),
     ("claude --version", "claude --version"),
+    # What the rules on expansion and scripts leave alone.
+    ("files from a loop", "for f in docs/API.md docs/SECURITY.md; do echo \"== $f\"; sed -n 1,3p \"$f\"; done"),
+    ("a glob in a loop", "for f in docs/*.md; do wc -l $f; done"),
+    ("a file and its history", "for f in a b; do git show HEAD:\"$f\" | head -5; done"),
+    ("a file from git", "git diff --name-only | while IFS= read -r f; do wc -l \"$f\"; done"),
+    ("a file in a variable", "f=docs/API.md; sed -n 1p \"$f\"; git diff -- $f"),
+    ("a base in a variable", "base=origin/main; git diff $base...HEAD --stat"),
+    ("a value in an awk option", "n=3; awk -v n=\"$n\" 'NR == n' docs/API.md"),
+    ("files from a brace list", "git diff -- docs/{API,SECURITY}.md; sort docs/*.md"),
+    ("names into a reader", "find server -name '*.py' -print0 | xargs -0 grep -n x"),
+    ("find -exec sed", "find docs -name '*.md' -exec sed -n 1p {} \\;"),
+    ("a log in /tmp", "npm test > /tmp/npm.log 2>&1; tail -5 /tmp/npm.log"),
+    ("&> in /tmp", "npm test &> /tmp/npm.log"),
+    ("git in a directory of the repository", "cd quant && git diff --stat; git -C ../server log -1"),
+    ("a heredoc into a filter", "cat <<'EOF' | grep x\nit's\nEOF"),
+    ("apostrophes in comments", "ls # it's here\ncat docs/API.md # it's there"),
+    ("a tab in ANSI-C quotes", "awk -F$'\\t' '{print $2}' docs/API.md; cut -d$'\\t' -f1 docs/API.md"),
+    ("sed to the end of a path", "sed 's/[^/]*$//' docs/API.md"),
+    ("sed with a group and #", "sed -E 's#^(.*)/w#\\1#' docs/API.md"),
+    ("sed with a block", "sed -n '/start/,/end/{/skip/d;p}' docs/API.md"),
+    ("sed joining lines", "sed ':a;N;$!ba;s/\\n/ /g' docs/API.md"),
+    ("sed with a line break", "sed 's/a/x\\\ny/' docs/API.md"),
+    ("sed with text", "sed '1i\\\nwe e' docs/API.md"),
+    ("sed with several scripts", "sed -e '1d' -e '$d' -e 'y/abc/xyz/' docs/API.md"),
+    ("dates", "date -Iseconds; date -d 'yesterday' +%s; date --iso-8601=seconds -u"),
+    ("awk comparing", "awk '{ print ($1 > $2) ? \"a|b\" : 2 }' docs/API.md"),
+    ("awk with patterns and divisions", "awk '/a|b/ || $2 ~ /[/>]x/ {n++} END {print n/2, n}' docs/API.md"),
+    ("awk over lines", "awk '\n/a/ { if ($1 > 5) print $1 }\nEND { print NR }\n' docs/API.md"),
+    ("awk reading a file", "awk 'BEGIN { while ((getline l < \"docs/API.md\") > 0) n++; print n }'"),
 ]
 
 
@@ -168,6 +437,21 @@ def test_read_only_agent_is_refused(label: str, command: str) -> None:
     result = run(command)
     assert result.returncode == 2, f"{label}: expected a refusal, got {result.returncode}"
     assert "is read-only" in result.stderr and "refused:" in result.stderr
+
+
+def test_the_working_directory_the_call_starts_in_counts(tmp_path: Path) -> None:
+    """A session started in `quant/` gives its agents that directory."""
+    refused = run("npm test -- -u", cwd=ROOT / "quant")
+    assert refused.returncode == 2 and "repository root" in refused.stderr
+    assert run("ls", cwd=ROOT / "quant").returncode == 0
+    assert run(f"cd {ROOT} && npm test", cwd=ROOT / "quant").returncode == 0
+    assert run("npm test", cwd=ROOT / ".claude/worktrees/x").returncode == 0, "a worktree is a checkout"
+    assert run("npm test", cwd=tmp_path).returncode == 2
+    # A `cd` that fails, or may not have run, leaves it where it was.
+    for moves in (f"cd {ROOT} x;", f"cd {ROOT} | cat;", f"cd {ROOT}/nowhere; cd ..;", f"false && cd {ROOT};"):
+        assert run(f"{moves} npm test", cwd=ROOT / "quant").returncode == 2, moves
+    # Each `-C` starts from the one before: this one ends outside the repository.
+    assert run("git -C ../.. -C ../.. status", cwd=ROOT / "frontend/js").returncode == 2
 
 
 @pytest.mark.parametrize("command", VERIFIER_GATES)
@@ -211,12 +495,19 @@ def test_every_npm_script_is_classified() -> None:
     assert not guard.READ_SCRIPTS & guard.WRITE_SCRIPTS
 
 
+def test_every_quant_script_is_classified() -> None:
+    guard = load_guard()
+    scripts = set(json.loads((ROOT / "quant/package.json").read_text(encoding="utf-8"))["scripts"])
+    assert guard.QUANT_READ_SCRIPTS | guard.QUANT_OTHER_SCRIPTS == scripts
+    assert not guard.QUANT_READ_SCRIPTS & guard.QUANT_OTHER_SCRIPTS
+
+
 def test_an_error_after_identification_refuses(monkeypatch: pytest.MonkeyPatch,
                                                capsys: pytest.CaptureFixture[str]) -> None:
     """Only exit 2 blocks, and a traceback exits 1: an error must not wave the command through."""
     guard = load_guard()
 
-    def broken(command: str, root: Path) -> str | None:
+    def broken(command: str, root: Path, cwd: object = None) -> str | None:
         raise RuntimeError("boom")
 
     monkeypatch.setattr(guard, "refusal", broken)

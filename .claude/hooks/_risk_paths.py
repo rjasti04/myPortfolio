@@ -1,0 +1,195 @@
+"""Which paths are high-risk, which are security-sensitive, and what is code or a test.
+
+The one list for every hook that asks: workflow-gate.py and plan-before-edit.py
+here, and .agents/hooks/stop_gate.py for Antigravity. Each used to hold its own,
+and they had drifted: the Antigravity gate knew `server/config/` and not
+`.claude/settings.json`, and neither knew TypeScript. scripts/check_agent_config.py
+fails when one of the three stops importing this module or defines a list again.
+
+Pure functions over repository-relative POSIX paths. No Git, no subprocess, no
+third-party import: a hook may run before anything is installed.
+"""
+
+from __future__ import annotations
+
+import re
+from pathlib import PurePosixPath
+
+# Areas AGENTS.md §2 puts in the COMPLEX column whatever tier was stated. A path
+# ending in "/" is a directory; anything else is one file.
+HIGH_RISK = [
+    ("server/models/", "data model"),
+    ("server/alembic/", "schema migration"),
+    ("server/db/", "database access"),
+    ("server/auth/", "authentication/authorization"),
+    ("server/config/", "server settings"),
+    ("server/quant_worker/", "Quant worker"),
+    (".github/workflows/", "CI/CD"),
+    ("scripts/pr_autopilot/", "PR Autopilot"),
+    (".claude/hooks/", "agent guardrails"),
+    (".claude/settings.json", "agent guardrails"),
+    (".agents/hooks/", "agent guardrails"),
+    (".agents/hooks.json", "agent guardrails"),
+]
+
+# Code `security-reviewer` reads before the work is done (AGENTS.md §2): what
+# decides who may do what, holds a session or a secret or keeps one out of the logs,
+# decides where a request may go, sends an order, limits an anonymous caller, sets the
+# CSP, or guards the agents and the automation. A new server module that signs or
+# encrypts, makes a token, opens a stored credential, or checks a password, a session or
+# a step-up has to be here (tests/tooling/test_workflow_gate.py); nothing finds the other
+# kinds. PR Autopilot needs the owner's approval for every entry
+# (tests/tooling/test_pr_autopilot_guard.py).
+SECURITY_SENSITIVE = (
+    # API: sign-in, passwords, sessions, permissions, the mail that carries a sign-in
+    # or reset link, the anonymous chat with its limits, the anonymous seeding that only
+    # an environment check holds back, the Bedrock clients, and what the logs leave out
+    "server/main.py",
+    "server/auth/",
+    "server/middlewares/",
+    "server/config/",
+    "server/db/",
+    "server/controllers/event_controller.py",
+    "server/controllers/session_controller.py",
+    "server/routes/admin_routes.py",
+    "server/routes/auth_routes.py",
+    "server/routes/chat_routes.py",
+    "server/routes/dev_routes.py",
+    "server/routes/session_routes.py",
+    "server/services/auth_service.py",
+    "server/services/bedrock_service.py",
+    "server/services/hibp_service.py",
+    "server/services/log_service.py",
+    "server/services/notification_service.py",
+    "server/services/recovery_codes.py",
+    "server/services/seeder.py",
+    # Hunter: the secret broker and vault, whatever opens a mail, AI or portal
+    # credential or a sealed answer, whatever asks for a step-up, the guard on outgoing
+    # requests, and the worker, whose browser types the passwords in
+    "server/routes/hunter_ai_routes.py",
+    "server/routes/hunter_automation_routes.py",
+    "server/routes/hunter_routes.py",
+    "server/services/hunter/ai_keys.py",
+    "server/services/hunter/answers.py",
+    "server/services/hunter/applications.py",
+    "server/services/hunter/broker.py",
+    "server/services/hunter/broker_protocol.py",
+    "server/services/hunter/budget.py",
+    "server/services/hunter/fetch.py",
+    "server/services/hunter/job_search_api.py",
+    "server/services/hunter/mail_auth.py",
+    "server/services/hunter/mail_connect.py",
+    "server/services/hunter/mail_sync.py",
+    "server/services/hunter/portal_accounts.py",
+    "server/services/hunter/profile.py",
+    "server/services/hunter/searches.py",
+    "server/services/hunter/step_up.py",
+    "server/services/hunter/vault.py",
+    "server/services/hunter/vault_crypto.py",
+    "server/hunter_worker/",
+    # Quant: who may trade and raise a limit, the worker's environment and data key, the
+    # order path, and the browser's session code, policy and boundaries
+    "server/routes/quant_routes.py",
+    "server/services/quant/deployments.py",
+    "server/services/quant/limits.py",
+    "server/quant_worker/broker/",
+    "server/quant_worker/child.py",
+    "server/quant_worker/config.py",
+    "server/quant_worker/cycle/execution.py",
+    "server/quant_worker/cycle/orders.py",
+    "server/quant_worker/data/fetch.py",
+    "server/quant_worker/guard.py",
+    "quant/public/.htaccess",
+    "quant/scripts/check-boundaries.mjs",
+    "quant/src/api/auth.ts",
+    "quant/src/auth/",
+    "quant/vite.config.ts",
+    # The SPA's session code, response headers and cross-origin allowlist
+    "frontend/.htaccess",
+    "frontend/js/auth.js",
+    "frontend/js/auth-ui.js",
+    "frontend/sw.js",
+    "scripts/check_csp_hashes.py",
+    # Automation that can merge or deploy, and the agents' own guards.
+    # readonly-bash.py reads in .claude/agents/ which agents it holds.
+    ".github/workflows/",
+    ".github/pr-autopilot.json",
+    "scripts/pr_autopilot/",
+    ".gitleaks.toml",
+    "scripts/check_agent_config.py",
+    ".claude/agents/",
+    ".claude/hooks/",
+    ".claude/settings.json",
+    ".agents/hooks/",
+    ".agents/hooks.json",
+)
+
+PLAN_DIRS = (".claude/intents/", ".claude/specs/")
+
+CODE_SUFFIXES = {".py", ".js", ".mjs", ".cjs", ".sh", ".ts", ".tsx", ".jsx"}
+VENDORED = ("frontend/vendor/",)
+TEST_DIRS = ("tests/", "frontend/tests/", "scripts/tests/", "quant/src/test/", "quant/e2e/")
+TEST_SUFFIXES = (".test.js", ".test.ts", ".test.tsx", ".spec.ts", ".spec.tsx")
+
+# A page's own policy. The page counts as sensitive only as far as this tag: most
+# edits to index.html come after it.
+CSP_META = re.compile(
+    r"<meta\b[^>]*\bhttp-equiv\s*=\s*[\"']?Content-Security-Policy\b[^>]*>", re.IGNORECASE)
+
+
+def _under(path: str, entry: str) -> bool:
+    return path.startswith(entry) if entry.endswith("/") else path == entry
+
+
+def is_test(path: str) -> bool:
+    name = path.rsplit("/", 1)[-1]
+    return (path.startswith(TEST_DIRS) or "/tests/" in path
+            or (name.startswith("test_") and name.endswith(".py")) or name.endswith(TEST_SUFFIXES))
+
+
+def is_code(path: str) -> bool:
+    return (PurePosixPath(path).suffix in CODE_SUFFIXES and not is_test(path)
+            and not path.startswith(VENDORED))
+
+
+def risky_areas(paths: set[str]) -> list[str]:
+    """The high-risk areas these paths touch, each named once, in list order."""
+    areas: list[str] = []
+    for entry, label in HIGH_RISK:
+        if label not in areas and any(_under(p, entry) for p in paths):
+            areas.append(label)
+    return areas
+
+
+def cross_layer(paths: set[str]) -> list[str]:
+    """The frontends whose code changed together with server code. AGENTS.md §2 calls
+    that COMPLEX however few lines it is."""
+    if not any(p.startswith("server/") and is_code(p) for p in paths):
+        return []
+    return [label for frontend, label in (("frontend/", "frontend + backend code"),
+                                          ("quant/", "Quant frontend + backend code"))
+            if any(p.startswith(frontend) and is_code(p) for p in paths)]
+
+
+def is_plan(path: str) -> bool:
+    return path.startswith(PLAN_DIRS) and not path.endswith(".gitkeep")
+
+
+def is_security_sensitive(path: str) -> bool:
+    return any(_under(path, entry) for entry in SECURITY_SENSITIVE)
+
+
+def may_carry_policy(path: str) -> bool:
+    """A page that can declare its own Content Security Policy."""
+    return path == "quant/index.html" or (path.startswith("frontend/") and path.endswith(".html"))
+
+
+def csp_policy(text: str) -> str:
+    """A page from its start through its last Content Security Policy tag; "" when none.
+
+    Not the tag alone. A browser ignores the tag inside a comment or the body, and it
+    does not govern a script that stands above it, so each of those switches the
+    policy off without changing a character of it.
+    """
+    tags = list(CSP_META.finditer(text))
+    return text[:tags[-1].end()] if tags else ""

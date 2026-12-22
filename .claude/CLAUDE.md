@@ -28,11 +28,14 @@ This file holds only what Claude Code has and other tools do not.
 
 - `workflow-gate.py` holds §2's verification loop to recorded state: a turn that
   ends with high-risk or non-trivial code changes, and no verifier PASS on the
-  current tree, is sent back once.
+  current tree, is sent back once. So is one that changed security-sensitive code no
+  `security-reviewer` run has read.
+- `plan-before-edit.py` adds one reminder a session, at the first high-risk edit with no
+  intent or spec written. It never blocks. `_risk_paths.py` holds both path lists.
 - `PostToolUse` hooks run `check_docs.py` and `check_csp_hashes.py` after every
   `Write`, `Edit` or `Bash` that touches a covered file. They only report, after
   the write has landed. The repair is yours.
-- On Claude Code web, `session-start.sh` installs both dependency sets before your
+- On Claude Code web, `session-start.sh` installs all three dependency sets before your
   first turn. A missing-module error there is a real failure: read the hook's
   stderr before re-running anything.
 

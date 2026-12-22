@@ -16,6 +16,11 @@
       "Read(./server/.venv/**)",
       "Read(./dist/**)",
       "Read(./node_modules/**)",
+      "Read(./quant/node_modules/**)",
+      "Read(./quant/dist/**)",
+      "Read(./quant/playwright-report/**)",
+      "Read(./quant/test-results/**)",
+      "Read(./frontend/vendor/**)",
       "Read(./.git/**)",
       "Read(**/__pycache__/**)"
     ]
@@ -29,7 +34,7 @@
             "type": "command",
             "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/session-start.sh",
             "timeout": 600,
-            "statusMessage": "Installing frontend and backend dependencies"
+            "statusMessage": "Installing frontend, Quant and backend dependencies"
           },
           {
             "type": "command",
@@ -73,6 +78,12 @@
             "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/protect-secrets.py",
             "timeout": 15,
             "statusMessage": "Checking new content for credential-shaped values"
+          },
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/plan-before-edit.py",
+            "timeout": 15,
+            "statusMessage": "Checking whether a high-risk edit has a plan"
           }
         ]
       },
@@ -149,26 +160,26 @@
     ],
     "SubagentStart": [
       {
-        "matcher": "verifier",
+        "matcher": "verifier|security-reviewer",
         "hooks": [
           {
             "type": "command",
             "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/workflow-gate.py",
             "timeout": 30,
-            "statusMessage": "Recording the tree the verifier starts on"
+            "statusMessage": "Recording the code the agent starts on"
           }
         ]
       }
     ],
     "SubagentStop": [
       {
-        "matcher": "verifier",
+        "matcher": "verifier|security-reviewer",
         "hooks": [
           {
             "type": "command",
             "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/workflow-gate.py",
             "timeout": 30,
-            "statusMessage": "Recording the verifier's verdict"
+            "statusMessage": "Recording the verdict or the security review"
           }
         ]
       }
@@ -180,7 +191,7 @@
             "type": "command",
             "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/workflow-gate.py",
             "timeout": 30,
-            "statusMessage": "Checking that changed work was independently verified"
+            "statusMessage": "Checking that changed work was reviewed and verified"
           }
         ]
       }
@@ -211,7 +222,7 @@
     "claude-md-management@anthropic-plugin-directory": false,
     "code-review-anthropics@anthropic-plugin-directory": false,
     "superpowers@anthropic-plugin-directory": false,
-    "typescript-lsp@claude-plugins-official": false,
+    "typescript-lsp@claude-plugins-official": true,
     "github@claude-plugins-official": false,
     "streaming-skills-plugin@claude-plugins-official": false,
     "chrome-devtools-mcp@claude-plugins-official": false,

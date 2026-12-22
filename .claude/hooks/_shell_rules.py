@@ -24,8 +24,8 @@ import re
 from pathlib import Path
 
 from _bash_targets import (  # noqa: E402 - the hooks directory is put on sys.path by the caller
-    PREFIXES, REDIRECTS, expand, normalize, parse, pattern_words, segments,
-    strip_heredocs, tokenize,
+    ASSIGNMENT, PREFIXES, REDIRECTS, expand, normalize, parse, pattern_words, segments,
+    tokenize, without,
 )
 from _secret_patterns import is_exempt_path, scan
 
@@ -70,7 +70,7 @@ def glob_mentions(command: str, root: Path) -> set[str]:
     alone as `parse` leaves it.
     """
     try:
-        tokens = tokenize(strip_heredocs(command))
+        tokens = tokenize(command)
     except Exception:  # noqa: BLE001 - nothing to expand in what cannot be lexed
         return set()
     pattern_only = pattern_words(tokens)
@@ -92,7 +92,6 @@ MAX_GLOB_WORDS = 16
 # What a glob could stand for in a secret file's name. `.env` alone would miss
 # a pattern such as `.e*.local`.
 SECRET_NAMES = (".env", ".env.local", ".env.production", ".env.development", ".env.test")
-SINGLE_QUOTED = re.compile(r"'[^']*'")
 # Word-ish runs of the raw text, so a glob inside `$(...)`, backticks or a
 # double-quoted string is seen as well as a bare one.
 FRAGMENT = re.compile(r"[^\s'\"`;|&<>()$]+")
@@ -124,7 +123,7 @@ def secret_glob(command: str) -> str | None:
     whose last component starts with a dot and could match a secret's name is
     refused, wherever it sits, unless single quotes stop the shell expanding it.
     """
-    text = SINGLE_QUOTED.sub(" ", strip_heredocs(command))
+    text = without(command, "heredoc", "comment", "single-quoted")
     for fragment in FRAGMENT.findall(text):
         last = fragment.rstrip("/").rsplit("/", 1)[-1]
         if not last.startswith(".") or not any(c in last for c in "*?[{"):
@@ -162,8 +161,6 @@ def paths(command: str, root: Path) -> tuple[set[str], set[str]]:
 
 
 # --- the utility a segment really runs ---------------------------------------------
-
-ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=.*")
 
 # Wrappers that run their operand as the command, with the options of theirs
 # that take a value. `timeout 600 alembic upgrade head` is an alembic command;
@@ -225,19 +222,9 @@ def command_words(tokens: list[str]) -> tuple[str, list[str]]:
 
 
 def command_segments(command: str) -> list[list[str]]:
-    """A command's segments as words: redirection operators and comments dropped."""
-    out: list[list[str]] = []
-    for segment in segments(tokenize(strip_heredocs(command))):
-        words = [t for t in segment if t not in REDIRECTS]
-        # A word that begins with `#` starts a comment. `alembic upgrade head
-        # # --sql` is not the offline form, whatever the comment says.
-        for k, word in enumerate(words):
-            if word.startswith("#"):
-                words = words[:k]
-                break
-        if words:
-            out.append(words)
-    return out
+    """A command's segments as words: redirection operators dropped."""
+    found = ([t for t in segment if t not in REDIRECTS] for segment in segments(tokenize(command)))
+    return [words for words in found if words]
 
 
 # --- live database migrations ---------------------------------------------------------

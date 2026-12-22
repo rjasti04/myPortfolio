@@ -12,7 +12,6 @@ Exit 2 returns the gate's output to the model.
 
 from __future__ import annotations
 
-import fnmatch
 import json
 import os
 import subprocess
@@ -22,31 +21,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from _bash_targets import expand, normalize, parse  # noqa: E402
-
-CSP_COVERED = ["frontend/index.html"]
-
-# Every file scripts/check_docs.py reads, kept identical to the case list in
-# verify-docs.sh. tests/tooling/test_edit_hooks.py derives that set from
-# check_docs.py's own tables and fails when a file is missing here: README.md
-# was, and its drift surfaced only in CI. package-lock.json mostly changes
-# through `npm install`, which names no target, so CI stays its backstop.
-DOCS_COVERED = [
-    "docs/*.md",
-    "AGENTS.md",
-    "README.md",
-    "package-lock.json",
-    ".claude/rules/*.md",
-    "frontend/styles.css",
-    "frontend/index.html",
-    "frontend/js/*.js",
-    "frontend/js/*/*.js",
-    "frontend/tests/*.test.js",
-    "scripts/tests/*.test.js",
-]
-
-
-def covered(paths: set[str], patterns: list[str]) -> bool:
-    return any(fnmatch.fnmatch(p, pat) for p in paths for pat in patterns)
+from _edit_checks import CSP_COVERED, DOCS_COVERED, covered  # noqa: E402
 
 
 def run_gate(script: str, root: Path) -> int:

@@ -16,6 +16,10 @@ The two verify hooks exist to surface check_docs.py drift at edit time, so each
 has to watch every file check_docs.py reads. README.md was missing from both,
 and its drift first appeared in CI. That set is derived here from check_docs.py's
 own tables, so the next file added to them cannot reopen the gap.
+
+auto-lint.py runs what _edit_checks.py names for a path, and Antigravity's hook
+runs the same (test_antigravity_hooks.py). The linters are stand-ins here, because
+the job that runs these tests installs no npm packages.
 """
 
 from __future__ import annotations
@@ -222,3 +226,97 @@ def test_edit_verify_hook_covers_check_docs_inputs(rel: str, stub_root: Path) ->
     payload = json.dumps({"tool_name": "Edit", "tool_input": {"file_path": str(stub_root / rel)}})
     result = run_hook("verify-docs.sh", payload, root=stub_root)
     assert result.returncode == 2, f"verify-docs.sh does not run check_docs.py after an edit to {rel}"
+
+
+# --- auto-lint.py: which linters run, and that they only report (R32) --------
+
+
+# (path, the labels of its checks, in order)
+LINTED = [
+    ("server/services/a.py", ["RUFF"]),
+    ("tests/tooling/test_a.py", ["RUFF"]),
+    ("scripts/check_docs.py", ["RUFF"]),
+    ("frontend/js/chat.js", ["ESLINT", "PRETTIER"]),
+    ("frontend/tests/a.test.js", ["ESLINT", "PRETTIER"]),
+    ("frontend/styles.css", ["STYLELINT", "PRETTIER"]),
+    ("frontend/styles/tokens.css", ["STYLELINT", "PRETTIER"]),
+    ("frontend/index.html", ["PRETTIER"]),
+    ("scripts/build.mjs", ["ESLINT", "PRETTIER"]),
+    ("scripts/tests/build.test.js", ["ESLINT", "PRETTIER"]),
+    ("quant/src/App.tsx", ["ESLINT", "PRETTIER"]),
+    ("quant/src/api/auth.ts", ["ESLINT", "PRETTIER"]),
+    ("quant/scripts/check-budget.mjs", ["ESLINT", "PRETTIER"]),
+    ("quant/eslint.config.js", ["ESLINT", "PRETTIER"]),
+    ("quant/src/styles/index.css", ["PRETTIER"]),
+    (".github/workflows/ci.yml", ["PRETTIER"]),
+    ("docs/API.md", []),
+    ("frontend/vendor/purify.min.js", ["PRETTIER"]),  # Prettier's own ignore file passes it
+    (".claude/hooks/auto-lint.py", []),
+]
+TOOLS = {"RUFF": "server/.venv/bin/ruff", "ESLINT": "node_modules/.bin/eslint",
+         "STYLELINT": "node_modules/.bin/stylelint", "PRETTIER": "node_modules/.bin/prettier",
+         "QUANT ESLINT": "quant/node_modules/.bin/eslint"}
+WRITING_FLAGS = {"--fix", "--write", "-w", "--fix-type", "--cache"}
+
+
+@pytest.fixture
+def linted_root(tmp_path: Path) -> Path:
+    """A project root whose linters are stand-ins that all fail and say how they were run."""
+    root = tmp_path / "project"
+    for tool in TOOLS.values():
+        path = root / tool
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(f'#!/bin/sh\necho "{tool} in $(basename "$PWD"): $*"\nexit 1\n', encoding="utf-8")
+        path.chmod(0o755)
+    return root
+
+
+def edit_checks():
+    return load_module(HOOKS / "_edit_checks.py", "_edit_checks")
+
+
+@pytest.mark.parametrize("rel,labels", LINTED, ids=[c[0] for c in LINTED])
+def test_each_path_gets_its_linters(rel: str, labels: list[str], linted_root: Path) -> None:
+    checks = edit_checks().linters(rel, linted_root)
+    assert [c.label for c in checks] == labels
+    for check in checks:
+        assert not WRITING_FLAGS & set(check.argv), f"{check.argv} can rewrite the file"
+        quant_eslint = check.label == "ESLINT" and rel.startswith("quant/")
+        assert check.argv[0] == str(linted_root / TOOLS["QUANT ESLINT" if quant_eslint else check.label])
+        assert (check.cwd / check.argv[-1]).relative_to(linted_root).as_posix() == rel
+        assert check.argv[-2] == "--", "a file named like an option would be read as one"
+
+
+def test_a_linter_that_is_not_installed_is_left_out(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("PATH", str(tmp_path))
+    assert edit_checks().linters("quant/src/App.tsx", tmp_path) == []
+
+
+def test_auto_lint_reports_every_failure_and_leaves_the_file(linted_root: Path) -> None:
+    target = linted_root / "quant/src/App.tsx"
+    target.parent.mkdir(parents=True)
+    target.write_text("export  const a=1", encoding="utf-8")
+    result = subprocess.run(
+        [sys.executable, str(HOOKS / "auto-lint.py")], cwd=linted_root, capture_output=True, text=True,
+        input=json.dumps({"tool_name": "Edit", "tool_input": {"file_path": str(target)}}),
+        env={"PATH": "/usr/bin:/bin", "CLAUDE_PROJECT_DIR": str(linted_root)})
+    assert result.returncode == 2
+    assert "[AUTO-LINT ESLINT FAILED on quant/src/App.tsx]" in result.stderr
+    assert "quant/node_modules/.bin/eslint in quant: -- src/App.tsx" in result.stderr
+    assert "[AUTO-LINT PRETTIER FAILED on quant/src/App.tsx]" in result.stderr
+    assert "The file was not changed" in result.stderr
+    assert target.read_text(encoding="utf-8") == "export  const a=1"
+
+
+@pytest.mark.skipif(not (ROOT / "node_modules/.bin/prettier").exists(), reason="npm packages not installed")
+def test_auto_lint_with_the_real_prettier(tmp_path: Path) -> None:
+    """The stand-ins cannot show that the real command line works."""
+    (tmp_path / "node_modules/.bin").mkdir(parents=True)
+    (tmp_path / "node_modules/.bin/prettier").symlink_to(ROOT / "node_modules/.bin/prettier")
+    (tmp_path / "quant").mkdir()
+    for rel in ("quant/a.json", "--config=b.json"):  # the second is a file, not an option
+        for text, failed in (('{"a":1}\n', True), ('{ "a": 1 }\n', False)):
+            (tmp_path / rel).write_text(text, encoding="utf-8")
+            report = edit_checks().failures(rel, edit_checks().linters(rel, tmp_path))
+            assert ("PRETTIER FAILED" in report) is failed, report
+            assert (tmp_path / rel).read_text(encoding="utf-8") == text

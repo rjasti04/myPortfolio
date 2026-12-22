@@ -3,141 +3,92 @@
 .agents/hooks/stop_gate.py
 
 Antigravity Stop lifecycle hook enforcing AGENTS.md §2 verification invariants:
-Intercepts task completion when the session modified high-risk areas
-(models, auth, migrations, CI/CD, hooks) or substantial non-test code,
-prompting the agent to run test gates or invoke the verifier.
+keeps the turn going, once, when uncommitted work touches a high-risk area, changes
+frontend and server code together, or changes a substantial amount of non-test code,
+and asks for the test gates or the verifier.
 
-Fails open after a single warning per git fingerprint to prevent infinite loops.
+What is high-risk, what is code and what is a test come from .claude/hooks/, the
+modules Claude Code's own gate imports, so the two tools give one answer.
+
+Fails open: once per state of the changes, never on top of a continuation this
+hook already caused, never after a cancellation, an error or a limit, and never
+when something in here breaks. A turn that cannot end is worse than a missed
+reminder.
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
-import subprocess
 import sys
 from pathlib import Path
 
-HIGH_RISK_PREFIXES = (
-    ("server/models/", "data models"),
-    ("server/alembic/", "schema migrations"),
-    ("server/auth/", "authentication/authorization"),
-    ("server/config/", "server settings"),
-    (".github/workflows/", "CI/CD workflows"),
-    (".claude/hooks/", "Claude guardrails"),
-    (".agents/hooks/", "Antigravity guardrails"),
-)
+# The checkout this file is in, never a folder the payload names: a workspace can
+# hold another repository first, and this imports and runs what it finds here.
+ROOT = Path(__file__).resolve().parents[2]
 
 TRIVIAL_CODE_LINE_THRESHOLD = 20
 
-
-def get_git_status(root: Path) -> list[str]:
-    try:
-        res = subprocess.run(
-            ["git", "status", "--porcelain"],
-            cwd=root,
-            capture_output=True,
-            text=True,
-            timeout=5,
-        )
-        if res.returncode == 0:
-            return [line.strip() for line in res.stdout.splitlines() if line.strip()]
-    except Exception:
-        pass
-    return []
+# Words in a `terminationReason` that mean the turn did not end by itself. Sources
+# disagree on the exact values (USER_CANCELED or USER_CANCELLED, MAX_INVOCATIONS or
+# max_steps_exceeded), so the words are matched, not a list of values.
+ENDED_EARLY = ("CANCEL", "ERROR", "MAX_", "LIMIT", "EXCEEDED", "TERMINAL_CUSTOM_HOOK")
 
 
-def count_changed_code_lines(root: Path) -> int:
-    try:
-        res = subprocess.run(
-            ["git", "diff", "--numstat", "HEAD"],
-            cwd=root,
-            capture_output=True,
-            text=True,
-            timeout=5,
-        )
-        if res.returncode == 0:
-            total = 0
-            for line in res.stdout.splitlines():
-                parts = line.split()
-                if len(parts) >= 3:
-                    add, delete, path = parts[0], parts[1], parts[2]
-                    # Exclude tests and docs from line count check
-                    if not (path.startswith("tests/") or path.startswith("docs/") or "test" in path):
-                        if add.isdigit():
-                            total += int(add)
-                        if delete.isdigit():
-                            total += int(delete)
-            return total
-    except Exception:
-        pass
-    return 0
+def field(payload: dict, camel: str):
+    """A payload field, by its camelCase name or the snake_case one of the portable format."""
+    snake = "".join(f"_{c.lower()}" if c.isupper() else c for c in camel)
+    return payload.get(camel, payload.get(snake))
+
+
+def may_end(payload: dict) -> bool:
+    """Whether to let the turn end without looking at the changes."""
+    if field(payload, "continuationActive") or payload.get("error"):
+        return True
+    reason = str(field(payload, "terminationReason") or "").upper()
+    return any(word in reason for word in ENDED_EARLY)
+
+
+def reminder(payload: dict) -> str | None:
+    """Why the turn should go on, or None to let it end."""
+    sys.path.insert(0, str(ROOT / ".claude" / "hooks"))
+    from _risk_paths import cross_layer, risky_areas
+    from _workflow_state import changed_paths, code_churn, first_time, prune, safe, state_dir
+
+    tracked, untracked = changed_paths(ROOT, "HEAD")
+    paths = tracked | untracked
+    areas = risky_areas(paths) + cross_layer(paths)
+    lines = code_churn(ROOT, "HEAD", untracked)
+    if not areas and lines <= TRIVIAL_CODE_LINE_THRESHOLD:
+        return None
+
+    # The set of changed files, not their content: nothing records a verdict in
+    # Antigravity, so a new reminder after every edit could never be satisfied.
+    state = state_dir(ROOT)
+    key = hashlib.sha256("\n".join(sorted(paths)).encode("utf-8", "surrogateescape")).hexdigest()
+    if not first_time(state / f"antigravity-{safe(field(payload, 'conversationId'))}", key):
+        return None
+    prune(state)
+
+    found = []
+    if areas:
+        found.append(f"high-risk areas changed ({', '.join(areas)})")
+    if lines > TRIVIAL_CODE_LINE_THRESHOLD:
+        found.append(f"{lines} lines of non-test code changed")
+    return (f"Verification Gate (AGENTS.md §2): {' and '.join(found)}. Before you finish, run the "
+            "test gates for the layers you changed (e.g. 'PYTHONPATH=. pytest' or 'npm test') or "
+            "invoke the verifier subagent.")
 
 
 def main() -> None:
+    reason = None
     try:
         payload = json.load(sys.stdin)
-    except Exception:
-        print(json.dumps({"decision": "allow"}))
-        return
-
-    workspace_paths = payload.get("workspacePaths") or []
-    default_root = Path(__file__).resolve().parents[2]
-    root = Path(workspace_paths[0]).resolve() if workspace_paths else default_root
-    conv_id = payload.get("conversationId") or "default"
-
-    status_lines = get_git_status(root)
-    if not status_lines:
-        print(json.dumps({"decision": "allow"}))
-        return
-
-    # Check for high-risk files
-    affected_areas = set()
-    for line in status_lines:
-        # Extract filename (strip status codes like ' M', '??', etc.)
-        parts = line.split(maxsplit=1)
-        if len(parts) < 2:
-            continue
-        rel_path = parts[1]
-        for prefix, desc in HIGH_RISK_PREFIXES:
-            if rel_path.startswith(prefix):
-                affected_areas.add(desc)
-
-    changed_lines = count_changed_code_lines(root)
-    is_complex_or_high_risk = bool(affected_areas) or (changed_lines > TRIVIAL_CODE_LINE_THRESHOLD)
-
-    if not is_complex_or_high_risk:
-        print(json.dumps({"decision": "allow"}))
-        return
-
-    # Fingerprint current dirty state to ensure we only warn once per state
-    status_str = "\n".join(sorted(status_lines))
-    fingerprint = hashlib.sha256(status_str.encode("utf-8")).hexdigest()[:16]
-
-    warn_file = Path(f"/tmp/antigravity_stop_gate_{conv_id}_{fingerprint}.warned")
-    if warn_file.exists():
-        # Already warned on this exact state; allow agent to exit without blocking
-        print(json.dumps({"decision": "allow"}))
-        return
-
-    try:
-        warn_file.write_text(fingerprint, encoding="utf-8")
-    except Exception:
-        pass
-
-    reasons = []
-    if affected_areas:
-        reasons.append(f"sensitive areas modified ({', '.join(sorted(affected_areas))})")
-    if changed_lines > TRIVIAL_CODE_LINE_THRESHOLD:
-        reasons.append(f"significant code modified ({changed_lines} non-test lines)")
-
-    reason_msg = (
-        f"Verification Gate (AGENTS.md §2): Detected {' and '.join(reasons)}. "
-        "Before concluding this task, please ensure automated tests have been executed "
-        "(e.g., 'PYTHONPATH=. pytest' or 'npm test') or invoke the verifier subagent."
-    )
-
-    print(json.dumps({"decision": "continue", "reason": reason_msg}))
+        if not may_end(payload):
+            reason = reminder(payload)
+    except Exception as exc:  # fail open, see the module docstring
+        sys.stderr.write(f"stop_gate: skipped ({type(exc).__name__}: {exc})\n")
+    print(json.dumps({"decision": "continue", "reason": reason} if reason else {"decision": "allow"}))
 
 
 if __name__ == "__main__":

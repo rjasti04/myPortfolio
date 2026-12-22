@@ -78,7 +78,7 @@ or delete them as dead code.
 Ten path-scoped rules files carry domain details, so they load only when you
 touch the code or docs they describe:
 
-- `.claude/rules/navigation.md` — the five files never to read end-to-end, the
+- `.claude/rules/navigation.md` — the files never to read end-to-end, the
   grep recipe that replaces each one, and the `server/.venv/` search trap.
 - `.claude/rules/reference-docs.md` — per-doc token costs and the heading-map
   recipe that turns a whole-document read into a section read.

@@ -179,6 +179,23 @@ def test_venv_rule_is_quiet_without_a_venv(label: str, command: str, tmp_path: P
     "perl -pi -e 's/a/b/' {path}",
     "sed -ni 's/a/b/p' {path}",
     "sed -Ei 's/a/b/' {path}",
+    # Hidden by a comment, a quote or a heredoc that the parser read differently from
+    # bash (test_bash_lexer.py has the rest).
+    "# what's here\nsed -i 's/a/b/' {path}\n# that's all",
+    "echo a # x \\\nsed -i 's/a/b/' {path}",
+    "grep -n '<<X' docs/API.md\nsed -i 's/a/b/' {path}",
+    "cat <<< word\nsed -i 's/a/b/' {path}",
+    "cat <<END-X\nb\nEND-X\nsed -i 's/a/b/' {path}\nEND",
+    "echo $'\\'' ; sed -i s/a/b/ {path} #'",
+    "((1<<y))\nsed -i 's/a/b/' {path}\ny",
+    "sed s/a/b/ {path} ';' '#' -i",
+    # A script that an interpreter reads from a heredoc.
+    "python3 - <<'EOF'\nopen(\"{path}\", 'w').write('x')\nEOF",
+    "cat <<'EOF' | python3 -\nopen('{path}', 'w')\nEOF",
+    "bash <<'EOF'\n# it's\nsed -i 's/a/b/' {path}\nEOF",
+    "bash -s <<EOF\npython3 -c \"open('{path}', 'w')\"\nEOF",
+    "patch -p1 <<'EOF'\n--- a/{path}\n+++ b/{path}\n@@ -1 +1 @@\n-a\n+b\nEOF",
+    "git apply <<'EOF'\n--- a/{path}\n+++ b/{path}\n@@ -1 +1 @@\n-a\n+b\nEOF",
 ])
 def test_tracked_migrations_are_immutable(template: str) -> None:
     result = run(GUARD, template.format(path=tracked_migration()))
@@ -317,6 +334,22 @@ def test_commit_message_naming_guarded_paths_is_allowed() -> None:
     command = f"git commit -m \"$(cat <<'EOF'\n{message}\nEOF\n)\""
     result = run(GUARD, command)
     assert result.returncode == 0, result.stderr.strip()
+
+
+def test_a_script_may_carry_text_about_guarded_paths() -> None:
+    """Only a string that is a path names one. A paragraph for a document does not, and
+    neither does a body that no interpreter runs."""
+    text = f"Never edit {tracked_migration()} or `{SECRET}`; use 'cat {SECRET}'."
+    for command in (f"python3 - <<'EOF'\nold = \"\"\"{text}\"\"\"\nopen('docs/x.md', 'w').write(old)\nEOF",
+                    "python3 - <<'EOF'\nfrom pathlib import Path\nprint(*Path().glob('*'))\nEOF",
+                    f"cat > /tmp/x.md <<'EOF'\n'{SECRET}' {text}\nEOF\npython3 scripts/check_docs.py"):
+        result = run(GUARD, command)
+        assert result.returncode == 0, result.stderr
+
+
+def test_a_secret_read_by_a_heredoc_script_is_refused() -> None:
+    for command in (f"python3 - <<'EOF'\nprint(open('{SECRET}').read())\nEOF", f"sh <<'EOF'\ncat {SECRET}\nEOF"):
+        assert run(GUARD, command).returncode == 2, command
 
 
 def test_guard_refuses_when_it_cannot_check(tmp_path: Path) -> None:

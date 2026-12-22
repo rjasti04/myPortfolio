@@ -257,9 +257,13 @@ Instrument Explorer, and Alerts, deployed into `dist/quant/` with legacy
 │   ├── scratch/                 # Hook-written session snapshots (compact-state.md)
 │   └── hooks/                   # Session, tool and stop hooks
 │       ├── _bash_targets.py     # Shared shell-command target parser for the Bash hooks
+│       ├── _edit_checks.py      # Linters per edited path and the files the CSP and docs checks cover, for both tools
+│       ├── _risk_paths.py       # High-risk and security-sensitive path lists both tools' gates share
 │       ├── _secret_patterns.py  # Six vendor-prefixed credential shapes shared by every guard
 │       ├── _shell_rules.py      # Shell-command rules both tools' guards import (live migrations, credential exposure, secret files)
-│       ├── auto-lint.py         # Incremental lint runner on modified files
+│       ├── _workflow_state.py   # Changed-path, fingerprint and note helpers the workflow hooks share
+│       ├── auto-lint.py         # Reports Ruff, ESLint, Stylelint and prettier --check findings on an edited file (_edit_checks.py)
+│       ├── plan-before-edit.py  # One reminder a session at the first high-risk edit with no intent or spec; never blocks
 │       ├── pre-compact.py       # Captures session state snapshot before context compaction
 │       ├── protect-bash-writes.py # Prevents unqualified Bash writes, directory traps and credential writes; asks before a live migration
 │       ├── protect-lockfiles.py # Prevents accidental modifications to root, Quant and Python lockfiles
@@ -268,12 +272,12 @@ Instrument Explorer, and Alerts, deployed into `dist/quant/` with legacy
 │       ├── protect-spa-egress.sh # Blocks third-party asset links/scripts in the SPA and `quant/`
 │       ├── spa-egress.json      # Egress allowlist read by protect-spa-egress.sh
 │       ├── readonly-bash.py     # Read-only Bash command guard
-│       ├── session-start.sh     # Web session startup and dependency verification
+│       ├── session-start.sh     # Web sessions: installs root, Quant and backend dependencies; links the TypeScript language server
 │       ├── tier-carry.py        # Reminds orchestrator to carry task tier effort across turns
-│       ├── verify-bash-edits.py # Pre-command verification for Bash-driven edits
+│       ├── verify-bash-edits.py # Runs the CSP and docs checks after a Bash command writes a file they cover
 │       ├── verify-csp.sh        # Validates index.html inline script hashes
 │       ├── verify-docs.sh       # Verifies line counts and token metrics in docs
-│       └── workflow-gate.py     # Records verifier verdicts; sends back unverified high-risk work
+│       └── workflow-gate.py     # Records verifier verdicts and security reviews; sends back unverified or unreviewed work
 ├── .agents/                     # Antigravity workspace configuration (hooks.json, hooks/, rules/ symlinked to .claude/rules/, skills.json pointing at .claude/skills minus tier-*, plugins/ with subagents and the local Supabase MCP entry)
 ├── .ignore                      # Repo-wide ripgrep skips .claude/intents, .claude/specs, docs/review, frontend/vendor
 ├── .git-blame-ignore-revs       # Prettier reformat commit, hidden from git blame
@@ -302,7 +306,7 @@ From the first prompt to the final change, each part fires at a fixed point:
 flowchart TD
     A([claude starts in repo]) --> B["Load CLAUDE.md → AGENTS.md,<br/>settings.json, enabled plugins"]
     B --> C{{"SessionStart"}}
-    C --> C1["session-start.sh<br/>(installs deps, remote sessions only)"]
+    C --> C1["session-start.sh<br/>(installs root, Quant and backend deps,<br/>links the TS language server; remote only)"]
     C --> C2["workflow-gate.py<br/>records HEAD as session base"]
     C1 --> D([User prompt])
     C2 --> D
@@ -319,7 +323,7 @@ flowchart TD
     T --> Z{{"Stop"}}
     S --> Z
     X --> Z
-    Z --> Z1["workflow-gate.py<br/>high-risk work without a PASS is sent back once"]
+    Z --> Z1["workflow-gate.py<br/>sent back once: high-risk work without a PASS,<br/>or security-sensitive code without a review"]
     Z1 --> Done([Final change and summary])
 ```
 
@@ -329,7 +333,7 @@ orchestrator and in every subagent.
 ```mermaid
 flowchart LR
     M["Model requests a tool call<br/>(orchestrator or subagent)"] --> P{{"PreToolUse"}}
-    P -->|Write / Edit| P1["protect-migrations<br/>protect-spa-egress<br/>protect-secrets"]
+    P -->|Write / Edit| P1["protect-migrations<br/>protect-spa-egress<br/>protect-secrets<br/>+ plan-before-edit (reminder, never blocks)"]
     P -->|Bash| P2["protect-bash-writes · readonly-bash · protect-lockfiles<br/>(credential writes; asks before live alembic)<br/>+ rj-mods blast radius"]
     P -->|Read| P3["rj-mods read guard<br/>refuses whole-file reads of navigation.md files"]
     P1 --> D1{"exit 2?"}
@@ -363,7 +367,7 @@ flowchart TD
     I2 --> G
     I3 --> G
     G --> SR{"Auth, CSP, secrets or<br/>rate limits touched?"}
-    SR -->|yes| S1["security-reviewer (read-only)"]
+    SR -->|yes| S1["security-reviewer (read-only)<br/>SubagentStart/Stop: workflow-gate.py<br/>stores the review against the sensitive code"]
     SR -->|no| V
     S1 --> V["verify skill briefs the verifier"]
     V --> VS{{"SubagentStart: verifier"}}
@@ -374,14 +378,15 @@ flowchart TD
     V3 --> R{"Final status"}
     R -->|FAIL| F["Fix exactly what failed<br/>(stop and report after 3 rounds)"]
     F --> G
-    R -->|PASS| OK["Stop hook passes: final change"]
+    R -->|PASS| OK["Stop hook passes: final change<br/>(a PASS does not replace a security review)"]
 ```
 
 - `{{ }}` hexagons are hook events. Exit code 2 blocks a `PreToolUse` call, or returns a `PostToolUse` gate's output to the model.
 - `protect-secrets.py` refuses a Write, Edit or NotebookEdit that puts a credential-shaped value (the shapes in `_secret_patterns.py`) into a tracked file outside the test directories; `protect-bash-writes.py` refuses the same in a command that writes a non-test tracked file or publishes its own text (a commit message, a `gh` body, a diff handed to `git apply`), and answers `alembic upgrade|downgrade|stamp` with an "ask" decision so the owner confirms a live migration (the offline `--sql` form runs unprompted). Both shell rules live in `_shell_rules.py`, which Antigravity's guard imports too.
 - `PreCompact` runs `pre-compact.py`, which snapshots the branch, tier and active intent/spec to `.claude/scratch/compact-state.md` before the context is compacted.
-- `rj-mods` (`~/claude-mods/rj-mods`) adds blast radius, secret scrubber, Cache Tax, read guard, CSP helper, `/gates` and a gate ledger. The official plugins (`playwright`, `pyright-lsp`, `code-simplifier`, `frontend-design`, `session-report`) act only when invoked.
-- Antigravity runs `.agents/hooks.json`, reads `.agents/rules/` (symlinks to `.claude/rules/`) and loads `.claude/skills/` minus the `tier-*` skills through `.agents/skills.json`; its guard (`.agents/hooks/pre_tool_guard.py`) reads the same credential patterns for file edits and denies live `alembic upgrade|downgrade|stamp` with a reason. Codex reads `AGENTS.md` directly.
+- `_risk_paths.py` holds the two shared path lists, `HIGH_RISK` and `SECURITY_SENSITIVE`. Claude Code's `workflow-gate.py`, the `plan-before-edit.py` reminder and Antigravity's stop gate all read them; an edit outside the security-sensitive code does not ask for a second review.
+- `rj-mods` (`~/claude-mods/rj-mods`) adds blast radius, secret scrubber, Cache Tax, read guard, CSP helper, `/gates` and a gate ledger. The official plugins (`playwright`, `pyright-lsp`, `typescript-lsp`, `code-simplifier`, `frontend-design`, `session-report`) act only when invoked.
+- Antigravity runs `.agents/hooks.json`, reads `.agents/rules/` (symlinks to `.claude/rules/`) and loads `.claude/skills/` minus the `tier-*` skills through `.agents/skills.json`; its guard (`.agents/hooks/pre_tool_guard.py`) reads the same credential patterns for file edits and denies live `alembic upgrade|downgrade|stamp` with a reason. Its stop gate (`stop_gate.py`) and lint hook (`post_tool_lint.py`) import the same `_risk_paths.py`, `_workflow_state.py` and `_edit_checks.py`, and the lint hook only reports. Codex reads `AGENTS.md` directly.
 
 ---
 

@@ -2,29 +2,30 @@
 """
 .agents/hooks/post_tool_lint.py
 
-Antigravity PostToolUse hook running targeted linter checks on modified files:
-- Ruff on server/, tests/, scripts/ Python files
-- ESLint on frontend/, scripts/ JavaScript files
+Antigravity PostToolUse hook running targeted checks on the file just edited:
+the linters .claude/hooks/_edit_checks.py names for its path, the same ones Claude
+Code's auto-lint.py runs, then scripts/check_csp_hashes.py and scripts/check_docs.py
+when the edit touched a file they read. Everything only reports.
+
+Findings go to stderr and stdout is always `{}`. Antigravity logs stderr and
+documents no field that hands an agent text from this event, so an agent may not
+see a finding. CI runs every one of these checks.
 """
 
 from __future__ import annotations
 
 import json
-import shutil
-import subprocess
 import sys
 from pathlib import Path
 
 
-def main() -> None:
-    try:
-        payload = json.load(sys.stdin)
-    except Exception:
-        print(json.dumps({}))
-        return
+# The checkout this file is in, never a folder the payload names: a workspace can
+# hold another repository first, and this imports and runs what it finds here.
+ROOT = Path(__file__).resolve().parents[2]
 
-    tool_call = payload.get("toolCall") or {}
-    args = tool_call.get("args") or {}
+
+def report(payload: dict) -> str:
+    args = (payload.get("toolCall") or {}).get("args") or {}
     raw_path = (
         args.get("Path")
         or args.get("TargetFile")
@@ -32,51 +33,33 @@ def main() -> None:
         or args.get("path")
         or ""
     )
-
     if not raw_path:
-        print(json.dumps({}))
-        return
+        return ""
 
-    workspace_paths = payload.get("workspacePaths") or []
-    default_root = Path(__file__).resolve().parents[2]
-    root = Path(workspace_paths[0]).resolve() if workspace_paths else default_root
-
-    target = Path(raw_path)
-    if not target.is_absolute():
-        target = (root / target).resolve()
-
+    target = (ROOT / raw_path).resolve()
     try:
-        rel = target.relative_to(root).as_posix()
+        rel = target.relative_to(ROOT).as_posix()
     except ValueError:
-        print(json.dumps({}))
-        return
-
+        return ""  # a file in another folder of the workspace
     if not target.exists():
-        print(json.dumps({}))
-        return
+        return ""
 
-    # 1. Python Linting (ruff)
-    if rel.endswith(".py") and (rel.startswith("server/") or rel.startswith("tests/") or rel.startswith("scripts/")):
-        ruff_bin = shutil.which("ruff") or str(root / "server/.venv/bin/ruff")
-        if ruff_bin and (shutil.which(ruff_bin) or Path(ruff_bin).exists()):
-            try:
-                res = subprocess.run([ruff_bin, "check", rel], cwd=root, capture_output=True, text=True)
-                if res.returncode != 0:
-                    sys.stderr.write(f"\n[AUTO-LINT RUFF FAILED on {rel}]\n{res.stdout}\n{res.stderr}\n")
-            except Exception:
-                pass
+    sys.path.insert(0, str(ROOT / ".claude" / "hooks"))
+    from _edit_checks import CSP_COVERED, DOCS_COVERED, Check, covered, failures, linters
 
-    # 2. JavaScript Linting (eslint)
-    elif (rel.endswith(".js") or rel.endswith(".mjs")) and (rel.startswith("frontend/") or rel.startswith("scripts/")):
-        npx_bin = shutil.which("npx")
-        if npx_bin:
-            try:
-                res = subprocess.run([npx_bin, "eslint", rel], cwd=root, capture_output=True, text=True)
-                if res.returncode != 0:
-                    sys.stderr.write(f"\n[AUTO-LINT ESLINT FAILED on {rel}]\n{res.stdout}\n{res.stderr}\n")
-            except Exception:
-                pass
+    checks = linters(rel, ROOT)
+    for label, patterns, script in (("CSP HASHES", CSP_COVERED, "scripts/check_csp_hashes.py"),
+                                    ("DOCUMENTED COUNTS", DOCS_COVERED, "scripts/check_docs.py")):
+        if covered({rel}, patterns):
+            checks.append(Check(label, [sys.executable, script], ROOT))
+    return failures(rel, checks)
 
+
+def main() -> None:
+    try:
+        sys.stderr.write(report(json.load(sys.stdin)))
+    except Exception as exc:  # the edit has landed: a broken check must not fail the call
+        sys.stderr.write(f"post_tool_lint: skipped ({type(exc).__name__}: {exc})\n")
     print(json.dumps({}))
 
 

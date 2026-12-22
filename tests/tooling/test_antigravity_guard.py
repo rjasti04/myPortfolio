@@ -206,6 +206,8 @@ MIGRATION_DENIED = [
     ("a config option first", "alembic -c server/alembic.ini upgrade head", "upgrade"),
     ("after another command", "git status; alembic upgrade head", "upgrade"),
     ("on a second line", "cd server\nPYTHONPATH=.. alembic upgrade head", "upgrade"),
+    ("in a shell's heredoc", "bash <<'EOF'\nalembic upgrade head\nEOF", "upgrade"),
+    ("between two apostrophes", "# it's\nalembic upgrade head\n# it's", "upgrade"),
     # The forms a first-word reading of the command missed.
     ("under timeout", "timeout 600 alembic upgrade head", "upgrade"),
     ("under nice", "nice -n 10 alembic upgrade head", "upgrade"),
