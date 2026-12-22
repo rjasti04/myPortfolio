@@ -62,7 +62,9 @@ until you have produced the evidence yourself.
      - the `AGENTS.md` "Non-Goals" table;
      - `docs/SECURITY.md`'s pre-merge checklist, when auth, session tokens, rate limits,
        the CSP or user-controlled output changed;
-     - `.claude/rules/design-system.md`, when frontend UI, components, or styles changed;
+     - `.claude/rules/design-system.md`, when the SPA's UI, components, or styles changed;
+     - `.claude/rules/quant-frontend.md`, when `quant/` changed, and
+       `.claude/rules/quant-worker.md`, when Quant's worker or API did;
      - `.claude/skills/alembic-guard/SKILL.md`, when a model or migration changed.
 2. **Read the change.** Use `git status`, `git diff`, and `git diff <base>` for committed
    work.
@@ -98,16 +100,37 @@ Execute only the gates for the impacted layers:
 # 1. Backend Lint & Tests (if backend/server files or backend tests modified)
 ruff check server tests
 PYTHONPATH=. pytest -q --cov=server --cov-report=term-missing --cov-fail-under=55
+python3 scripts/check_backdrop_traces.py
 
-# 2. Frontend Lint & Tests (if frontend files or JS/CSS/HTML modified; npm test already runs the esbuild bundle check)
+# 2. Formatting (if any HTML, CSS, JS, TS, JSON or YAML modified, in any folder)
+npm run format:check
+
+# 3. SPA Lint & Tests (if frontend files or JS/CSS/HTML modified; npm test already runs the esbuild bundle check)
 npm run lint
 npm test
 python3 scripts/check_ui_standards.py
 
-# 3. Hash & Documentation Drift Checks (if docs, CSS, HTML, or JS modules modified)
+# 4. Quant Frontend (if anything under quant/ modified). Run the tests on their own: beside another suite they time out
+npm --prefix quant run typecheck
+npm --prefix quant run lint
+npm --prefix quant test
+npm --prefix quant run build
+npm --prefix quant run check:budget
+npm --prefix quant run check:boundaries
+npm --prefix quant run test:e2e   # after the build, when a page or a flow changed
+
+# 5. Hash, Documentation & Generated-Copy Drift Checks (if docs, CSS, HTML, JS modules or content/ modified)
 python3 scripts/check_csp_hashes.py
 python3 scripts/check_docs.py --show-tokens
+python3 scripts/generate_resume.py --check
 ```
+
+These need a migrated PostgreSQL or a service this environment lacks. CI runs them; list
+them under "Gates not run" when the change touches what they check:
+`PYTHONPATH=.. alembic check` (models, migrations),
+`python scripts/check_hunter_worker_grants.py` and
+`python scripts/check_quant_worker_grants.py` (tables, columns, worker grants), and the
+actionlint and gitleaks jobs (workflows, committed secrets).
 
 Agent configuration (`.claude/`, `.agents/`) adds `python3 scripts/check_agent_config.py`
 and the tooling tests: `PYTHONPATH=. pytest tests/tooling`.

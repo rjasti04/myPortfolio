@@ -692,7 +692,10 @@ with the repository's `.env` on disk. These hooks hold the line around it;
   output (`dist/`, `.coverage`, caches). `xargs` feeds only tools that cannot write,
   and a word that the shell still has to expand is refused where it could become an
   option or a script. **This is not a sandbox**: an allowed `npm test` runs project
-  code, so what bounds a hostile agent is the session it runs in.
+  code, so what bounds a hostile agent is the session it runs in. **It is Claude Code's
+  guard only.** `.agents/hooks/pre_tool_guard.py` does not tell subagents apart, so in
+  Antigravity a reviewer has no tool that writes, and nothing but its instructions
+  limits the commands it runs.
 - **The Bash guards split a command line where bash does.** They share one lexer
   (`_bash_targets.py`), which `test_bash_lexer.py` compares with bash. Before it, a
   comment with an apostrophe could hide the commands after it from every guard. In a
@@ -702,7 +705,11 @@ with the repository's `.env` on disk. These hooks hold the line around it;
 - **Unreviewed security code.** A turn that changes a security-sensitive path in
   `.claude/hooks/_risk_paths.py`, or a page's CSP or anything above it, with no
   `security-reviewer` run over that state of the code gets one reminder at the
-  end of the turn, verifier PASS or not. It reminds; it never blocks.
+  end of the turn, verifier PASS or not. It reminds; it never blocks. The list
+  covers the SPA modules that sanitise, escape or check outside text as well, and
+  `test_workflow_gate.py` fails when a module that names a sanitiser is missing from
+  it. A module that puts outside text into `innerHTML` and names none is a reviewer's
+  to find.
 - **MCP servers.** Every server in `.agents/**/mcp_config.json` or a root
   `.mcp.json` must be a loopback URL or be named in `PERMITTED_MCP_SERVERS` in
   `scripts/check_agent_config.py` (empty today). The one committed server is
@@ -748,7 +755,8 @@ runs untrusted pull request code with no secrets.
   request whose author has write access or is a trusted bot, and the
   development agent takes a task only from an issue opened (or a dispatch run)
   by such a user. Reviews count only from write-access people, never a bot,
-  and an approval must be of the head commit.
+  and an approval must be of the head commit. A change to a security-sensitive
+  path, a page that declares a CSP or the review policy (`REVIEW.md`) needs one.
 - **No cache crosses into a release.** The agent job runs on `main`, so it
   saves no cache, and `deploy.yml`'s build restores none.
 - **Merges are exact and never privileged.** A merge goes through the REST API

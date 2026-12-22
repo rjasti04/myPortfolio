@@ -1,6 +1,6 @@
 # Intent: Agent Configuration Modernization (Claude Code + Antigravity)
 
-**Status**: Active (`2026-11-12`) - phases 1 to 3 of 5 delivered (pull requests 1 to 3 below, merged `2026-12-22`); phase 4 in progress (pull request 4); phase 5 not started
+**Status**: Active (`2026-11-12`) - phases 1 to 4 of 5 delivered (pull requests 1 to 4 below, merged `2026-12-22`); phase 5, the last, in progress (pull request 5)
 
 ## Goal
 
@@ -37,8 +37,10 @@ shippable alone.
   when a high-risk edit has no plan; Quant's checks in the read-only guard, the
   post-edit linters and the cloud setup; `Read` deny rules for generated and vendored
   code.
-- **Phase 5 - SDLC additions**: `test-authoring` and `ci-cd` skills, a read-only
-  `impact-reviewer`, `REVIEW.md` at the repository root.
+- **Phase 5 - Skills, agents and review policy**: `quant-worker`, `test-authoring` and
+  `ci-cd` skills; a read-only `impact-reviewer`; Quant and Autopilot in the agents and
+  skills written before them; `REVIEW.md` at the repository root; the SPA modules that
+  render outside text on the security-sensitive list.
 
 Phases 2-5 are recorded here so the pair is updated, not replaced, when each
 starts. Their requirements are added to the spec at that point.
@@ -54,7 +56,7 @@ and the Quant frontend (ADR-038).
 | 2 | The reformat and its CI check, nothing else | R15-R17 |
 | 3 | Instructions, rules, skills manifest, dead stubs, ignore files | R18-R25 |
 | 4 | Hooks, guards, settings | R26-R33 |
-| 5 | New skills, `impact-reviewer`, agent scopes, `REVIEW.md` | R34-R38 |
+| 5 | New skills, `impact-reviewer`, agent scopes, `REVIEW.md`, the SPA's output modules | R34-R39 |
 
 ## Decisions
 
@@ -143,6 +145,19 @@ and the Quant frontend (ADR-038).
    heredocs. The second review's list had one cause, and a patch for each would have
    left the next one. *Also rejected*: a shell-parsing package. A hook has to run on a
    bare Python before anything is installed.
+16. **`impact-reviewer` runs on request or when the orchestrator asks, not on every
+   COMPLEX task.** The verifier already checks callers and contracts in the diff it is
+   given. This agent is for a change whose effects lie outside the diff: a removed export,
+   a renamed setting or CI step, a changed response shape.
+17. **An SPA module is security-sensitive if its code names one of the project's
+   sanitisers.** A review of pull request 4 found that `chat.js` could be changed without
+   the reminder. *Rejected*: every module that sets `innerHTML`. Twenty-odd set fixed
+   markup or restore a button's label, and a reminder on each would be ignored. A new
+   sink that calls no sanitiser is still the reviewer's to find; no list of paths can.
+   `admin-ui.js` is listed by name: its `el()` writes through `textContent`, and some thirty
+   modules rely on that.
+18. **The scope checks look for a name, not for wording.** They catch an agent that has
+   never heard of Quant. Whether what it says is right is for a person or a reviewer.
 
 ## Assumptions
 

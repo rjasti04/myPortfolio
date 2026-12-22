@@ -2,7 +2,7 @@
 
 **Related Intent**: [`.claude/intents/2026-11-12-agent-config-modernization.md`](../intents/2026-11-12-agent-config-modernization.md)
 **Target Audience**: Work Sample / Owner
-**Status**: Phases 1 to 3 (R1-R25) delivered. Phase 4 (R26-R33) is in progress. Phase 5 adds its requirements here when it starts.
+**Status**: Phases 1 to 4 (R1-R33) delivered. Phase 5 (R34-R39), the last, is in progress.
 
 ---
 
@@ -66,6 +66,19 @@ depends on them and configures Prettier. It reformats nothing.
 | R31 | Read-only agents can run Quant's checks and nothing that writes to Quant's source or packages. The same extra arguments that write (`--fix`, `-u`) are refused on the root scripts. A tool that runs code (`npm`, `node`, `pytest`, `python`, `alembic`) runs only the repository's, from its root, with no variable set that could load something else. The Bash guards split a command line where bash does, so a comment, a quote or a heredoc hides nothing from them. A read-only agent redirects output only to `/dev/null` and `/tmp`, and no word that the shell or `xargs` has yet to fill in can become an option, a script or a second file. | `test_readonly_bash_guard.py`: an allowed and a refused table; a script in `quant/package.json` that is in neither set fails it. `test_bash_lexer.py` runs the same command lines through bash and compares. |
 | R32 | Both tools check the same files with the same linters after an edit, from one module, and report formatting without changing the file. | `test_edit_hooks.py` and `test_antigravity_hooks.py`: the linters each path gets, a badly formatted file reported and left as it was; `check_edit_checks` in the validator holds both hooks to the module. |
 | R33 | A new cloud session has Quant's packages and a working TypeScript language server. | `test_session_start.py`: the hook installs when the packages are missing, skips when present, and links the server. Where Quant's packages are installed, one test starts the linked server: it answers `initialize` and reports a type error in a file under `quant/src/`. |
+
+---
+
+## Requirements & Acceptance Criteria (Phase 5 - Skills, agents and review policy, pull request 5)
+
+| ID | Requirement | Deterministic check |
+| :--- | :--- | :--- |
+| R34 | The skills `quant-worker`, `test-authoring` and `ci-cd` exist, and every command and path they give is real. | `PROJECT_SKILLS` in the validator, which also holds the description and size limits. `check_instruction_paths`: a path in backticks in one of the three that does not exist fails, with a failing case. |
+| R35 | `impact-reviewer` exists in both tools and cannot write. | `EXPECTED_AGENTS`, the reviewer rules in `check_agents` and `check_plugin_agent_tools`. Every agent has a counterpart in the other tool, with a failing case for one that is missing on either side. |
+| R36 | The agents and skills that were written before Quant and Autopilot name them, and the verifier runs their gates. | `AGENT_SCOPES` in the validator lists what each agent must name; a failing case drops one. `test_verifier_lists_every_gate_ci_runs` compares the verifier's commands with the ones `ci.yml` runs. |
+| R37 | The review policy is `REVIEW.md` at the root. It allows React in `quant/` only, and names the four guards, the four ways text reaches a page and Quant's isolation. | `check_review_policy`: `REVIEW.md` exists, `.claude/REVIEW.md` does not, no current file names the old path, and the policy names ADR-037, ADR-038 and `quant/`. Failing cases for each. |
+| R38 | Neither of Autopilot's agents may change `REVIEW.md`, and a pull request that does needs the owner's approval. | `test_pr_autopilot_guard.py`: `REVIEW.md` and `.ignore` are approval-required, and forbidden in both modes. |
+| R39 | A change to an SPA module that sanitises, escapes or checks outside text before it reaches the page asks for a security review, and Autopilot needs the owner's approval for it. | `test_workflow_gate.py` finds every module under `frontend/js/` whose code names one of the project's sanitisers and requires it on the list, and with them `admin-ui.js`, whose `el()` writes through `textContent`; it fails if one is renamed. The R28 test then requires the approval. |
 
 ---
 
@@ -149,6 +162,19 @@ depends on them and configures Prettier. It reformats nothing.
 | `.claude/rules/navigation.md` | Loads for `quant/**`; five more files with a recipe or "never read". |
 | `.github/pr-autopilot.json` | The missing security-sensitive paths and CSP pages. |
 | `scripts/check_agent_config.py`, `scripts/check_docs.py` | The checks named above; the new recipes' hit counts. |
+
+**Components, phase 5**
+
+| Component | Change |
+| :--- | :--- |
+| `.claude/skills/{quant-worker,test-authoring,ci-cd}/SKILL.md` | New. Antigravity reads them through `.agents/skills.json`, which needs no change. |
+| `.claude/agents/impact-reviewer.md`, `.agents/plugins/portfolio-agents/agents/impact-reviewer.md` | New. Read-only. Looks for what a change breaks elsewhere: callers, client contracts, migrations and grants, settings and their documentation, CI names other files repeat. |
+| `.claude/agents/*.md` and the plugin agents | Quant and Autopilot in the scopes, commands and descriptions that lacked them. The two frontend agents drop the sentence that allows only `DOMPurify.sanitize()`; the rule has named four ways since phase 3. |
+| `.claude/skills/{testing,security-audit,review}/SKILL.md` | Rows for Quant, agent configuration, UI standards and formatting; Quant's browser and worker checks; the new policy path and when to use `impact-reviewer`. |
+| `.claude/rules/orchestration.md` | `impact-reviewer` in the roster; the planning reminder beside the review one. |
+| `REVIEW.md` | Moved from `.claude/`, where only Claude Code looked for it. |
+| `.claude/hooks/_risk_paths.py`, `.github/pr-autopilot.json` | The SPA's output modules and `REVIEW.md` on both lists; `REVIEW.md` forbidden to both agents. |
+| `scripts/check_agent_config.py` | The checks named above. |
 
 ---
 
@@ -251,6 +277,16 @@ changes.
   High this phase introduced and five that were there before; tracing them turned up
   one more. All seven are fixed (see "Security review, phase 4" below).
 
+**Phase 5**
+
+- [x] `security-reviewer` ran on the diff before verification: it changes what the
+  reviewers look for, what the gate asks about and what Autopilot may merge. No
+  Critical or High finding (see "Security review, phase 5" below).
+- [x] No agent gains a tool. `impact-reviewer` is read-only by the same two rules as the
+  others, and `readonly-bash.py` finds it from its frontmatter.
+- [x] The lists only grow. Nothing leaves `SECURITY_SENSITIVE` or
+  `approval_required_paths`.
+
 ---
 
 ## 6. Verification & Test Plan
@@ -290,6 +326,12 @@ changes.
 | R31 | `pytest tests/tooling/test_readonly_bash_guard.py tests/tooling/test_bash_lexer.py`; `pytest tests/tooling/test_bash_write_guard.py -k immutable` |
 | R32 | `pytest tests/tooling/test_edit_hooks.py -k lint`; `pytest tests/tooling/test_antigravity_hooks.py -k lint`; `pytest tests/tooling/test_agent_config_check.py -k edit_checks` |
 | R33 | `pytest tests/tooling/test_session_start.py -rs` (nothing skipped where `quant/node_modules` exists); `npm --prefix quant ls typescript-language-server` |
+| R34 | `python3 scripts/check_agent_config.py`; `pytest tests/tooling/test_agent_config_check.py -k instruction_paths` |
+| R35 | `python3 scripts/check_agent_config.py`; `pytest tests/tooling/test_agent_config_check.py -k "counterpart or plugin_agent"` |
+| R36 | `pytest tests/tooling/test_agent_config_check.py -k "agent_scope or verifier_lists"` |
+| R37 | `pytest tests/tooling/test_agent_config_check.py -k review_policy` |
+| R38 | `pytest tests/tooling/test_pr_autopilot_guard.py -k "review_policy or security_sensitive"` |
+| R39 | `pytest tests/tooling/test_workflow_gate.py -k sanitises`; `pytest tests/tooling/test_pr_autopilot_guard.py -k security_sensitive` |
 
 ```bash
 # Agent configuration, docs and hashes (non-mutating)
@@ -413,6 +455,25 @@ No `performance-reviewer` step: nothing that ships changes.
 3. TypeScript diagnostics appear for a file in `quant/src/`. If they do not, set
    `typescript-lsp@claude-plugins-official` back to `false` and merge the rest.
 
+**Phase 5, pull request 5**
+
+| Step | Files | Owner | Closes |
+| :--- | :--- | :--- | :--- |
+| 1 | This spec and its intent | orchestrator | - |
+| 2 | `.claude/skills/{quant-worker,test-authoring,ci-cd}/SKILL.md` | orchestrator | R34 |
+| 3 | `.claude/agents/*.md`, `.agents/plugins/portfolio-agents/agents/*.md` | orchestrator | R35, R36 |
+| 4 | `.claude/skills/{testing,security-audit,review}/SKILL.md`, `.claude/rules/orchestration.md` | orchestrator | R36, R37 |
+| 5 | `REVIEW.md` (moved), `ai_prompts/code_review.txt`, `.github/pr-autopilot.json` | orchestrator | R37, R38 |
+| 6 | `.claude/hooks/_risk_paths.py`, `.github/pr-autopilot.json`, `test_workflow_gate.py`, `test_pr_autopilot_guard.py` | orchestrator | R38, R39 |
+| 7 | `scripts/check_agent_config.py`, `test_agent_config_check.py` | orchestrator | R34-R37 |
+| 8 | `docs/*.md` | `docs-implementer` | R11 |
+| 9 | `README.md` | `readme-implementer` | R11, R37 |
+| 10 | Gates, `security-reviewer`, `verify` | orchestrator | R10, R34-R39 |
+
+Steps 8 and 9 touch disjoint files and run in parallel. No `performance-reviewer` step:
+nothing that ships changes. Quant's own gates run once although nothing under `quant/`
+changes, because the verifier's new list names them.
+
 **Where the cut facts live (R19).** What "Environment Context" said before this
 phase and no longer says, and the doc heading that holds it.
 
@@ -471,6 +532,30 @@ these, so they are not requirements above:
 
 If the skills manifest or the tool names do not work, that change comes out of the
 pull request and the rest merges.
+
+---
+
+## Security review, phase 5 (2026-12-22)
+
+`security-reviewer` found nothing Critical or High. Nothing that protected the review
+policy under `.claude/` was lost at the root. Fixed in this delivery:
+
+| Finding | Severity | Fix |
+| :--- | :--- | :--- |
+| `admin-ui.js`, whose `el()` is how the admin and Hunter pages write every string, and `admin-inbox.js`, which links to an address an anonymous visitor typed, were on neither list | Medium | Both listed. `replyHref` joins the sanitisers the test looks for, and the module that holds `el()` is required by name |
+| The test missed a renamed import, `DOMPurify?.`, `DOMPurify[…]`, a sanitiser in an array, and a file git does not track yet | Low | Each has a case |
+| `REVIEW.md` needed an approval, but Autopilot's agents could edit it, unlike `AGENTS.md`. The gate asked for no review of it | Low | Forbidden in both modes, and on `SECURITY_SENSITIVE` |
+| `REVIEW.md` named some of the secrets a worker's guard refuses, gave a trading route without its own `require_admin` no severity, and left out the two OAuth callbacks | Low | It points at the guards' lists, calls the missing guard Critical, and names the callbacks |
+| `test-authoring` said to spell a fake credential in pieces, which also hides a real one | Low | It says which folders the scan skips, and never to split a value |
+| `frontend-implementer` could edit `quant/scripts/`, whose checks judge its work | Low | Out of its scope, in both tools |
+
+Older than this phase, and not fixed: in Antigravity a read-only agent has no tool that
+writes, but nothing except its instructions limits the commands it runs, because
+`pre_tool_guard.py` does not tell subagents apart. `docs/SECURITY.md` now says so.
+
+A second run over the fixes found nothing new. What stays open: if a module exports a
+sanitiser under a new name, the test finds that module and not the ones that use the new
+name. None does today.
 
 ---
 

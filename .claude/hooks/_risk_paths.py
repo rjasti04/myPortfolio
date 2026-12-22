@@ -110,8 +110,21 @@ SECURITY_SENSITIVE = (
     "frontend/js/auth-ui.js",
     "frontend/sw.js",
     "scripts/check_csp_hashes.py",
-    # Automation that can merge or deploy, and the agents' own guards.
-    # readonly-bash.py reads in .claude/agents/ which agents it holds.
+    # The SPA modules that sanitise, escape or check outside text before it reaches the page
+    "frontend/js/activity-charts.js",
+    "frontend/js/activity.js",
+    "frontend/js/admin-inbox.js",
+    "frontend/js/admin-ui.js",
+    "frontend/js/chat.js",
+    "frontend/js/hunter/hunter-api.js",
+    "frontend/js/hunter/hunter-followups.js",
+    "frontend/js/hunter/hunter-network.js",
+    "frontend/js/hunter/hunter-prep.js",
+    "frontend/js/hunter/hunter-review.js",
+    "frontend/js/syntax-highlighter.js",
+    "frontend/js/utils.js",
+    # Automation that can merge or deploy, the agents' own guards, and what a review has to
+    # refuse. readonly-bash.py reads in .claude/agents/ which agents it holds.
     ".github/workflows/",
     ".github/pr-autopilot.json",
     "scripts/pr_autopilot/",
@@ -122,6 +135,7 @@ SECURITY_SENSITIVE = (
     ".claude/settings.json",
     ".agents/hooks/",
     ".agents/hooks.json",
+    "REVIEW.md",
 )
 
 PLAN_DIRS = (".claude/intents/", ".claude/specs/")

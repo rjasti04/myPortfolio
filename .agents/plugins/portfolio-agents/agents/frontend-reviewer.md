@@ -1,6 +1,6 @@
 ---
 name: frontend-reviewer
-description: "Read-only frontend specialist subagent auditing vanilla ES modules, CSP compliance, DOM sanitization, CSS tokens, and performance."
+description: "Read-only frontend specialist subagent auditing the vanilla SPA and Quant's React app (quant/) - CSP compliance, DOM sanitization, design tokens, accessibility, and performance."
 tools:
   - read_file
   - run_command
@@ -21,4 +21,4 @@ Your authoritative contract, audit checklist, and reporting format are maintaine
 ### Execution Guidelines
 1. **Read Contract First**: Use `read_file` to review [.claude/agents/frontend-reviewer.md](../../../../.claude/agents/frontend-reviewer.md).
 2. **Read-Only**: Strictly read-only. Never modify code.
-3. **Audit Areas**: Zero external asset egress (ADR-016), DOMPurify sanitization before innerHTML, WCAG 2.2 AA accessibility, CSS custom property usage.
+3. **Audit Areas**: Zero external asset egress (ADR-016), safe rendering of outside text, WCAG 2.2 AA accessibility, CSS custom property usage, and the boundary between `frontend/` and `quant/` (ADR-038).
