@@ -1,14 +1,22 @@
+import { useRef } from "react";
 import { Icon } from "@/components/Icon";
+import { useDialog } from "@/lib/dialog";
+import { closeShortcuts, setSingleKeys, useShortcutsOpen, useSingleKeys } from "./shortcuts";
 
 export default function KeyboardOverlay() {
+  const dialog = useRef<HTMLDivElement>(null);
+  const isOpen = useShortcutsOpen();
+  const singleKeys = useSingleKeys();
+  useDialog(dialog, isOpen, { onClose: closeShortcuts });
   return (
     <div
-      className="keyboard-overlay"
+      ref={dialog}
+      className={isOpen ? "keyboard-overlay active" : "keyboard-overlay"}
       id="keyboard-overlay"
       role="dialog"
       aria-modal="true"
       aria-labelledby="keyboard-shortcuts-title"
-      aria-hidden="true"
+      aria-hidden={!isOpen}
     >
       <div className="keyboard-overlay-content">
         <button
@@ -16,6 +24,7 @@ export default function KeyboardOverlay() {
           className="close-overlay-btn dropdown-panel-close"
           id="close-overlay-btn"
           aria-label="Close shortcuts"
+          onClick={closeShortcuts}
         >
           <Icon name="times" />
         </button>
@@ -43,7 +52,14 @@ export default function KeyboardOverlay() {
             <span className="shortcut-key">Esc</span>
           </li>
         </ul>
-        <button type="button" role="switch" aria-checked="true" id="shortcut-keys-switch" className="shortcut-switch">
+        <button
+          type="button"
+          role="switch"
+          aria-checked={singleKeys}
+          id="shortcut-keys-switch"
+          className="shortcut-switch"
+          onClick={() => setSingleKeys(!singleKeys)}
+        >
           Single-key shortcuts
           <span className="shortcut-switch-state" aria-hidden="true" />
         </button>

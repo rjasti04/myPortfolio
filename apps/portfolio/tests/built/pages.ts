@@ -25,7 +25,7 @@ function sameFile(url: string): string {
   return url
     .slice(LOCAL.length)
     .replace(/^assets\/(.+)-[\w-]{8}(\.\w+)$/, "$1$2")
-    .replace(/^fonts\//, "");
+    .replace(/^(fonts|js)\//, "");
 }
 
 function normalise(name: string, value: string, base: string): string {

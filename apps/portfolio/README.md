@@ -33,5 +33,23 @@ change dependencies with npm 11. `npm ci` works with both.
 - **`@site`** points at `frontend/`: until the cutover the app reads the live
   stylesheets, fonts and images in place, so the two cannot drift. Scripts from
   there are refused by `check:boundaries`.
+- **`src/theme-bootstrap.ts`** becomes a plain script that paints the visitor's
+  palette before the first paint. It shares its code with the theme panel, so the
+  two cannot disagree.
 - **`tests/built/parity.test.ts`** compares the built page with the live one,
   element by element. A difference is listed there with its reason, or it fails.
+
+## Where it differs from the live page on purpose
+
+The live page is the reference for behaviour. These are corrections:
+
+- **Back to `/`** shows Home. The live page keeps the section that was open.
+- **The palette's hex field** takes a six-digit code typed by hand. The live one
+  expands the first three digits at once and then has no room for the rest. Left
+  empty, it shows the colour again.
+- **The theme button** always switches what is on screen. The live one moves on from
+  the stored mode, so a press does nothing after a change in another tab, or where
+  the browser blocks storage. There, applied colours also last until the page is
+  closed instead of until the next change between light and dark.
+- **The desktop navigation** stays readable to screen readers after moving between
+  sections. The live page hides it from them.

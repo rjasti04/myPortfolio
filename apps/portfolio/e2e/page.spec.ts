@@ -42,18 +42,24 @@ test("back and forward move between sections", async ({ page }) => {
 test("keeps the prerendered markup when React takes over", async ({ page }) => {
   await page.addInitScript(() => {
     document.addEventListener("DOMContentLoaded", () => {
-      for (const element of document.querySelectorAll("#root *")) element.setAttribute("data-prerendered", "");
+      const prerendered = document.querySelectorAll("#root *");
+      for (const element of prerendered) element.setAttribute("data-prerendered", "");
+      document.documentElement.dataset.prerendered = String(prerendered.length);
     });
   });
   // DOMContentLoaded fires after module scripts, so hold the app's code back until the marks are on.
-  await page.route("**/assets/*.js", async (route) => {
+  // The pre-paint theme script is not a module, and the page waits for it.
+  await page.route(/\/assets\/(?!theme-bootstrap).*\.js$/, async (route) => {
     await page.waitForFunction(() => document.querySelector("#keyboard-overlay") !== null);
     await route.continue();
   });
   await page.goto("/#contact", { waitUntil: "commit" });
   await hydrated(page, "#contact h1");
   await hydrated(page, "#keyboard-overlay");
-  await expect(page.locator("#root :not([data-prerendered])")).toHaveCount(0);
+  await hydrated(page, "#scroll-to-top");
+  const total = Number(await page.locator("html").getAttribute("data-prerendered"));
+  expect(total).toBeGreaterThan(1000);
+  await expect(page.locator("#root [data-prerendered]")).toHaveCount(total);
 });
 
 test.describe("without JavaScript", () => {

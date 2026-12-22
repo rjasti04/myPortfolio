@@ -15,12 +15,15 @@ export default defineConfig({
   reporter: process.env.CI ? [["github"], ["list"]] : "list",
   use: {
     baseURL: URL,
+    // Nothing listens there. e2e/support.ts refuses requests to other hosts, and
+    // this does so for a test that forgets to use it.
+    proxy: { server: "http://127.0.0.1:9", bypass: "localhost" },
     trace: "on-first-retry",
     // A worker could answer or send requests that the tests then never see.
     serviceWorkers: "block",
     launchOptions: {
       executablePath: process.env.CHROMIUM_PATH,
-      // e2e/support.ts refuses requests to other hosts. This stops the page's dns-prefetch too.
+      // Stops the page's dns-prefetch too.
       args: ["--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost"],
     },
   },

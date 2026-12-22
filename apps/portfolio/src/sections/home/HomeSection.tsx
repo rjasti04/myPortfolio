@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Disciplines } from "@/components/Disciplines";
 import { Icon } from "@/components/Icon";
 import { SectionLink } from "@/components/SectionLink";
@@ -38,7 +39,6 @@ export function HomeSection() {
             </span>
           </div>
           <HomeIcons />
-          <p className="sr-only" role="status" id="home-theme-status" />
         </div>
       </div>
     </>
@@ -47,28 +47,50 @@ export function HomeSection() {
 
 /** Grouped by where each one goes: inside the site, away from it, and nowhere. */
 function HomeIcons() {
+  const [status, setStatus] = useState("");
+
+  async function shuffle() {
+    const { shuffleColors } = await import("@/lib/theme/shuffle");
+    const { primary, secondary, accent } = shuffleColors();
+    setStatus(
+      `Theme randomized. Primary ${primary}, secondary ${secondary}, highlight ${accent}. ` +
+        "Open the palette panel and press Apply to keep it, or reload the page to restore the saved theme.",
+    );
+  }
+
   return (
-    <div className="home-socials">
-      <SectionLink to="contact" className="home-social nav-cta" title="Contact" aria-label="Go to the contact section">
-        <Icon name="envelope" />
-      </SectionLink>
-      <SectionLink to="ai" className="home-social nav-cta" title="Ask my AI" aria-label="Ask my AI">
-        <Icon name="robot" />
-      </SectionLink>
-      <span className="home-socials-divider" aria-hidden="true" />
-      <ProfileLink name="LinkedIn" icon="linkedin-in" href={LINKEDIN_URL} />
-      <ProfileLink name="GitHub" icon="github" href={GITHUB_URL} />
-      <span className="home-socials-divider js-only" aria-hidden="true" />
-      <button
-        type="button"
-        className="home-social home-social--action js-only"
-        id="home-theme-shuffle"
-        title="Randomize colors"
-        aria-label="Randomize colors"
-      >
-        <Icon name="wand-magic-sparkles" />
-      </button>
-    </div>
+    <>
+      <div className="home-socials">
+        <SectionLink
+          to="contact"
+          className="home-social nav-cta"
+          title="Contact"
+          aria-label="Go to the contact section"
+        >
+          <Icon name="envelope" />
+        </SectionLink>
+        <SectionLink to="ai" className="home-social nav-cta" title="Ask my AI" aria-label="Ask my AI">
+          <Icon name="robot" />
+        </SectionLink>
+        <span className="home-socials-divider" aria-hidden="true" />
+        <ProfileLink name="LinkedIn" icon="linkedin-in" href={LINKEDIN_URL} />
+        <ProfileLink name="GitHub" icon="github" href={GITHUB_URL} />
+        <span className="home-socials-divider js-only" aria-hidden="true" />
+        <button
+          type="button"
+          className="home-social home-social--action js-only"
+          id="home-theme-shuffle"
+          title="Randomize colors"
+          aria-label="Randomize colors"
+          onClick={() => void shuffle()}
+        >
+          <Icon name="wand-magic-sparkles" />
+        </button>
+      </div>
+      <p className="sr-only" role="status" id="home-theme-status">
+        {status}
+      </p>
+    </>
   );
 }
 

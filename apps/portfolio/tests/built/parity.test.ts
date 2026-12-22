@@ -14,7 +14,6 @@ const built = parse(builtHtml);
 /** On the live page and not here yet. Each leaves this list in the commit that ports it. */
 const NOT_PORTED_YET: Record<string, string> = {
   "#auth-modal": "the account dialog comes with the account feature",
-  'script[src="js/theme-bootstrap.js"]': "the palette's pre-paint script comes with the theme feature",
 };
 
 /** On the live page and not needed here. */

@@ -1,25 +1,13 @@
-/** The boundary check refuses what ADR-039 rules out, on a throwaway tree. */
-import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { spawnSync } from "node:child_process";
+import { cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { checkFile, checkFolder } from "../../scripts/check-boundaries.mjs";
 
-const SCRIPT = join(import.meta.dirname, "../../scripts/check-boundaries.mjs");
+const isAllowed = (file: string, code: string) => checkFile(file, code).length === 0;
 
-async function check(file: string, code: string, linkTo?: string): Promise<{ ok: boolean; stderr: string }> {
-  const repo = await mkdtemp(join(tmpdir(), "boundaries-"));
-  const path = join(repo, file);
-  await mkdir(dirname(path), { recursive: true });
-  await (linkTo ? symlink(linkTo, path) : writeFile(path, code));
-  const result = await new Promise<{ ok: boolean; stderr: string }>((resolve) => {
-    execFile(process.execPath, [SCRIPT, repo], (error, _stdout, stderr) => resolve({ ok: error === null, stderr }));
-  });
-  await rm(repo, { recursive: true });
-  return result;
-}
-
-describe.concurrent("check-boundaries", () => {
+describe("check-boundaries", () => {
   it.each([
     ["its own files", 'import { a } from "@/lib/a"; import b from "./b";'],
     ["shared code", 'import { apiUrl } from "@shared/api-client/base.ts";'],
@@ -28,8 +16,8 @@ describe.concurrent("check-boundaries", () => {
     ["the live page's images", 'const images = import.meta.glob("@site/*-tile-*.webp", { eager: true });'],
     ["the résumé", 'import { experience } from "@content/resume.json";'],
     ["a file named beside it", 'const worker = new URL("./worker.ts", import.meta.url);'],
-  ])("lets the app import %s", async (_what, code) => {
-    expect(await check("apps/portfolio/src/x.ts", code)).toEqual({ ok: true, stderr: "" });
+  ])("lets the app import %s", (_what, code) => {
+    expect(checkFile("apps/portfolio/src/x.ts", code)).toEqual([]);
   });
 
   it.each([
@@ -53,19 +41,43 @@ describe.concurrent("check-boundaries", () => {
     ["a script after a type assertion", 'const a = <unknown>b;\nimport "@site/js/chat.js";'],
     ["a script named as an image", 'import "@site/js/chat.js#.webp";'],
     ["a file it cannot read", "const = ;"],
-  ])("refuses to let the app import %s", async (_what, code) => {
-    const result = await check("apps/portfolio/src/x.ts", code);
-    expect(result.ok).toBe(false);
-    expect(result.stderr).toContain("apps/portfolio/src/x.ts");
+  ])("refuses to let the app import %s", (_what, code) => {
+    expect(checkFile("apps/portfolio/src/x.ts", code)).toEqual([
+      expect.stringMatching(/^apps\/portfolio\/src\/x\.ts: /),
+    ]);
   });
 
-  it("refuses a link among the source files", async () => {
-    expect((await check("apps/portfolio/src/chat.js", "", "../../../frontend/js/chat.js")).ok).toBe(false);
+  it("reads every kind of script file, in every folder that ships", () => {
+    const repo = mkdtempSync(join(tmpdir(), "boundaries-"));
+    const src = "apps/portfolio/src";
+    const names = ["a.ts", "b.tsx", "c.js", "d.jsx", "e.cjs", "f.mjs", "g.mts", "public/h.ts", "dist/i.ts"];
+    for (const folder of ["public", "dist"]) mkdirSync(join(repo, src, folder), { recursive: true });
+    for (const name of names) writeFileSync(join(repo, src, name), 'import "@site/js/chat.js";');
+    writeFileSync(join(repo, src, "good.ts"), 'import "react";');
+    // A link would hide the file behind it.
+    symlinkSync("../../../frontend/js/chat.js", join(repo, src, "z.js"));
+    const { files, problems } = checkFolder(repo, "apps/portfolio");
+    rmSync(repo, { recursive: true });
+    expect(files).toBe(names.length + 1);
+    expect(problems.map((problem) => problem.split(":")[0]).sort()).toEqual(
+      [...names, "z.js"].map((name) => `${src}/${name}`).sort(),
+    );
   });
 
-  it.each(["x.jsx", "x.cjs", "x.mts", "public/x.ts", "dist/x.ts"])("reads %s", async (name) => {
-    expect((await check(`apps/portfolio/src/${name}`, 'import "@site/js/chat.js";')).ok).toBe(false);
-  });
+  it("fails as a command too, also when it is started through a link", () => {
+    const repo = mkdtempSync(join(tmpdir(), "boundaries-"));
+    const app = join(repo, "apps/portfolio");
+    mkdirSync(join(app, "src"), { recursive: true });
+    cpSync(join(import.meta.dirname, "../../scripts"), join(app, "scripts"), { recursive: true });
+    symlinkSync(join(import.meta.dirname, "../../node_modules"), join(app, "node_modules"));
+    writeFileSync(join(app, "src/x.ts"), 'import "@site/js/chat.js";');
+    symlinkSync(app, join(repo, "linked"));
+    const run = spawnSync(process.execPath, [join(repo, "linked/scripts/check-boundaries.mjs")], { encoding: "utf8" });
+    rmSync(repo, { recursive: true });
+    expect(run.stderr).toContain("apps/portfolio/src/x.ts");
+    expect(run.status).toBe(1);
+    // It starts Node and loads the TypeScript compiler.
+  }, 30_000);
 
   it.each([
     ["a script tag", '<script type="module" src="../../frontend/js/main.js"></script>'],
@@ -73,10 +85,10 @@ describe.concurrent("check-boundaries", () => {
     ["a tag with no quotes", "<script type=module src=../../frontend/js/main.js></script>"],
     ["an address from the root", '<script type="module" src="/../../frontend/js/main.js"></script>'],
     ["an inline script", '<script type="module">import "../../frontend/js/main.js";</script>'],
-  ])("refuses a script of the live page in the app's page: %s", async (_what, html) => {
+  ])("refuses a script of the live page in the app's page: %s", (_what, html) => {
     const own = '<link rel="stylesheet" href="../../frontend/styles.css"><script src="/src/entry-client.tsx"></script>';
-    expect((await check("apps/portfolio/index.html", own)).ok).toBe(true);
-    expect((await check("apps/portfolio/index.html", own + html)).ok).toBe(false);
+    expect(isAllowed("apps/portfolio/index.html", own)).toBe(true);
+    expect(isAllowed("apps/portfolio/index.html", own + html)).toBe(false);
   });
 
   it.each([
@@ -85,12 +97,12 @@ describe.concurrent("check-boundaries", () => {
     ["an app", 'import { App } from "../../apps/portfolio/src/app/App";'],
     ["an app by its alias", 'import { App } from "@/app/App";'],
     ["an app through its own alias", 'import { App } from "@shared/../apps/portfolio/src/app/App";'],
-  ])("refuses to let shared/ import %s", async (_what, code) => {
-    expect((await check("shared/auth/x.ts", code)).ok).toBe(false);
+  ])("refuses to let shared/ import %s", (_what, code) => {
+    expect(isAllowed("shared/auth/x.ts", code)).toBe(false);
   });
 
-  it("ignores imports in comments", async () => {
+  it("ignores imports in comments", () => {
     const code = '// import { useState } from "react";\n/* from "react" */';
-    expect((await check("shared/auth/x.ts", code)).ok).toBe(true);
+    expect(isAllowed("shared/auth/x.ts", code)).toBe(true);
   });
 });

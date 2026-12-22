@@ -3,10 +3,13 @@ import { Section } from "@/components/Section";
 import type { SectionId } from "@/content/sections";
 import { HomeSection } from "@/sections/home/HomeSection";
 import { Header } from "./Header";
+import { RouteAnnouncer } from "./RouteAnnouncer";
 
+const AfterLoad = lazy(() => import("./AfterLoad"));
 const ChatWidget = lazy(() => import("@/features/chat/ChatWidget"));
 const KeyboardOverlay = lazy(() => import("./KeyboardOverlay"));
 const ResumeDialog = lazy(() => import("./ResumeDialog"));
+const Toasts = lazy(() => import("./Toasts"));
 
 /** Reading order with JavaScript off. The navigation puts AI before Contact. */
 const VIEWS: [SectionId, ComponentType][] = [
@@ -34,8 +37,12 @@ export function App() {
   return (
     <>
       <div className="site-backdrop" aria-hidden="true" />
-      <div className="toast-container js-only" id="toast-container" aria-live="polite" aria-atomic="false" />
-      <p className="sr-only" id="route-announcer" role="status" aria-live="polite" aria-atomic="true" />
+      <div className="toast-container js-only" id="toast-container" aria-live="polite" aria-atomic="false">
+        <Deferred>
+          <Toasts />
+        </Deferred>
+      </div>
+      <RouteAnnouncer />
       <Deferred>
         <ResumeDialog />
       </Deferred>
@@ -56,6 +63,9 @@ export function App() {
       </div>
       <Deferred>
         <KeyboardOverlay />
+      </Deferred>
+      <Deferred>
+        <AfterLoad />
       </Deferred>
     </>
   );

@@ -1,28 +1,43 @@
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { Icon } from "@/components/Icon";
 import { SectionLink } from "@/components/SectionLink";
 import { SECTIONS } from "@/content/sections";
-import { useSection } from "./route";
+import { lockScroll, unlockScroll } from "@/lib/layers";
+import { onMediaChange, useMedia } from "@/lib/media";
+import { closePanel, togglePanel, useOpenPanel, usePanelDismissal } from "./panels";
+import { useView } from "./route";
 
-const ThemeCustomizer = lazy(() => import("./ThemeCustomizer"));
+const COMPACT_AFTER_PX = 32;
 
-/** One element for good, so a route change cannot disturb the panel while its code loads. */
+const ThemeCustomizer = lazy(() => import("@/features/theme/ThemeCustomizer"));
+const ThemeToggle = lazy(() => import("@/features/theme/ThemeToggle"));
+
+/** Each is one element for good, so a route change cannot disturb it while its code loads. */
 const customizer = (
   <Suspense fallback={null}>
     <ThemeCustomizer />
   </Suspense>
 );
+const themeToggle = (
+  <Suspense fallback={null}>
+    <ThemeToggle />
+  </Suspense>
+);
 
 export function Header() {
-  const current = useSection();
+  const { section: current } = useView();
+  const isScrolled = useIsScrolled();
+  /** The number that goes to each section, for visitors with a keyboard. */
+  const showsShortcuts = useMedia("hover");
+  const { menu, menuClose, hamburger, isMenuOpen } = useMenu();
   return (
-    <header id="header">
+    <header id="header" className={isScrolled ? "scrolled" : undefined}>
       <div className="header-left">
         <SectionLink to="home" className="logo-text" id="logo-home-link" aria-label="RJ - Rajeev Jasti, home">
           RJ
         </SectionLink>
       </div>
-      <nav id="nav-menu" aria-label="Primary">
+      <nav id="nav-menu" ref={menu} className={isMenuOpen ? "show-menu" : undefined} aria-label="Primary">
         <div className="nav-menu-header dropdown-panel-header">
           <div className="nav-menu-header-text dropdown-panel-header-text">
             <h3 className="nav-menu-title dropdown-panel-title">Navigation</h3>
@@ -33,12 +48,14 @@ export function Header() {
             className="nav-menu-close dropdown-panel-close"
             id="nav-menu-close"
             aria-label="Close navigation menu"
+            ref={menuClose}
+            onClick={closePanel}
           >
             <Icon name="times" />
           </button>
         </div>
         <div className="nav-menu-links">
-          {SECTIONS.map(({ id, label, icon }) => (
+          {SECTIONS.map(({ id, label, icon }, index) => (
             <SectionLink
               key={id}
               to={id}
@@ -49,6 +66,11 @@ export function Header() {
               <Icon name={icon} className="nav-icon" />
               <span className="nav-label">{label}</span>
               <Icon name="chevron-right" className="nav-arrow" />
+              {showsShortcuts && (
+                <kbd className="nav-shortcut" aria-hidden="true">
+                  {index + 1}
+                </kbd>
+              )}
             </SectionLink>
           ))}
         </div>
@@ -59,9 +81,11 @@ export function Header() {
         id="hamburger-toggle"
         aria-label="Menu"
         aria-controls="nav-menu"
-        aria-expanded="false"
+        aria-expanded={isMenuOpen}
+        ref={hamburger}
+        onClick={() => togglePanel("menu")}
       >
-        <Icon name="bars" />
+        <Icon name={isMenuOpen ? "times" : "bars"} />
       </button>
       <div className="header-actions">
         {customizer}
@@ -87,15 +111,7 @@ export function Header() {
         >
           <Icon name="trophy" />
         </a>
-        <button
-          type="button"
-          className="header-icon-btn js-only"
-          id="theme-toggle"
-          title="Theme: light. Switch to dark."
-          aria-label="Theme: light. Switch to dark."
-        >
-          <Icon name="sun" id="theme-icon" />
-        </button>
+        {themeToggle}
         <div className="nav-auth-container" id="nav-auth-container">
           <button
             type="button"
@@ -110,4 +126,40 @@ export function Header() {
       </div>
     </header>
   );
+}
+
+/** The navigation as a panel, below the width where the header has room for it. */
+function useMenu() {
+  const isMenuOpen = useOpenPanel() === "menu";
+  const menu = useRef<HTMLElement>(null);
+  const menuClose = useRef<HTMLButtonElement>(null);
+  const hamburger = useRef<HTMLButtonElement>(null);
+  usePanelDismissal(isMenuOpen, menu, hamburger);
+
+  useEffect(() => {
+    if (!isMenuOpen) return;
+    const panel = menu.current;
+    const trigger = hamburger.current;
+    lockScroll();
+    menuClose.current?.focus();
+    const stopWatching = onMediaChange("compact", closePanel);
+    return () => {
+      stopWatching();
+      unlockScroll();
+      if (panel?.contains(document.activeElement)) trigger?.focus();
+    };
+  }, [isMenuOpen]);
+
+  return { menu, menuClose, hamburger, isMenuOpen };
+}
+
+function useIsScrolled(): boolean {
+  const [isScrolled, setIsScrolled] = useState(false);
+  useEffect(() => {
+    const onScroll = () => setIsScrolled(window.scrollY > COMPACT_AFTER_PX);
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
+  return isScrolled;
 }

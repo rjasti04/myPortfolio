@@ -4,16 +4,14 @@
  * and npm packages. `shared/` may import only itself: no React, no DOM library,
  * nothing from an app.
  *
- * Exits 1 and lists every import that breaks a rule. Pass a directory to check
- * that tree instead of the repository, which is how the tests run it.
+ * Exits 1 and lists every import that breaks a rule.
  */
-import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { extname, join, posix, resolve } from "node:path";
+import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
+import { extname, join, posix } from "node:path";
 import { fileURLToPath } from "node:url";
 import { JSDOM } from "jsdom";
 import ts from "typescript";
 
-const REPO = resolve(process.argv[2] ?? fileURLToPath(new URL("../../..", import.meta.url)));
 const APP = "apps/portfolio";
 /** Folders of the app that hold no source. One with such a name deeper down is checked. */
 const SKIP = new Set(
@@ -24,21 +22,6 @@ const CODE = /\.[cm]?[jt]sx?$/;
 const SITE_ASSET = /\.(css|woff2|webp|png|jpe?g|svg|ico)$/;
 const ALIASES = { "@/": `${APP}/src/`, "@shared/": "shared/", "@site/": "frontend/", "@content/": "content/" };
 const PACKAGE = /^(node:|@[\w-]+\/)?[\w-][\w.-]*(\/[\w.-]+)*$/;
-
-const problems = [];
-
-/** The source files under a folder, as repository paths. */
-function* walk(folder) {
-  if (!existsSync(join(REPO, folder))) return;
-  for (const entry of readdirSync(join(REPO, folder), { withFileTypes: true })) {
-    const path = `${folder}/${entry.name}`;
-    if (SKIP.has(path)) continue;
-    // A link would be judged by its own name and bundled as the file behind it.
-    if (entry.isSymbolicLink()) problems.push(`${path}: a link among the source files`);
-    else if (entry.isDirectory()) yield* walk(path);
-    else if (CODE.test(entry.name) || entry.name === "index.html") yield path;
-  }
-}
 
 const KINDS = {
   ".tsx": ts.ScriptKind.TSX,
@@ -59,7 +42,7 @@ function* importsIn(file, code, isShipped) {
   const extension = extname(file);
   const kind = KINDS[extension] ?? (extension === ".mjs" ? ts.ScriptKind.JS : ts.ScriptKind.TS);
   const source = ts.createSourceFile(file, code, ts.ScriptTarget.Latest, false, kind);
-  if (source.parseDiagnostics.length) problems.push(`${file}: cannot be parsed, so its imports cannot be read`);
+  if (source.parseDiagnostics.length) throw new SyntaxError("it cannot be parsed, so its imports cannot be read");
 
   const nodes = [source];
   while (nodes.length) {
@@ -135,21 +118,59 @@ function problem(from, specifier) {
   return "an app may only import its own files and shared/";
 }
 
-let files = 0;
-for (const root of [APP, "shared"]) {
-  for (const file of walk(root)) {
-    files += 1;
-    const code = readFileSync(join(REPO, file), "utf8");
-    const isShipped = file.startsWith(`${APP}/src/`) || (root === "shared" && !file.startsWith("shared/tests/"));
-    for (const specifier of file.endsWith(".html") ? importsInPage(file, code) : importsIn(file, code, isShipped)) {
+/**
+ * What is wrong with the imports of one file, named by its path in the repository.
+ * @type {(file: string, code: string) => string[]}
+ */
+export function checkFile(file, code) {
+  const isShipped = file.startsWith(`${APP}/src/`) || (file.startsWith("shared/") && !file.startsWith("shared/tests/"));
+  try {
+    const specifiers = file.endsWith(".html") ? importsInPage(file, code) : importsIn(file, code, isShipped);
+    return [...specifiers].flatMap((specifier) => {
       const why = problem(file, specifier);
-      if (why) problems.push(`${file}: imports ${JSON.stringify(specifier)} - ${why}`);
-    }
+      return why ? [`${file}: imports ${JSON.stringify(specifier)} - ${why}`] : [];
+    });
+  } catch (error) {
+    return [`${file}: ${error.message}`];
   }
 }
 
-if (problems.length) {
-  console.error(`Boundary check failed:\n  ${problems.join("\n  ")}`);
-  process.exit(1);
+/**
+ * Checks every source file under a folder of a repository.
+ * @type {(repo: string, folder: string) => { files: number, problems: string[] }}
+ */
+export function checkFolder(repo, folder) {
+  const result = { files: 0, problems: [] };
+  if (!existsSync(join(repo, folder))) return result;
+  for (const entry of readdirSync(join(repo, folder), { withFileTypes: true })) {
+    const path = `${folder}/${entry.name}`;
+    if (SKIP.has(path)) continue;
+    if (entry.isSymbolicLink()) {
+      // It would be judged by its own name and bundled as the file behind it.
+      result.problems.push(`${path}: a link among the source files`);
+    } else if (entry.isDirectory()) {
+      const inner = checkFolder(repo, path);
+      result.files += inner.files;
+      result.problems.push(...inner.problems);
+    } else if (CODE.test(entry.name) || entry.name === "index.html") {
+      result.files += 1;
+      result.problems.push(...checkFile(path, readFileSync(join(repo, path), "utf8")));
+    }
+  }
+  return result;
 }
-console.log(`Boundary check passed: ${files} files.`);
+
+// The real path, as Node names this module: in a linked folder the two differ,
+// and the check would pass without reading anything.
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const repo = fileURLToPath(new URL("../../..", import.meta.url));
+  const results = [APP, "shared"].map((folder) => checkFolder(repo, folder));
+  const problems = results.flatMap((result) => result.problems);
+  if (problems.length) {
+    console.error(`Boundary check failed:\n  ${problems.join("\n  ")}`);
+    process.exit(1);
+  }
+  const [app, shared] = results;
+  if (!app.files || !shared.files) throw new Error("The boundary check found no files to read.");
+  console.log(`Boundary check passed: ${app.files + shared.files} files.`);
+}
