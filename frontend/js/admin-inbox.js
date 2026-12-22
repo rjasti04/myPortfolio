@@ -128,7 +128,7 @@ export function createInbox(root, { onDenied = () => {} } = {}) {
 
   function controlFor(id, action) {
     return [...(resultsHost?.querySelectorAll(`[data-action="${action}"]`) || [])].find(
-      (candidate) => candidate.dataset.messageId === String(id)
+      (candidate) => candidate.dataset.messageId === String(id),
     );
   }
 
@@ -178,7 +178,7 @@ export function createInbox(root, { onDenied = () => {} } = {}) {
       {
         failure: archived ? "Could not archive the message. Try again." : "Could not restore the message. Try again.",
         success: archived ? "Message archived." : "Message moved back to the inbox.",
-      }
+      },
     );
   }
 
@@ -197,7 +197,7 @@ export function createInbox(root, { onDenied = () => {} } = {}) {
     await mutate(
       message,
       { action: "delete", init: { method: "DELETE" } },
-      { failure: "Could not delete the message. Try again.", success: "Message deleted." }
+      { failure: "Could not delete the message. Try again.", success: "Message deleted." },
     );
   }
 
@@ -263,10 +263,24 @@ export function createInbox(root, { onDenied = () => {} } = {}) {
     }
     const archived = Boolean(message.archived_at);
     const archiveBtn = archived
-      ? actionButton(message, "archive", "rotate-left", "Unarchive", `Move the message from ${who} back to the inbox`, "admin-btn--quiet")
+      ? actionButton(
+          message,
+          "archive",
+          "rotate-left",
+          "Unarchive",
+          `Move the message from ${who} back to the inbox`,
+          "admin-btn--quiet",
+        )
       : actionButton(message, "archive", "eye-slash", "Archive", `Archive the message from ${who}`, "admin-btn--quiet");
     archiveBtn.addEventListener("click", () => setArchived(message, !archived));
-    const deleteBtn = actionButton(message, "delete", "trash-can", "Delete…", `Delete the message from ${who}`, "admin-btn--danger");
+    const deleteBtn = actionButton(
+      message,
+      "delete",
+      "trash-can",
+      "Delete…",
+      `Delete the message from ${who}`,
+      "admin-btn--danger",
+    );
     deleteBtn.addEventListener("click", () => remove(message));
     actions.append(archiveBtn, deleteBtn);
 
@@ -290,7 +304,7 @@ export function createInbox(root, { onDenied = () => {} } = {}) {
     const items = Array.isArray(data.items) ? data.items : [];
     if (!items.length) {
       body.appendChild(
-        emptyState(includeArchived ? "No contact messages yet." : "No messages in the inbox.", "envelope")
+        emptyState(includeArchived ? "No contact messages yet." : "No messages in the inbox.", "envelope"),
       );
     } else {
       const list = el("ul", "admin-inbox-list");
@@ -309,7 +323,7 @@ export function createInbox(root, { onDenied = () => {} } = {}) {
               offset = next;
               fetchPage();
             },
-          })
+          }),
         );
       }
     }

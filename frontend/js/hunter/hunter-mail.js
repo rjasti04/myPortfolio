@@ -15,11 +15,19 @@
 import { API_BASE } from "../analytics.js";
 import { el, badge, card, emptyState, failureCard, formatDate, skeleton } from "../admin-ui.js";
 import {
-  announce, busy, button, confirmFirst, field, input, isDenied, message, select, send, showMessage,
+  announce,
+  busy,
+  button,
+  confirmFirst,
+  field,
+  input,
+  isDenied,
+  message,
+  select,
+  send,
+  showMessage,
 } from "./hunter-api.js";
-import {
-  OAUTH_REASONS, mailClassLabel, mailProviderLabel, mailStateLabel, mailStateTone,
-} from "./hunter-labels.js";
+import { OAUTH_REASONS, mailClassLabel, mailProviderLabel, mailStateLabel, mailStateTone } from "./hunter-labels.js";
 
 const GMAIL = "gmail_oauth";
 const MICROSOFT = "ms_graph_oauth";
@@ -44,7 +52,8 @@ const SYNC_ERRORS = {
   no_refresh_token: "Google did not grant lasting access.",
   token_refresh_failed: "Hunter could not renew its access to the mailbox.",
   token_revoked: "Microsoft stopped the connection: reconnect.",
-  graph_link_refused: "Microsoft sent a link to somewhere other than Microsoft Graph, so Hunter stopped. Reconnect to start again.",
+  graph_link_refused:
+    "Microsoft sent a link to somewhere other than Microsoft Graph, so Hunter stopped. Reconnect to start again.",
 };
 const SYNC_GENERIC = "Hunter could not reach this mailbox.";
 
@@ -61,7 +70,11 @@ export function consumeMailReturn() {
   params.delete("mail");
   params.delete("reason");
   const query = params.toString();
-  window.history.replaceState(null, "", `${window.location.pathname}${query ? `?${query}` : ""}${window.location.hash}`);
+  window.history.replaceState(
+    null,
+    "",
+    `${window.location.pathname}${query ? `?${query}` : ""}${window.location.hash}`,
+  );
   if (outcome === "connected") {
     pendingOauthError = null;
     return { text: "Mailbox connected.", tone: "ok" };
@@ -186,10 +199,18 @@ export function createMail(root, ctx, { navigate = (url) => window.location.assi
     });
   }
 
-  function disconnect(btn, slot, { confirm = true, text = "Mailbox disconnected.", onlyIfState = null, notice = null } = {}) {
+  function disconnect(
+    btn,
+    slot,
+    { confirm = true, text = "Mailbox disconnected.", onlyIfState = null, notice = null } = {},
+  ) {
     return busy(btn, async () => {
       if (confirm) {
-        const ok = await confirmFirst({ title: "Disconnect this mailbox?", body: DISCONNECT_BODY, confirmLabel: "Disconnect" });
+        const ok = await confirmFirst({
+          title: "Disconnect this mailbox?",
+          body: DISCONNECT_BODY,
+          confirmLabel: "Disconnect",
+        });
         if (!ok) return;
       }
       if (onlyIfState) {
@@ -216,7 +237,11 @@ export function createMail(root, ctx, { navigate = (url) => window.location.assi
     form.noValidate = true;
     form.id = "hunter-mail-imap";
     const chosen = host && hosts.includes(host) ? host : hosts[0] || "";
-    const hostSelect = select(hosts.map((name) => [name, name]), chosen, { name: "host" });
+    const hostSelect = select(
+      hosts.map((name) => [name, name]),
+      chosen,
+      { name: "host" },
+    );
     const user = input("text", { name: "username", value: username || "", autocomplete: "off", maxlength: 255 });
     const password = input("password", { name: "app_password", autocomplete: "new-password", maxlength: 256 });
     const submitBtn = button("Connect IMAP", { variant: "primary", iconName: "lock", type: "submit" });
@@ -226,7 +251,7 @@ export function createMail(root, ctx, { navigate = (url) => window.location.assi
       field("Username", user, { hint: "Usually your full email address." }),
       field("App password", password, { hint: "An app-specific password, not your main account password." }),
       submitBtn,
-      slot
+      slot,
     );
     if (disabled || !hosts.length) {
       for (const control of form.querySelectorAll("button, input, select")) control.disabled = true;
@@ -287,10 +312,23 @@ export function createMail(root, ctx, { navigate = (url) => window.location.assi
     const go = button("Connect Gmail", { variant: "primary", iconName: "envelope" });
     go.id = "hunter-mail-google";
     go.addEventListener("click", () => startGoogle(go, slot));
-    body.append(el("p", "hunter-hint", "Sign in with Google and allow read-only access. Hunter reads replies from employers and never sends mail."), go, slot);
+    body.append(
+      el(
+        "p",
+        "hunter-hint",
+        "Sign in with Google and allow read-only access. Hunter reads replies from employers and never sends mail.",
+      ),
+      go,
+      slot,
+    );
     return providerCard({
-      key: GMAIL, title: "Gmail or Google Workspace", iconName: "envelope", available, recommended,
-      why: "Gmail sign-in is not set up on this server.", body,
+      key: GMAIL,
+      title: "Gmail or Google Workspace",
+      iconName: "envelope",
+      available,
+      recommended,
+      why: "Gmail sign-in is not set up on this server.",
+      body,
     });
   }
 
@@ -301,12 +339,22 @@ export function createMail(root, ctx, { navigate = (url) => window.location.assi
     go.id = "hunter-mail-microsoft";
     go.addEventListener("click", () => startMicrosoft(go, slot));
     body.append(
-      el("p", "hunter-hint", "Sign in with Microsoft and allow read-only mail access. Hunter reads replies from employers and never sends mail."),
+      el(
+        "p",
+        "hunter-hint",
+        "Sign in with Microsoft and allow read-only mail access. Hunter reads replies from employers and never sends mail.",
+      ),
       go,
-      slot
+      slot,
     );
     return providerCard({
-      key: MICROSOFT, title: "Outlook or Microsoft 365", iconName: "envelope", available: true, recommended, why: "", body,
+      key: MICROSOFT,
+      title: "Outlook or Microsoft 365",
+      iconName: "envelope",
+      available: true,
+      recommended,
+      why: "",
+      body,
     });
   }
 
@@ -315,20 +363,38 @@ export function createMail(root, ctx, { navigate = (url) => window.location.assi
     body.append(el("p", "hunter-hint", "Any mailbox on a listed server, with an app password."), imapForm(hosts));
     const why = available ? "No mail servers are allowed on this server yet." : "IMAP is not set up on this server.";
     return providerCard({
-      key: IMAP, title: "IMAP mailbox", iconName: "server", available: available && hosts.length > 0, recommended, why, body,
+      key: IMAP,
+      title: "IMAP mailbox",
+      iconName: "server",
+      available: available && hosts.length > 0,
+      recommended,
+      why,
+      body,
     });
   }
 
   function forwardCard(available, recommended) {
     const body = el("div", "hunter-provider-body");
     const slot = el("div", "hunter-msg-slot");
-    const go = button("Get a forwarding address", { variant: recommended ? "primary" : "quiet", iconName: "paper-plane" });
+    const go = button("Get a forwarding address", {
+      variant: recommended ? "primary" : "quiet",
+      iconName: "paper-plane",
+    });
     go.id = "hunter-mail-forward";
     go.addEventListener("click", () => requestForward(go, slot));
-    body.append(el("p", "hunter-hint", "Hunter gives you an address; you forward job mail to it. Nothing reads your inbox."), go, slot);
+    body.append(
+      el("p", "hunter-hint", "Hunter gives you an address; you forward job mail to it. Nothing reads your inbox."),
+      go,
+      slot,
+    );
     return providerCard({
-      key: FORWARD, title: "Forwarding only", iconName: "paper-plane", available, recommended,
-      why: "Forwarding is not set up on this server.", body,
+      key: FORWARD,
+      title: "Forwarding only",
+      iconName: "paper-plane",
+      available,
+      recommended,
+      why: "Forwarding is not set up on this server.",
+      body,
     });
   }
 
@@ -353,12 +419,12 @@ export function createMail(root, ctx, { navigate = (url) => window.location.assi
           showMessage(slot, "Press Ctrl+C to copy.", "info");
           announce("Address selected. Press Ctrl+C to copy.", "info");
         }
-      })
+      }),
     );
     const steps = el("ol", "hunter-mail-steps");
     steps.append(
       el("li", "", "In your mail settings, forward job mail to this address."),
-      el("li", "", "Hunter reads what arrives and matches it to your applications.")
+      el("li", "", "Hunter reads what arrives and matches it to your applications."),
     );
     const row = el("div", "hunter-forward-row");
     row.append(line, copyBtn);
@@ -367,12 +433,19 @@ export function createMail(root, ctx, { navigate = (url) => window.location.assi
   }
 
   function stateCard(view, data) {
-    const titles = { none: "Connect your email", pending: "Setup not finished", active: "Email connected", error: "Needs reconnecting" };
+    const titles = {
+      none: "Connect your email",
+      pending: "Setup not finished",
+      active: "Email connected",
+      error: "Needs reconnecting",
+    };
     const tone = view === "none" ? "muted" : mailStateTone(data.state || (view === "active" ? "active" : null));
     const stateText = view === "none" ? "Not connected" : mailStateLabel(data.state || "active");
     const { node, body } = card({
       title: titles[view],
-      iconName: { none: "envelope", pending: "circle-info", active: "circle-check", error: "triangle-exclamation" }[view],
+      iconName: { none: "envelope", pending: "circle-info", active: "circle-check", error: "triangle-exclamation" }[
+        view
+      ],
       meta: badge(stateText, tone),
       className: `hunter-mail-state hunter-mail-state--${tone}`,
     });
@@ -403,7 +476,13 @@ export function createMail(root, ctx, { navigate = (url) => window.location.assi
       [IMAP]: () => imapCard(isAvailable(available, IMAP), recommended === IMAP, hosts),
       [FORWARD]: () => forwardCard(on[FORWARD], recommended === FORWARD),
     };
-    body.appendChild(el("p", "hunter-hint", "Hunter reads replies from employers so it can suggest status changes. Choose one way to connect."));
+    body.appendChild(
+      el(
+        "p",
+        "hunter-hint",
+        "Hunter reads replies from employers so it can suggest status changes. Choose one way to connect.",
+      ),
+    );
     const providers = el("div", "hunter-providers");
     providers.append(...ranked.map((key) => make[key]()));
     body.appendChild(providers);
@@ -421,13 +500,21 @@ export function createMail(root, ctx, { navigate = (url) => window.location.assi
     const name = mailProviderLabel(data.provider);
     const slot = el("div", "hunter-msg-slot");
     const formHost = el("div", "hunter-mail-form-host");
-    body.appendChild(el("p", "", `You started connecting ${name} but did not finish. Continue where you left off, or cancel and choose another way.`));
+    body.appendChild(
+      el(
+        "p",
+        "",
+        `You started connecting ${name} but did not finish. Continue where you left off, or cancel and choose another way.`,
+      ),
+    );
     const go = button("Continue", { variant: "primary", iconName: "rotate-right" });
     go.id = "hunter-mail-continue";
     go.addEventListener("click", () => resume(data, go, slot, formHost));
     const stop = button("Cancel setup", { iconName: "times" });
     stop.id = "hunter-mail-cancel";
-    stop.addEventListener("click", () => disconnect(stop, slot, { confirm: false, text: "Setup cancelled.", onlyIfState: "pending" }));
+    stop.addEventListener("click", () =>
+      disconnect(stop, slot, { confirm: false, text: "Setup cancelled.", onlyIfState: "pending" }),
+    );
     body.append(actionRow(go, stop), slot, formHost);
     return node;
   }
@@ -450,12 +537,20 @@ export function createMail(root, ctx, { navigate = (url) => window.location.assi
     const rows = [["Connected through", mailProviderLabel(data.provider)]];
     if (data.address) rows.unshift(["Mailbox", data.address]);
     if (data.provider !== FORWARD) {
-      rows.push(["Last checked", dateCell(data.last_sync_at)], ["Last successful check", dateCell(data.last_success_at)]);
+      rows.push(
+        ["Last checked", dateCell(data.last_sync_at)],
+        ["Last successful check", dateCell(data.last_success_at)],
+      );
     }
     body.appendChild(factList(rows));
     if (data.inbound_address) body.appendChild(forwardBox(data.inbound_address));
     if (data.last_error_code) {
-      body.appendChild(message(`The last check did not finish. ${syncErrorText(data.last_error_code)} Hunter tries again on its own.`, "warn"));
+      body.appendChild(
+        message(
+          `The last check did not finish. ${syncErrorText(data.last_error_code)} Hunter tries again on its own.`,
+          "warn",
+        ),
+      );
     }
     const off = button("Disconnect", { variant: "danger", iconName: "times" });
     off.id = "hunter-mail-disconnect";
@@ -468,7 +563,9 @@ export function createMail(root, ctx, { navigate = (url) => window.location.assi
     const { node, body } = stateCard("error", data);
     const slot = el("div", "hunter-msg-slot");
     const formHost = el("div", "hunter-mail-form-host");
-    const which = data.address ? `${data.address} (${mailProviderLabel(data.provider)})` : mailProviderLabel(data.provider);
+    const which = data.address
+      ? `${data.address} (${mailProviderLabel(data.provider)})`
+      : mailProviderLabel(data.provider);
     body.appendChild(el("p", "", `Hunter lost access to ${which}. ${syncErrorText(data.last_error_code)}`));
     const buttons = [];
     if ([GMAIL, MICROSOFT, IMAP, FORWARD].includes(data.provider)) {

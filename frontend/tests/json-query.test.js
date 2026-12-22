@@ -101,14 +101,20 @@ test("filter(...) sugar equals its JSONPath form, and chains", () => {
   assert.deepEqual(sugar, [2, 3]);
 
   // Bare `filter(...)` applies to the root.
-  assert.deepEqual(runQuery("filter(price > 100)", DOC.store.items).matches.map((m) => m.value.id), [3]);
+  assert.deepEqual(
+    runQuery("filter(price > 100)", DOC.store.items).matches.map((m) => m.value.id),
+    [3],
+  );
   // And it composes with further segments.
   assert.deepEqual(values("store.items.filter(price > 50).name"), ["bread", "cheese"]);
 });
 
 test("a property genuinely called `filter` is still reachable", () => {
   const doc = { filter: { kind: "hepa" } };
-  assert.deepEqual(runQuery("$['filter'].kind", doc).matches.map((m) => m.value), ["hepa"]);
+  assert.deepEqual(
+    runQuery("$['filter'].kind", doc).matches.map((m) => m.value),
+    ["hepa"],
+  );
 });
 
 test("returned paths round-trip back to the same node", () => {
@@ -119,7 +125,11 @@ test("returned paths round-trip back to the same node", () => {
       if (dialect === "bracket") continue; // bracket form is for copying, not re-querying
       const again = runQuery(rendered, DOC);
       assert.equal(again.ok, true, `re-parsing ${rendered} should succeed`);
-      assert.deepEqual(again.matches.map((m) => m.value), [match.value], `round-trip failed for ${rendered}`);
+      assert.deepEqual(
+        again.matches.map((m) => m.value),
+        [match.value],
+        `round-trip failed for ${rendered}`,
+      );
     }
   }
 });

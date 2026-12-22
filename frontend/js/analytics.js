@@ -23,10 +23,10 @@ export let API_BASE = getApiBaseUrl();
 let healthCheckPromise = null;
 if (API_BASE.includes("localhost")) {
   healthCheckPromise = fetch(`${API_BASE}/health`, { method: "GET" })
-    .then(res => {
+    .then((res) => {
       if (!res.ok) throw new Error("Local API health check failed");
     })
-    .catch(err => {
+    .catch((err) => {
       console.warn("Local API health check failed, falling back to production API.", err);
       API_BASE = "https://rjasti.com/api";
     });
@@ -49,9 +49,9 @@ const SCROLL_DEBOUNCE_MS = 500;
 // carries a baked-in session_id. Under one shared key, a second tab would
 // restore the first tab's events, flush them with its own token, and get a 403
 // for the whole batch - taking its own valid events with it.
-const EVENT_QUEUE_STORAGE_PREFIX = 'rj_event_queue';
-const LEGACY_EVENT_QUEUE_STORAGE_KEY = 'rj_event_queue';
-const SESSION_START_STORAGE_KEY = 'rj_session_started_at';
+const EVENT_QUEUE_STORAGE_PREFIX = "rj_event_queue";
+const LEGACY_EVENT_QUEUE_STORAGE_KEY = "rj_event_queue";
+const SESSION_START_STORAGE_KEY = "rj_session_started_at";
 
 let sessionId = null;
 // Capability token handed out when the session is created. Every request scoped
@@ -205,7 +205,7 @@ function purgeForeignEventQueues() {
       }
     }
   } catch (e) {
-    console.warn('Failed to purge stale event queues:', e);
+    console.warn("Failed to purge stale event queues:", e);
   }
 }
 
@@ -219,13 +219,11 @@ function loadEventQueue() {
       if (Array.isArray(parsed)) {
         // Belt and braces: a queue restored under this session's key should
         // only ever hold this session's events.
-        eventQueue.push(
-          ...parsed.filter((event) => event && event.session_id === sessionId).slice(0, MAX_QUEUE_SIZE)
-        );
+        eventQueue.push(...parsed.filter((event) => event && event.session_id === sessionId).slice(0, MAX_QUEUE_SIZE));
       }
     }
   } catch (e) {
-    console.warn('Failed to load event queue from localStorage:', e);
+    console.warn("Failed to load event queue from localStorage:", e);
   }
 }
 
@@ -235,7 +233,7 @@ function saveEventQueue() {
   try {
     localStorage.setItem(eventQueueKey(), JSON.stringify(eventQueue));
   } catch (e) {
-    console.warn('Failed to save event queue to localStorage:', e);
+    console.warn("Failed to save event queue to localStorage:", e);
   }
 }
 
@@ -245,7 +243,7 @@ export function isApiConfigured() {
 
 export function apiFetch(url, options = {}) {
   const defaultOptions = {
-    mode: "cors"
+    mode: "cors",
   };
   const merged = { ...defaultOptions, ...options };
   // Attached centrally so no call site can forget it.
@@ -270,10 +268,10 @@ let sessionPromise = null;
 
 async function startSession() {
   if (sessionId) return sessionId;
-  
+
   // Return existing promise if session creation in progress
   if (sessionPromise) return sessionPromise;
-  
+
   if (!isApiConfigured()) {
     console.warn("Analytics: API base is not configured; tracking disabled.");
     return null;
@@ -287,8 +285,8 @@ async function startSession() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           user_agent: navigator.userAgent ? navigator.userAgent.slice(0, 500) : null,
-          device_type: getDeviceType()
-        })
+          device_type: getDeviceType(),
+        }),
       });
 
       if (response.ok) {
@@ -307,7 +305,7 @@ async function startSession() {
       sessionPromise = null;
     }
   })();
-  
+
   return sessionPromise;
 }
 
@@ -322,7 +320,7 @@ export async function ensureSession() {
 
 function startHeartbeat() {
   if (heartbeatInterval) clearInterval(heartbeatInterval);
-  
+
   const ping = async () => {
     const pinged = sessionId;
     if (!pinged) return;
@@ -331,7 +329,7 @@ function startHeartbeat() {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
       });
-      
+
       // Only if `pinged` is still this tab's session. This ping and the
       // visibility revive can both be in flight for the same dead id, and the
       // second 404 used to land after the first had already started a
@@ -341,7 +339,7 @@ function startHeartbeat() {
         // If session is not found, stop heartbeating on this stale ID
         clearInterval(heartbeatInterval);
         console.warn("Analytics: Session expired or not found. Clearing stale ID and restarting.");
-        
+
         // The most likely cause is the API's database was cleared or the session expired on the server.
         // We need to forget the old ID and generate a new one so tracking can resume.
         clearSessionId();
@@ -358,7 +356,7 @@ function startHeartbeat() {
   // threshold. Cheap: a no-op when the queue is empty.
   if (flushInterval) clearInterval(flushInterval);
   flushInterval = setInterval(() => flushEvents("timer"), FLUSH_INTERVAL_MS);
-  
+
   // On resume/reload, trigger a quick verify ping shortly after initialization
   setTimeout(ping, HEARTBEAT_INITIAL_DELAY_MS);
 }
@@ -392,7 +390,7 @@ export function trackEvent(eventType, eventData = {}) {
     event_data: eventData,
     // Fixed before the event is queued, so every retry - and a restored queue
     // after a reload - resends the same key.
-    client_event_id: newClientEventId()
+    client_event_id: newClientEventId(),
   };
 
   eventQueue.push(event);
@@ -469,8 +467,8 @@ async function flushEvents(flushReason = "threshold") {
         client_ts: Date.now(),
         // Tells the dashboard how much data arrives via the unreliable unload
         // path versus a healthy timed flush.
-        flush_reason: flushReason
-      })
+        flush_reason: flushReason,
+      }),
     });
 
     const roundTripMs = performance.now() - startedAt;
@@ -483,7 +481,7 @@ async function flushEvents(flushReason = "threshold") {
       count: eventsToSend.length,
       reason: flushReason,
       ok: response.ok,
-      at: Date.now()
+      at: Date.now(),
     });
 
     if (!response.ok) {
@@ -504,7 +502,7 @@ async function flushEvents(flushReason = "threshold") {
         // anyone noticing what was being lost.
         console.error(
           `Analytics: Server returned ${response.status}, dropping ${eventsToSend.length} event(s)`,
-          eventsToSend.map((event) => event.event_type)
+          eventsToSend.map((event) => event.event_type),
         );
       }
       return;
@@ -556,7 +554,7 @@ function flushEventsOnUnload(isEndingSession = false) {
       const payload = JSON.stringify({
         events: batch,
         client_ts: Date.now(),
-        flush_reason: flushReason
+        flush_reason: flushReason,
       });
       const payloadBytes = utf8Length(payload);
 
@@ -565,12 +563,12 @@ function flushEventsOnUnload(isEndingSession = false) {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: payload,
-        keepalive: true
+        keepalive: true,
       });
 
       if (isEndingSession) {
         removeFromQueue(new Set([...batch, ...sentOnHide]));
-        request.catch(err => console.warn("Analytics: Failed to bulk send events on unload", err));
+        request.catch((err) => console.warn("Analytics: Failed to bulk send events on unload", err));
       } else {
         batch.forEach((event) => sentOnHide.add(event));
         keepaliveBytesInFlight += payloadBytes;
@@ -579,7 +577,7 @@ function flushEventsOnUnload(isEndingSession = false) {
             const retryable = response.status >= 500 || response.status === 429;
             if (response.ok || !retryable) removeFromQueue(new Set(batch));
           })
-          .catch(err => console.warn("Analytics: Failed to bulk send events on hide; kept for later", err))
+          .catch((err) => console.warn("Analytics: Failed to bulk send events on hide; kept for later", err))
           .finally(() => {
             batch.forEach((event) => sentOnHide.delete(event));
             keepaliveBytesInFlight -= payloadBytes;
@@ -598,14 +596,14 @@ function flushEventsOnUnload(isEndingSession = false) {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: endPayload,
-      keepalive: true
-    }).catch(err => console.warn("Analytics: Failed to end session on unload", err));
+      keepalive: true,
+    }).catch((err) => console.warn("Analytics: Failed to end session on unload", err));
   }
 }
 
 // Store global click handler reference to prevent duplicates
 let globalClickHandler = null;
-// BUG FIX ROOT CAUSE: Repeated calls to initAnalytics would register duplicate event listeners 
+// BUG FIX ROOT CAUSE: Repeated calls to initAnalytics would register duplicate event listeners
 // on window/document, leading to event listener duplication. We now check this flag to attach once.
 let globalListenersAttached = false;
 
@@ -627,15 +625,17 @@ function attachGlobalListeners() {
           // Immediately ping the heartbeat to revive the session in the backend
           apiFetch(`${API_BASE}/sessions/${pinged}/heartbeat`, {
             method: "PATCH",
-            headers: { "Content-Type": "application/json" }
-          }).then(res => {
-            // Same guard as ping(): a replacement may already be running.
-            if (res.status === 404 && sessionId === pinged) {
-               console.warn("Analytics: Session expired during revive. Restarting.");
-               clearSessionId();
-               startSession();
-            }
-          }).catch(err => console.warn("Analytics: Revive error (likely blocked or offline).", err));
+            headers: { "Content-Type": "application/json" },
+          })
+            .then((res) => {
+              // Same guard as ping(): a replacement may already be running.
+              if (res.status === 404 && sessionId === pinged) {
+                console.warn("Analytics: Session expired during revive. Restarting.");
+                clearSessionId();
+                startSession();
+              }
+            })
+            .catch((err) => console.warn("Analytics: Revive error (likely blocked or offline).", err));
         }
       }, 250); // Debounce revive
     }
@@ -669,23 +669,27 @@ function attachGlobalListeners() {
   // Track max scroll depth
   const scrollDepths = new Set();
   let scrollTimeout;
-  window.addEventListener("scroll", () => {
-    if (scrollTimeout) return;
-    scrollTimeout = setTimeout(() => {
-      scrollTimeout = null;
-      const root = document.documentElement;
-      const maxScroll = Math.max(0, root.scrollHeight - root.clientHeight);
-      if (maxScroll === 0) return;
-      
-      const percent = (root.scrollTop / maxScroll) * 100;
-      [25, 50, 75, 90, 100].forEach(depth => {
-        if (percent >= depth && !scrollDepths.has(depth)) {
-          scrollDepths.add(depth);
-          trackEvent("scroll_depth", { percent: depth });
-        }
-      });
-    }, SCROLL_DEBOUNCE_MS);
-  }, { passive: true });
+  window.addEventListener(
+    "scroll",
+    () => {
+      if (scrollTimeout) return;
+      scrollTimeout = setTimeout(() => {
+        scrollTimeout = null;
+        const root = document.documentElement;
+        const maxScroll = Math.max(0, root.scrollHeight - root.clientHeight);
+        if (maxScroll === 0) return;
+
+        const percent = (root.scrollTop / maxScroll) * 100;
+        [25, 50, 75, 90, 100].forEach((depth) => {
+          if (percent >= depth && !scrollDepths.has(depth)) {
+            scrollDepths.add(depth);
+            trackEvent("scroll_depth", { percent: depth });
+          }
+        });
+      }, SCROLL_DEBOUNCE_MS);
+    },
+    { passive: true },
+  );
 }
 
 export function initAnalytics() {

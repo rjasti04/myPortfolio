@@ -27,7 +27,8 @@ export class StepUpCancelled extends Error {
   }
 }
 
-const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+const FOCUSABLE =
+  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 export function openDialog(dialog) {
   if (typeof dialog.showModal === "function") {
@@ -133,7 +134,12 @@ export function stepUp(user) {
     const needsCode = Boolean(user?.is_totp_enabled);
     const form = el("form", "hunter-form");
     form.noValidate = true;
-    const password = input("password", { name: "password", required: true, autocomplete: "current-password", maxlength: 256 });
+    const password = input("password", {
+      name: "password",
+      required: true,
+      autocomplete: "current-password",
+      maxlength: 256,
+    });
     password.id = "hunter-stepup-password";
     let code = null;
     const modal = createModal({
@@ -157,9 +163,9 @@ export function stepUp(user) {
         "hunter-hint",
         needsCode
           ? "Enter your account password and the 6-digit code from your authenticator app."
-          : "Enter your account password to continue."
+          : "Enter your account password to continue.",
       ),
-      field("Password", password)
+      field("Password", password),
     );
     if (needsCode) {
       code = input("text", {
@@ -221,7 +227,7 @@ export function stepUp(user) {
           : [400, 401, 403].includes(result.status)
             ? "That password or code was not accepted."
             : result.message,
-        "error"
+        "error",
       );
       password.focus();
     });

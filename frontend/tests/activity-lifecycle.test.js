@@ -11,9 +11,9 @@
 //
 // Drives the real initActivity() through the `active` class the router
 // toggles, with a fake EventSource standing in for the stream.
-import { describe, it, before, after } from 'node:test';
-import assert from 'node:assert/strict';
-import { JSDOM } from 'jsdom';
+import { describe, it, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { JSDOM } from "jsdom";
 
 class FakeEventSource {
   static CONNECTING = 0;
@@ -37,7 +37,7 @@ class FakeEventSource {
   }
 }
 
-describe('Activity section lifecycle', () => {
+describe("Activity section lifecycle", () => {
   let dom;
   let held = [];
   let holdEvents = false;
@@ -46,17 +46,20 @@ describe('Activity section lifecycle', () => {
   const realSetInterval = globalThis.setInterval;
 
   const tick = () => new Promise((resolve) => setTimeout(resolve, 10));
-  const section = () => document.getElementById('activity');
-  const live = () => document.getElementById('act-live');
-  const label = () => document.getElementById('act-live-label');
+  const section = () => document.getElementById("activity");
+  const live = () => document.getElementById("act-live");
+  const label = () => document.getElementById("act-live-label");
 
   before(async () => {
-    dom = new JSDOM(`<!doctype html><html><body>
+    dom = new JSDOM(
+      `<!doctype html><html><body>
       <section id="activity" class="section">
         <span id="act-live"><span id="act-live-label"></span></span>
         <button id="activity-refresh-btn" type="button"><i></i></button>
       </section>
-    </body></html>`, { url: 'https://rjasti.com/' });
+    </body></html>`,
+      { url: "https://rjasti.com/" },
+    );
     global.window = dom.window;
     global.document = dom.window.document;
     global.localStorage = dom.window.localStorage;
@@ -66,18 +69,20 @@ describe('Activity section lifecycle', () => {
     global.EventSource = FakeEventSource;
     dom.window.matchMedia = () => ({
       matches: false,
-      addEventListener() {}, removeEventListener() {},
-      addListener() {}, removeListener() {},
+      addEventListener() {},
+      removeEventListener() {},
+      addListener() {},
+      removeListener() {},
     });
     // analytics.js reads these at import; with them set there is a session.
-    sessionStorage.setItem('rj_session_id', '11111111-1111-4111-8111-111111111111');
-    sessionStorage.setItem('rj_session_token', 'token');
+    sessionStorage.setItem("rj_session_id", "11111111-1111-4111-8111-111111111111");
+    sessionStorage.setItem("rj_session_token", "token");
 
     global.fetch = async (url) => {
-      if (holdEvents && String(url).includes('/events')) {
+      if (holdEvents && String(url).includes("/events")) {
         await new Promise((resolve) => held.push(resolve));
       }
-      if (failEvents && String(url).includes('/events')) {
+      if (failEvents && String(url).includes("/events")) {
         return { ok: false, status: 500, json: async () => ({}) };
       }
       return { ok: true, status: 200, json: async () => ({ events: [], total: 0 }) };
@@ -92,91 +97,102 @@ describe('Activity section lifecycle', () => {
       return timer;
     };
 
-    const { initActivity } = await import('../js/activity.js');
+    const { initActivity } = await import("../js/activity.js");
     initActivity();
   });
 
   after(() => {
-    section()?.classList.remove('active');
+    section()?.classList.remove("active");
     globalThis.setInterval = realSetInterval;
-    for (const key of ['window', 'document', 'localStorage', 'sessionStorage',
-                       'MutationObserver', 'HTMLElement', 'EventSource', 'fetch']) {
+    for (const key of [
+      "window",
+      "document",
+      "localStorage",
+      "sessionStorage",
+      "MutationObserver",
+      "HTMLElement",
+      "EventSource",
+      "fetch",
+    ]) {
       delete global[key];
     }
     dom.window.close();
   });
 
-  it('does not start the stream or its timers when the visitor leaves mid-load', async () => {
+  it("does not start the stream or its timers when the visitor leaves mid-load", async () => {
     FakeEventSource.instances = [];
     holdEvents = true;
-    section().classList.add('active');
+    section().classList.add("active");
     await tick();
-    assert.ok(held.length > 0, 'precondition: the first load is in flight');
+    assert.ok(held.length > 0, "precondition: the first load is in flight");
 
-    section().classList.remove('active');
+    section().classList.remove("active");
     await tick();
     intervalsSince = [];
     held.splice(0).forEach((release) => release());
     holdEvents = false;
     await tick();
 
-    assert.equal(FakeEventSource.instances.length, 0, 'no stream for a section nobody is on');
-    assert.equal(intervalsSince.length, 0, 'and no refetch or clock timer left running');
+    assert.equal(FakeEventSource.instances.length, 0, "no stream for a section nobody is on");
+    assert.equal(intervalsSince.length, 0, "and no refetch or clock timer left running");
     intervalsSince = null;
   });
 
-  it('keeps the pill on Live when only the stream dies, since the dashboard still works', async () => {
+  it("keeps the pill on Live when only the stream dies, since the dashboard still works", async () => {
     FakeEventSource.instances = [];
-    section().classList.add('active');
+    section().classList.add("active");
     await tick();
-    assert.equal(FakeEventSource.instances.length, 1, 'precondition: the stream is open');
+    assert.equal(FakeEventSource.instances.length, 1, "precondition: the stream is open");
 
     const [source] = FakeEventSource.instances;
     source.readyState = FakeEventSource.CLOSED; // an HTTP error answer
     source.onerror();
 
-    assert.equal(live().dataset.stream, 'error', 'one fatal error is enough to record it');
-    assert.equal(label().textContent, 'Live', 'the pill reports the dashboard, not the stream');
+    assert.equal(live().dataset.stream, "error", "one fatal error is enough to record it");
+    assert.equal(label().textContent, "Live", "the pill reports the dashboard, not the stream");
   });
 
-  it('Refresh reopens a dead stream', async () => {
-    document.getElementById('activity-refresh-btn')
-      .dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
+  it("Refresh reopens a dead stream", async () => {
+    document
+      .getElementById("activity-refresh-btn")
+      .dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
     await tick();
 
-    assert.equal(FakeEventSource.instances.length, 2, 'the button the error names must do something');
-    assert.equal(live().dataset.stream, 'connecting');
+    assert.equal(FakeEventSource.instances.length, 2, "the button the error names must do something");
+    assert.equal(live().dataset.stream, "connecting");
   });
 
-  it('Refresh leaves a healthy stream alone', async () => {
+  it("Refresh leaves a healthy stream alone", async () => {
     const current = FakeEventSource.instances.at(-1);
     current.readyState = FakeEventSource.OPEN;
     current.onopen();
 
-    document.getElementById('activity-refresh-btn')
-      .dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
+    document
+      .getElementById("activity-refresh-btn")
+      .dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
     await tick();
 
-    assert.equal(FakeEventSource.instances.length, 2, 'no reconnect when nothing is wrong');
+    assert.equal(FakeEventSource.instances.length, 2, "no reconnect when nothing is wrong");
     assert.notEqual(current.readyState, FakeEventSource.CLOSED);
-    section().classList.remove('active');
+    section().classList.remove("active");
     await tick();
   });
 
-  it('says Disconnected when the dashboard cannot load, and Live once it can', async () => {
+  it("says Disconnected when the dashboard cannot load, and Live once it can", async () => {
     failEvents = true;
-    section().classList.add('active');
+    section().classList.add("active");
     await tick();
-    assert.equal(label().textContent, 'Disconnected');
-    assert.equal(live().dataset.status, 'error');
+    assert.equal(label().textContent, "Disconnected");
+    assert.equal(live().dataset.status, "error");
 
     failEvents = false;
-    document.getElementById('activity-refresh-btn')
-      .dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
+    document
+      .getElementById("activity-refresh-btn")
+      .dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
     await tick();
-    assert.equal(label().textContent, 'Live');
-    assert.equal(live().dataset.status, 'connected');
-    section().classList.remove('active');
+    assert.equal(label().textContent, "Live");
+    assert.equal(live().dataset.status, "connected");
+    section().classList.remove("active");
     await tick();
   });
 });

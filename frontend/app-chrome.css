@@ -451,7 +451,13 @@
 @media (max-width: 1280px) {
   @supports (animation-timeline: scroll()) {
     .mode-tabs {
-      mask-image: linear-gradient(to right, transparent, #000 var(--tabs-fade-start), #000 calc(100% - var(--tabs-fade-end)), transparent);
+      mask-image: linear-gradient(
+        to right,
+        transparent,
+        #000 var(--tabs-fade-start),
+        #000 calc(100% - var(--tabs-fade-end)),
+        transparent
+      );
       animation: tabs-edge-fade linear both;
       animation-timeline: scroll(self inline);
     }

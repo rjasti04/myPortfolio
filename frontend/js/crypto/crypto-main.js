@@ -50,9 +50,7 @@ document.addEventListener("DOMContentLoaded", () => {
   const htmlEl = document.documentElement;
 
   function getSystemTheme() {
-    return window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches
-      ? "dark"
-      : "light";
+    return window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
   }
 
   function syncThemeColorMeta(theme) {
@@ -68,10 +66,7 @@ document.addEventListener("DOMContentLoaded", () => {
     if (icon) {
       icon.className = theme === "dark" ? "fas fa-sun" : "fas fa-moon";
     }
-    themeToggleBtn.setAttribute(
-      "aria-label",
-      `Switch to ${theme === "dark" ? "light" : "dark"} theme`
-    );
+    themeToggleBtn.setAttribute("aria-label", `Switch to ${theme === "dark" ? "light" : "dark"} theme`);
   }
 
   // Guarded: with storage blocked this read threw before the tabs were
@@ -185,8 +180,7 @@ document.addEventListener("DOMContentLoaded", () => {
       btn.addEventListener("keydown", (e) => {
         let nextIdx = null;
         if (e.key === "ArrowRight" || e.key === "ArrowDown") nextIdx = (idx + 1) % list.length;
-        else if (e.key === "ArrowLeft" || e.key === "ArrowUp")
-          nextIdx = (idx - 1 + list.length) % list.length;
+        else if (e.key === "ArrowLeft" || e.key === "ArrowUp") nextIdx = (idx - 1 + list.length) % list.length;
         else if (e.key === "Home") nextIdx = 0;
         else if (e.key === "End") nextIdx = list.length - 1;
         if (nextIdx === null) return;

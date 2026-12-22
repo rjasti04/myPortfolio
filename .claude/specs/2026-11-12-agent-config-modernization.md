@@ -37,9 +37,9 @@ depends on them and configures Prettier. It reformats nothing.
 
 | ID | Requirement | Deterministic check |
 | :--- | :--- | :--- |
-| R15 | Every reformatted line is formatter output. The hand-written changes are the CI step, its two autopilot policy lines, and the instructions and docs that say what CI runs. | On a scratch copy of the parent commit, run `npm run format` and `python3 scripts/check_docs.py --fix`. The only files that differ from this pull request are `.github/workflows/ci.yml`, `.github/pr-autopilot.json`, `AGENTS.md`, the `testing` skill, `README.md`, `docs/OPERATIONS.md`, `docs/TESTING.md` and this spec and its intent. |
+| R15 | Every reformatted line is formatter output. The hand-written changes are the CI step, its two autopilot policy lines, and the instructions and docs that say what CI runs or quote a line count. | On a scratch copy of the parent commit, run `npm run format` and `python3 scripts/check_docs.py --fix`. The only files that differ from this pull request are `.github/workflows/ci.yml`, `.github/pr-autopilot.json`, `AGENTS.md`, the `testing` skill, `README.md`, `docs/OPERATIONS.md`, `docs/TESTING.md`, `.claude/rules/reference-docs.md` (recomputed counts) and this spec and its intent. |
 | R16 | CI fails on unformatted code, and PR Autopilot treats that failure as a formatting one. | `Frontend Lint & Tests` runs `npm run format:check`, without `continue-on-error`, before the tests. `.github/pr-autopilot.json` maps the step to `lint_or_format` and runs the command first in that job's `validate` list. `npm run format:check` exits 0 on this tree and 1 with one unformatted file. |
-| R17 | The shipped site does not change. | Build the parent commit and this one and replace content hashes with a placeholder. Every JavaScript, CSS and HTML file under `dist/` is identical, except `sw.js`, which ships unminified, and whitespace inside one CSS `calc()`. |
+| R17 | The shipped site behaves and looks the same. | Build the parent commit and this one, and replace content hashes with a placeholder.<br>• `dist/`: every JavaScript and CSS file is identical, except whitespace inside one CSS `calc()` and `sw.js`, which ships unminified and is identical once minified.<br>• The six tool and privacy pages ship unminified HTML: same elements, attributes and text, apart from spaces at the edges of a block or button, and every element keeps its position at 375 and 1280 px.<br>• `quant/dist/`: identical, except six files where Prettier joins neighbouring pieces of JSX text (`"a", " "` becomes `"a "`).<br>• Source maps carry the source, so they differ. |
 
 ---
 
@@ -177,7 +177,7 @@ changes.
 | R14 | `npm run format:check`, read as the R14 row describes; `.prettierrc.json`; `.prettierignore` |
 | R15 | `git diff --name-only` between this tree and a scratch copy of the parent after `npm run format` and `check_docs.py --fix` |
 | R16 | `npm run format:check`; `pytest tests/tooling/test_pr_autopilot_workflows.py -k policy_names`; the policy file |
-| R17 | Both builds, compared file by file after masking content hashes |
+| R17 | Both builds, compared file by file after masking content hashes; the six pages also rendered in Chromium and compared element by element, with the parent build against itself as the control |
 
 ```bash
 # Agent configuration, docs and hashes (non-mutating)

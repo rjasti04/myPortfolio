@@ -12,8 +12,18 @@ const DAY_MS = 86_400_000;
 const MAX_SPAN_DAYS = 365;
 const WEEKDAYS = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
 const MONTH_NAMES = [
-  "January", "February", "March", "April", "May", "June",
-  "July", "August", "September", "October", "November", "December",
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
 ];
 
 export function toIsoDate(d) {
@@ -75,12 +85,7 @@ function getTodayUtc() {
  * @param {Function} options.onReset Callback () => void.
  * @param {Object} [options.initialRange] Optional initial { startDate, endDate }.
  */
-export function createDateRangePicker({
-  anchor,
-  onApply = () => {},
-  onReset = () => {},
-  initialRange = null,
-} = {}) {
+export function createDateRangePicker({ anchor, onApply = () => {}, onReset = () => {}, initialRange = null } = {}) {
   const today = getTodayUtc();
   const todayIso = toIsoDate(today);
 
@@ -158,8 +163,7 @@ export function createDateRangePicker({
 
     // Cannot navigate past the current month in UTC
     const isCurrentMonthOrFuture =
-      viewYear > today.getUTCFullYear() ||
-      (viewYear === today.getUTCFullYear() && viewMonth >= today.getUTCMonth());
+      viewYear > today.getUTCFullYear() || (viewYear === today.getUTCFullYear() && viewMonth >= today.getUTCMonth());
     nextBtn.disabled = isCurrentMonthOrFuture;
 
     grid.replaceChildren();

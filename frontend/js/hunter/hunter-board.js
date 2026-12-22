@@ -22,8 +22,27 @@
 import { API_BASE } from "../analytics.js";
 import { authenticatedFetch } from "../auth.js";
 import { el, badge, pager } from "../admin-ui.js";
-import { announce, busy, button, confirmFirst, describeError, downloadBlob, field, nextId, select, send, showMessage } from "./hunter-api.js";
-import { BOARD_COLUMNS, boardColumn, employerLabel, provenanceLabel, statusLabel, statusTone } from "./hunter-labels.js";
+import {
+  announce,
+  busy,
+  button,
+  confirmFirst,
+  describeError,
+  downloadBlob,
+  field,
+  nextId,
+  select,
+  send,
+  showMessage,
+} from "./hunter-api.js";
+import {
+  BOARD_COLUMNS,
+  boardColumn,
+  employerLabel,
+  provenanceLabel,
+  statusLabel,
+  statusTone,
+} from "./hunter-labels.js";
 import { fitBadge } from "./hunter-ui.js";
 
 /* Moves that close the application: confirmed, styled as destructive. */
@@ -69,7 +88,11 @@ export function filenameFrom(disposition) {
   }
   if (!name) return null;
   // eslint-disable-next-line no-control-regex
-  const clean = name.replace(/[\u0000-\u001f\u007f]/g, "").split(/[\\/]/).pop().trim();
+  const clean = name
+    .replace(/[\u0000-\u001f\u007f]/g, "")
+    .split(/[\\/]/)
+    .pop()
+    .trim();
   return clean || null;
 }
 
@@ -174,7 +197,7 @@ function renderColumn(column, options) {
           columnOffsets.set(column.id, next);
           section.replaceWith(renderColumn(column, options));
         },
-      })
+      }),
     );
   }
   return section;
@@ -272,7 +295,7 @@ function renderCard(item, { name, age, onOpen, onMoved, onDenied, quick = null }
       if (!ok) return;
     }
     const result = await busy(go, () =>
-      send(`${API_BASE}/hunter/applications/${item.id}/move`, { method: "POST", json: { to, version: item.version } })
+      send(`${API_BASE}/hunter/applications/${item.id}/move`, { method: "POST", json: { to, version: item.version } }),
     );
     if (result.status === 401 || (result.status === 403 && result.code !== "step_up_required")) {
       onDenied?.();

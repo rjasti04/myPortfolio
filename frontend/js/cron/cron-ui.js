@@ -8,12 +8,7 @@
  * Zero external dependencies.
  */
 
-import {
-  parseCron,
-  translateCron,
-  getNextRuns,
-  resolveLocalTimeZone,
-} from "./cron-parser.js";
+import { parseCron, translateCron, getNextRuns, resolveLocalTimeZone } from "./cron-parser.js";
 
 /**
  * The five cron fields, in expression order. Drives the field map strip and
@@ -41,20 +36,7 @@ const SEGMENTS = [
   },
 ];
 
-const MONTH_LABELS = [
-  "Jan",
-  "Feb",
-  "Mar",
-  "Apr",
-  "May",
-  "Jun",
-  "Jul",
-  "Aug",
-  "Sep",
-  "Oct",
-  "Nov",
-  "Dec",
-];
+const MONTH_LABELS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const DOW_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 /**
@@ -145,7 +127,10 @@ export function initCronUI({ container, onExpressionChange, initialExpr = "*/15 
 
     const shortcuts = document.createElement("optgroup");
     shortcuts.label = "Common";
-    for (const [value, label] of [["", `Your timezone (${localZone})`], ["UTC", "UTC"]]) {
+    for (const [value, label] of [
+      ["", `Your timezone (${localZone})`],
+      ["UTC", "UTC"],
+    ]) {
       const opt = document.createElement("option");
       opt.value = value;
       opt.textContent = label;
@@ -207,11 +192,7 @@ export function initCronUI({ container, onExpressionChange, initialExpr = "*/15 
         btn.classList.add("is-invalid");
         meaning.textContent = "Missing field";
       } else {
-        meaning.textContent = describeSegment(
-          segment,
-          raw,
-          fields ? fields[segment.fieldKey] : null
-        );
+        meaning.textContent = describeSegment(segment, raw, fields ? fields[segment.fieldKey] : null);
       }
 
       btn.title = `Jump to the ${segment.label} field`;
@@ -308,7 +289,7 @@ export function initCronUI({ container, onExpressionChange, initialExpr = "*/15 
           month: typed[3] ?? null,
           dayOfWeek: typed[4] ?? null,
         },
-        null
+        null,
       );
       renderEmptyTimeline("Fix the expression above to see when it fires.");
       return;

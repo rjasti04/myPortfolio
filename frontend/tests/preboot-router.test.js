@@ -53,12 +53,10 @@ async function bootRouter(hash) {
     `<!doctype html><html><body>
        <nav>${SECTIONS.map(
          (id) =>
-           `<a href="#${id}" data-target="${id}"${
-             id === "home" ? ' class="active" aria-current="page"' : ""
-           }></a>`
+           `<a href="#${id}" data-target="${id}"${id === "home" ? ' class="active" aria-current="page"' : ""}></a>`,
        ).join("")}</nav>
      </body></html>`,
-    { url: `https://rjasti.com/${hash}`, runScripts: "outside-only" }
+    { url: `https://rjasti.com/${hash}`, runScripts: "outside-only" },
   );
 
   const { document } = dom.window;
@@ -104,18 +102,16 @@ test("the pre-boot router runs above <main>, not after it", () => {
   const script = INDEX.indexOf(ROUTER_SOURCE);
   const main = INDEX.indexOf('<main id="main-content"');
 
-  assert.ok(main > -1, "index.html should still have <main id=\"main-content\">");
+  assert.ok(main > -1, 'index.html should still have <main id="main-content">');
   assert.ok(
     script < main,
     "the pre-boot router has to be in place before <main> is parsed - below it, " +
-      "#home paints first on every deep link that arrives over a slow connection"
+      "#home paints first on every deep link that arrives over a slow connection",
   );
 });
 
 test("every nav target is a section, so the router can validate against the nav", () => {
-  const navTargets = new Set(
-    [...INDEX.matchAll(/<a[^>]*\sdata-target="([a-z-]+)"/g)].map((m) => m[1])
-  );
+  const navTargets = new Set([...INDEX.matchAll(/<a[^>]*\sdata-target="([a-z-]+)"/g)].map((m) => m[1]));
   const sectionIds = new Set([...INDEX.matchAll(/<section id="([a-z-]+)"/g)].map((m) => m[1]));
 
   for (const target of navTargets) {

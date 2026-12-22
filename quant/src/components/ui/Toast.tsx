@@ -1,11 +1,4 @@
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useMemo,
-  useState,
-  type ReactNode,
-} from "react";
+import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
 import { AlertTriangle, CheckCircle2, Info, X, XCircle } from "lucide-react";
 import { cn } from "@/lib/cn";
 
@@ -56,7 +49,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         dismiss(id);
       }, 5000);
     },
-    [dismiss]
+    [dismiss],
   );
 
   const value = useMemo(() => ({ notify, dismiss }), [notify, dismiss]);
@@ -76,7 +69,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             role={item.tone === "negative" ? "alert" : "status"}
             className={cn(
               "pointer-events-auto flex items-start gap-2.5 rounded-[var(--q-radius-md)] border border-[var(--q-border-default)] border-l-4 bg-[var(--q-bg-elevated)] px-3.5 py-3 shadow-[var(--q-shadow-md)]",
-              TONE_BORDER[item.tone]
+              TONE_BORDER[item.tone],
             )}
           >
             <span className="mt-0.5 shrink-0" aria-hidden="true">
@@ -84,9 +77,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             </span>
             <div className="min-w-0 flex-1">
               <p className="text-sm font-medium text-[var(--q-text-primary)]">{item.title}</p>
-              {item.description && (
-                <p className="mt-0.5 text-xs text-[var(--q-text-secondary)]">{item.description}</p>
-              )}
+              {item.description && <p className="mt-0.5 text-xs text-[var(--q-text-secondary)]">{item.description}</p>}
             </div>
             <button
               type="button"

@@ -15,8 +15,7 @@ export const meta = {
   name: "2048",
   tagline: "Slide, merge, and chase the tile.",
   controls: "Arrow keys, WASD, or swipe",
-  rules:
-    "Merging two equal tiles scores their sum. The run ends when the board is full and nothing can merge.",
+  rules: "Merging two equal tiles scores their sum. The run ends when the board is full and nothing can merge.",
 };
 
 const SIZE = 4;
@@ -184,12 +183,8 @@ export function create({ mount, api }) {
     const outcome = move(grid, direction);
     if (!outcome.moved) return;
 
-    animating = outcome.journeys.filter(
-      (journey) => journey.from !== journey.to || journey.merged,
-    );
-    popping = new Set(
-      outcome.journeys.filter((j) => j.merged).map((j) => j.to),
-    );
+    animating = outcome.journeys.filter((journey) => journey.from !== journey.to || journey.merged);
+    popping = new Set(outcome.journeys.filter((j) => j.merged).map((j) => j.to));
 
     grid = outcome.grid;
     score += outcome.score;
@@ -228,8 +223,7 @@ export function create({ mount, api }) {
 
   function drawTile(x, y, size, value, scale = 1) {
     const inset = (size * (1 - scale)) / 2;
-    const step =
-      TILE_COLOURS[Math.min(Math.log2(value) - 1, TILE_COLOURS.length - 1)];
+    const step = TILE_COLOURS[Math.min(Math.log2(value) - 1, TILE_COLOURS.length - 1)];
     const radius = size * 0.16 * scale;
 
     ctx.fillStyle = step.fill;
@@ -295,12 +289,7 @@ export function create({ mount, api }) {
       animating.forEach(({ from, to, value }) => {
         const start = at(from);
         const end = at(to);
-        drawTile(
-          start.x + (end.x - start.x) * eased,
-          start.y + (end.y - start.y) * eased,
-          cell,
-          value,
-        );
+        drawTile(start.x + (end.x - start.x) * eased, start.y + (end.y - start.y) * eased, cell, value);
       });
       return;
     }
@@ -310,10 +299,7 @@ export function create({ mount, api }) {
       const { x, y } = at(index);
       // Freshly merged and freshly spawned tiles pop for the frame after landing.
       const pop =
-        popping.has(index) && !reduceMotion
-          ? 1 +
-            0.12 * (1 - Math.min((animationTime - SLIDE_DURATION) / 0.09, 1))
-          : 1;
+        popping.has(index) && !reduceMotion ? 1 + 0.12 * (1 - Math.min((animationTime - SLIDE_DURATION) / 0.09, 1)) : 1;
       drawTile(x, y, cell, value, Math.min(pop, 1.1));
     });
   }

@@ -23,8 +23,7 @@ function mount() {
   return dom;
 }
 
-const click = (dom, el) =>
-  el.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
+const click = (dom, el) => el.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
 
 test("every app tile carries a category, and the chips cover them all", async () => {
   const dom = mount();
@@ -37,19 +36,14 @@ test("every app tile carries a category, and the chips cover them all", async ()
   assert.deepEqual(
     uncategorised.map((t) => t.getAttribute("href")),
     [],
-    "a tile with no data-app-category can never be shown by a category chip"
+    "a tile with no data-app-category can never be shown by a category chip",
   );
 
   // Every category present on a tile needs a chip, or those tiles are
   // unreachable through the filter.
-  const chipKeys = new Set(
-    [...d.querySelectorAll("[data-app-filter]")].map((c) => c.dataset.appFilter)
-  );
+  const chipKeys = new Set([...d.querySelectorAll("[data-app-filter]")].map((c) => c.dataset.appFilter));
   for (const tile of tiles) {
-    assert.ok(
-      chipKeys.has(tile.dataset.appCategory),
-      `no chip for category "${tile.dataset.appCategory}"`
-    );
+    assert.ok(chipKeys.has(tile.dataset.appCategory), `no chip for category "${tile.dataset.appCategory}"`);
   }
 });
 
@@ -59,8 +53,7 @@ test("the filter shows the right tiles, and re-pressing clears it", async () => 
   const d = dom.window.document;
   initAppsFilter();
 
-  const shown = () =>
-    [...d.querySelectorAll("[data-app-category]")].filter((t) => !t.hasAttribute("hidden"));
+  const shown = () => [...d.querySelectorAll("[data-app-category]")].filter((t) => !t.hasAttribute("hidden"));
   const chip = (key) => d.querySelector(`[data-app-filter="${key}"]`);
   const total = d.querySelectorAll("[data-app-category]").length;
 
@@ -70,15 +63,13 @@ test("the filter shows the right tiles, and re-pressing clears it", async () => 
   assert.ok(shown().length > 0, "a category chip that shows nothing is a broken key");
   assert.ok(
     shown().every((t) => t.dataset.appCategory === "dev-tools"),
-    "a filtered grid must contain only its own category"
+    "a filtered grid must contain only its own category",
   );
   assert.equal(chip("dev-tools").getAttribute("aria-pressed"), "true");
   assert.equal(chip("all").getAttribute("aria-pressed"), "false");
 
   // Exactly one chip is ever pressed.
-  const pressed = [...d.querySelectorAll("[data-app-filter]")].filter(
-    (c) => c.getAttribute("aria-pressed") === "true"
-  );
+  const pressed = [...d.querySelectorAll("[data-app-filter]")].filter((c) => c.getAttribute("aria-pressed") === "true");
   assert.equal(pressed.length, 1);
 
   click(dom, chip("dev-tools"));
@@ -117,7 +108,7 @@ test("chip counts match the tiles actually present", async () => {
     assert.equal(
       chip.querySelector(".app-filter-count").textContent,
       String(expected),
-      `the "${key}" chip advertises the wrong count`
+      `the "${key}" chip advertises the wrong count`,
     );
   }
 });
@@ -129,21 +120,13 @@ test("experience groups are collapsible, with the first one open", () => {
 
   assert.ok(groups.length >= 2, "progressive disclosure needs more than one group");
   assert.ok(groups[0].open, "the first group ships open, or the section reads as an empty index");
-  assert.equal(
-    groups.filter((g) => g.open).length,
-    1,
-    "exactly one group open by default"
-  );
+  assert.equal(groups.filter((g) => g.open).length, 1, "exactly one group open by default");
 
   // The anchor must be on the <details>, not the heading: the palette focuses
   // whatever getElementById returns, and it can only open a <details>.
   for (const group of groups) {
     assert.match(group.id, /^exp-/, "each group needs its palette anchor");
-    assert.equal(
-      group.querySelector("h4[id]"),
-      null,
-      "the id belongs on the <details>, not on the heading inside it"
-    );
+    assert.equal(group.querySelector("h4[id]"), null, "the id belongs on the <details>, not on the heading inside it");
   }
 });
 
@@ -158,11 +141,7 @@ test("every experience anchor in the search index resolves to a group", () => {
   for (const anchor of anchors) {
     const target = d.getElementById(anchor);
     assert.ok(target, `search-index.js points at #${anchor}, which is not in the document`);
-    assert.equal(
-      target.tagName,
-      "DETAILS",
-      `#${anchor} must be the <details> so the palette can open it`
-    );
+    assert.equal(target.tagName, "DETAILS", `#${anchor} must be the <details> so the palette can open it`);
   }
 });
 
@@ -184,13 +163,19 @@ test("expand-all toggles every group and reports the set's state", async () => {
   assert.equal(toggle.getAttribute("aria-expanded"), "false");
 
   click(dom, toggle);
-  assert.ok(groups.every((g) => g.open), "expand all must open every group");
+  assert.ok(
+    groups.every((g) => g.open),
+    "expand all must open every group",
+  );
   assert.equal(toggle.getAttribute("aria-label"), "Collapse all", "the label states the NEXT action");
   assert.equal(toggle.title, "Collapse all");
   assert.equal(toggle.getAttribute("aria-expanded"), "true", "aria-expanded states the STATE");
 
   click(dom, toggle);
-  assert.ok(groups.every((g) => !g.open), "collapse all must close every group");
+  assert.ok(
+    groups.every((g) => !g.open),
+    "collapse all must close every group",
+  );
   assert.equal(toggle.getAttribute("aria-label"), "Expand all");
 });
 
@@ -203,16 +188,8 @@ test("expand-all lands in the section's controls row, after the resume pair", as
   const actions = d.querySelector("#resume .section-actions");
   const toggle = d.querySelector(".exp-toggle-all");
   assert.ok(actions, "#resume must keep a .section-actions row for the toggle to join");
-  assert.equal(
-    toggle.parentElement,
-    actions,
-    "the toggle belongs in the controls row, not on a line of its own"
-  );
-  assert.equal(
-    actions.lastElementChild,
-    toggle,
-    "it is the trailing control; the resume pair keeps the leading edge"
-  );
+  assert.equal(toggle.parentElement, actions, "the toggle belongs in the controls row, not on a line of its own");
+  assert.equal(actions.lastElementChild, toggle, "it is the trailing control; the resume pair keeps the leading edge");
 });
 
 test("focusing a closed group opens it, which is the palette's deep-link path", async () => {
@@ -240,9 +217,7 @@ test("sections with a lede feed it to the Ctrl+K index", () => {
   // and there are several entries per section, so a regex here tests the
   // formatting as much as the content.
   const entries = JSON.parse(index.slice(index.indexOf("["), index.lastIndexOf("]") + 1));
-  const sectionText = new Map(
-    entries.filter((e) => e.kind === "section").map((e) => [e.section, e.text])
-  );
+  const sectionText = new Map(entries.filter((e) => e.kind === "section").map((e) => [e.section, e.text]));
 
   const ledes = [...d.querySelectorAll(".section-lede")];
 
@@ -250,7 +225,7 @@ test("sections with a lede feed it to the Ctrl+K index", () => {
     const sectionId = lede.closest("section").id;
     assert.ok(
       (sectionText.get(sectionId) ?? "").length > 0,
-      `#${sectionId} has a lede but the search index has no text for it - run npm run generate:resume`
+      `#${sectionId} has a lede but the search index has no text for it - run npm run generate:resume`,
     );
   }
 });
@@ -289,8 +264,12 @@ test("every tile serves WebP through <picture>, not a bare PNG", () => {
 
 test("every tile image the markup names actually ships, and is small", () => {
   const dom = mount();
-  const sources = [...dom.window.document.querySelectorAll(".app-tile-media source")]
-    .flatMap((s) => s.getAttribute("srcset").split(",").map((part) => part.trim().split(/\s+/)[0]));
+  const sources = [...dom.window.document.querySelectorAll(".app-tile-media source")].flatMap((s) =>
+    s
+      .getAttribute("srcset")
+      .split(",")
+      .map((part) => part.trim().split(/\s+/)[0]),
+  );
 
   assert.equal(sources.length, 14, "seven apps, two widths each");
   let total = 0;
@@ -362,8 +341,9 @@ test("an unknown slug falls back to All rather than an empty grid", async () => 
 });
 
 test("the router resolves a section from the first segment only", async () => {
-  const { getValidHashTarget } = await import(`../js/app-logic.js?seg=${Math.random()}`)
-    .then(() => globalThis.AppLogic);
+  const { getValidHashTarget } = await import(`../js/app-logic.js?seg=${Math.random()}`).then(
+    () => globalThis.AppLogic,
+  );
   const exists = (id) => (["apps", "home", "about"].includes(id) ? {} : null);
 
   assert.equal(getValidHashTarget("#apps/dev-tools", exists, "home"), "apps");
@@ -382,9 +362,7 @@ test("every tile says what it costs to try, in the place the choice is made", ()
     // The row sits above the Launch pill, which is what it is qualifying.
     const body = tile.querySelector(".app-tile-body");
     const kids = [...body.children];
-    assert.ok(
-      kids.indexOf(tile.querySelector(".app-tile-traits")) < kids.indexOf(tile.querySelector(".app-tile-cta")),
-    );
+    assert.ok(kids.indexOf(tile.querySelector(".app-tile-traits")) < kids.indexOf(tile.querySelector(".app-tile-cta")));
   }
 });
 

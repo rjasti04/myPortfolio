@@ -412,8 +412,6 @@ body {
   cursor: pointer;
 }
 
-
-
 /* Result bar */
 .result-card {
   gap: 0.85rem;
@@ -877,7 +875,6 @@ body {
    applied globally. `max()` keeps a raised root font-size winning.
    ---------------------------------------------------------------------- */
 @media (pointer: coarse) {
-
   input[type="text"],
   input[type="search"],
   input[type="number"],

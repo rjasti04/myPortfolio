@@ -39,14 +39,12 @@ export const API_MESSAGES: Record<string, string> = {
   backtest_not_succeeded: "The holdout needs a backtest of this version that succeeded.",
   not_current_version: "That backtest is of an older version. Run a backtest of the current version first.",
   already_acknowledged: "This alert was already acknowledged.",
-  override_reason_required:
-    "Write a 20 to 500 character override reason to activate a rejected backtest.",
+  override_reason_required: "Write a 20 to 500 character override reason to activate a rejected backtest.",
   universe_drop_stale:
     "The preset's refused tickers changed since you checked it. Check the preset again and use the updated list.",
   preset_not_refused: "This preset passes every check as-is; use the preset directly.",
   broker_check_nothing_to_check: "None of those symbols are in the instrument reference.",
-  broker_check_rate_limited:
-    "Six broker checks were queued in the last hour. Wait a few minutes and try again.",
+  broker_check_rate_limited: "Six broker checks were queued in the last hour. Wait a few minutes and try again.",
 };
 
 export const TICKER_ISSUE_CLAUSES: Record<TickerIssueCode, string> = {
@@ -75,18 +73,12 @@ export function issueSentence(issue: Partial<TickerIssue> | null | undefined): s
 
 function validationSentence(detail: unknown[]): string {
   const first = (detail[0] ?? {}) as { loc?: unknown[]; msg?: unknown };
-  const where = Array.isArray(first.loc)
-    ? first.loc.filter((part) => part !== "body").join(".")
-    : "";
+  const where = Array.isArray(first.loc) ? first.loc.filter((part) => part !== "body").join(".") : "";
   const what = typeof first.msg === "string" ? first.msg : "is not valid";
   return where ? `Check ${where}: ${what}.` : `Check the form: ${what}.`;
 }
 
-export function describeApiError(params: {
-  status: number;
-  code: string | null;
-  detail: unknown;
-}): string {
+export function describeApiError(params: { status: number; code: string | null; detail: unknown }): string {
   const { status, code, detail } = params;
   if (code && API_MESSAGES[code]) return API_MESSAGES[code];
   if (status === 0) return "Could not reach the API. Check the connection and try again.";

@@ -11,16 +11,7 @@ import {
   type VisibilityState,
 } from "@tanstack/react-table";
 import * as Popover from "@radix-ui/react-popover";
-import {
-  ArrowDown,
-  ArrowUp,
-  ArrowUpDown,
-  Columns3,
-  Download,
-  Rows3,
-  Search,
-  X,
-} from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, Columns3, Download, Rows3, Search, X } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { buildCsv } from "@/lib/format";
 import { usePreferences } from "@/lib/theme";
@@ -37,7 +28,7 @@ function isEndAligned(meta: unknown): boolean {
 function isInteractiveTarget(target: EventTarget | null, rowEl: HTMLElement): boolean {
   if (!(target instanceof HTMLElement)) return false;
   const interactive = target.closest(
-    'button, a, input, select, textarea, label, summary, [role="button"], [role="checkbox"]'
+    'button, a, input, select, textarea, label, summary, [role="button"], [role="checkbox"]',
   );
   return Boolean(interactive && interactive !== rowEl);
 }
@@ -99,11 +90,9 @@ export function DataTable<TData>({
   const exportCsv = () => {
     if (!csvFilename) return;
     const headers = visibleColumns.map((col) =>
-      typeof col.columnDef.header === "string" ? col.columnDef.header : col.id
+      typeof col.columnDef.header === "string" ? col.columnDef.header : col.id,
     );
-    const bodyRows = table
-      .getFilteredRowModel()
-      .rows.map((row) => visibleColumns.map((col) => row.getValue(col.id)));
+    const bodyRows = table.getFilteredRowModel().rows.map((row) => visibleColumns.map((col) => row.getValue(col.id)));
     const csv = buildCsv(headers, bodyRows);
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
@@ -116,10 +105,7 @@ export function DataTable<TData>({
     URL.revokeObjectURL(url);
   };
 
-  const hideableColumns = useMemo(
-    () => table.getAllLeafColumns().filter((col) => col.getCanHide()),
-    [table]
-  );
+  const hideableColumns = useMemo(() => table.getAllLeafColumns().filter((col) => col.getCanHide()), [table]);
 
   const handleRowClick = (event: MouseEvent<HTMLTableRowElement>, original: TData) => {
     if (!onRowClick) return;
@@ -174,8 +160,7 @@ export function DataTable<TData>({
                   </p>
                   <div className="mt-1 space-y-1">
                     {hideableColumns.map((col) => {
-                      const label =
-                        typeof col.columnDef.header === "string" ? col.columnDef.header : col.id;
+                      const label = typeof col.columnDef.header === "string" ? col.columnDef.header : col.id;
                       return (
                         <label
                           key={col.id}
@@ -254,7 +239,7 @@ export function DataTable<TData>({
                         }
                         className={cn(
                           "whitespace-nowrap px-3.5 py-2 text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--q-text-muted)]",
-                          alignEnd && "text-right"
+                          alignEnd && "text-right",
                         )}
                       >
                         {header.isPlaceholder ? null : canSort ? (
@@ -263,12 +248,10 @@ export function DataTable<TData>({
                             onClick={header.column.getToggleSortingHandler()}
                             className={cn(
                               "inline-flex items-center gap-1 hover:text-[var(--q-text-primary)] cursor-pointer",
-                              alignEnd && "flex-row-reverse"
+                              alignEnd && "flex-row-reverse",
                             )}
                           >
-                            <span>
-                              {flexRender(header.column.columnDef.header, header.getContext())}
-                            </span>
+                            <span>{flexRender(header.column.columnDef.header, header.getContext())}</span>
                             {sorted === "asc" ? (
                               <ArrowUp className="h-3 w-3 text-[var(--q-accent)]" aria-hidden="true" />
                             ) : sorted === "desc" ? (
@@ -291,10 +274,7 @@ export function DataTable<TData>({
                 <tr
                   key={row.id}
                   onClick={onRowClick ? (e) => handleRowClick(e, row.original) : undefined}
-                  className={cn(
-                    "transition-colors hover:bg-[var(--q-bg-subtle)]",
-                    onRowClick && "cursor-pointer"
-                  )}
+                  className={cn("transition-colors hover:bg-[var(--q-bg-subtle)]", onRowClick && "cursor-pointer")}
                 >
                   {row.getVisibleCells().map((cell) => {
                     const alignEnd = isEndAligned(cell.column.columnDef.meta);
@@ -304,7 +284,7 @@ export function DataTable<TData>({
                         className={cn(
                           cellPad,
                           "whitespace-nowrap text-[var(--q-text-primary)]",
-                          alignEnd && "q-num text-right"
+                          alignEnd && "q-num text-right",
                         )}
                       >
                         {flexRender(cell.column.columnDef.cell, cell.getContext())}
@@ -321,8 +301,7 @@ export function DataTable<TData>({
       {table.getPageCount() > 1 && (
         <div className="flex items-center justify-between text-xs text-[var(--q-text-secondary)]">
           <span className="q-num">
-            Page {table.getState().pagination.pageIndex + 1} of {table.getPageCount()} ({totalFiltered}{" "}
-            rows)
+            Page {table.getState().pagination.pageIndex + 1} of {table.getPageCount()} ({totalFiltered} rows)
           </span>
           <div className="flex items-center gap-1.5">
             <Button
@@ -333,12 +312,7 @@ export function DataTable<TData>({
             >
               Previous
             </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={!table.getCanNextPage()}
-              onClick={() => table.nextPage()}
-            >
+            <Button variant="outline" size="sm" disabled={!table.getCanNextPage()} onClick={() => table.nextPage()}>
               Next
             </Button>
           </div>

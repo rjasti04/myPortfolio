@@ -56,9 +56,7 @@ export function initHomePortrait() {
     flipButton.setAttribute("aria-pressed", String(turned));
 
     if (status) {
-      status.textContent = turned
-        ? FACE_ANNOUNCEMENTS.front
-        : FACE_ANNOUNCEMENTS.back;
+      status.textContent = turned ? FACE_ANNOUNCEMENTS.front : FACE_ANNOUNCEMENTS.back;
     }
   });
 }

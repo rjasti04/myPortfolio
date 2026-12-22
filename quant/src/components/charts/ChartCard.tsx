@@ -106,9 +106,7 @@ export function ChartCard({
             </figcaption>
             {meta}
           </div>
-          {description && (
-            <p className="mt-0.5 text-xs text-[var(--q-text-muted)]">{description}</p>
-          )}
+          {description && <p className="mt-0.5 text-xs text-[var(--q-text-muted)]">{description}</p>}
         </div>
         <Button
           variant="outline"
@@ -147,7 +145,7 @@ export function ChartCard({
                       scope="col"
                       className={cn(
                         "whitespace-nowrap px-2.5 py-1.5 text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--q-text-muted)]",
-                        col.align === "end" && "text-right"
+                        col.align === "end" && "text-right",
                       )}
                     >
                       {col.label}
@@ -173,7 +171,7 @@ export function ChartCard({
                           key={cIdx}
                           className={cn(
                             "whitespace-nowrap px-2.5 py-1 text-[var(--q-text-secondary)]",
-                            alignEnd && "q-num text-right"
+                            alignEnd && "q-num text-right",
                           )}
                         >
                           {cell}

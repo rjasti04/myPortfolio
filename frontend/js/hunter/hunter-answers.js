@@ -36,7 +36,14 @@ const CATEGORIES = {
 };
 
 /* Yes/no answer types; with options they show the option text. */
-const BOOLEAN_TYPES = new Set(["boolean", "yes_no", "consent_checkbox", "boolean_plus_text", "boolean_plus_file", "boolean_pair"]);
+const BOOLEAN_TYPES = new Set([
+  "boolean",
+  "yes_no",
+  "consent_checkbox",
+  "boolean_plus_text",
+  "boolean_plus_file",
+  "boolean_pair",
+]);
 /* Free lists with no options: a textarea, one item per line. */
 const LIST_TYPES = new Set(["text_list", "ranked_list", "structured_list"]);
 const LONG_TYPES = new Set(["long_text", "textarea", "text_or_audio", "structured_object"]);
@@ -80,7 +87,9 @@ function matchOption(value, options) {
 
 /** A stored yes/no as "true" or "false", else "". */
 function yesNoValue(value) {
-  const folded = String(value ?? "").trim().toLowerCase();
+  const folded = String(value ?? "")
+    .trim()
+    .toLowerCase();
   if (value === true || folded === "true" || folded === "yes") return "true";
   if (value === false || folded === "false" || folded === "no") return "false";
   return "";
@@ -115,7 +124,8 @@ export function createAnswers(root, ctx) {
   let activeCategory = null;
   let view = null;
 
-  const questionText = (question) => (question.typical_phrasings && question.typical_phrasings[0]) || humanize(question.key);
+  const questionText = (question) =>
+    (question.typical_phrasings && question.typical_phrasings[0]) || humanize(question.key);
   const isSpecial = (question) => question.sensitivity === "special_category";
   const coreQuestions = () => questions.filter((question) => question.core);
   // As /hunter/setup counts them: a special-category question declines by
@@ -180,7 +190,9 @@ export function createAnswers(root, ctx) {
         choices = options.map((option) => [option, option]);
         isChecked = (choice) => choice === current;
       } else {
-        const chosen = new Set((Array.isArray(value) ? value : value ? [value] : []).map((item) => matchOption(item, options)));
+        const chosen = new Set(
+          (Array.isArray(value) ? value : value ? [value] : []).map((item) => matchOption(item, options)),
+        );
         choices = options.map((option) => [option, option]);
         isChecked = (choice) => chosen.has(choice);
       }
@@ -227,7 +239,12 @@ export function createAnswers(root, ctx) {
       if (control === "lines") fieldHint = hint ? `One per line. ${hint}` : "One per line.";
     } else {
       const type = control === "number" ? "number" : control === "date" ? "date" : control === "url" ? "url" : "text";
-      node = input(type, { name: "value", value: asText(value), autocomplete: "off", maxlength: type === "text" || type === "url" ? 2000 : null });
+      node = input(type, {
+        name: "value",
+        value: asText(value),
+        autocomplete: "off",
+        maxlength: type === "text" || type === "url" ? 2000 : null,
+      });
       node.addEventListener("input", onUserInput);
     }
     node.id = `hunter-ans-${question.key}`;
@@ -263,7 +280,9 @@ export function createAnswers(root, ctx) {
     if (existing) {
       row.appendChild(badge(`Saved · ${label(ANSWER_MODES, existing.answer_mode)}`, "ok"));
       if (existing.source && existing.source !== "user") {
-        row.appendChild(badge(label(ANSWER_SOURCES, existing.source), ANSWER_SOURCES[existing.source]?.tone || "muted"));
+        row.appendChild(
+          badge(label(ANSWER_SOURCES, existing.source), ANSWER_SOURCES[existing.source]?.tone || "muted"),
+        );
       }
     }
     return row.childNodes.length ? [row] : [];
@@ -279,7 +298,11 @@ export function createAnswers(root, ctx) {
     const existing = answers.get(question.key);
     const text = questionText(question);
     const name = el("p", "hunter-label", text);
-    const state = el("p", "hunter-hint hunter-answer-sealed", `${existing ? "Answered — hidden" : "Not answered"} · ${modeText(question, existing)}`);
+    const state = el(
+      "p",
+      "hunter-hint hunter-answer-sealed",
+      `${existing ? "Answered — hidden" : "Not answered"} · ${modeText(question, existing)}`,
+    );
     const show = button("Show", { iconName: "eye", label: `Show answer: ${text}` });
     show.classList.add("hunter-answer-toggle");
     show.addEventListener("click", () => {
@@ -377,7 +400,9 @@ export function createAnswers(root, ctx) {
     const next = replaceItem(question);
     refreshProgress();
     // The redrawn Save is disabled again (nothing differs), so focus the answer.
-    (next?.querySelector("input:checked, input, select, textarea") || next?.querySelector("button:not(:disabled)"))?.focus();
+    (
+      next?.querySelector("input:checked, input, select, textarea") || next?.querySelector("button:not(:disabled)")
+    )?.focus();
   }
 
   function renderQuestion(question) {
@@ -417,10 +442,15 @@ export function createAnswers(root, ctx) {
       view.keyMeta.textContent = `${answered} of ${core.length} answered`;
       if (answered === core.length) {
         const done = el("p", "hunter-answers-done");
-        done.append(icon("circle-check"), el("span", "", "All key questions answered. Hunter can fill these in on every application."));
+        done.append(
+          icon("circle-check"),
+          el("span", "", "All key questions answered. Hunter can fill these in on every application."),
+        );
         view.keyIntro.replaceChildren(done);
       } else {
-        view.keyIntro.replaceChildren(el("p", "hunter-hint", "The questions nearly every application asks. Answer these first."));
+        view.keyIntro.replaceChildren(
+          el("p", "hunter-hint", "The questions nearly every application asks. Answer these first."),
+        );
       }
     }
     for (const [code, chip] of view.chips) {
@@ -456,14 +486,27 @@ export function createAnswers(root, ctx) {
       root.replaceChildren(node);
       return;
     }
-    view = { items: new Map(), chips: new Map(), panels: new Map(), groups: new Map(), keyMeta: null, keyIntro: null, panelHost: null };
+    view = {
+      items: new Map(),
+      chips: new Map(),
+      panels: new Map(),
+      groups: new Map(),
+      keyMeta: null,
+      keyIntro: null,
+      panelHost: null,
+    };
     const cards = [];
 
     const core = coreQuestions();
     if (core.length) {
       view.keyMeta = el("span", "admin-card-meta");
       view.keyIntro = el("div", "hunter-answers-intro");
-      const { node, body } = card({ title: "Key questions", iconName: "circle-check", meta: view.keyMeta, className: "hunter-answers-key" });
+      const { node, body } = card({
+        title: "Key questions",
+        iconName: "circle-check",
+        meta: view.keyMeta,
+        className: "hunter-answers-key",
+      });
       body.append(view.keyIntro, questionList(core));
       cards.push(node);
     }

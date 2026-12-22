@@ -118,33 +118,33 @@ function setMobileMenuState(isOpen) {
 }
 
 export function closeAllDropdowns() {
-  document.querySelectorAll('.header-dropdown.is-open').forEach(dropdown => {
-    dropdown.classList.remove('is-open');
-    dropdown.querySelector('button')?.setAttribute('aria-expanded', 'false');
-    dropdown.querySelector('.header-dropdown-menu')?.setAttribute('aria-hidden', 'true');
+  document.querySelectorAll(".header-dropdown.is-open").forEach((dropdown) => {
+    dropdown.classList.remove("is-open");
+    dropdown.querySelector("button")?.setAttribute("aria-expanded", "false");
+    dropdown.querySelector(".header-dropdown-menu")?.setAttribute("aria-hidden", "true");
   });
 
-  const userDropdown = document.getElementById('nav-user-dropdown');
-  const userBtn = document.getElementById('nav-user-btn');
-  const navAuth = document.getElementById('nav-auth-container');
+  const userDropdown = document.getElementById("nav-user-dropdown");
+  const userBtn = document.getElementById("nav-user-btn");
+  const navAuth = document.getElementById("nav-auth-container");
   if (userDropdown) {
-    userDropdown.classList.remove('show');
+    userDropdown.classList.remove("show");
   }
   if (userBtn) {
-    userBtn.setAttribute('aria-expanded', 'false');
+    userBtn.setAttribute("aria-expanded", "false");
   }
   if (navAuth) {
-    navAuth.classList.remove('is-open');
+    navAuth.classList.remove("is-open");
   }
 
-  document.querySelectorAll('.hunter-select-wrap.is-open').forEach(wrap => {
-    wrap.classList.remove('is-open');
-    wrap.querySelector('.hunter-select-trigger')?.setAttribute('aria-expanded', 'false');
-    const menu = wrap.querySelector('.hunter-select-menu');
+  document.querySelectorAll(".hunter-select-wrap.is-open").forEach((wrap) => {
+    wrap.classList.remove("is-open");
+    wrap.querySelector(".hunter-select-trigger")?.setAttribute("aria-expanded", "false");
+    const menu = wrap.querySelector(".hunter-select-menu");
     if (menu) menu.hidden = true;
   });
 
-  document.body.classList.remove('dropdown-open');
+  document.body.classList.remove("dropdown-open");
 }
 
 function closeTransientUi() {
@@ -416,7 +416,10 @@ export function setActiveSection(target, { afterRender, focusSection = true } = 
   return Promise.resolve();
 }
 
-export function navigateToSection(target, { updateHash = true, onAfterRender = null, focusSection = !onAfterRender } = {}) {
+export function navigateToSection(
+  target,
+  { updateHash = true, onAfterRender = null, focusSection = !onAfterRender } = {},
+) {
   if (!target) return Promise.resolve();
   closeTransientUi();
   if (mobileHintEl) dismissMobileWayfindingHint();
@@ -523,22 +526,22 @@ export function initHeaderControls() {
   });
 
   // Generic Dropdown Logic
-  const dropdownToggles = document.querySelectorAll('.header-dropdown > button');
-  dropdownToggles.forEach(toggle => {
-    toggle.addEventListener('click', (event) => {
+  const dropdownToggles = document.querySelectorAll(".header-dropdown > button");
+  dropdownToggles.forEach((toggle) => {
+    toggle.addEventListener("click", (event) => {
       event.stopPropagation();
-      const dropdown = toggle.closest('.header-dropdown');
-      const menu = dropdown.querySelector('.header-dropdown-menu');
-      const isOpen = dropdown.classList.contains('is-open');
+      const dropdown = toggle.closest(".header-dropdown");
+      const menu = dropdown.querySelector(".header-dropdown-menu");
+      const isOpen = dropdown.classList.contains("is-open");
 
       closeAllDropdowns();
       setMobileMenuState(false);
 
       if (!isOpen) {
-        dropdown.classList.add('is-open');
-        toggle.setAttribute('aria-expanded', 'true');
-        if (menu) menu.setAttribute('aria-hidden', 'false');
-        document.body.classList.add('dropdown-open');
+        dropdown.classList.add("is-open");
+        toggle.setAttribute("aria-expanded", "true");
+        if (menu) menu.setAttribute("aria-hidden", "false");
+        document.body.classList.add("dropdown-open");
 
         // Move focus into the panel. Opening one used to leave focus on the
         // toggle, so a keyboard user had to Tab forward blindly and could not
@@ -548,7 +551,7 @@ export function initHeaderControls() {
         if (menu) {
           requestAnimationFrame(() => {
             const target = menu.querySelector(
-              'input:not([type="hidden"]):not([disabled]), button:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])'
+              'input:not([type="hidden"]):not([disabled]), button:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])',
             );
             target?.focus();
           });
@@ -558,39 +561,39 @@ export function initHeaderControls() {
   });
 
   document.addEventListener("click", (event) => {
-    const userDropdown = document.getElementById('nav-user-dropdown');
-    const userBtn = document.getElementById('nav-user-btn');
-    const navAuth = document.getElementById('nav-auth-container');
+    const userDropdown = document.getElementById("nav-user-dropdown");
+    const userBtn = document.getElementById("nav-user-btn");
+    const navAuth = document.getElementById("nav-auth-container");
     if (userDropdown && !userDropdown.contains(event.target) && (!userBtn || !userBtn.contains(event.target))) {
-      userDropdown.classList.remove('show');
-      userBtn?.setAttribute('aria-expanded', 'false');
-      navAuth?.classList.remove('is-open');
+      userDropdown.classList.remove("show");
+      userBtn?.setAttribute("aria-expanded", "false");
+      navAuth?.classList.remove("is-open");
     }
 
     let hasOpenDropdown = false;
-    document.querySelectorAll('.header-dropdown.is-open').forEach(dropdown => {
+    document.querySelectorAll(".header-dropdown.is-open").forEach((dropdown) => {
       if (!dropdown.contains(event.target)) {
-        dropdown.classList.remove('is-open');
-        dropdown.querySelector('button')?.setAttribute('aria-expanded', 'false');
-        dropdown.querySelector('.header-dropdown-menu')?.setAttribute('aria-hidden', 'true');
+        dropdown.classList.remove("is-open");
+        dropdown.querySelector("button")?.setAttribute("aria-expanded", "false");
+        dropdown.querySelector(".header-dropdown-menu")?.setAttribute("aria-hidden", "true");
       } else {
         hasOpenDropdown = true;
       }
     });
 
-    if (userDropdown?.classList.contains('show')) {
+    if (userDropdown?.classList.contains("show")) {
       hasOpenDropdown = true;
     }
 
     if (!hasOpenDropdown) {
-      document.body.classList.remove('dropdown-open');
+      document.body.classList.remove("dropdown-open");
     }
   });
 
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape") {
-      const openDropdown = document.querySelector('.header-dropdown.is-open');
-      const openToggle = openDropdown?.querySelector('button');
+      const openDropdown = document.querySelector(".header-dropdown.is-open");
+      const openToggle = openDropdown?.querySelector("button");
       // `openToggle` is null when the thing that was open is the nav menu, so
       // Escape used to drop focus there. setMobileMenuState now returns it to
       // the hamburger itself; this only handles the dropdown case.
@@ -609,8 +612,8 @@ export function initHeaderControls() {
         handleFocusTrap(event, navMenu);
         return;
       }
-      const openDropdown = document.querySelector('.header-dropdown.is-open');
-      const menu = openDropdown?.querySelector('.header-dropdown-menu');
+      const openDropdown = document.querySelector(".header-dropdown.is-open");
+      const menu = openDropdown?.querySelector(".header-dropdown-menu");
       if (menu) handleFocusTrap(event, menu);
     }
   });
@@ -721,34 +724,33 @@ export function initNavigation() {
   // offline transition later said nothing. Styling lives in the
   // .offline-banner rule; it used to be an inline cssText with hardcoded
   // colours, which is why it ignored the theme.
-  const offlineBanner = document.createElement('div');
-  offlineBanner.className = 'offline-banner';
-  offlineBanner.setAttribute('role', 'alert');
+  const offlineBanner = document.createElement("div");
+  offlineBanner.className = "offline-banner";
+  offlineBanner.setAttribute("role", "alert");
   document.body.appendChild(offlineBanner);
 
   function showOfflineBanner() {
-    if (offlineBanner.dataset.shown === 'true') return;
-    offlineBanner.dataset.shown = 'true';
+    if (offlineBanner.dataset.shown === "true") return;
+    offlineBanner.dataset.shown = "true";
     // is-visible first, then the text. The pill is visibility:hidden at rest
     // now, and a live region that is not visible has nothing to announce, so
     // the content has to land in a region that is already showing.
-    offlineBanner.classList.add('is-visible');
-    offlineBanner.innerHTML =
-      '<i class="fas fa-wifi offline-banner__icon" aria-hidden="true"></i> You are offline';
+    offlineBanner.classList.add("is-visible");
+    offlineBanner.innerHTML = '<i class="fas fa-wifi offline-banner__icon" aria-hidden="true"></i> You are offline';
   }
 
   function hideOfflineBanner() {
-    if (offlineBanner.dataset.shown !== 'true') return;
+    if (offlineBanner.dataset.shown !== "true") return;
     delete offlineBanner.dataset.shown;
-    offlineBanner.classList.remove('is-visible');
+    offlineBanner.classList.remove("is-visible");
     // Emptied on the way out so the next offline event is a fresh insertion
     // into the live region, and so announces again.
     offlineBanner.addEventListener(
-      'transitionend',
+      "transitionend",
       () => {
-        if (offlineBanner.dataset.shown !== 'true') offlineBanner.replaceChildren();
+        if (offlineBanner.dataset.shown !== "true") offlineBanner.replaceChildren();
       },
-      { once: true }
+      { once: true },
     );
   }
 
@@ -859,9 +861,7 @@ export function initNavigation() {
  */
 function bottomNavEnabled() {
   if (typeof getComputedStyle !== "function") return false;
-  const flag = getComputedStyle(document.documentElement)
-    .getPropertyValue("--mobile-bottom-nav")
-    .trim();
+  const flag = getComputedStyle(document.documentElement).getPropertyValue("--mobile-bottom-nav").trim();
   return flag === "1";
 }
 
@@ -869,9 +869,9 @@ function initMobileBottomNav() {
   if (!bottomNavEnabled()) return;
 
   // Create mobile bottom navigation
-  const mobileNav = document.createElement('nav');
-  mobileNav.className = 'mobile-bottom-nav';
-  mobileNav.setAttribute('aria-label', 'Mobile navigation');
+  const mobileNav = document.createElement("nav");
+  mobileNav.className = "mobile-bottom-nav";
+  mobileNav.setAttribute("aria-label", "Mobile navigation");
 
   // Every section a visitor can reach, with the same icon, label, and order as
   // the header nav - the About entry read "Home" behind a house icon here while
@@ -895,29 +895,29 @@ function initMobileBottomNav() {
   // Portfolio is deliberately absent: its nav link is still `hidden` pending
   // the decision recorded as BUG-02.
   const navItems = [
-    { target: 'home', icon: 'fa-home', label: 'Home' },
-    { target: 'about', icon: 'fa-user', label: 'About' },
-    { target: 'resume', icon: 'fa-briefcase', label: 'Experience' },
-    { target: 'hobbies', icon: 'fa-heart', label: 'Hobbies' },
-    { target: 'apps', icon: 'fa-cubes', label: 'Apps' },
-    { target: 'activity', icon: 'fa-chart-line', label: 'Activity' },
-    { target: 'ai', icon: 'fa-robot', label: 'AI' },
-    { target: 'contact', icon: 'fa-envelope', label: 'Contact' }
+    { target: "home", icon: "fa-home", label: "Home" },
+    { target: "about", icon: "fa-user", label: "About" },
+    { target: "resume", icon: "fa-briefcase", label: "Experience" },
+    { target: "hobbies", icon: "fa-heart", label: "Hobbies" },
+    { target: "apps", icon: "fa-cubes", label: "Apps" },
+    { target: "activity", icon: "fa-chart-line", label: "Activity" },
+    { target: "ai", icon: "fa-robot", label: "AI" },
+    { target: "contact", icon: "fa-envelope", label: "Contact" },
   ];
 
-  navItems.forEach(item => {
-    const link = document.createElement('a');
+  navItems.forEach((item) => {
+    const link = document.createElement("a");
     link.href = `#${item.target}`;
     link.dataset.target = item.target;
-    link.setAttribute('aria-label', item.label);
+    link.setAttribute("aria-label", item.label);
     link.title = item.label;
 
-    const icon = document.createElement('i');
+    const icon = document.createElement("i");
     icon.className = `fas ${item.icon}`;
-    icon.setAttribute('aria-hidden', 'true');
+    icon.setAttribute("aria-hidden", "true");
     link.appendChild(icon);
 
-    link.addEventListener('click', (e) => {
+    link.addEventListener("click", (e) => {
       e.preventDefault();
       navigateToSection(item.target);
       updateMobileNavActive(item.target);
@@ -930,20 +930,18 @@ function initMobileBottomNav() {
   mobileBottomNavEl = mobileNav;
 
   // Set initial active state
-  const currentSection = document.querySelector('main section.active')?.id || 'home';
+  const currentSection = document.querySelector("main section.active")?.id || "home";
   updateMobileNavActive(currentSection);
 }
 
 function updateMobileNavActive(target) {
-  const mobileNav = mobileBottomNavEl?.isConnected
-    ? mobileBottomNavEl
-    : document.querySelector('.mobile-bottom-nav');
+  const mobileNav = mobileBottomNavEl?.isConnected ? mobileBottomNavEl : document.querySelector(".mobile-bottom-nav");
   if (!mobileNav) return;
   mobileBottomNavEl = mobileNav;
 
-  mobileNav.querySelectorAll('a').forEach(link => {
+  mobileNav.querySelectorAll("a").forEach((link) => {
     const isActive = link.dataset.target === target;
-    link.classList.toggle('active', isActive);
+    link.classList.toggle("active", isActive);
 
     // This bar is the whole navigation on a phone, and the current section was
     // signalled only by colour and a 3px rule - nothing a screen reader could
@@ -951,9 +949,9 @@ function updateMobileNavActive(target) {
     // bar is built after initNavigation() captures `navLinks`, so it is not in
     // that list and has to set it here.
     if (isActive) {
-      link.setAttribute('aria-current', 'page');
+      link.setAttribute("aria-current", "page");
     } else {
-      link.removeAttribute('aria-current');
+      link.removeAttribute("aria-current");
     }
   });
 }
@@ -968,7 +966,7 @@ function initSwipeGestures() {
     threshold: 75,
     onSwipeLeft: () => {
       dismissMobileWayfindingHint();
-      const currentSection = document.querySelector('main section.active')?.id;
+      const currentSection = document.querySelector("main section.active")?.id;
       const currentIndex = sectionOrder.indexOf(currentSection);
       if (currentIndex !== -1 && currentIndex < sectionOrder.length - 1) {
         const nextSection = sectionOrder[currentIndex + 1];
@@ -978,13 +976,13 @@ function initSwipeGestures() {
     },
     onSwipeRight: () => {
       dismissMobileWayfindingHint();
-      const currentSection = document.querySelector('main section.active')?.id;
+      const currentSection = document.querySelector("main section.active")?.id;
       const currentIndex = sectionOrder.indexOf(currentSection);
       if (currentIndex > 0) {
         const prevSection = sectionOrder[currentIndex - 1];
         navigateToSection(prevSection);
         updateMobileNavActive(prevSection);
       }
-    }
+    },
   });
 }

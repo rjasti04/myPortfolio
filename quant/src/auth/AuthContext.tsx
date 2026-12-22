@@ -1,13 +1,4 @@
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   AUTH_TOKEN_KEY,
@@ -203,7 +194,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       signOut,
       handleDenied,
     }),
-    [gate, user, isAdmin, isResearchOnly, recheckGate, signOut, handleDenied]
+    [gate, user, isAdmin, isResearchOnly, recheckGate, signOut, handleDenied],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

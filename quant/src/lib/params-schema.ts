@@ -22,7 +22,14 @@ export interface JsonSchemaProperty {
   type?: string;
   enum?: unknown[];
   const?: unknown;
-  anyOf?: Array<{ type?: string; const?: unknown; minimum?: number; maximum?: number; exclusiveMinimum?: number; exclusiveMaximum?: number }>;
+  anyOf?: Array<{
+    type?: string;
+    const?: unknown;
+    minimum?: number;
+    maximum?: number;
+    exclusiveMinimum?: number;
+    exclusiveMaximum?: number;
+  }>;
   default?: unknown;
   minimum?: number;
   maximum?: number;
@@ -81,9 +88,7 @@ export function extractTemplateFields(template: TemplateOut): {
 } {
   const schema = template.params_schema as { properties?: Record<string, JsonSchemaProperty> };
   const props = schema?.properties ?? {};
-  const ruleMap = new Map<string, OptionalRuleOut>(
-    (template.optional_rules ?? []).map((rule) => [rule.param, rule])
-  );
+  const ruleMap = new Map<string, OptionalRuleOut>((template.optional_rules ?? []).map((rule) => [rule.param, rule]));
 
   const coreFields: ParamFieldDescriptor[] = [];
   const optionalRuleFields: ParamFieldDescriptor[] = [];
@@ -144,10 +149,7 @@ export interface NumberRule {
   decimals?: number | null;
 }
 
-export function validateNumberString(
-  raw: string,
-  rule: NumberRule
-): { value: number | null; error: string | null } {
+export function validateNumberString(raw: string, rule: NumberRule): { value: number | null; error: string | null } {
   const trimmed = raw.trim();
   if (!trimmed) {
     if (rule.required === false) return { value: null, error: null };
@@ -190,7 +192,7 @@ export function validateNumberString(
  */
 export function collectChangedParams(
   template: TemplateOut,
-  rawValues: Record<string, string | boolean>
+  rawValues: Record<string, string | boolean>,
 ): { changed: Record<string, unknown>; errors: Record<string, string> } {
   const { coreFields, optionalRuleFields } = extractTemplateFields(template);
   const changed: Record<string, unknown> = {};
@@ -234,15 +236,12 @@ export function collectChangedParams(
 
 export function buildInitialParamValues(
   template: TemplateOut,
-  currentParams?: Record<string, unknown>
+  currentParams?: Record<string, unknown>,
 ): Record<string, string | boolean> {
   const { coreFields, optionalRuleFields } = extractTemplateFields(template);
   const out: Record<string, string | boolean> = {};
   for (const field of [...coreFields, ...optionalRuleFields]) {
-    const val =
-      currentParams && field.key in currentParams
-        ? currentParams[field.key]
-        : field.defaultValue;
+    const val = currentParams && field.key in currentParams ? currentParams[field.key] : field.defaultValue;
     if (field.kind === "boolean") {
       out[field.key] = val === true;
     } else {

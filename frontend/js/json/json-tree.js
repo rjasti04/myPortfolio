@@ -47,7 +47,8 @@ function isBranch(value) {
 /** A short, non-HTML summary of a value for the collapsed row. */
 export function previewOf(value) {
   const kind = typeOf(value);
-  if (kind === "array") return value.length === 0 ? "[]" : `[ ${value.length} ${value.length === 1 ? "item" : "items"} ]`;
+  if (kind === "array")
+    return value.length === 0 ? "[]" : `[ ${value.length} ${value.length === 1 ? "item" : "items"} ]`;
   if (kind === "object") {
     const n = Object.keys(value).length;
     return n === 0 ? "{}" : `{ ${n} ${n === 1 ? "key" : "keys"} }`;

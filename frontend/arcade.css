@@ -43,17 +43,13 @@
   /* Recoloured per game while a board is on screen. */
   --accent: var(--teal);
 
-  --display:
-    "Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", roboto,
-    sans-serif;
+  --display: "Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", roboto, sans-serif;
   /* The wordmark alone. Sniglet is an inflated bubble face - the letterform
      the rest of this page's toy styling is drawn around, and the one thing a
      grotesque cannot fake at any weight. It is vendored A-Z only, so the
      stack behind it is what sets anything else. */
   --wordmark: "Sniglet", var(--display);
-  --mono:
-    ui-monospace, sfmono-regular, "SF Mono", menlo, consolas, "Liberation Mono",
-    monospace;
+  --mono: ui-monospace, sfmono-regular, "SF Mono", menlo, consolas, "Liberation Mono", monospace;
 
   --radius: 20px;
   --pill: 999px;
@@ -92,21 +88,9 @@ body {
   margin: 0;
   min-height: 100vh;
   background:
-    radial-gradient(
-      circle at 12% -4%,
-      rgba(255, 138, 61, 0.22),
-      transparent 46%
-    ),
-    radial-gradient(
-      circle at 88% 6%,
-      rgba(47, 214, 196, 0.18),
-      transparent 44%
-    ),
-    radial-gradient(
-      circle at 62% 96%,
-      rgba(255, 95, 156, 0.16),
-      transparent 46%
-    ),
+    radial-gradient(circle at 12% -4%, rgba(255, 138, 61, 0.22), transparent 46%),
+    radial-gradient(circle at 88% 6%, rgba(47, 214, 196, 0.18), transparent 44%),
+    radial-gradient(circle at 62% 96%, rgba(255, 95, 156, 0.16), transparent 46%),
     linear-gradient(180deg, var(--bg) 0%, var(--bg-deep) 100%);
   background-attachment: fixed;
   color: var(--text);
@@ -125,11 +109,7 @@ body::after {
   inset: 0;
   z-index: 50;
   pointer-events: none;
-  background-image: radial-gradient(
-    circle,
-    rgba(255, 255, 255, 0.055) 1px,
-    transparent 1.4px
-  );
+  background-image: radial-gradient(circle, rgba(255, 255, 255, 0.055) 1px, transparent 1.4px);
   background-size: 28px 28px;
 }
 
@@ -416,7 +396,6 @@ a {
   background: var(--pink);
 }
 
-
 /* Three across on a desktop, so the six cards sit as two full rows rather than
    as two rows and a lone card at the bottom. */
 .launcher-grid {
@@ -437,12 +416,7 @@ a {
   font: inherit;
   text-align: left;
   color: #fff;
-  background: linear-gradient(
-    170deg,
-    var(--card-lit) 0%,
-    var(--card) 58%,
-    var(--card) 100%
-  );
+  background: linear-gradient(170deg, var(--card-lit) 0%, var(--card) 58%, var(--card) 100%);
   border: 0;
   border-radius: 34px;
   cursor: pointer;
@@ -460,11 +434,7 @@ a {
   inset: 7px 16px auto 16px;
   height: 26%;
   border-radius: var(--pill);
-  background: linear-gradient(
-    180deg,
-    rgba(255, 255, 255, 0.38),
-    rgba(255, 255, 255, 0)
-  );
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.38), rgba(255, 255, 255, 0));
   pointer-events: none;
 }
 
@@ -722,13 +692,7 @@ a {
   flex: 1 1 auto;
   min-height: 0;
   padding: 14px;
-  background:
-    radial-gradient(
-      circle at 50% 0%,
-      rgba(255, 255, 255, 0.05),
-      transparent 60%
-    ),
-    var(--panel);
+  background: radial-gradient(circle at 50% 0%, rgba(255, 255, 255, 0.05), transparent 60%), var(--panel);
   border-radius: var(--radius);
   box-shadow:
     inset 0 0 0 2px var(--accent-soft, rgba(255, 255, 255, 0.06)),

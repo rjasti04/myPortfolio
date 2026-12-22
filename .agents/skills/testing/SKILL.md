@@ -13,7 +13,7 @@ Identify modified files and run the corresponding targeted tests first:
 
 | Impacted Area | Trigger Files | Targeted Command |
 | :--- | :--- | :--- |
-| **Frontend** | `frontend/js/**`, `frontend/*.html`, `frontend/*.css` | `npm run lint` && `npm test` |
+| **Frontend** | `frontend/js/**`, `frontend/*.html`, `frontend/*.css` | `npm run format:check` && `npm run lint` && `npm test` |
 | **Backend** | `server/**/*.py`, `tests/backend/**` | `ruff check server tests` && `PYTHONPATH=. pytest` |
 | **Database** | `server/models/**`, `server/alembic/**` | `cd server && PYTHONPATH=.. alembic check` (needs a live Postgres at `DATABASE_URL` with migrations already applied - see §2.3; it is not runnable against the SQLite test URL) |
 | **CSP / Docs** | `docs/*.md`, `frontend/index.html` | `python3 scripts/check_csp_hashes.py` && `python3 scripts/check_docs.py` |
@@ -22,8 +22,9 @@ Identify modified files and run the corresponding targeted tests first:
 
 Run the full suite before submitting PRs or completing significant features:
 
-1. **Frontend Full Gate** (`npm test` already builds `dist/` and checks bundle budgets via `scripts/tests/build.test.js`):
+1. **Frontend Full Gate** (`npm test` already builds `dist/` and checks bundle budgets via `scripts/tests/build.test.js`; `format:check` also covers `quant/`, `scripts/`, YAML and JSON, and `npm run format` fixes what it reports):
    ```bash
+   npm run format:check
    npm run lint
    npm test
    ```

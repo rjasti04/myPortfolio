@@ -46,7 +46,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
     children,
     ...props
   },
-  ref
+  ref,
 ) {
   const isDisabled = Boolean(disabled || loading);
   return (
@@ -60,14 +60,18 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
         "disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer",
         VARIANT_CLASSES[variant],
         SIZE_CLASSES[size],
-        className
+        className,
       )}
       {...props}
     >
       {loading ? (
         <Loader2 className="h-4 w-4 animate-spin shrink-0" aria-hidden="true" />
       ) : (
-        leftIcon && <span className="inline-flex shrink-0" aria-hidden="true">{leftIcon}</span>
+        leftIcon && (
+          <span className="inline-flex shrink-0" aria-hidden="true">
+            {leftIcon}
+          </span>
+        )
       )}
       {children}
       {!loading && rightIcon && (

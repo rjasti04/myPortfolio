@@ -102,9 +102,7 @@ test("resume pdf viewer", async (t) => {
     resetResumeDom();
     clickTrigger();
 
-    document.getElementById("resume-pdf-modal-close").dispatchEvent(
-      new window.MouseEvent("click", { bubbles: true })
-    );
+    document.getElementById("resume-pdf-modal-close").dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
 
     assert.equal(modal().classList.contains("active"), false);
     assert.equal(modal().getAttribute("aria-hidden"), "true");
@@ -116,16 +114,12 @@ test("resume pdf viewer", async (t) => {
     resetResumeDom();
     clickTrigger();
 
-    document.querySelector(".pdf-modal-panel").dispatchEvent(
-      new window.MouseEvent("click", { bubbles: true })
-    );
+    document.querySelector(".pdf-modal-panel").dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
     assert.equal(modal().classList.contains("active"), true, "the panel is not a backdrop");
 
     // A press inside the panel released over the scrim targets the backdrop
     // with its click, and must not close it either (bindBackdropDismiss).
-    document.querySelector(".pdf-modal-panel").dispatchEvent(
-      new window.Event("pointerdown", { bubbles: true })
-    );
+    document.querySelector(".pdf-modal-panel").dispatchEvent(new window.Event("pointerdown", { bubbles: true }));
     modal().dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
     assert.equal(modal().classList.contains("active"), true, "a drag out of the panel is not a backdrop click");
 

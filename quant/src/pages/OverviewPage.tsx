@@ -41,16 +41,9 @@ import {
 import { cn } from "@/lib/cn";
 import { fmtAge, fmtDate, fmtMoney, humanize } from "@/lib/format";
 
-function DeploymentOverviewCard({
-  summary,
-  onOpen,
-}: {
-  summary: DeploymentSummary;
-  onOpen: (id: string) => void;
-}) {
+function DeploymentOverviewCard({ summary, onOpen }: { summary: DeploymentSummary; onOpen: (id: string) => void }) {
   const effectiveVerdictState =
-    summary.verdict_state ??
-    (summary.stage === "draft" && !summary.latest_verdict ? "none" : undefined);
+    summary.verdict_state ?? (summary.stage === "draft" && !summary.latest_verdict ? "none" : undefined);
 
   return (
     <article className="flex flex-col justify-between gap-3 rounded-[var(--q-radius-md)] border border-[var(--q-border-subtle)] bg-[var(--q-bg-inset)] p-3.5 transition-colors hover:border-[var(--q-border-strong)]">
@@ -73,9 +66,7 @@ function DeploymentOverviewCard({
             verdictNote={summary.verdict_note}
             prefix="Latest"
           />
-          {summary.activation_label && (
-            <VerdictBadge verdict={summary.activation_label} prefix="At activation" />
-          )}
+          {summary.activation_label && <VerdictBadge verdict={summary.activation_label} prefix="At activation" />}
           {summary.hindsight_selected && <HindsightBadge />}
         </div>
 
@@ -107,12 +98,7 @@ function DeploymentOverviewCard({
       </div>
 
       <div className="flex justify-end border-t border-[var(--q-border-subtle)] pt-2.5">
-        <Button
-          variant="outline"
-          size="sm"
-          aria-label={`Open ${summary.name}`}
-          onClick={() => onOpen(summary.id)}
-        >
+        <Button variant="outline" size="sm" aria-label={`Open ${summary.name}`} onClick={() => onOpen(summary.id)}>
           <span>Open workspace</span>
           <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
         </Button>
@@ -185,7 +171,7 @@ export function OverviewPage() {
       quantSend<ControlsOut>("/kill-switch", {
         method: "POST",
         json: { engaged: false },
-      })
+      }),
     );
     setKillBusy(false);
     if (!res) return;
@@ -203,9 +189,7 @@ export function OverviewPage() {
       {/* Page header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-semibold tracking-[-0.02em] text-[var(--q-text-primary)]">
-            Desk Overview
-          </h1>
+          <h1 className="text-xl font-semibold tracking-[-0.02em] text-[var(--q-text-primary)]">Desk Overview</h1>
           <p className="text-xs text-[var(--q-text-secondary)]">
             Kill switch controls, worker and snapshot health, account limits, and active deployments.
           </p>
@@ -235,8 +219,7 @@ export function OverviewPage() {
       <div className="grid gap-4 lg:grid-cols-2">
         <Card
           className={cn(
-            controls.kill_switch_engaged &&
-              "border-[var(--q-negative-border)] bg-[var(--q-negative-soft)]"
+            controls.kill_switch_engaged && "border-[var(--q-negative-border)] bg-[var(--q-negative-soft)]",
           )}
         >
           <CardHeader
@@ -266,17 +249,13 @@ export function OverviewPage() {
               <dl className="grid grid-cols-2 gap-2 sm:grid-cols-3">
                 <div>
                   <dt className="text-[var(--q-text-muted)]">Engaged at</dt>
-                  <dd className="q-num font-medium text-[var(--q-text-primary)]">
-                    {fmtDate(controls.engaged_at)}
-                  </dd>
+                  <dd className="q-num font-medium text-[var(--q-text-primary)]">{fmtDate(controls.engaged_at)}</dd>
                 </div>
                 {!isResearchOnly && (
                   <>
                     <div>
                       <dt className="text-[var(--q-text-muted)]">By</dt>
-                      <dd className="font-medium text-[var(--q-text-primary)]">
-                        {humanize(controls.engaged_by)}
-                      </dd>
+                      <dd className="font-medium text-[var(--q-text-primary)]">{humanize(controls.engaged_by)}</dd>
                     </div>
                     <div>
                       <dt className="text-[var(--q-text-muted)]">Reason</dt>
@@ -290,15 +269,10 @@ export function OverviewPage() {
             ) : controls.released_at ? (
               <p className="text-[var(--q-text-secondary)]">
                 Last released{" "}
-                <span className="q-num font-medium text-[var(--q-text-primary)]">
-                  {fmtDate(controls.released_at)}
-                </span>
-                .
+                <span className="q-num font-medium text-[var(--q-text-primary)]">{fmtDate(controls.released_at)}</span>.
               </p>
             ) : (
-              <p className="text-[var(--q-text-secondary)]">
-                No kill switch intervention recorded.
-              </p>
+              <p className="text-[var(--q-text-secondary)]">No kill switch intervention recorded.</p>
             )}
 
             {!isResearchOnly &&
@@ -317,10 +291,7 @@ export function OverviewPage() {
               ) : (
                 <div className="flex flex-wrap items-end gap-2 pt-1">
                   <div className="min-w-[200px] flex-1 space-y-1">
-                    <label
-                      htmlFor={reasonId}
-                      className="block text-[11px] font-medium text-[var(--q-text-secondary)]"
-                    >
+                    <label htmlFor={reasonId} className="block text-[11px] font-medium text-[var(--q-text-secondary)]">
                       Reason (optional)
                     </label>
                     <input
@@ -357,9 +328,7 @@ export function OverviewPage() {
             icon={<Activity className="h-4 w-4" />}
             meta={
               <Badge tone={data.paper_trading_enabled ? "positive" : "warning"}>
-                {data.paper_trading_enabled
-                  ? "Paper trading enabled"
-                  : "Paper trading disabled on server"}
+                {data.paper_trading_enabled ? "Paper trading enabled" : "Paper trading disabled on server"}
               </Badge>
             }
           />
@@ -533,9 +502,7 @@ export function OverviewPage() {
           ) : (
             <ul className="divide-y divide-[var(--q-border-subtle)]">
               {data.recent_risk_events.map((event) => {
-                const depName = event.deployment_id
-                  ? deploymentNames.get(event.deployment_id)
-                  : null;
+                const depName = event.deployment_id ? deploymentNames.get(event.deployment_id) : null;
                 return (
                   <li
                     key={event.id}

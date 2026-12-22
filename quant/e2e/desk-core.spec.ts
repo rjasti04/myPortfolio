@@ -182,7 +182,7 @@ test("completes Overview Kill Switch engage + Step-Up release and 4-step Wizard 
   }, makeFakeJwt("admin-1"));
 
   await page.route("**/api/auth/me", (route) =>
-    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(MOCK_ADMIN) })
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(MOCK_ADMIN) }),
   );
   await page.route("**/api/quant/overview", (route) =>
     route.fulfill({
@@ -233,10 +233,10 @@ test("completes Overview Kill Switch engage + Step-Up release and 4-step Wizard 
           created_at: "2026-12-19T01:00:00Z",
         },
       }),
-    })
+    }),
   );
   await page.route("**/api/quant/step-up", (route) =>
-    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ granted: true }) })
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ granted: true }) }),
   );
   await page.route("**/api/quant/kill-switch", async (route) => {
     const body = route.request().postDataJSON() as { engaged: boolean };
@@ -266,10 +266,10 @@ test("completes Overview Kill Switch engage + Step-Up release and 4-step Wizard 
     });
   });
   await page.route("**/api/quant/catalog", (route) =>
-    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(MOCK_CATALOG) })
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(MOCK_CATALOG) }),
   );
   await page.route("**/api/quant/presets", (route) =>
-    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(MOCK_PRESETS) })
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(MOCK_PRESETS) }),
   );
   await page.route("**/api/quant/universe/check", (route) =>
     route.fulfill({
@@ -292,14 +292,14 @@ test("completes Overview Kill Switch engage + Step-Up release and 4-step Wizard 
         derivable: null,
         reference_as_of: "2026-12-18",
       }),
-    })
+    }),
   );
   await page.route("**/api/quant/deployments/preview", (route) =>
     route.fulfill({
       status: 200,
       contentType: "application/json",
       body: JSON.stringify({ config_hash: "abcdef1234567890", duplicates: [] }),
-    })
+    }),
   );
   await page.route("**/api/quant/limits", (route) =>
     route.fulfill({
@@ -317,7 +317,7 @@ test("completes Overview Kill Switch engage + Step-Up release and 4-step Wizard 
         allocated_total: 0,
         active_deployments: 0,
       }),
-    })
+    }),
   );
   await page.route("**/api/quant/deployments", async (route) => {
     if (route.request().method() === "POST") {
@@ -402,9 +402,7 @@ test("completes Overview Kill Switch engage + Step-Up release and 4-step Wizard 
 
   // Exclude only Chromium's built-in 403 network log caused by the intentional
   // `403 step_up_required` probe that triggers the Step-Up modal; CSP/runtime errors fail.
-  const unexpectedConsoleErrors = consoleErrors.filter(
-    (msg) => !msg.includes("status of 403 (Forbidden)")
-  );
+  const unexpectedConsoleErrors = consoleErrors.filter((msg) => !msg.includes("status of 403 (Forbidden)"));
   expect(unexpectedConsoleErrors).toEqual([]);
   expect(thirdPartyRequests).toEqual([]);
 });
@@ -419,7 +417,7 @@ test("enforces ADR-037 read-only Kill Switch for research-only superuser with ze
   }, makeFakeJwt("super-1"));
 
   await page.route("**/api/auth/me", (route) =>
-    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(MOCK_RESEARCH) })
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(MOCK_RESEARCH) }),
   );
   await page.route("**/api/quant/overview", (route) =>
     route.fulfill({
@@ -448,7 +446,7 @@ test("enforces ADR-037 read-only Kill Switch for research-only superuser with ze
         heartbeat: null,
         latest_snapshot: null,
       }),
-    })
+    }),
   );
 
   await page.goto("/quant/");

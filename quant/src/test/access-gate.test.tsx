@@ -76,9 +76,7 @@ describe("Quant AccessGate, native Login + 2FA, and ADR-035/037 RBAC (R10)", () 
     expect(await screen.findByRole("heading", { name: "Sign in to Quant" })).toBeInTheDocument();
     // R1: Headerless 50-50 split landing gate with local first-party trading hero image & theme toggle
     expect(container.querySelector("header")).toBeNull();
-    expect(
-      screen.getByRole("region", { name: "Quant institutional desk showcase" })
-    ).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Quant institutional desk showcase" })).toBeInTheDocument();
     expect(screen.getByText("Paper trading only")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Theme:/i })).toBeInTheDocument();
     const heroImg = container.querySelector('img[src="/quant/images/quant-hero-bg.jpg"]');
@@ -88,9 +86,7 @@ describe("Quant AccessGate, native Login + 2FA, and ADR-035/037 RBAC (R10)", () 
     await user.type(screen.getByLabelText("Password"), "secret-pass");
     await user.click(screen.getByRole("button", { name: "Sign in" }));
 
-    expect(
-      await screen.findByRole("heading", { name: "Two-factor verification" })
-    ).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Two-factor verification" })).toBeInTheDocument();
     await user.type(screen.getByLabelText("Authenticator or recovery code"), "123456");
     await user.click(screen.getByRole("button", { name: "Verify & enter" }));
 
@@ -122,9 +118,7 @@ describe("Quant AccessGate, native Login + 2FA, and ADR-035/037 RBAC (R10)", () 
     expect(await screen.findByRole("heading", { name: "Sign in to Quant" })).toBeInTheDocument();
     // R1: Headerless 50-50 split landing gate with local first-party trading hero image & theme toggle
     expect(container.querySelector("header")).toBeNull();
-    expect(
-      screen.getByRole("region", { name: "Quant institutional desk showcase" })
-    ).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Quant institutional desk showcase" })).toBeInTheDocument();
     expect(screen.getByText("Paper trading only")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Theme:/i })).toBeInTheDocument();
     const heroImg = container.querySelector('img[src="/quant/images/quant-hero-bg.jpg"]');
@@ -134,9 +128,7 @@ describe("Quant AccessGate, native Login + 2FA, and ADR-035/037 RBAC (R10)", () 
     await user.type(screen.getByLabelText("Password"), "secret-pass");
     await user.click(screen.getByRole("button", { name: "Sign in" }));
 
-    expect(
-      await screen.findByRole("heading", { name: "Two-factor verification" })
-    ).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Two-factor verification" })).toBeInTheDocument();
 
     // Network failure keeps the 2FA screen open for retry
     await user.type(screen.getByLabelText("Authenticator or recovery code"), "123456");
@@ -161,13 +153,9 @@ describe("Quant AccessGate, native Login + 2FA, and ADR-035/037 RBAC (R10)", () 
 
     const { container } = render(<App basename="/" />);
 
-    expect(
-      await screen.findByRole("heading", { name: "Quant is not available" })
-    ).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Quant is not available" })).toBeInTheDocument();
     expect(container.querySelector("header")).toBeNull();
-    expect(
-      screen.getByRole("region", { name: "Quant institutional desk showcase" })
-    ).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Quant institutional desk showcase" })).toBeInTheDocument();
     expect(screen.queryByText(/Desk Overview/i)).not.toBeInTheDocument();
   });
 
@@ -198,7 +186,7 @@ describe("Quant AccessGate, native Login + 2FA, and ADR-035/037 RBAC (R10)", () 
             </AccessGate>
           </AuthProvider>
         </QueryClientProvider>
-      </PreferencesProvider>
+      </PreferencesProvider>,
     );
 
     expect(await screen.findByRole("heading", { name: "Admitted Workspace" })).toBeInTheDocument();
@@ -219,9 +207,7 @@ describe("Quant AccessGate, native Login + 2FA, and ADR-035/037 RBAC (R10)", () 
       const url = String(input);
       if (url.endsWith("/auth/me")) return jsonResponse(makeAdminUser());
       if (url.endsWith("/quant/overview")) {
-        return quantEnabled
-          ? jsonResponse(makeOverview())
-          : jsonResponse({ detail: "not_found" }, 404);
+        return quantEnabled ? jsonResponse(makeOverview()) : jsonResponse({ detail: "not_found" }, 404);
       }
       if (url.endsWith("/quant/deployments/missing-id")) {
         quantEnabled = false;
@@ -240,12 +226,10 @@ describe("Quant AccessGate, native Login + 2FA, and ADR-035/037 RBAC (R10)", () 
             </AccessGate>
           </AuthProvider>
         </QueryClientProvider>
-      </PreferencesProvider>
+      </PreferencesProvider>,
     );
 
-    expect(
-      await screen.findByRole("heading", { name: "Quant is not available" })
-    ).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Quant is not available" })).toBeInTheDocument();
     expect(qc.getQueryData(quantKeys.overview())).toBeUndefined();
   });
 
@@ -294,14 +278,10 @@ describe("Quant AccessGate, native Login + 2FA, and ADR-035/037 RBAC (R10)", () 
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
       const url = String(input);
       if (url.endsWith("/auth/me")) {
-        return jsonResponse(
-          makeResearchUser({ permissions: permissionHeld ? ["quant"] : [] })
-        );
+        return jsonResponse(makeResearchUser({ permissions: permissionHeld ? ["quant"] : [] }));
       }
       if (url.endsWith("/quant/overview")) {
-        return permissionHeld
-          ? jsonResponse(makeOverview())
-          : jsonResponse({ detail: "forbidden" }, 403);
+        return permissionHeld ? jsonResponse(makeOverview()) : jsonResponse({ detail: "forbidden" }, 403);
       }
       if (url.endsWith("/quant/deployments/1") && init?.method === "PATCH") {
         permissionHeld = false;
@@ -320,16 +300,14 @@ describe("Quant AccessGate, native Login + 2FA, and ADR-035/037 RBAC (R10)", () 
             </AccessGate>
           </AuthProvider>
         </QueryClientProvider>
-      </PreferencesProvider>
+      </PreferencesProvider>,
     );
 
     expect(await screen.findByRole("heading", { name: "Admitted Mutation Host" })).toBeInTheDocument();
     expect(qc.getQueryData(quantKeys.overview())).toBeDefined();
 
     await user.click(screen.getByRole("button", { name: "Submit direct mutation" }));
-    expect(
-      await screen.findByRole("heading", { name: "Quant is not available" })
-    ).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Quant is not available" })).toBeInTheDocument();
     expect(qc.getQueryData(quantKeys.overview())).toBeUndefined();
   });
 
@@ -342,9 +320,7 @@ describe("Quant AccessGate, native Login + 2FA, and ADR-035/037 RBAC (R10)", () 
       const url = String(input);
       if (url.endsWith("/auth/me")) return jsonResponse(makeAdminUser());
       if (url.endsWith("/quant/overview")) {
-        return quantEnabled
-          ? jsonResponse(makeOverview())
-          : jsonResponse({ detail: "not_found" }, 404);
+        return quantEnabled ? jsonResponse(makeOverview()) : jsonResponse({ detail: "not_found" }, 404);
       }
       if (url.endsWith("/quant/deployments/1") && init?.method === "PATCH") {
         quantEnabled = false;
@@ -363,14 +339,12 @@ describe("Quant AccessGate, native Login + 2FA, and ADR-035/037 RBAC (R10)", () 
             </AccessGate>
           </AuthProvider>
         </QueryClientProvider>
-      </PreferencesProvider>
+      </PreferencesProvider>,
     );
 
     expect(await screen.findByRole("heading", { name: "Admitted Mutation Host" })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Submit direct mutation" }));
-    expect(
-      await screen.findByRole("heading", { name: "Quant is not available" })
-    ).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Quant is not available" })).toBeInTheDocument();
     expect(qc.getQueryData(quantKeys.overview())).toBeUndefined();
   });
 

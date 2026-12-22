@@ -84,7 +84,7 @@
   --border: hsl(220, 39%, 11%, 0.13);
   --control-border: #64748b;
   --surface: hsl(0, 0%, 100%, 0.92);
-  --surface-soft: hsl(0, 0%, 100%, 0.70);
+  --surface-soft: hsl(0, 0%, 100%, 0.7);
   --card-bg: var(--surface);
   --skill-bg: hsl(33, 40%, 97%, 0.85);
   --header-height: 72px;
@@ -180,8 +180,8 @@
   --text-fluid-xl: clamp(1.266rem, 1.11rem + 0.78vw, 1.502rem);
   --text-fluid-2xl: clamp(1.424rem, 1.14rem + 1.42vw, 1.851rem);
   --text-fluid-3xl: clamp(1.602rem, 1.16rem + 2.21vw, 2.281rem);
-  --text-fluid-4xl: clamp(1.802rem, 1.10rem + 3.51vw, 2.883rem);
-  --text-hero: clamp(2.027rem, 0.90rem + 5.63vw, 4.052rem);
+  --text-fluid-4xl: clamp(1.802rem, 1.1rem + 3.51vw, 2.883rem);
+  --text-hero: clamp(2.027rem, 0.9rem + 5.63vw, 4.052rem);
   /* 32.4 -> 64.8 */
 
   /* The <h2> that opens every document section. It is the one heading that was
@@ -190,7 +190,7 @@
      straight to 28.8px. Anchored to the two breakpoints that were already
      doing the stepping, 640 and 1150, so it lands on exactly today's value at
      both ends and only fills in the jump between them. */
-  --text-fluid-section: clamp(1.802rem, 1.20rem + 1.50vw, 2.281rem);
+  --text-fluid-section: clamp(1.802rem, 1.2rem + 1.5vw, 2.281rem);
   /* 28.8 -> 36.5 */
 
   /* Legacy aliases. Declarations still reference these names; mapping
@@ -245,10 +245,17 @@
      redefined in the dark theme, so every elevation adapts with it. */
   --shadow-ring: 0 0 0 1px hsl(220, 39%, 11%, 0.06);
   --shadow-ambient: 220, 39%, 11%;
-  --elev-1: var(--shadow-ring), 0 1px 2px -0.5px hsl(var(--shadow-ambient), 0.06), 0 2px 5px hsl(var(--shadow-ambient), 0.03);
-  --elev-2: var(--shadow-ring), 0 2px 4px -1px hsl(var(--shadow-ambient), 0.06), 0 6px 16px -2px hsl(var(--shadow-ambient), 0.07);
-  --elev-3: var(--shadow-ring), 0 4px 8px -2px hsl(var(--shadow-ambient), 0.07), 0 14px 32px -4px hsl(var(--shadow-ambient), 0.10);
-  --elev-4: var(--shadow-ring), 0 8px 16px -4px hsl(var(--shadow-ambient), 0.08), 0 24px 64px -6px hsl(var(--shadow-ambient), 0.13);
+  --elev-1:
+    var(--shadow-ring), 0 1px 2px -0.5px hsl(var(--shadow-ambient), 0.06), 0 2px 5px hsl(var(--shadow-ambient), 0.03);
+  --elev-2:
+    var(--shadow-ring), 0 2px 4px -1px hsl(var(--shadow-ambient), 0.06),
+    0 6px 16px -2px hsl(var(--shadow-ambient), 0.07);
+  --elev-3:
+    var(--shadow-ring), 0 4px 8px -2px hsl(var(--shadow-ambient), 0.07),
+    0 14px 32px -4px hsl(var(--shadow-ambient), 0.1);
+  --elev-4:
+    var(--shadow-ring), 0 8px 16px -4px hsl(var(--shadow-ambient), 0.08),
+    0 24px 64px -6px hsl(var(--shadow-ambient), 0.13);
 
   /* --glow-* and legacy --shadow-* aliases live on `body`, not here - see the note on that rule. */
 
@@ -348,7 +355,7 @@
      DECLARED. On :root it would freeze at the light accent and ignore both
      body.dark-theme and the theme customiser - the same trap documented on
      --glow-* and --focus-ring below. */
-  --sheen-edge: hsl(220, 39%, 11%, 0.10);
+  --sheen-edge: hsl(220, 39%, 11%, 0.1);
   --sheen-edge-strong: hsl(220, 39%, 11%, 0.14);
 
   /* ---- Surface wash ------------------------------------------------------
@@ -532,7 +539,7 @@ body.dark-theme {
      ground - 4.01:1 on --surface. Still the quietest control edge here. */
   --control-border: #7a7a83;
   --surface: rgba(15, 23, 42, 0.92);
-  --surface-soft: rgba(15, 23, 42, 0.70);
+  --surface-soft: rgba(15, 23, 42, 0.7);
   --card-bg: var(--surface);
   --skill-bg: hsl(210, 20%, 14%, 0.72);
   --wash-raise: hsl(0, 0%, 100%, 0.06);
@@ -544,7 +551,7 @@ body.dark-theme {
   --accent-hover: hsl(33, 68%, 45%);
   /* Dark ink on this hover: 5.50:1, where white is 3.44:1. */
   --on-accent-hover: var(--on-accent);
-  --accent-soft: hsla(33, 68%, 55%, 0.20);
+  --accent-soft: hsla(33, 68%, 55%, 0.2);
   --accent-mild: hsla(33, 68%, 55%, 0.58);
   /* 7.63:1 on this ground - see the note on body's declaration. */
   --control-accent-border: var(--accent-fill);
@@ -580,17 +587,23 @@ body.dark-theme {
   /* The values the hardcoded rules already painted - see the :root note. */
   --sheen-edge: rgba(255, 255, 255, 0.12);
   --sheen-edge-strong: rgba(255, 255, 255, 0.14);
-  --sheen-wash: rgba(255, 255, 255, 0.10);
+  --sheen-wash: rgba(255, 255, 255, 0.1);
   --sheen-wash-strong: rgba(255, 255, 255, 0.16);
   /* Elevation on a dark ground needs a lighter ring and a deeper ambient,
      otherwise every surface reads flat. Redefining these two re-tunes all
      four --elev-* steps and both glass shadows at once. */
-  --shadow-ring: 0 0 0 1px hsl(210, 20%, 98%, 0.10);
+  --shadow-ring: 0 0 0 1px hsl(210, 20%, 98%, 0.1);
   --shadow-ambient: 0, 0%, 0%;
-  --elev-1: var(--shadow-ring), 0 1px 2px -0.5px hsl(var(--shadow-ambient), 0.35), 0 2px 6px hsl(var(--shadow-ambient), 0.25);
-  --elev-2: var(--shadow-ring), 0 3px 6px -1px hsl(var(--shadow-ambient), 0.40), 0 8px 20px -2px hsl(var(--shadow-ambient), 0.35);
-  --elev-3: var(--shadow-ring), 0 6px 12px -2px hsl(var(--shadow-ambient), 0.45), 0 16px 40px -4px hsl(var(--shadow-ambient), 0.45);
-  --elev-4: var(--shadow-ring), 0 10px 24px -4px hsl(var(--shadow-ambient), 0.50), 0 28px 72px -6px hsl(var(--shadow-ambient), 0.60);
+  --elev-1:
+    var(--shadow-ring), 0 1px 2px -0.5px hsl(var(--shadow-ambient), 0.35), 0 2px 6px hsl(var(--shadow-ambient), 0.25);
+  --elev-2:
+    var(--shadow-ring), 0 3px 6px -1px hsl(var(--shadow-ambient), 0.4), 0 8px 20px -2px hsl(var(--shadow-ambient), 0.35);
+  --elev-3:
+    var(--shadow-ring), 0 6px 12px -2px hsl(var(--shadow-ambient), 0.45),
+    0 16px 40px -4px hsl(var(--shadow-ambient), 0.45);
+  --elev-4:
+    var(--shadow-ring), 0 10px 24px -4px hsl(var(--shadow-ambient), 0.5),
+    0 28px 72px -6px hsl(var(--shadow-ambient), 0.6);
 
   /* ---- Landing hero frame, dark ------------------------------------------
      Where the reference shot lives. Near-black gives the accent the page's
@@ -617,19 +630,14 @@ body.dark-theme {
      equal at both ends is a specular rim, not the directional one the note
      there claimed. Brighter at the lit corner than the light theme's, because
      near-black gives the accent the page's whole contrast range. */
-  --hero-frame-rim: linear-gradient(150deg,
-      var(--accent-fill) 0%,
-      var(--accent-soft) 60%,
-      transparent 100%);
+  --hero-frame-rim: linear-gradient(150deg, var(--accent-fill) 0%, var(--accent-soft) 60%, transparent 100%);
   /* Three blooms at increasing spread rather than one: a single large shadow
      at this strength is a halo with a visible outer edge of its own, and
      stacking a tight one inside a wide one is what gives it falloff. The
      negative spreads are what hold --accent-mild's 0.58 down to the strength
      the reference shot has - the alpha is on the ramp, the falloff is not. */
   --hero-frame-glow:
-    var(--elev-4),
-    0 0 22px -10px var(--accent-mild),
-    0 0 52px -12px var(--accent-mild),
+    var(--elev-4), 0 0 22px -10px var(--accent-mild), 0 0 52px -12px var(--accent-mild),
     0 0 110px -18px var(--accent-mild);
 }
 
@@ -812,10 +820,7 @@ body {
      --hero-frame-edge, unchanged and running the whole way round; the
      `transparent` stop removes a highlight, not an edge. Gradients interpolate
      in premultiplied alpha, so the ramp does not grey out toward the corner. */
-  --hero-frame-rim: linear-gradient(150deg,
-      var(--accent-mild) 0%,
-      var(--accent-soft) 62%,
-      transparent 100%);
+  --hero-frame-rim: linear-gradient(150deg, var(--accent-mild) 0%, var(--accent-soft) 62%, transparent 100%);
   /* Elevation first, then one tight accent bloom. On this ground the bloom is
      nearly subliminal by design; --elev-4 is what actually lifts the frame. */
   --hero-frame-glow: var(--elev-4), 0 0 34px -14px var(--accent-mild);
@@ -898,10 +903,12 @@ body {
 
 /* Loading Skeleton Styles */
 .skeleton {
-  background: linear-gradient(90deg,
-      var(--skill-bg) 0%,
-      color-mix(in srgb, var(--accent-soft) 20%, var(--skill-bg)) 50%,
-      var(--skill-bg) 100%);
+  background: linear-gradient(
+    90deg,
+    var(--skill-bg) 0%,
+    color-mix(in srgb, var(--accent-soft) 20%, var(--skill-bg)) 50%,
+    var(--skill-bg) 100%
+  );
   background-size: 200% 100%;
   animation: skeleton-loading 1.5s ease-in-out infinite;
   border-radius: var(--radius-sm);
@@ -942,7 +949,9 @@ body {
   transform: translateY(calc(-100% - 32px));
   opacity: 0;
   pointer-events: none;
-  transition: transform var(--motion-base) var(--ease-enter), opacity var(--motion-fast) var(--ease-standard);
+  transition:
+    transform var(--motion-base) var(--ease-enter),
+    opacity var(--motion-fast) var(--ease-standard);
 }
 
 .skip-link:focus {
@@ -1012,8 +1021,8 @@ body {
    1050, descender -300), so the fallback occupies the same vertical space
    and text of the same size wraps at the same point. */
 @font-face {
-  font-family: 'Jakarta Fallback';
-  src: local('Segoe UI'), local('Roboto'), local('Helvetica Neue'), local('Arial');
+  font-family: "Jakarta Fallback";
+  src: local("Segoe UI"), local("Roboto"), local("Helvetica Neue"), local("Arial");
   size-adjust: 105%;
   ascent-override: 100%;
   descent-override: 28.6%;
@@ -1021,7 +1030,15 @@ body {
 }
 
 body {
-  font-family: "Plus Jakarta Sans", 'Jakarta Fallback', system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-family:
+    "Plus Jakarta Sans",
+    "Jakarta Fallback",
+    system-ui,
+    -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    Roboto,
+    sans-serif;
   color: var(--text);
   background: var(--bg);
   background-image: var(--bg-gradient);
@@ -1072,7 +1089,7 @@ body.dropdown-open header {
 body.nav-open .layout::after,
 body.dropdown-open .layout::after,
 body.chat-open .layout::after {
-  content: '';
+  content: "";
   position: fixed;
   inset: 0;
   background: rgba(0, 0, 0, 0.6);
@@ -1138,8 +1155,8 @@ body.cmd-palette-open .mobile-wayfinding-hint {
    customizer - and the user menu opens with its own `.show`, so the
    exemption protected nothing and left the login icon lit beside the open
    palette while the theme toggle faded. */
-body.nav-open .header-actions>*,
-body.dropdown-open .header-actions>*:not(.header-dropdown.is-open):not(.nav-auth-container.is-open) {
+body.nav-open .header-actions > *,
+body.dropdown-open .header-actions > *:not(.header-dropdown.is-open):not(.nav-auth-container.is-open) {
   opacity: 0.35;
   pointer-events: none;
   transition: opacity var(--motion-base) var(--ease-standard);
@@ -1394,7 +1411,10 @@ body.dark-theme header.scrolled {
   background: var(--accent-soft);
   color: var(--accent-text);
   border-color: var(--accent-mild);
-  box-shadow: var(--glass-rim), 0 0 14px var(--accent-soft), inset 0 0 8px var(--accent-soft);
+  box-shadow:
+    var(--glass-rim),
+    0 0 14px var(--accent-soft),
+    inset 0 0 8px var(--accent-soft);
   font-weight: 700;
 }
 
@@ -1519,7 +1539,7 @@ body.dark-theme header.scrolled {
 
   .dropdown-panel-close::after,
   .nav-menu-close::after {
-    content: '';
+    content: "";
     position: absolute;
     top: 50%;
     left: 50%;
@@ -1624,7 +1644,6 @@ body.dark-theme header.scrolled {
 }
 
 @media (prefers-contrast: more), (prefers-contrast: high) {
-
   #nav-menu a:focus-visible,
   .header-left:focus-visible,
   .logo-text:focus-visible,
@@ -2036,7 +2055,7 @@ body:not(.dark-theme) .token-number {
    theme-customizer.js from the same triple the chip applies. A name alone
    had to be applied to be seen, on a control whose subject is colour. */
 .preset-btn::before {
-  content: '';
+  content: "";
   flex: 0 0 var(--space-xl);
   height: var(--space-sm);
   margin-right: var(--space-xs);
@@ -2320,7 +2339,12 @@ body:not(.dark-theme) .token-number {
   border-radius: var(--radius-sm);
   background: var(--bg);
   color: var(--text);
-  font: 700 var(--text-body-xs) ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
+  font:
+    700 var(--text-body-xs) ui-monospace,
+    SFMono-Regular,
+    Consolas,
+    "Liberation Mono",
+    monospace;
   padding: 8px 10px;
   text-transform: uppercase;
 }
@@ -2532,7 +2556,6 @@ main {
    js/hero-title.js builds, and `.home-name` is what uses them now. */
 
 @keyframes gradient-shift {
-
   0%,
   100% {
     background-position: 0% 50%;
@@ -2669,7 +2692,9 @@ main {
 }
 
 .hero-char.is-recovering {
-  transition: transform 0.45s var(--ease-overshoot), filter 0.35s ease-out;
+  transition:
+    transform 0.45s var(--ease-overshoot),
+    filter 0.35s ease-out;
 }
 
 @keyframes kinetic-optical-rollup {
@@ -3084,8 +3109,12 @@ body:has(main > #ai.active) .chat-widget:not(.is-visible) {
   left: 0;
   width: 100%;
   height: 100%;
-  background: linear-gradient(rgba(18, 16, 16, 0) 50%, rgba(0, 0, 0, 0.25) 50%), linear-gradient(90deg, rgba(255, 0, 0, 0.06), rgba(0, 255, 0, 0.02), rgba(0, 0, 255, 0.06));
-  background-size: 100% 4px, 3px 100%;
+  background:
+    linear-gradient(rgba(18, 16, 16, 0) 50%, rgba(0, 0, 0, 0.25) 50%),
+    linear-gradient(90deg, rgba(255, 0, 0, 0.06), rgba(0, 255, 0, 0.02), rgba(0, 0, 255, 0.06));
+  background-size:
+    100% 4px,
+    3px 100%;
   pointer-events: none;
   z-index: 10;
   animation: scanline 10s linear infinite;
@@ -3191,7 +3220,9 @@ body:has(main > #ai.active) .chat-widget:not(.is-visible) {
 @media (width <=1150px) {
   .js-enabled #home.active,
   .js-enabled #contact.active {
-    padding-bottom: calc(var(--home-shell-gap) + var(--mobile-bottom-nav-height, 56px) + env(safe-area-inset-bottom, 0px));
+    padding-bottom: calc(
+      var(--home-shell-gap) + var(--mobile-bottom-nav-height, 56px) + env(safe-area-inset-bottom, 0px)
+    );
   }
 }
 
@@ -3252,14 +3283,17 @@ body:has(main > #ai.active) .chat-widget:not(.is-visible) {
     border-radius: inherit;
     padding: 2.5px;
     z-index: 10;
-    -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
-    mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+    -webkit-mask:
+      linear-gradient(#fff 0 0) content-box,
+      linear-gradient(#fff 0 0);
+    mask:
+      linear-gradient(#fff 0 0) content-box,
+      linear-gradient(#fff 0 0);
     -webkit-mask-composite: xor;
     mask-composite: exclude;
     overflow: hidden;
     opacity: 0;
-    filter:
-      drop-shadow(0 0 6px color-mix(in srgb, var(--accent-fill) 85%, transparent))
+    filter: drop-shadow(0 0 6px color-mix(in srgb, var(--accent-fill) 85%, transparent))
       drop-shadow(0 0 14px color-mix(in srgb, var(--secondary-fill) 65%, transparent));
   }
 
@@ -3724,7 +3758,8 @@ body:has(main > #ai.active) .chat-widget:not(.is-visible) {
      silhouette is lit against. */
   body.dark-theme .home-portrait::before {
     opacity: 0.48;
-  }}
+  }
+}
 
 /* The shadow is on the <picture>, not the <img>, because the mask below is
    what gives the image its final alpha: a filter on the same element is
@@ -4628,8 +4663,12 @@ body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
     border-radius: inherit;
     padding: 1.5px;
     background: var(--hero-frame-rim);
-    -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
-    mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+    -webkit-mask:
+      linear-gradient(#fff 0 0) content-box,
+      linear-gradient(#fff 0 0);
+    mask:
+      linear-gradient(#fff 0 0) content-box,
+      linear-gradient(#fff 0 0);
     -webkit-mask-composite: xor;
     mask-composite: exclude;
     pointer-events: none;
@@ -4659,8 +4698,7 @@ body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
      Leave this out and short desktop windows scroll, which is the one promise
      this view is built on. */
   .home-portrait {
-    width: min(clamp(375px, 40.5vw, 450px),
-        calc(90dvh - 88px - 1.93 * var(--hero-frame-pad-block)));
+    width: min(clamp(375px, 40.5vw, 450px), calc(90dvh - 88px - 1.93 * var(--hero-frame-pad-block)));
   }
 }
 
@@ -4812,7 +4850,6 @@ body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
   .home-greeting {
     font-size: var(--text-2xs);
   }
-
 }
 
 /* ── The labelled AI control drops back to a circle ──
@@ -4907,7 +4944,7 @@ body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
 
 .section-title::after,
 .contact-title::after {
-  content: '';
+  content: "";
   position: absolute;
   bottom: -8px;
   left: 0;
@@ -4993,7 +5030,7 @@ body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
 
 /* Glassmorphism effect on hover */
 .item::before {
-  content: '';
+  content: "";
   position: absolute;
   top: 0;
   left: 0;
@@ -5195,7 +5232,7 @@ body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
     box-shadow var(--motion-medium) var(--ease-standard);
 }
 
-#resume .item+.item {
+#resume .item + .item {
   margin-top: var(--space-xl);
 }
 
@@ -5367,7 +5404,7 @@ body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
   /* The chevron, drawn here rather than shipped as an icon in the generated
      markup: it is presentation, and generate_resume.py should not know about it. */
   &::after {
-    content: '';
+    content: "";
     width: 8px;
     height: 8px;
     margin-left: auto;
@@ -5591,7 +5628,7 @@ body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
     margin-bottom: var(--space-xl);
   }
 
-  #resume .item+.item {
+  #resume .item + .item {
     margin-top: var(--space-lg);
   }
 
@@ -5669,7 +5706,7 @@ body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
 }
 
 .contact-section::before {
-  content: '';
+  content: "";
   position: absolute;
   top: -50%;
   left: -50%;
@@ -6183,7 +6220,9 @@ body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
 .floating-label-group textarea::placeholder {
   color: transparent;
   opacity: 0;
-  transition: color var(--motion-base) var(--ease-standard), opacity var(--motion-base) var(--ease-standard);
+  transition:
+    color var(--motion-base) var(--ease-standard),
+    opacity var(--motion-base) var(--ease-standard);
 }
 
 .floating-label-group input:focus::placeholder,
@@ -6213,7 +6252,7 @@ body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
   margin: 0;
 }
 
-.floating-label-group textarea~.form-label {
+.floating-label-group textarea ~ .form-label {
   top: 22px;
 }
 
@@ -6221,10 +6260,10 @@ body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
   top: 22px;
 }
 
-.floating-label-group input:focus~.form-label,
-.floating-label-group input:not(:placeholder-shown)~.form-label,
-.floating-label-group textarea:focus~.form-label,
-.floating-label-group textarea:not(:placeholder-shown)~.form-label {
+.floating-label-group input:focus ~ .form-label,
+.floating-label-group input:not(:placeholder-shown) ~ .form-label,
+.floating-label-group textarea:focus ~ .form-label,
+.floating-label-group textarea:not(:placeholder-shown) ~ .form-label {
   top: 8px;
   transform: none;
   font-size: var(--text-2xs);
@@ -6427,7 +6466,7 @@ body.dark-theme .input-wrapper input:not(:placeholder-shown):is(:user-invalid, .
    tri-colour rule along the top edge and a radial bloom behind the number.
    Both sit at opacity 0 and only fade, so the card never reflows. */
 .stat-card::before {
-  content: '';
+  content: "";
   position: absolute;
   top: 0;
   left: 0;
@@ -6439,7 +6478,7 @@ body.dark-theme .input-wrapper input:not(:placeholder-shown):is(:user-invalid, .
 }
 
 .stat-card::after {
-  content: '';
+  content: "";
   position: absolute;
   top: 50%;
   left: 50%;
@@ -6458,7 +6497,10 @@ body.dark-theme .input-wrapper input:not(:placeholder-shown):is(:user-invalid, .
 .stat-card:hover {
   transform: translateY(-4px);
   border-color: var(--accent-mild);
-  box-shadow: var(--glass-rim), var(--elev-3), 0 0 24px var(--accent-soft);
+  box-shadow:
+    var(--glass-rim),
+    var(--elev-3),
+    0 0 24px var(--accent-soft);
 }
 
 /* The hover wash layers over the tile's dense fill instead of replacing it.
@@ -6554,7 +6596,7 @@ body.dark-theme .skill-group:hover {
    always done it this way via btn-shine below; the base .btn never got the
    same fix. */
 .btn::before {
-  content: '';
+  content: "";
   position: absolute;
   top: 0;
   left: 0;
@@ -6565,13 +6607,15 @@ body.dark-theme .skill-group:hover {
 }
 
 .btn::after {
-  content: '';
+  content: "";
   position: absolute;
   inset: 0;
   border-radius: inherit;
   padding: var(--space-3xs);
   background: linear-gradient(135deg, rgba(255, 255, 255, 0.3), transparent);
-  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
   -webkit-mask-composite: xor;
   mask-composite: exclude;
   opacity: 0;
@@ -6815,7 +6859,7 @@ header.scrolled .logo-text:hover {
    pair, one layer instead of two because the group already carries its own
    label colour. */
 .skill-group::before {
-  content: '';
+  content: "";
   position: absolute;
   top: 0;
   left: 0;
@@ -6829,7 +6873,10 @@ header.scrolled .logo-text:hover {
 
 .skill-group:hover {
   transform: translateY(-4px);
-  box-shadow: var(--glass-rim), var(--elev-3), 0 0 24px var(--accent-soft);
+  box-shadow:
+    var(--glass-rim),
+    var(--elev-3),
+    0 0 24px var(--accent-soft);
   border-color: var(--accent-fill);
 }
 
@@ -6900,7 +6947,7 @@ header.scrolled .logo-text:hover {
    the :hover animation below, so a chip at rest paints one extra transparent
    box and nothing else. */
 .skill-tag::before {
-  content: '';
+  content: "";
   position: absolute;
   top: 0;
   left: 0;
@@ -6955,7 +7002,7 @@ header.scrolled .logo-text:hover {
     display: none;
   }
 
-  .skills-grid>.skill-group {
+  .skills-grid > .skill-group {
     flex: 0 0 88%;
     min-width: 0;
     scroll-snap-align: center;
@@ -6963,7 +7010,7 @@ header.scrolled .logo-text:hover {
     height: auto;
   }
 
-  .skills-grid>.skill-group.reveal {
+  .skills-grid > .skill-group.reveal {
     opacity: 1;
     transform: none;
   }
@@ -6979,7 +7026,6 @@ header.scrolled .logo-text:hover {
 }
 
 @media (width <=640px) {
-
   /* Prevent vertical flash of other slides before JS initialization */
   .skills-carousel:not(.carousel-initialized) .skills-grid .skill-group:not(:first-child) {
     display: none !important;
@@ -7146,7 +7192,7 @@ header.scrolled .logo-text:hover {
     cursor: pointer;
 
     &::before {
-      content: '';
+      content: "";
       width: 7px;
       height: 7px;
       border-radius: var(--radius-full);
@@ -7216,7 +7262,7 @@ header.scrolled .logo-text:hover {
 }
 
 .toast::before {
-  content: '';
+  content: "";
   position: absolute;
   left: 0;
   top: 0;
@@ -7603,7 +7649,8 @@ header.scrolled .logo-text:hover {
 }
 
 /* Landscape tablets can handle more columns */
-@media (width >=1025px) and (width <=1150px) and (orientation: landscape) {}
+@media (width >=1025px) and (width <=1150px) and (orientation: landscape) {
+}
 
 @media (width >=769px) and (width <=1024px) {
   .hero {
@@ -7656,9 +7703,7 @@ header.scrolled .logo-text:hover {
     /* Bottom-left rail on a phone: a smaller button pulled in tighter, held
        clear of the bottom bar's reserved space and of any home-indicator
        inset. The rail keeps its own stacking - see the base :root. */
-    --rail-inset-block: calc(
-      20px + var(--mobile-bottom-nav-height, 56px) + env(safe-area-inset-bottom, 0px)
-    );
+    --rail-inset-block: calc(20px + var(--mobile-bottom-nav-height, 56px) + env(safe-area-inset-bottom, 0px));
     --rail-inset-inline: calc(20px + env(safe-area-inset-left, 0px));
     --scroll-to-top-size: 46px;
   }
@@ -7863,7 +7908,6 @@ header.scrolled .logo-text:hover {
       visibility var(--motion-medium) var(--ease-standard);
   }
 
-
   #nav-menu.show-menu {
     display: flex !important;
     opacity: 1;
@@ -7927,7 +7971,9 @@ header.scrolled .logo-text:hover {
     background: var(--accent-soft);
     color: var(--accent-text);
     border-color: var(--accent-mild);
-    box-shadow: var(--glass-rim), 0 0 14px var(--accent-soft);
+    box-shadow:
+      var(--glass-rim),
+      0 0 14px var(--accent-soft);
     font-weight: 700;
   }
 
@@ -8044,7 +8090,6 @@ header.scrolled .logo-text:hover {
     left: 12px;
     align-items: flex-end;
   }
-
 }
 
 /* Tablet-specific improvements */
@@ -8052,7 +8097,6 @@ header.scrolled .logo-text:hover {
   .stats-grid {
     grid-template-columns: repeat(3, 1fr);
   }
-
 }
 
 @media (width <=640px) {
@@ -8101,8 +8145,8 @@ header.scrolled .logo-text:hover {
      `padding-block: 0` otherwise leaves the card flush with the page's end. */
   .js-enabled main:has(> #contact.active) {
     display: block;
-    padding-block:
-      calc(var(--header-sticky-offset, 16px) + 24px) calc(24px + var(--mobile-bottom-nav-height, 56px) + env(safe-area-inset-bottom, 0px));
+    padding-block: calc(var(--header-sticky-offset, 16px) + 24px)
+      calc(24px + var(--mobile-bottom-nav-height, 56px) + env(safe-area-inset-bottom, 0px));
   }
 
   .js-enabled #contact.active {
@@ -8320,7 +8364,26 @@ header.scrolled .logo-text:hover {
      so `!important` beats every hover transform but still loses to the
      phone skills carousel's own `!important` translateX, which is layout,
      not feedback. */
-  :where(.item, .stat-card, .skill-group, .hobby-card, .app-tile, .header-icon-btn, #nav-menu a, .home-btn, .home-social, .btn, .chat-toggle-btn, .scroll-to-top, .terminal-chip, .contact-prompt, .theme-save-confirm, .theme-save-cancel, .section-next-bridge-link, .mobile-wayfinding-hint-dismiss):is(:hover, :active, :focus-visible) {
+  :where(
+    .item,
+    .stat-card,
+    .skill-group,
+    .hobby-card,
+    .app-tile,
+    .header-icon-btn,
+    #nav-menu a,
+    .home-btn,
+    .home-social,
+    .btn,
+    .chat-toggle-btn,
+    .scroll-to-top,
+    .terminal-chip,
+    .contact-prompt,
+    .theme-save-confirm,
+    .theme-save-cancel,
+    .section-next-bridge-link,
+    .mobile-wayfinding-hint-dismiss
+  ):is(:hover, :active, :focus-visible) {
     transform: none !important;
   }
 
@@ -8328,7 +8391,8 @@ header.scrolled .logo-text:hover {
      sheet's icon and arrow, a CTA's arrow. None of them has a resting
      transform, so `none` cannot move one at rest; the active sheet row's
      arrow does (2px), which is why that row is left out. */
-  :where(.hobby-card, .app-tile, .btn, .contact-submit-btn, #nav-menu a:not(.active)):is(:hover, :focus-visible) :where(i, .hobby-watermark, .hobby-glyph, .nav-icon, .nav-arrow) {
+  :where(.hobby-card, .app-tile, .btn, .contact-submit-btn, #nav-menu a:not(.active)):is(:hover, :focus-visible)
+    :where(i, .hobby-watermark, .hobby-glyph, .nav-icon, .nav-arrow) {
     transform: none !important;
   }
 }
@@ -8342,7 +8406,6 @@ header.scrolled .logo-text:hover {
    in one place rather than per-control. `max()` keeps a raised root
    font-size winning rather than clamping it back to 16px. */
 @media (pointer: coarse) {
-
   input[type="text"],
   input[type="search"],
   input[type="number"],
@@ -8402,7 +8465,6 @@ header.scrolled .logo-text:hover {
    `background: none` drops the gradient rather than leaving it to be forced,
    and CanvasText is the system foreground for the user's chosen scheme. */
 @media (forced-colors: active) {
-
   .home-role,
   .section-title,
   .contact-title,
@@ -8436,13 +8498,13 @@ header.scrolled .logo-text:hover {
 @media (prefers-contrast: more), (prefers-contrast: high) {
   :root {
     --accent-text: hsl(33, 68%, 22%);
-    --border: hsl(220, 39%, 11%, 0.30);
+    --border: hsl(220, 39%, 11%, 0.3);
     --muted: #334155;
   }
 
   body.dark-theme {
     --accent-text: hsl(33, 100%, 76%);
-    --border: hsl(60, 9%, 98%, 0.30);
+    --border: hsl(60, 9%, 98%, 0.3);
     --muted: #e2e8f0;
     --text: #ffffff;
   }
@@ -8503,7 +8565,6 @@ header.scrolled .logo-text:hover {
 
 /* Print Styles */
 @media print {
-
   .toast-container,
   .header-actions,
   .hamburger-btn,
@@ -8638,7 +8699,7 @@ header.scrolled .logo-text:hover {
 
 /* Accent bloom, matching the language already used on .contact-section. */
 .hobby-card::before {
-  content: '';
+  content: "";
   position: absolute;
   inset: -40% -40% auto auto;
   width: 70%;
@@ -8653,7 +8714,7 @@ header.scrolled .logo-text:hover {
    whole border to --accent-fill, which reads as "selected" or "link" on a
    card that is neither - these are static content, not navigation. */
 .hobby-card::after {
-  content: '';
+  content: "";
   position: absolute;
   inset: 0 0 auto 0;
   height: 3px;
@@ -8782,7 +8843,6 @@ header.scrolled .logo-text:hover {
 }
 
 @media (width <=1024px) {
-
   .hobby-card,
   .hobby-card--wide {
     grid-column: span 3;
@@ -8871,7 +8931,8 @@ header.scrolled .logo-text:hover {
   inset: 0;
   background-image: image-set(
     url("site-backdrop.webp") type("image/webp"),
-    url("site-backdrop.jpg") type("image/jpeg"));
+    url("site-backdrop.jpg") type("image/jpeg")
+  );
   background-position: center;
   background-repeat: no-repeat;
   background-size: cover;
@@ -8914,7 +8975,6 @@ header.scrolled .logo-text:hover {
 body:not(.dark-theme) .site-backdrop::before {
   filter: invert(1) hue-rotate(180deg) saturate(0.45) brightness(1.04);
 }
-
 
 /* ── The band between the phone cutoff and the glass frame ──
    The suppression below needs a coarse pointer AND 768px; the hero's glass
@@ -9026,14 +9086,14 @@ body:not(.dark-theme) .site-backdrop::before {
    the light --bg, under the 3:1 WCAG 1.4.11 asks of a state indicator, so the
    edge takes --control-accent-border: --accent-text at 6.36:1 light (the edge
    .act-fam's pressed state carries there), the fill itself at 7.63:1 dark. */
-.app-filter-chip[aria-pressed='true'] {
+.app-filter-chip[aria-pressed="true"] {
   color: var(--on-accent);
   background: var(--accent-fill);
   border-color: var(--control-accent-border);
   box-shadow: var(--elev-1);
 }
 
-.app-filter-chip[aria-pressed='true']:hover {
+.app-filter-chip[aria-pressed="true"]:hover {
   box-shadow: var(--elev-1);
 }
 
@@ -9131,7 +9191,7 @@ a.app-tile:active {
    opaque image for the rest of the session, which is the exact mistake
    .section-title's gradient animation was fixed for. */
 .app-tile-media::before {
-  content: '';
+  content: "";
   position: absolute;
   inset: 0;
   z-index: 2;
@@ -9183,7 +9243,7 @@ a.app-tile:active {
    that loads, the pseudo-element is never rendered at all, so this costs the
    success path nothing. */
 .app-tile-media img::after {
-  content: '';
+  content: "";
   position: absolute;
   inset: 0;
   z-index: 3;
@@ -9381,7 +9441,6 @@ a.app-tile:focus-visible .app-tile-cta i {
    Overrides the .js-enabled display above, so it has to match its !important
    and follow it in source order. */
 @media (orientation: portrait) and (width <=640px) {
-
   .contact-prompts,
   .js-enabled .contact-prompts.js-only {
     display: none !important;
@@ -9470,11 +9529,11 @@ a.app-tile:focus-visible .app-tile-cta i {
   outline-offset: 3px;
 }
 
-main>section+section {
+main > section + section {
   margin-top: clamp(64px, 10vh, 96px);
 }
 
-.js-enabled main>section+section {
+.js-enabled main > section + section {
   margin-top: 0;
 }
 
@@ -9813,7 +9872,7 @@ section:focus {
 
 /* Green only when it is true: the label used to read "Online" in green with
    no API configured and with the device offline. chat.js sets data-state. */
-.chat-status[data-state='online'] {
+.chat-status[data-state="online"] {
   color: var(--color-success);
 }
 
@@ -9984,7 +10043,7 @@ section:focus {
 .chat-message.user .msg-actions {
   align-self: flex-end;
   margin-left: auto;
-  background: hsl(0, 0%, 0%, 0.10);
+  background: hsl(0, 0%, 0%, 0.1);
   border: 1px solid hsl(0, 0%, 0%, 0.18);
   color: var(--on-accent);
 }
@@ -10311,7 +10370,6 @@ body.dark-theme .chat-message.bot .msg-action-btn:focus-visible {
     transform: translateY(0);
   }
 }
-
 
 /* Both buttons were 40px, under --min-touch-target, and both were painted in
    --accent-fill. The AI page's .ai-send-btn / .ai-mic-btn pair carries the
@@ -10720,7 +10778,9 @@ body:not(.dark-theme) #activity:not(:has(#act-live[data-status="error"], [data-s
   box-shadow: none;
 }
 
-body:not(.dark-theme) #activity:not(:has(#act-live[data-status="error"], [data-state="error"])) .act-refresh:hover:not(:disabled) {
+body:not(.dark-theme)
+  #activity:not(:has(#act-live[data-status="error"], [data-state="error"]))
+  .act-refresh:hover:not(:disabled) {
   border-color: var(--control-accent-border);
   box-shadow: none;
 }
@@ -10780,7 +10840,6 @@ body:not(.dark-theme) #activity:not(:has(#act-live[data-status="error"], [data-s
   color: var(--color-error);
   border-color: var(--color-error);
 }
-
 
 /* The four stages are real infrastructure, so they stay - but as context.
    A chain of labelled dots says "healthy, end to end" in 32px; the card it
@@ -10911,8 +10970,8 @@ body:not(.dark-theme) #activity:not(:has(#act-live[data-status="error"], [data-s
 
 /* "~" is the whole gate: every connector downstream of the source stage,
    which is precisely the stream from Browser to Postgres. */
-#act-stage-browser[data-health="ok"]~.act-chain-link::after,
-#act-stage-browser[data-health="warn"]~.act-chain-link::after {
+#act-stage-browser[data-health="ok"] ~ .act-chain-link::after,
+#act-stage-browser[data-health="warn"] ~ .act-chain-link::after {
   animation-play-state: running;
 }
 
@@ -11260,7 +11319,6 @@ body:not(.dark-theme) #activity:not(:has(#act-live[data-status="error"], [data-s
   color: var(--accent-text);
 }
 
-
 .act-paths-empty {
   font-size: var(--text-sm);
   color: var(--muted);
@@ -11296,7 +11354,8 @@ body:not(.dark-theme) #activity:not(:has(#act-live[data-status="error"], [data-s
    visible pass, in both themes. Reduced motion leaves it static. */
 .act-stats[aria-busy="true"] .act-stat-value,
 .act-ev-skeleton .skeleton-text {
-  background: linear-gradient(100deg, transparent 20%, var(--wash-raise) 50%, transparent 80%) 0 0 / 300% 100% var(--wash-sink);
+  background: linear-gradient(100deg, transparent 20%, var(--wash-raise) 50%, transparent 80%) 0 0 / 300% 100%
+    var(--wash-sink);
   animation: app-media-loading var(--motion-shimmer) var(--ease-standard) infinite;
 }
 
@@ -12200,8 +12259,8 @@ body:not(.dark-theme) #activity:not(:has(#act-live[data-status="error"], [data-s
   display: flex;
   flex-direction: column;
   min-height: 0;
-  padding-block:
-    calc(var(--header-sticky-offset, 16px) + var(--ai-header-gap)) calc(var(--ai-gutter) + var(--mobile-bottom-nav-height, 0px) + env(safe-area-inset-bottom, 0px));
+  padding-block: calc(var(--header-sticky-offset, 16px) + var(--ai-header-gap))
+    calc(var(--ai-gutter) + var(--mobile-bottom-nav-height, 0px) + env(safe-area-inset-bottom, 0px));
   padding-inline: var(--page-pad-inline);
 }
 
@@ -12253,7 +12312,6 @@ body:not(.dark-theme) #activity:not(:has(#act-live[data-status="error"], [data-s
     transform var(--motion-medium) var(--ease-standard);
   z-index: 10;
 }
-
 
 .ai-container.sidebar-hidden .ai-sidebar {
   width: 0;
@@ -12396,7 +12454,6 @@ body:not(.dark-theme) #activity:not(:has(#act-live[data-status="error"], [data-s
     border-color var(--motion-fast) var(--ease-standard);
 }
 
-
 .sidebar-search-input:focus {
   border-color: var(--accent-fill);
 }
@@ -12416,7 +12473,7 @@ body:not(.dark-theme) #activity:not(:has(#act-live[data-status="error"], [data-s
    recency and labels each bucket, so "the one from yesterday" is a two-step
    lookup rather than a read of every row. The label is an eyebrow, not a
    heading: it names the bucket and gets out of the way. */
-.ai-history-group+.ai-history-group {
+.ai-history-group + .ai-history-group {
   margin-top: 14px;
 }
 
@@ -12485,7 +12542,7 @@ body:not(.dark-theme) #activity:not(:has(#act-live[data-status="error"], [data-s
 }
 
 .history-item-open::after {
-  content: '';
+  content: "";
   position: absolute;
   inset: 0;
   border-radius: var(--radius-sm);
@@ -12507,7 +12564,7 @@ body:not(.dark-theme) #activity:not(:has(#act-live[data-status="error"], [data-s
    answer beside it. A short accent bar plus the weight change reads at a
    glance and leaves the row the same colour as its neighbours. */
 .history-item::before {
-  content: '';
+  content: "";
   position: absolute;
   left: 5px;
   top: 50%;
@@ -12523,7 +12580,6 @@ body:not(.dark-theme) #activity:not(:has(#act-live[data-status="error"], [data-s
   background: var(--wash-raise);
   color: var(--text);
 }
-
 
 .history-item.active {
   background: var(--accent-soft);
@@ -12820,7 +12876,7 @@ body:not(.dark-theme) #activity:not(:has(#act-live[data-status="error"], [data-s
   flex-shrink: 0;
 }
 
-.ai-topbar-status[data-state='online'] {
+.ai-topbar-status[data-state="online"] {
   color: var(--color-success);
 }
 
@@ -12838,8 +12894,6 @@ body:not(.dark-theme) #activity:not(:has(#act-live[data-status="error"], [data-s
   letter-spacing: var(--tracking-wide);
   white-space: nowrap;
 }
-
-
 
 /* ── The scrolling surface ──
    The only one on this page, and the reason for every `min-height: 0` above
@@ -12999,7 +13053,7 @@ body:not(.dark-theme) #activity:not(:has(#act-live[data-status="error"], [data-s
 /* Drawn in CSS rather than pulled from the icon font: one character, no
    dependency on the Font Awesome subset, and it costs nothing while hidden. */
 .ai-suggestion-card::after {
-  content: '\2192';
+  content: "\2192";
   color: var(--accent-text);
   font-size: var(--text-sm);
   opacity: 0;
@@ -13114,7 +13168,7 @@ body:not(.dark-theme) #activity:not(:has(#act-live[data-status="error"], [data-s
    countable at a glance. Never above the first question, which has no previous
    block to be separated from. */
 #ai .chat-message.user:not(:first-child)::after {
-  content: '';
+  content: "";
   position: absolute;
   top: calc(var(--ai-turn-gap) / -2 - 2px);
   left: -3px;
@@ -13199,7 +13253,7 @@ body:not(.dark-theme) #activity:not(:has(#act-live[data-status="error"], [data-s
   color: var(--accent-text);
   padding: 2px 6px;
   border-radius: 4px;
-  font-family: 'Fira Code', 'Consolas', 'Courier New', monospace;
+  font-family: "Fira Code", "Consolas", "Courier New", monospace;
   font-size: 0.88em;
 }
 
@@ -13238,7 +13292,7 @@ body.dark-theme .chat-message.bot tr:nth-child(even) {
 
 /* Page-sized answers get more air between blocks than a 350px widget can
    afford, and the first block never opens with a leading margin. */
-#ai .chat-message.bot> :first-child {
+#ai .chat-message.bot > :first-child {
   margin-top: 0;
 }
 
@@ -13322,7 +13376,6 @@ body.dark-theme .chat-message.bot tr:nth-child(even) {
   text-transform: uppercase;
 }
 
-
 #ai .chat-message.bot tr:last-child td {
   border-bottom: none;
 }
@@ -13344,7 +13397,6 @@ body.dark-theme .chat-message.bot tr:nth-child(even) {
   font-size: var(--text-xs);
 }
 
-
 #ai .chat-message.bot code:not(pre code) {
   background: var(--wash-raise);
   border: 1px solid var(--border);
@@ -13352,7 +13404,6 @@ body.dark-theme .chat-message.bot tr:nth-child(even) {
   color: var(--accent-text);
   font-size: 0.85em;
 }
-
 
 /* ── Message action bar ──
    The widget paints this as a chip because it sits inside a bubble. Here it
@@ -13841,7 +13892,7 @@ body.dark-theme .chat-message.bot tr:nth-child(even) {
 
 /* ── Streaming and typing ── */
 .streaming::after {
-  content: '▋';
+  content: "▋";
   display: inline-block;
   margin-left: var(--space-2xs);
   animation: blink 1s step-end infinite;
@@ -13849,7 +13900,6 @@ body.dark-theme .chat-message.bot tr:nth-child(even) {
 }
 
 @keyframes blink {
-
   0%,
   100% {
     opacity: 1;
@@ -13881,7 +13931,6 @@ body.dark-theme .chat-message.bot tr:nth-child(even) {
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
 }
-
 
 /* The waiting state for a chat turn. Was a three-row fake progress list
    driven by a fixed timer; js/chat.js now renders an indeterminate indicator
@@ -14501,7 +14550,9 @@ body.dark-theme .chat-message.bot tr:nth-child(even) {
 
 .shortcut-switch[aria-checked="true"] .shortcut-switch-state::after {
   border-color: var(--accent-fill);
-  background: radial-gradient(closest-side, var(--on-accent) 70%, transparent 76%) 100% 50% / 1.25rem 1.25rem no-repeat, var(--accent-fill);
+  background:
+    radial-gradient(closest-side, var(--on-accent) 70%, transparent 76%) 100% 50% / 1.25rem 1.25rem no-repeat,
+    var(--accent-fill);
 }
 
 .shortcut-switch:focus-visible {
@@ -14519,7 +14570,12 @@ body.dark-theme .chat-message.bot tr:nth-child(even) {
 .ripple-effect {
   position: absolute;
   border-radius: 50%;
-  background: radial-gradient(circle, rgba(255, 255, 255, 0.45) 0%, rgba(255, 255, 255, 0.2) 40%, rgba(255, 255, 255, 0) 70%);
+  background: radial-gradient(
+    circle,
+    rgba(255, 255, 255, 0.45) 0%,
+    rgba(255, 255, 255, 0.2) 40%,
+    rgba(255, 255, 255, 0) 70%
+  );
   transform: translate3d(0, 0, 0) scale(0);
   opacity: 1;
   animation: ripple-animation 0.65s var(--ease-ripple) forwards;
@@ -14756,7 +14812,10 @@ body.dark-theme .mobile-bottom-nav {
   }
 
   .js-enabled main:has(> #contact.active) {
-    padding-bottom: max(calc(24px + var(--mobile-bottom-nav-height, 56px) + env(safe-area-inset-bottom, 0px)), var(--chat-fab-clearance));
+    padding-bottom: max(
+      calc(24px + var(--mobile-bottom-nav-height, 56px) + env(safe-area-inset-bottom, 0px)),
+      var(--chat-fab-clearance)
+    );
   }
 }
 
@@ -14806,7 +14865,6 @@ body.dark-theme .mobile-bottom-nav {
 
 /* ── Mobile View Fixes (≤768px) ── */
 @media (width <=768px) {
-
   /* Mobile Navigation & Header Dropdowns Slide-Down Panel Enhancements for Phones */
   #nav-menu,
   .header-dropdown-menu {
@@ -15165,7 +15223,6 @@ body.cmd-palette-open {
    Fallbacks for browsers without backdrop-filter support
    ========================================================================== */
 @supports not ((backdrop-filter: blur(var(--blur-sm))) or (-webkit-backdrop-filter: blur(var(--blur-sm)))) {
-
   /* Without the blur, translucent glass is only a see-through card. The
      floating layer's regular fill goes solid by redefining the material once -
      every surface that names it follows with no rule of its own, which is

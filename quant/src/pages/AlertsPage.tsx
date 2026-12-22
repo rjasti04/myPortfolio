@@ -1,13 +1,7 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-  Bell,
-  Check,
-  CheckCircle2,
-  Lock,
-  RefreshCw,
-} from "lucide-react";
+import { Bell, Check, CheckCircle2, Lock, RefreshCw } from "lucide-react";
 import { quantSend } from "@/api/client";
 import { opsKeys, opsQueries } from "@/api/ops-queries";
 import { quantKeys, quantQueries } from "@/api/queries";
@@ -61,10 +55,7 @@ function AlertItemCard({
     setError(null);
     const trimmed = note.trim();
     const json: AlertAckIn = trimmed ? { note: trimmed } : {};
-    const res = await quantSend<AlertOut>(
-      `/alerts/${encodeURIComponent(alert.id)}/ack`,
-      { method: "POST", json }
-    );
+    const res = await quantSend<AlertOut>(`/alerts/${encodeURIComponent(alert.id)}/ack`, { method: "POST", json });
     setBusy(false);
     if (!res.ok || !res.data) {
       setError(res.message || "Could not acknowledge alert.");
@@ -86,9 +77,7 @@ function AlertItemCard({
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
             <SeverityBadge severity={alert.severity} />
-            <h2 className="text-sm font-semibold text-[var(--q-text-primary)]">
-              {alert.title}
-            </h2>
+            <h2 className="text-sm font-semibold text-[var(--q-text-primary)]">{alert.title}</h2>
           </div>
           {alert.acknowledged_at ? (
             <Badge tone="positive" icon={<CheckCircle2 className="h-3 w-3" />}>
@@ -110,21 +99,15 @@ function AlertItemCard({
           </div>
           <div>
             <dt className="text-[11px] text-[var(--q-text-muted)]">Occurrences</dt>
-            <dd className="q-num mt-0.5 font-medium text-[var(--q-text-primary)]">
-              {alert.occurrences}
-            </dd>
+            <dd className="q-num mt-0.5 font-medium text-[var(--q-text-primary)]">{alert.occurrences}</dd>
           </div>
           <div>
             <dt className="text-[11px] text-[var(--q-text-muted)]">First seen</dt>
-            <dd className="q-num mt-0.5 text-[var(--q-text-secondary)]">
-              {fmtDate(alert.first_seen_at)}
-            </dd>
+            <dd className="q-num mt-0.5 text-[var(--q-text-secondary)]">{fmtDate(alert.first_seen_at)}</dd>
           </div>
           <div>
             <dt className="text-[11px] text-[var(--q-text-muted)]">Last seen</dt>
-            <dd className="q-num mt-0.5 text-[var(--q-text-secondary)]">
-              {fmtDate(alert.last_seen_at)}
-            </dd>
+            <dd className="q-num mt-0.5 text-[var(--q-text-secondary)]">{fmtDate(alert.last_seen_at)}</dd>
           </div>
           <div>
             <dt className="text-[11px] text-[var(--q-text-muted)]">Deployment</dt>
@@ -145,9 +128,7 @@ function AlertItemCard({
 
         {hasDetail && (
           <details className="rounded-[var(--q-radius-sm)] border border-[var(--q-border-subtle)] bg-[var(--q-bg-inset)] px-3 py-2 text-xs">
-            <summary className="cursor-pointer font-medium text-[var(--q-text-secondary)]">
-              Alert details
-            </summary>
+            <summary className="cursor-pointer font-medium text-[var(--q-text-secondary)]">Alert details</summary>
             <pre className="q-num mt-2 max-h-56 overflow-auto whitespace-pre-wrap break-words text-[11px] text-[var(--q-text-secondary)]">
               {renderInertDetail(alert.detail)}
             </pre>
@@ -157,12 +138,8 @@ function AlertItemCard({
         {alert.acknowledged_at ? (
           alert.note && (
             <div className="rounded-[var(--q-radius-sm)] border border-[var(--q-border-subtle)] bg-[var(--q-bg-inset)] px-3 py-2 text-xs">
-              <p className="text-[11px] font-medium text-[var(--q-text-muted)]">
-                Acknowledgement note
-              </p>
-              <p className="mt-0.5 whitespace-pre-wrap text-[var(--q-text-primary)]">
-                {alert.note}
-              </p>
+              <p className="text-[11px] font-medium text-[var(--q-text-muted)]">Acknowledgement note</p>
+              <p className="mt-0.5 whitespace-pre-wrap text-[var(--q-text-primary)]">{alert.note}</p>
             </div>
           )
         ) : !readOnly ? (
@@ -219,9 +196,8 @@ export function AlertsPage() {
   });
 
   const deploymentNameById = useMemo(
-    () =>
-      new Map((overviewQuery.data?.deployments ?? []).map((d) => [d.id, d.name])),
-    [overviewQuery.data?.deployments]
+    () => new Map((overviewQuery.data?.deployments ?? []).map((d) => [d.id, d.name])),
+    [overviewQuery.data?.deployments],
   );
 
   const handleAcknowledged = (updated: AlertOut) => {
@@ -243,10 +219,7 @@ export function AlertsPage() {
       return {
         ...prev,
         open_alerts: Math.max(0, prev.open_alerts - 1),
-        open_p1_alerts:
-          updated.severity === "P1"
-            ? Math.max(0, prev.open_p1_alerts - 1)
-            : prev.open_p1_alerts,
+        open_p1_alerts: updated.severity === "P1" ? Math.max(0, prev.open_p1_alerts - 1) : prev.open_p1_alerts,
       };
     });
 
@@ -259,11 +232,8 @@ export function AlertsPage() {
   const openCount = alertsQuery.data?.open_count ?? 0;
 
   const filteredAlerts = useMemo(
-    () =>
-      severityFilter === "ALL"
-        ? alerts
-        : alerts.filter((a) => a.severity === severityFilter),
-    [alerts, severityFilter]
+    () => (severityFilter === "ALL" ? alerts : alerts.filter((a) => a.severity === severityFilter)),
+    [alerts, severityFilter],
   );
 
   if (alertsQuery.isLoading) {
@@ -273,11 +243,7 @@ export function AlertsPage() {
   if (alertsQuery.isError || !alertsQuery.data) {
     return (
       <ErrorState
-        message={
-          alertsQuery.error instanceof Error
-            ? alertsQuery.error.message
-            : "Could not load alerts."
-        }
+        message={alertsQuery.error instanceof Error ? alertsQuery.error.message : "Could not load alerts."}
         onRetry={() => void alertsQuery.refetch()}
       />
     );
@@ -289,9 +255,7 @@ export function AlertsPage() {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="space-y-1">
           <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-xl font-semibold tracking-[-0.02em] text-[var(--q-text-primary)]">
-              Alerts
-            </h1>
+            <h1 className="text-xl font-semibold tracking-[-0.02em] text-[var(--q-text-primary)]">Alerts</h1>
             <Badge tone={openCount > 0 ? "warning" : "positive"} icon={<Bell className="h-3 w-3" />}>
               {openCount} open
             </Badge>
@@ -356,11 +320,7 @@ export function AlertsPage() {
           </button>
         </div>
 
-        <div
-          role="group"
-          aria-label="Severity filter"
-          className="flex flex-wrap items-center gap-1.5"
-        >
+        <div role="group" aria-label="Severity filter" className="flex flex-wrap items-center gap-1.5">
           {(["ALL", "P1", "P2", "P3"] as const).map((sev) => (
             <button
               key={sev}
@@ -399,9 +359,7 @@ export function AlertsPage() {
             <AlertItemCard
               key={alert.id}
               alert={alert}
-              deploymentName={
-                alert.deployment_id ? deploymentNameById.get(alert.deployment_id) : null
-              }
+              deploymentName={alert.deployment_id ? deploymentNameById.get(alert.deployment_id) : null}
               readOnly={isResearchOnly}
               onAcknowledged={handleAcknowledged}
             />

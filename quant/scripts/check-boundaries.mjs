@@ -16,15 +16,9 @@ const QUANT_DIST = join(QUANT_ROOT, "dist");
 const FRONTEND_DIR = join(REPO_ROOT, "frontend");
 const EGRESS_POLICY = join(REPO_ROOT, ".claude", "hooks", "spa-egress.json");
 
-const ALLOWED_ORIGINS = new Set(
-  JSON.parse(readFileSync(EGRESS_POLICY, "utf8")).allowed_origins ?? []
-);
+const ALLOWED_ORIGINS = new Set(JSON.parse(readFileSync(EGRESS_POLICY, "utf8")).allowed_origins ?? []);
 
-const ALLOWED_CONNECT_ORIGINS = new Set([
-  "'self'",
-  "https://rjasti.com",
-  "https://staging-api.rjasti.com",
-]);
+const ALLOWED_CONNECT_ORIGINS = new Set(["'self'", "https://rjasti.com", "https://staging-api.rjasti.com"]);
 
 function walk(dir, filter) {
   if (!existsSync(dir)) return [];
@@ -90,9 +84,7 @@ for (const file of quantFiles) {
   const rel = relative(REPO_ROOT, file);
   const isTest = rel.includes("/src/test/");
   const raw = readFileSync(file, "utf8");
-  const stripped = raw
-    .replace(/\/\*[\s\S]*?\*\//g, "")
-    .replace(/^\s*\/\/.*$/gm, "");
+  const stripped = raw.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
 
   if (/from\s+["'][^"']*frontend\//.test(stripped) || /import\s*\([^)]*frontend\//.test(stripped)) {
     problems.push(`${rel}: imports from frontend/ (prohibited by ADR-038)`);
@@ -163,9 +155,7 @@ function parseCsp(csp) {
 
 const htmlChecks = [
   { path: join(QUANT_ROOT, "index.html"), isDist: false },
-  ...(existsSync(join(QUANT_DIST, "index.html"))
-    ? [{ path: join(QUANT_DIST, "index.html"), isDist: true }]
-    : []),
+  ...(existsSync(join(QUANT_DIST, "index.html")) ? [{ path: join(QUANT_DIST, "index.html"), isDist: true }] : []),
 ];
 
 for (const { path: htmlPath, isDist } of htmlChecks) {
@@ -187,7 +177,7 @@ for (const { path: htmlPath, isDist } of htmlChecks) {
       const actual = directives.get(name);
       if (!actual || actual.join(" ") !== expected.join(" ")) {
         problems.push(
-          `${rel}: CSP directive '${name}' is '${actual ? actual.join(" ") : "<missing>"}', expected exact '${expected.join(" ")}'`
+          `${rel}: CSP directive '${name}' is '${actual ? actual.join(" ") : "<missing>"}', expected exact '${expected.join(" ")}'`,
         );
       }
     }

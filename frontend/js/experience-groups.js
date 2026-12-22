@@ -97,7 +97,7 @@ export function initExperienceGroups() {
     (event) => {
       if (event.target.closest?.("#resume")) revealDetails(event.target);
     },
-    true
+    true,
   );
 
   syncFromHash();

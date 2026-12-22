@@ -95,7 +95,7 @@
 }
 
 .auth-tab.active::after {
-  content: '';
+  content: "";
   position: absolute;
   bottom: -1px;
   left: 0;
@@ -247,7 +247,10 @@
   border-radius: 50%;
   border: 1px solid transparent;
   color: var(--text);
-  transition: border-color var(--motion-base) var(--ease-standard), background-color var(--motion-base) var(--ease-standard), color var(--motion-base) var(--ease-standard);
+  transition:
+    border-color var(--motion-base) var(--ease-standard),
+    background-color var(--motion-base) var(--ease-standard),
+    color var(--motion-base) var(--ease-standard);
 }
 
 /* Open reads like hover held down, so the avatar shows which menu is up. */
@@ -348,7 +351,9 @@
   font-size: var(--text-sm);
   white-space: nowrap;
   text-decoration: none;
-  transition: background-color var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard);
+  transition:
+    background-color var(--motion-fast) var(--ease-standard),
+    color var(--motion-fast) var(--ease-standard);
 }
 
 .nav-dropdown-item:hover,
@@ -440,7 +445,9 @@
      still shrinks on focus - that rule is separate and unaffected. */
   font-size: 1rem;
   font-family: inherit;
-  transition: border-color var(--motion-base) var(--ease-standard), box-shadow var(--motion-base) var(--ease-standard);
+  transition:
+    border-color var(--motion-base) var(--ease-standard),
+    box-shadow var(--motion-base) var(--ease-standard);
 }
 
 /* One 2px ring in --accent-text (border + 1px shadow), which clears WCAG
@@ -552,7 +559,9 @@
   height: 100%;
   width: 0;
   border-radius: 999px;
-  transition: width var(--motion-medium) var(--ease-standard), background-color var(--motion-medium) var(--ease-standard);
+  transition:
+    width var(--motion-medium) var(--ease-standard),
+    background-color var(--motion-medium) var(--ease-standard);
 }
 
 .password-strength-meter.weak {
@@ -685,7 +694,9 @@
   align-items: center;
   justify-content: center;
   z-index: 10;
-  transition: color var(--motion-base) var(--ease-standard), transform var(--motion-fast) var(--ease-standard);
+  transition:
+    color var(--motion-base) var(--ease-standard),
+    transform var(--motion-fast) var(--ease-standard);
 }
 
 .auth-form .floating-label-group .input-wrapper:has(> .password-toggle-btn) input {

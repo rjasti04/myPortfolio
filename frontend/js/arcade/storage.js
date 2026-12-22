@@ -32,10 +32,7 @@ export function writeBest(gameId, score) {
   const previous = readBest(gameId);
   if (!Number.isFinite(score) || score <= previous) return false;
   try {
-    window.localStorage.setItem(
-      `${PREFIX}best:${gameId}`,
-      String(Math.floor(score)),
-    );
+    window.localStorage.setItem(`${PREFIX}best:${gameId}`, String(Math.floor(score)));
   } catch {
     // Storage is full or blocked. The score still stands for this session.
   }

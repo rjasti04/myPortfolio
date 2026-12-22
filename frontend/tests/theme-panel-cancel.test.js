@@ -1,6 +1,6 @@
-import { describe, it, beforeEach, afterEach } from 'node:test';
-import assert from 'node:assert';
-import { JSDOM } from 'jsdom';
+import { describe, it, beforeEach, afterEach } from "node:test";
+import assert from "node:assert";
+import { JSDOM } from "jsdom";
 
 // Closing the customiser panel is a cancel, and what a cancel undoes is the
 // question this file pins down. It used to undo everything unsaved, including a
@@ -59,31 +59,31 @@ const FIXTURE = `<!DOCTYPE html><html><body>
 // so a macrotask turn is what makes "the panel has finished closing" true.
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-describe('Theme panel cancel', () => {
+describe("Theme panel cancel", () => {
   let dom;
   let customizer;
   let palette;
   let instance = 0;
 
-  const dropdown = () => document.getElementById('theme-customizer-dropdown');
-  const accentFill = () => document.body.style.getPropertyValue('--accent-fill');
+  const dropdown = () => document.getElementById("theme-customizer-dropdown");
+  const accentFill = () => document.body.style.getPropertyValue("--accent-fill");
 
   async function openPanel() {
     // The class comes from the generic dropdown handler in navigation.js, which
     // is not loaded here; the panel's own click handler is what fills the
     // controls. Both happen on one click in the browser.
-    dropdown().classList.add('is-open');
-    document.getElementById('palette-toggle').click();
+    dropdown().classList.add("is-open");
+    document.getElementById("palette-toggle").click();
     await settle();
   }
 
   async function closePanel() {
-    dropdown().classList.remove('is-open');
+    dropdown().classList.remove("is-open");
     await settle();
   }
 
   beforeEach(async () => {
-    dom = new JSDOM(FIXTURE, { url: 'https://rjasti.com/' });
+    dom = new JSDOM(FIXTURE, { url: "https://rjasti.com/" });
     global.window = dom.window;
     global.document = dom.window.document;
     global.localStorage = dom.window.localStorage;
@@ -96,7 +96,7 @@ describe('Theme panel cancel', () => {
     // A fresh module per test: the unsaved palette is module state by design,
     // and one test's roll must not be the next one's starting point.
     customizer = await import(`../js/theme-customizer.js?case=${instance++}`);
-    palette = await import('../js/theme-palette.js');
+    palette = await import("../js/theme-palette.js");
     palette.initHomeThemeShuffle();
     customizer.initThemeCustomizer();
   });
@@ -110,57 +110,57 @@ describe('Theme panel cancel', () => {
     delete global.Element;
   });
 
-  it('keeps a landing-view roll when the panel is opened and closed untouched', async () => {
-    document.getElementById('home-theme-shuffle').click();
+  it("keeps a landing-view roll when the panel is opened and closed untouched", async () => {
+    document.getElementById("home-theme-shuffle").click();
     const rolled = accentFill();
-    assert.ok(rolled, 'the shuffle paints an accent onto the body');
+    assert.ok(rolled, "the shuffle paints an accent onto the body");
 
     await openPanel();
-    assert.strictEqual(accentFill(), rolled, 'opening the panel does not repaint');
+    assert.strictEqual(accentFill(), rolled, "opening the panel does not repaint");
 
     await closePanel();
-    assert.strictEqual(accentFill(), rolled, 'closing an untouched panel keeps the roll');
+    assert.strictEqual(accentFill(), rolled, "closing an untouched panel keeps the roll");
   });
 
-  it('fills the controls with the roll, so Apply saves what is on screen', async () => {
-    document.getElementById('home-theme-shuffle').click();
+  it("fills the controls with the roll, so Apply saves what is on screen", async () => {
+    document.getElementById("home-theme-shuffle").click();
 
     // The roll is only announced, never written into the panel until it opens,
     // so the announcement is where the expected value has to come from - and
     // reading it here means a status line that stops naming the colours fails
     // this test too.
-    const announced = document.getElementById('home-theme-status').textContent;
+    const announced = document.getElementById("home-theme-status").textContent;
     const rolledPrimary = announced.match(/Primary (#[0-9A-F]{6})/)?.[1];
     assert.ok(rolledPrimary, `the roll is announced with its hex codes: "${announced}"`);
 
     await openPanel();
     assert.strictEqual(
-      document.getElementById('color-primary').dataset.colorValue,
+      document.getElementById("color-primary").dataset.colorValue,
       rolledPrimary,
-      'the panel opens showing the roll rather than the shipped defaults'
+      "the panel opens showing the roll rather than the shipped defaults",
     );
     assert.strictEqual(
-      document.getElementById('hex-primary').textContent,
+      document.getElementById("hex-primary").textContent,
       rolledPrimary,
-      'and the hex label agrees with the control behind it'
+      "and the hex label agrees with the control behind it",
     );
   });
 
-  it('discards an edit made inside the panel back to the roll, not to the defaults', async () => {
-    document.getElementById('home-theme-shuffle').click();
+  it("discards an edit made inside the panel back to the roll, not to the defaults", async () => {
+    document.getElementById("home-theme-shuffle").click();
     const rolled = accentFill();
 
     await openPanel();
     document.querySelector('[data-preset="matrix"]').click();
     const previewed = accentFill();
-    assert.notStrictEqual(previewed, rolled, 'the preset repaints the panel preview');
+    assert.notStrictEqual(previewed, rolled, "the preset repaints the panel preview");
 
     await closePanel();
-    assert.strictEqual(accentFill(), rolled, 'cancel undoes the preset, not the roll behind it');
+    assert.strictEqual(accentFill(), rolled, "cancel undoes the preset, not the roll behind it");
   });
 
-  it('does not undo Apply on the way out', async () => {
-    document.getElementById('home-theme-shuffle').click();
+  it("does not undo Apply on the way out", async () => {
+    document.getElementById("home-theme-shuffle").click();
 
     await openPanel();
     document.querySelector('[data-preset="matrix"]').click();
@@ -168,36 +168,36 @@ describe('Theme panel cancel', () => {
 
     // Apply closes the panel itself, so this is the close path that used to be
     // the dangerous one: the snapshot is still there to be restored.
-    document.getElementById('theme-customizer-apply').click();
+    document.getElementById("theme-customizer-apply").click();
     await settle();
 
-    assert.strictEqual(accentFill(), applied, 'the applied palette survives the close');
-    assert.ok(localStorage.getItem('rj_theme_palette'), 'and it is the saved one now');
+    assert.strictEqual(accentFill(), applied, "the applied palette survives the close");
+    assert.ok(localStorage.getItem("rj_theme_palette"), "and it is the saved one now");
   });
 
-  it('returns to the shipped defaults on Reset, with no roll left to come back', async () => {
-    document.getElementById('home-theme-shuffle').click();
+  it("returns to the shipped defaults on Reset, with no roll left to come back", async () => {
+    document.getElementById("home-theme-shuffle").click();
 
     await openPanel();
-    document.getElementById('theme-customizer-reset').click();
+    document.getElementById("theme-customizer-reset").click();
     await settle();
 
-    assert.strictEqual(accentFill(), '', 'Reset strips the inline palette');
-    assert.strictEqual(localStorage.getItem('rj_theme_palette'), null, 'and clears storage');
+    assert.strictEqual(accentFill(), "", "Reset strips the inline palette");
+    assert.strictEqual(localStorage.getItem("rj_theme_palette"), null, "and clears storage");
   });
 
-  it('restores the saved palette when the panel is cancelled with no roll behind it', async () => {
+  it("restores the saved palette when the panel is cancelled with no roll behind it", async () => {
     await openPanel();
     document.querySelector('[data-preset="matrix"]').click();
-    document.getElementById('theme-customizer-apply').click();
+    document.getElementById("theme-customizer-apply").click();
     await settle();
     const saved = accentFill();
 
     await openPanel();
-    document.getElementById('theme-customizer-shuffle').click();
-    assert.notStrictEqual(accentFill(), saved, 'the in-panel shuffle previews something new');
+    document.getElementById("theme-customizer-shuffle").click();
+    assert.notStrictEqual(accentFill(), saved, "the in-panel shuffle previews something new");
 
     await closePanel();
-    assert.strictEqual(accentFill(), saved, 'cancel falls through to the saved palette');
+    assert.strictEqual(accentFill(), saved, "cancel falls through to the saved palette");
   });
 });

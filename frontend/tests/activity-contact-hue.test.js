@@ -2,18 +2,18 @@
 // the three theme colours as they resolve under body, kept while they hold,
 // and redrawn when the palette changes. getComputedStyle is stubbed because
 // jsdom does not resolve custom properties.
-import { describe, it, before, after } from 'node:test';
-import assert from 'node:assert/strict';
-import { JSDOM } from 'jsdom';
+import { describe, it, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { JSDOM } from "jsdom";
 
-describe('Contact family hue', () => {
+describe("Contact family hue", () => {
   let dom;
   let paintContactHue;
   let oklchHue;
   let palette;
   let probeParent;
 
-  const hue = () => Number(document.documentElement.style.getPropertyValue('--fam-reach-hue'));
+  const hue = () => Number(document.documentElement.style.getPropertyValue("--fam-reach-hue"));
   const gap = (a, b) => {
     const d = Math.abs(a - b) % 360;
     return Math.min(d, 360 - d);
@@ -26,7 +26,7 @@ describe('Contact family hue', () => {
   };
 
   before(async () => {
-    dom = new JSDOM('<!doctype html><html><body></body></html>', { url: 'https://rjasti.com/' });
+    dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "https://rjasti.com/" });
     global.window = dom.window;
     global.document = dom.window.document;
     global.localStorage = dom.window.localStorage;
@@ -34,22 +34,22 @@ describe('Contact family hue', () => {
     dom.window.getComputedStyle = (el) => {
       probeParent = el.parentElement;
       const token = el.style.color.match(/var\((--[\w-]+)\)/)?.[1];
-      return { color: palette[token] ?? '' };
+      return { color: palette[token] ?? "" };
     };
-    ({ paintContactHue } = await import('../js/activity.js'));
-    ({ oklchHue } = await import('../js/activity-charts.js'));
+    ({ paintContactHue } = await import("../js/activity.js"));
+    ({ oklchHue } = await import("../js/activity-charts.js"));
   });
 
   after(() => {
-    for (const key of ['window', 'document', 'localStorage', 'sessionStorage']) delete global[key];
+    for (const key of ["window", "document", "localStorage", "sessionStorage"]) delete global[key];
     dom.window.close();
   });
 
-  it('reads the theme colours under body and draws clear of them', () => {
+  it("reads the theme colours under body and draws clear of them", () => {
     palette = {
-      '--accent-text': 'rgb(129, 82, 25)',
-      '--secondary-text': 'rgb(30, 113, 75)',
-      '--data-text': 'rgb(108, 37, 177)',
+      "--accent-text": "rgb(129, 82, 25)",
+      "--secondary-text": "rgb(30, 113, 75)",
+      "--data-text": "rgb(108, 37, 177)",
     };
     paintContactHue();
     assert.equal(probeParent, document.body);
@@ -57,7 +57,7 @@ describe('Contact family hue', () => {
     assertClear();
   });
 
-  it('keeps the hue while the theme colours hold', () => {
+  it("keeps the hue while the theme colours hold", () => {
     const first = hue();
     const realRandom = Math.random;
     Math.random = () => 0.999;
@@ -69,17 +69,17 @@ describe('Contact family hue', () => {
     assert.equal(hue(), first);
   });
 
-  it('redraws clear of a changed palette', () => {
+  it("redraws clear of a changed palette", () => {
     palette = {
-      '--accent-text': 'rgb(37, 99, 235)',
-      '--secondary-text': 'rgb(220, 38, 38)',
-      '--data-text': 'rgb(22, 163, 74)',
+      "--accent-text": "rgb(37, 99, 235)",
+      "--secondary-text": "rgb(220, 38, 38)",
+      "--data-text": "rgb(22, 163, 74)",
     };
     paintContactHue();
     assertClear();
   });
 
-  it('stays clear when the pick lands on the very edge of a free arc', () => {
+  it("stays clear when the pick lands on the very edge of a free arc", () => {
     // At either end of a free arc the pick is exactly 45 degrees from a theme
     // colour, so any rounding of the stored hue can cross into the gap. With
     // this palette, rounding to one decimal put the upper edge at 44.99.
@@ -88,9 +88,9 @@ describe('Contact family hue', () => {
       for (const edge of [0, 1 - 1e-12]) {
         Math.random = () => edge;
         palette = {
-          '--accent-text': 'rgb(129, 82, 25)',
-          '--secondary-text': 'rgb(30, 113, 75)',
-          '--data-text': edge ? 'rgb(108, 37, 177)' : 'rgb(108, 37, 176)',
+          "--accent-text": "rgb(129, 82, 25)",
+          "--secondary-text": "rgb(30, 113, 75)",
+          "--data-text": edge ? "rgb(108, 37, 177)" : "rgb(108, 37, 176)",
         };
         paintContactHue();
         assertClear();

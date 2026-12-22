@@ -1,7 +1,7 @@
-import { API_BASE } from './analytics.js';
+import { API_BASE } from "./analytics.js";
 
-export const AUTH_TOKEN_KEY = 'rj_access_token';
-export const REFRESH_TOKEN_KEY = 'rj_refresh_token';
+export const AUTH_TOKEN_KEY = "rj_access_token";
+export const REFRESH_TOKEN_KEY = "rj_refresh_token";
 
 export function getAuthToken() {
   return localStorage.getItem(AUTH_TOKEN_KEY);
@@ -13,12 +13,12 @@ export function getAuthToken() {
    must never decide what anyone may do. */
 export function readTokenClaim(token, name) {
   try {
-    const payload = typeof token === 'string' ? token.split('.')[1] : '';
+    const payload = typeof token === "string" ? token.split(".")[1] : "";
     if (!payload) return null;
-    const base64 = payload.replace(/-/g, '+').replace(/_/g, '/');
-    const padded = base64.padEnd(Math.ceil(base64.length / 4) * 4, '=');
+    const base64 = payload.replace(/-/g, "+").replace(/_/g, "/");
+    const padded = base64.padEnd(Math.ceil(base64.length / 4) * 4, "=");
     const value = JSON.parse(atob(padded))?.[name];
-    return typeof value === 'string' && value ? value : null;
+    return typeof value === "string" && value ? value : null;
   } catch (e) {
     return null;
   }
@@ -29,7 +29,7 @@ export function readTokenClaim(token, name) {
    dropped at sign-out. It authorises nothing - the server still checks every
    read against the bearer. */
 export function getTokenSubject() {
-  return readTokenClaim(getAuthToken(), 'sub');
+  return readTokenClaim(getAuthToken(), "sub");
 }
 
 export function setTokens(access, refresh) {
@@ -46,13 +46,13 @@ export function getErrorMessage(errorData, fallback) {
   if (!errorData || errorData.detail === undefined || errorData.detail === null) {
     return fallback;
   }
-  if (typeof errorData.detail === 'string') {
+  if (typeof errorData.detail === "string") {
     return errorData.detail;
   }
   if (Array.isArray(errorData.detail)) {
     return errorData.detail
-      .map(item => (typeof item === 'string' ? item : item.msg || item.detail || JSON.stringify(item)))
-      .join(', ');
+      .map((item) => (typeof item === "string" ? item : item.msg || item.detail || JSON.stringify(item)))
+      .join(", ");
   }
   return fallback;
 }
@@ -67,7 +67,7 @@ const NETWORK_FAILURE = /failed to fetch|networkerror|load failed|network reques
  * what happened. Anything else keeps its message, or the caller's fallback.
  */
 export function errorMessageFor(err, fallback) {
-  if (err instanceof TypeError && NETWORK_FAILURE.test(err.message || '')) {
+  if (err instanceof TypeError && NETWORK_FAILURE.test(err.message || "")) {
     return "Couldn't reach the server. Check your connection and try again.";
   }
   return err?.message || fallback;
@@ -75,25 +75,25 @@ export function errorMessageFor(err, fallback) {
 
 export async function loginUser(identifier, password) {
   try {
-    const cleanIdent = typeof identifier === 'string' ? identifier.trim() : identifier;
+    const cleanIdent = typeof identifier === "string" ? identifier.trim() : identifier;
     const bodyPayload = { identifier: cleanIdent, password };
-    if (typeof cleanIdent === 'string' && cleanIdent.includes('@')) {
+    if (typeof cleanIdent === "string" && cleanIdent.includes("@")) {
       bodyPayload.email = cleanIdent;
     }
     const response = await fetch(`${API_BASE}/auth/login`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(bodyPayload)
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(bodyPayload),
     });
 
     if (!response.ok) {
-        const errorData = await response.json().catch(() => ({}));
-        const error = new Error(getErrorMessage(errorData, "Couldn't sign you in. Try again."));
-        // 403 is only ever "confirm your email" on this route. Tagged rather
-        // than string-matched so the UI can offer a resend without depending on
-        // the wording of a server message.
-        if (response.status === 403) error.needsEmailVerification = true;
-        throw error;
+      const errorData = await response.json().catch(() => ({}));
+      const error = new Error(getErrorMessage(errorData, "Couldn't sign you in. Try again."));
+      // 403 is only ever "confirm your email" on this route. Tagged rather
+      // than string-matched so the UI can offer a resend without depending on
+      // the wording of a server message.
+      if (response.status === 403) error.needsEmailVerification = true;
+      throw error;
     }
 
     const data = await response.json();
@@ -103,29 +103,29 @@ export async function loginUser(identifier, password) {
     setTokens(data.access_token, data.refresh_token);
     return data;
   } catch (err) {
-    console.error('Login error:', err);
+    console.error("Login error:", err);
     throw err;
   }
 }
 
 export async function setup2FA() {
-  const res = await authenticatedFetch(`${API_BASE}/auth/2fa/setup`, { method: 'POST' });
+  const res = await authenticatedFetch(`${API_BASE}/auth/2fa/setup`, { method: "POST" });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error(getErrorMessage(err, 'Couldn\'t start 2FA setup. Try again.'));
+    throw new Error(getErrorMessage(err, "Couldn't start 2FA setup. Try again."));
   }
   return await res.json();
 }
 
 export async function enable2FA(currentPassword, code) {
   const res = await authenticatedFetch(`${API_BASE}/auth/2fa/enable`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ current_password: currentPassword, code })
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ current_password: currentPassword, code }),
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error(getErrorMessage(err, 'Couldn\'t turn on 2FA. Try again.'));
+    throw new Error(getErrorMessage(err, "Couldn't turn on 2FA. Try again."));
   }
   // { message, recovery_codes }: the one time the codes are ever sent.
   return await res.json();
@@ -133,13 +133,13 @@ export async function enable2FA(currentPassword, code) {
 
 export async function disable2FA(currentPassword, code) {
   const res = await authenticatedFetch(`${API_BASE}/auth/2fa/disable`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ current_password: currentPassword, code })
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ current_password: currentPassword, code }),
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error(getErrorMessage(err, 'Couldn\'t turn off 2FA. Try again.'));
+    throw new Error(getErrorMessage(err, "Couldn't turn off 2FA. Try again."));
   }
   return await res.json();
 }
@@ -148,13 +148,13 @@ export async function disable2FA(currentPassword, code) {
    working. Takes the 6-digit authenticator code only, never a recovery code. */
 export async function regenerateRecoveryCodes(currentPassword, code) {
   const res = await authenticatedFetch(`${API_BASE}/auth/2fa/recovery-codes`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ current_password: currentPassword, code })
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ current_password: currentPassword, code }),
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error(getErrorMessage(err, 'Couldn\'t make new recovery codes. Try again.'));
+    throw new Error(getErrorMessage(err, "Couldn't make new recovery codes. Try again."));
   }
   return await res.json();
 }
@@ -165,19 +165,19 @@ export async function regenerateRecoveryCodes(currentPassword, code) {
 export function isTwoFactorCode(value) {
   const raw = String(value).trim();
   if (/^\d{6}$/.test(raw)) return true;
-  const norm = raw.replace(/[\s-]/g, '').toLowerCase().replace(/o/g, '0').replace(/[il]/g, '1');
+  const norm = raw.replace(/[\s-]/g, "").toLowerCase().replace(/o/g, "0").replace(/[il]/g, "1");
   return raw.length <= 16 && /^[0-9a-hjkmnp-tv-z]{10}$/.test(norm);
 }
 
 export async function verify2FA(preAuthToken, code) {
   const res = await fetch(`${API_BASE}/auth/2fa/verify`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ pre_auth_token: preAuthToken, code })
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ pre_auth_token: preAuthToken, code }),
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error(getErrorMessage(err, 'Invalid 2FA code'));
+    throw new Error(getErrorMessage(err, "Invalid 2FA code"));
   }
   const data = await res.json();
   if (data.access_token && data.refresh_token) {
@@ -187,51 +187,51 @@ export async function verify2FA(preAuthToken, code) {
 }
 
 export async function requestMagicLink(email) {
-  const cleanEmail = typeof email === 'string' ? email.trim() : email;
+  const cleanEmail = typeof email === "string" ? email.trim() : email;
   const res = await fetch(`${API_BASE}/auth/magic-link/request`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email: cleanEmail })
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email: cleanEmail }),
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error(getErrorMessage(err, 'Couldn\'t send the sign-in link. Try again.'));
+    throw new Error(getErrorMessage(err, "Couldn't send the sign-in link. Try again."));
   }
   return await res.json();
 }
 
 export async function verifyEmail(token) {
   const res = await fetch(`${API_BASE}/auth/verify-email`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ token })
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ token }),
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error(getErrorMessage(err, 'Couldn\'t confirm that email address. Request a new confirmation link.'));
+    throw new Error(getErrorMessage(err, "Couldn't confirm that email address. Request a new confirmation link."));
   }
   return await res.json();
 }
 
 export async function resendVerification(email) {
-  const cleanEmail = typeof email === 'string' ? email.trim() : email;
+  const cleanEmail = typeof email === "string" ? email.trim() : email;
   const res = await fetch(`${API_BASE}/auth/resend-verification`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email: cleanEmail })
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email: cleanEmail }),
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error(getErrorMessage(err, 'Couldn\'t send a new confirmation link. Try again.'));
+    throw new Error(getErrorMessage(err, "Couldn't send a new confirmation link. Try again."));
   }
   return await res.json();
 }
 
 export async function verifyMagicLink(token) {
   const res = await fetch(`${API_BASE}/auth/magic-link/verify`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ token })
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ token }),
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
@@ -248,42 +248,42 @@ export async function fetchActiveSessions() {
   const res = await authenticatedFetch(`${API_BASE}/auth/sessions`);
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error(getErrorMessage(err, 'Couldn\'t load your devices. Try again.'));
+    throw new Error(getErrorMessage(err, "Couldn't load your devices. Try again."));
   }
   return await res.json();
 }
 
 export async function revokeOtherSessions() {
-  const res = await authenticatedFetch(`${API_BASE}/auth/sessions/revoke-others`, { method: 'POST' });
+  const res = await authenticatedFetch(`${API_BASE}/auth/sessions/revoke-others`, { method: "POST" });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error(getErrorMessage(err, 'Couldn\'t sign out your other devices. Try again.'));
+    throw new Error(getErrorMessage(err, "Couldn't sign out your other devices. Try again."));
   }
   return await res.json();
 }
 
 export async function revokeSpecificSession(sessionId) {
-  const res = await authenticatedFetch(`${API_BASE}/auth/sessions/${sessionId}`, { method: 'DELETE' });
+  const res = await authenticatedFetch(`${API_BASE}/auth/sessions/${sessionId}`, { method: "DELETE" });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error(getErrorMessage(err, 'Couldn\'t sign out that device. Try again.'));
+    throw new Error(getErrorMessage(err, "Couldn't sign out that device. Try again."));
   }
   return await res.json();
 }
 
 export async function registerUser(email, password, username) {
   try {
-    const cleanEmail = typeof email === 'string' ? email.trim() : email;
-    const cleanUsername = typeof username === 'string' ? username.trim().toLowerCase() : username;
+    const cleanEmail = typeof email === "string" ? email.trim() : email;
+    const cleanUsername = typeof username === "string" ? username.trim().toLowerCase() : username;
     const response = await fetch(`${API_BASE}/auth/register`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: cleanEmail, password, username: cleanUsername })
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: cleanEmail, password, username: cleanUsername }),
     });
 
     if (!response.ok) {
-        const errorData = await response.json().catch(() => ({}));
-        throw new Error(getErrorMessage(errorData, "Couldn't create your account. Try again."));
+      const errorData = await response.json().catch(() => ({}));
+      throw new Error(getErrorMessage(errorData, "Couldn't create your account. Try again."));
     }
 
     /* No auto-login. This used to call loginUser() here, which was right when
@@ -306,14 +306,14 @@ export async function registerUser(email, password, username) {
        which addresses do - so the caller must not promise a new one. */
     return await response.json();
   } catch (err) {
-    console.error('Registration error:', err);
+    console.error("Registration error:", err);
     throw err;
   }
 }
 
 export async function checkUsernameAvailable(username) {
   try {
-    const clean = typeof username === 'string' ? username.trim().toLowerCase() : '';
+    const clean = typeof username === "string" ? username.trim().toLowerCase() : "";
     const response = await fetch(`${API_BASE}/auth/username-available?u=${encodeURIComponent(clean)}`);
     if (!response.ok) {
       const errorData = await response.json().catch(() => ({}));
@@ -321,17 +321,17 @@ export async function checkUsernameAvailable(username) {
     }
     return await response.json();
   } catch (err) {
-    console.error('Username check error:', err);
+    console.error("Username check error:", err);
     return { available: false, reason: "Network error checking username." };
   }
 }
 
 export async function changeUsername(username) {
-  const clean = typeof username === 'string' ? username.trim().toLowerCase() : '';
+  const clean = typeof username === "string" ? username.trim().toLowerCase() : "";
   const response = await authenticatedFetch(`${API_BASE}/auth/username`, {
-    method: 'PATCH',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ username: clean })
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ username: clean }),
   });
 
   if (!response.ok) {
@@ -343,11 +343,11 @@ export async function changeUsername(username) {
 
 export async function requestPasswordReset(email) {
   try {
-    const cleanEmail = typeof email === 'string' ? email.trim() : email;
+    const cleanEmail = typeof email === "string" ? email.trim() : email;
     const response = await fetch(`${API_BASE}/auth/forgot-password`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: cleanEmail })
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: cleanEmail }),
     });
 
     if (!response.ok) {
@@ -357,7 +357,7 @@ export async function requestPasswordReset(email) {
 
     return await response.json();
   } catch (err) {
-    console.error('Request password reset error:', err);
+    console.error("Request password reset error:", err);
     throw err;
   }
 }
@@ -365,19 +365,21 @@ export async function requestPasswordReset(email) {
 export async function resetPassword(token, newPassword) {
   try {
     const response = await fetch(`${API_BASE}/auth/reset-password`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ token, new_password: newPassword })
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token, new_password: newPassword }),
     });
 
     if (!response.ok) {
       const errorData = await response.json().catch(() => ({}));
-      throw new Error(getErrorMessage(errorData, "Your password wasn't changed. Try again, or request a new reset link."));
+      throw new Error(
+        getErrorMessage(errorData, "Your password wasn't changed. Try again, or request a new reset link."),
+      );
     }
 
     return await response.json();
   } catch (err) {
-    console.error('Reset password error:', err);
+    console.error("Reset password error:", err);
     throw err;
   }
 }
@@ -385,9 +387,9 @@ export async function resetPassword(token, newPassword) {
 export async function changePassword(currentPassword, newPassword) {
   try {
     const response = await authenticatedFetch(`${API_BASE}/auth/change-password`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ current_password: currentPassword, new_password: newPassword })
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ current_password: currentPassword, new_password: newPassword }),
     });
 
     if (!response.ok) {
@@ -397,7 +399,7 @@ export async function changePassword(currentPassword, newPassword) {
 
     return await response.json();
   } catch (err) {
-    console.error('Change password error:', err);
+    console.error("Change password error:", err);
     throw err;
   }
 }
@@ -405,9 +407,9 @@ export async function changePassword(currentPassword, newPassword) {
 export async function deleteAccount(currentPassword, confirmationPhrase) {
   try {
     const response = await authenticatedFetch(`${API_BASE}/auth/delete-account`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ current_password: currentPassword, confirmation_phrase: confirmationPhrase })
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ current_password: currentPassword, confirmation_phrase: confirmationPhrase }),
     });
 
     if (!response.ok) {
@@ -417,42 +419,45 @@ export async function deleteAccount(currentPassword, confirmationPhrase) {
 
     return await response.json();
   } catch (err) {
-    console.error('Delete account error:', err);
+    console.error("Delete account error:", err);
     throw err;
   }
 }
 
 export async function logoutUser() {
-    // Ends this device's session on the server, and only this one. The refresh
-    // token is the credential being ended, so it is what gets sent. This used
-    // to send only the access token: after thirty minutes of reading that had
-    // expired, the server answered 401, nothing was revoked, and the refresh
-    // token stayed valid for thirty days behind a UI that said "Signed out."
-    // The bearer is the fallback for a session that somehow holds no refresh
-    // token, and with neither there is nothing to end.
-    const refreshToken = localStorage.getItem(REFRESH_TOKEN_KEY);
-    const accessToken = getAuthToken();
-    if (refreshToken || accessToken) {
-        try {
-            await fetch(`${API_BASE}/auth/logout`, refreshToken
-                ? {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ refresh_token: refreshToken })
-                }
-                : {
-                    method: 'POST',
-                    headers: { 'Authorization': `Bearer ${accessToken}` }
-                });
-        } catch(e) {
-            // Offline: the sign-out below still happens here, but the server
-            // copy lives until it expires. Nothing on this device can use it.
-        }
+  // Ends this device's session on the server, and only this one. The refresh
+  // token is the credential being ended, so it is what gets sent. This used
+  // to send only the access token: after thirty minutes of reading that had
+  // expired, the server answered 401, nothing was revoked, and the refresh
+  // token stayed valid for thirty days behind a UI that said "Signed out."
+  // The bearer is the fallback for a session that somehow holds no refresh
+  // token, and with neither there is nothing to end.
+  const refreshToken = localStorage.getItem(REFRESH_TOKEN_KEY);
+  const accessToken = getAuthToken();
+  if (refreshToken || accessToken) {
+    try {
+      await fetch(
+        `${API_BASE}/auth/logout`,
+        refreshToken
+          ? {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ refresh_token: refreshToken }),
+            }
+          : {
+              method: "POST",
+              headers: { Authorization: `Bearer ${accessToken}` },
+            },
+      );
+    } catch (e) {
+      // Offline: the sign-out below still happens here, but the server
+      // copy lives until it expires. Nothing on this device can use it.
     }
+  }
 
-    clearTokens();
-    // Dispatch event so other parts of the app can update
-    window.dispatchEvent(new Event('auth-changed'));
+  clearTokens();
+  // Dispatch event so other parts of the app can update
+  window.dispatchEvent(new Event("auth-changed"));
 }
 
 // In-flight refresh, shared by every caller in this tab that 401s at the same
@@ -480,8 +485,8 @@ let refreshInFlight = null;
    the call runs directly, and the post-401 re-read below is the fallback. */
 function withRefreshLock(fn) {
   const locks = globalThis.navigator?.locks;
-  if (locks && typeof locks.request === 'function') {
-    return locks.request('rj-auth-refresh', fn);
+  if (locks && typeof locks.request === "function") {
+    return locks.request("rj-auth-refresh", fn);
   }
   return fn();
 }
@@ -528,9 +533,9 @@ function refreshAccessTokenOnce(sentRefreshToken) {
 
     try {
       const refreshResponse = await fetch(`${API_BASE}/auth/refresh`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ refresh_token: refreshToken })
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ refresh_token: refreshToken }),
       });
       if (!refreshResponse.ok) {
         if (!isCredentialRejection(refreshResponse.status)) {
@@ -552,7 +557,7 @@ function refreshAccessTokenOnce(sentRefreshToken) {
     } catch (e) {
       // The request never completed - offline, DNS, a dropped connection.
       // The stored credential is untouched and is very likely still good.
-      console.error('Failed to refresh token', e);
+      console.error("Failed to refresh token", e);
       return { token: null, rejected: false };
     }
   });
@@ -590,31 +595,31 @@ export async function authenticatedFetch(url, options = {}) {
   const sentRefreshToken = localStorage.getItem(REFRESH_TOKEN_KEY);
   const headers = {
     ...options.headers,
-    ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
   };
 
   const response = await fetch(url, { ...options, headers });
 
   if (response.status === 401 && token) {
-      const { token: newAccessToken, rejected } = await refreshAccessTokenOnce(sentRefreshToken);
+    const { token: newAccessToken, rejected } = await refreshAccessTokenOnce(sentRefreshToken);
 
-      if (newAccessToken) {
-          // Retry the original request with the refreshed credential.
-          return fetch(url, {
-              ...options,
-              headers: { ...options.headers, 'Authorization': `Bearer ${newAccessToken}` }
-          });
-      }
+    if (newAccessToken) {
+      // Retry the original request with the refreshed credential.
+      return fetch(url, {
+        ...options,
+        headers: { ...options.headers, Authorization: `Bearer ${newAccessToken}` },
+      });
+    }
 
-      // Only when the server refused the refresh token itself. A 429, a 5xx or
-      // a dropped connection leaves the credential in place: the caller sees
-      // the failure and the next attempt refreshes normally.
-      if (rejected) {
-          clearTokens();
-          window.dispatchEvent(new Event('auth-changed'));
-      } else {
-          unresolvedAuthFailures.add(response);
-      }
+    // Only when the server refused the refresh token itself. A 429, a 5xx or
+    // a dropped connection leaves the credential in place: the caller sees
+    // the failure and the next attempt refreshes normally.
+    if (rejected) {
+      clearTokens();
+      window.dispatchEvent(new Event("auth-changed"));
+    } else {
+      unresolvedAuthFailures.add(response);
+    }
   }
 
   return response;

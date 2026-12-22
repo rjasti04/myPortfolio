@@ -4,9 +4,7 @@
   "ci_workflow": "ci.yml",
   "agent_workflow": "pr-autopilot-agent.yml",
   "orchestrator_workflow": "pr-autopilot.yml",
-  "trusted_bots": [
-    "github-actions[bot]"
-  ],
+  "trusted_bots": ["github-actions[bot]"],
   "required_checks": [
     "Verify Agent Configuration",
     "Lint Workflows (actionlint)",
@@ -18,9 +16,7 @@
   ],
   "checks": {
     "Verify Agent Configuration": {
-      "validate": [
-        "python3 scripts/check_agent_config.py"
-      ]
+      "validate": ["python3 scripts/check_agent_config.py"]
     },
     "Lint Workflows (actionlint)": {
       "remediate": false
@@ -30,6 +26,7 @@
     },
     "Frontend Lint & Tests": {
       "validate": [
+        "npm run format:check",
         "npm run lint",
         "npm test",
         "python3 scripts/check_csp_hashes.py",
@@ -71,6 +68,7 @@
     "Scan the Pull Request's Commits": "security_finding",
     "Install Dependencies": "dependency_or_build",
     "Run JavaScript & CSS Linters": "lint_or_format",
+    "Check Code Formatting (Prettier)": "lint_or_format",
     "Run Frontend Tests (JSDOM)": "test_failure",
     "Build Frontend": "dependency_or_build",
     "Verify CSP Inline-Script Hashes": "security_finding",
@@ -97,13 +95,7 @@
     "Verify Circuit Backdrop Flow Traces": "test_failure",
     "Install Pinned Backend Dependencies": "dependency_or_build"
   },
-  "app_paths": [
-    "server/",
-    "frontend/",
-    "quant/",
-    "scripts/",
-    "extension/"
-  ],
+  "app_paths": ["server/", "frontend/", "quant/", "scripts/", "extension/"],
   "max_remediation_attempts": 3,
   "max_transient_retries": 3,
   "max_dispatch_retries": 2,

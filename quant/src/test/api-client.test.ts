@@ -19,9 +19,7 @@ describe("Quant API client & error message mapping (R9)", () => {
       expect(API_MESSAGES[code]).toBe(sentence);
     }
 
-    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
-      jsonResponse({ detail: "preregistration_locked" }, 409)
-    );
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(jsonResponse({ detail: "preregistration_locked" }, 409));
     const res = await quantSend("/deployments/1/preregistration", { method: "PUT", json: {} });
     expect(res.ok).toBe(false);
     expect(res.code).toBe("preregistration_locked");
@@ -38,15 +36,15 @@ describe("Quant API client & error message mapping (R9)", () => {
             issues: [{ code: "leveraged_or_inverse", level: "refuse", ticker: "TQQQ", message: "refused" }],
           },
         },
-        422
-      )
+        422,
+      ),
     );
     const res = await quantSend("/tickers/validate", { method: "POST", json: {} });
     expect(res.ok).toBe(false);
     expect(res.code).toBe("ticker_validation_failed");
     expect(res.issues).toHaveLength(1);
     expect(issueSentence(res.issues[0])).toBe(
-      "TQQQ is a leveraged or inverse fund (from a curated list, which is not exhaustive)."
+      "TQQQ is a leveraged or inverse fund (from a curated list, which is not exhaustive).",
     );
   });
 

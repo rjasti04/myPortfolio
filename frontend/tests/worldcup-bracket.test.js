@@ -33,10 +33,7 @@ test("renders 12 groups with 4 teams each", async () => {
 
   const wildcards = doc.querySelectorAll("#wildcards-container .wildcard-card");
   assert.equal(wildcards.length, 12, "12 wildcard candidate cards");
-  assert.equal(
-    doc.getElementById("wildcard-counter-label").textContent,
-    "Selected: 8 of 8",
-  );
+  assert.equal(doc.getElementById("wildcard-counter-label").textContent, "Selected: 8 of 8");
 });
 
 test("header contains autofill-btn with dice icon and accessible attributes", async () => {
@@ -53,8 +50,7 @@ test("header contains autofill-btn with dice icon and accessible attributes", as
 test("random fill completes all 32 knockout matches and crowns champion and podium", async () => {
   const { window } = await boot();
   const doc = window.document;
-  const click = (el) =>
-    el.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+  const click = (el) => el.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
 
   // Initially no matches decided
   const serialBefore = window.localStorage.getItem("predictor-state");
@@ -74,38 +70,23 @@ test("random fill completes all 32 knockout matches and crowns champion and podi
   assert.equal(bracketBitsAfter.includes("x"), false, "all 32 matches decided");
 
   // Check podium
-  const gold = doc.querySelector(
-    "#d-podium .podium-item.gold .podium-team-name",
-  );
+  const gold = doc.querySelector("#d-podium .podium-item.gold .podium-team-name");
   assert.ok(gold && gold.textContent.trim().length > 0, "champion crowned");
-  const silver = doc.querySelector(
-    "#d-podium .podium-item.silver .podium-team-name",
-  );
-  assert.ok(
-    silver && silver.textContent.trim().length > 0,
-    "runner-up crowned",
-  );
-  const bronze = doc.querySelector(
-    "#d-podium .podium-item.bronze .podium-team-name",
-  );
-  assert.ok(
-    bronze && bronze.textContent.trim().length > 0,
-    "third place crowned",
-  );
+  const silver = doc.querySelector("#d-podium .podium-item.silver .podium-team-name");
+  assert.ok(silver && silver.textContent.trim().length > 0, "runner-up crowned");
+  const bronze = doc.querySelector("#d-podium .podium-item.bronze .podium-team-name");
+  assert.ok(bronze && bronze.textContent.trim().length > 0, "third place crowned");
 });
 
 test("random fill preserves manually chosen picks", async () => {
   const { window } = await boot();
   const doc = window.document;
-  const click = (el) =>
-    el.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+  const click = (el) => el.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
 
   // Pick team 2 in match r32-1 manually
   const r32FirstMatch = doc.querySelector("#d-r32-1 .match-card");
   const teams = r32FirstMatch.querySelectorAll(".match-team");
-  const manualPickTeamName = teams[1]
-    .querySelector(".match-team-name")
-    .textContent.trim();
+  const manualPickTeamName = teams[1].querySelector(".match-team-name").textContent.trim();
   click(teams[1]);
 
   // Verify match 1 in localStorage is '1'
@@ -122,23 +103,16 @@ test("random fill preserves manually chosen picks", async () => {
   assert.equal(bitsAfter.includes("x"), false, "all matches completed");
 
   // Check card reflects winner class on team 2
-  const updatedTeams = doc.querySelectorAll(
-    "#d-r32-1 .match-card .match-team",
-  );
+  const updatedTeams = doc.querySelectorAll("#d-r32-1 .match-card .match-team");
   assert.equal(updatedTeams[1].classList.contains("winner"), true);
-  assert.equal(
-    updatedTeams[1].querySelector(".match-team-name").textContent.trim(),
-    manualPickTeamName,
-  );
+  assert.equal(updatedTeams[1].querySelector(".match-team-name").textContent.trim(), manualPickTeamName);
 });
 
 test("random fill produces varied outcomes across runs", async () => {
   const dom1 = await boot();
   const dom2 = await boot();
-  const click1 = (el) =>
-    el.dispatchEvent(new dom1.window.MouseEvent("click", { bubbles: true }));
-  const click2 = (el) =>
-    el.dispatchEvent(new dom2.window.MouseEvent("click", { bubbles: true }));
+  const click1 = (el) => el.dispatchEvent(new dom1.window.MouseEvent("click", { bubbles: true }));
+  const click2 = (el) => el.dispatchEvent(new dom2.window.MouseEvent("click", { bubbles: true }));
 
   click1(dom1.window.document.getElementById("autofill-btn"));
   click2(dom2.window.document.getElementById("autofill-btn"));
@@ -148,18 +122,13 @@ test("random fill produces varied outcomes across runs", async () => {
 
   // With 12 groups shuffled, 8 wildcards randomized, and 32 coin flips,
   // consecutive runs produce diverse tournament paths
-  assert.notEqual(
-    state1,
-    state2,
-    "consecutive random fill runs produce diverse tournament paths",
-  );
+  assert.notEqual(state1, state2, "consecutive random fill runs produce diverse tournament paths");
 });
 
 test("URL state parameter round-trips correctly after random fill", async () => {
   const { window } = await boot();
   const doc = window.document;
-  const click = (el) =>
-    el.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+  const click = (el) => el.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
 
   click(doc.getElementById("autofill-btn"));
   const serial = window.localStorage.getItem("predictor-state");
@@ -227,7 +196,10 @@ test("the mobile round switcher is a tablist, and its panel follows the tab", as
 
 test("no decorative icon is left for a screen reader to read out", () => {
   const icons = html.match(/<i class="fa[^>]*>/g) ?? [];
-  assert.deepEqual(icons.filter((i) => !i.includes("aria-hidden")), []);
+  assert.deepEqual(
+    icons.filter((i) => !i.includes("aria-hidden")),
+    [],
+  );
 });
 
 test("the header no longer brands the app with the mark its footer disclaims", async () => {
@@ -366,7 +338,9 @@ test("the bracket works with browser storage blocked", async () => {
   const { window } = await boot("", {
     beforeParse(win) {
       Object.defineProperty(win, "localStorage", {
-        get() { throw new win.DOMException("The operation is insecure.", "SecurityError"); },
+        get() {
+          throw new win.DOMException("The operation is insecure.", "SecurityError");
+        },
       });
     },
   });
@@ -382,14 +356,17 @@ test("the bracket works with browser storage blocked", async () => {
 // own bracket is kept rather than overwritten.
 test("a shared link wins, and the visitor's own bracket can be restored", async () => {
   const mine = await boot();
-  mine.window.document.getElementById("autofill-btn")
+  mine.window.document
+    .getElementById("autofill-btn")
     .dispatchEvent(new mine.window.MouseEvent("click", { bubbles: true }));
   const own = mine.window.localStorage.getItem("predictor-state");
   const theirs = (await boot()).window.localStorage.getItem("predictor-state");
   assert.notEqual(own, theirs, "precondition: two different brackets");
 
   const { window } = await boot(`?s=${theirs}`, {
-    beforeParse(win) { win.localStorage.setItem("predictor-state", own); },
+    beforeParse(win) {
+      win.localStorage.setItem("predictor-state", own);
+    },
   });
   const doc = window.document;
   assert.equal(window.localStorage.getItem("predictor-state"), theirs, "the link's bracket is shown");
@@ -474,40 +451,23 @@ test("each reorder arrow has its own hit area", () => {
 test("hovering or focusing a team lights its route across the bracket and clears on leave", async () => {
   const { window } = await boot();
   const doc = window.document;
-  const click = (el) =>
-    el.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+  const click = (el) => el.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
 
   click(doc.getElementById("autofill-btn"));
 
-  const champion = doc
-    .querySelector("#d-podium .podium-item.gold .podium-team-name")
-    .textContent.trim();
+  const champion = doc.querySelector("#d-podium .podium-item.gold .podium-team-name").textContent.trim();
 
-  const row = [...doc.querySelectorAll('[id^="d-r32-"] .match-team')].find(
-    (el) => el.dataset.team === champion,
-  );
+  const row = [...doc.querySelectorAll('[id^="d-r32-"] .match-team')].find((el) => el.dataset.team === champion);
   assert.ok(row, "the champion appears in its round-of-32 tie with data-team");
 
   row.dispatchEvent(new window.MouseEvent("mouseover", { bubbles: true }));
 
-  const lit = [...doc.querySelectorAll("#desktop-bracket-stage .match-team.route")].map(
-    (el) => el.dataset.team,
-  );
+  const lit = [...doc.querySelectorAll("#desktop-bracket-stage .match-team.route")].map((el) => el.dataset.team);
   assert.equal(new Set(lit).size, 1, "only the hovered team is lit");
   assert.equal(lit[0], champion);
-  assert.equal(
-    lit.length,
-    5,
-    "expected R32, R16, QF, SF and Final rows on desktop to light up",
-  );
-  assert.equal(
-    doc.getElementById("desktop-bracket-stage").classList.contains("routing"),
-    true,
-  );
-  assert.equal(
-    doc.querySelectorAll("#desktop-bracket-stage .match-card.on-route").length,
-    5,
-  );
+  assert.equal(lit.length, 5, "expected R32, R16, QF, SF and Final rows on desktop to light up");
+  assert.equal(doc.getElementById("desktop-bracket-stage").classList.contains("routing"), true);
+  assert.equal(doc.querySelectorAll("#desktop-bracket-stage .match-card.on-route").length, 5);
 
   row.dispatchEvent(
     new window.MouseEvent("mouseout", {
@@ -517,21 +477,12 @@ test("hovering or focusing a team lights its route across the bracket and clears
   );
   assert.equal(doc.querySelectorAll(".match-team.route").length, 0, "route cleared");
   assert.equal(doc.querySelectorAll(".match-card.on-route").length, 0);
-  assert.equal(
-    doc.getElementById("desktop-bracket-stage").classList.contains("routing"),
-    false,
-  );
+  assert.equal(doc.getElementById("desktop-bracket-stage").classList.contains("routing"), false);
 
   // Keyboard focus gets the same route highlight.
   row.dispatchEvent(new window.FocusEvent("focusin", { bubbles: true }));
-  assert.equal(
-    doc.getElementById("desktop-bracket-stage").classList.contains("routing"),
-    true,
-  );
-  assert.equal(
-    doc.querySelectorAll("#desktop-bracket-stage .match-card.on-route").length,
-    5,
-  );
+  assert.equal(doc.getElementById("desktop-bracket-stage").classList.contains("routing"), true);
+  assert.equal(doc.querySelectorAll("#desktop-bracket-stage .match-card.on-route").length, 5);
 
   row.dispatchEvent(
     new window.FocusEvent("focusout", {
@@ -539,17 +490,13 @@ test("hovering or focusing a team lights its route across the bracket and clears
       relatedTarget: doc.body,
     }),
   );
-  assert.equal(
-    doc.getElementById("desktop-bracket-stage").classList.contains("routing"),
-    false,
-  );
+  assert.equal(doc.getElementById("desktop-bracket-stage").classList.contains("routing"), false);
 });
 
 test("knockout connector lines draw all 32 edges and light both finalist and third-place routes", async () => {
   const { window } = await boot();
   const doc = window.document;
-  const click = (el) =>
-    el.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+  const click = (el) => el.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
 
   click(doc.getElementById("autofill-btn"));
 
@@ -586,10 +533,7 @@ test("knockout connector lines draw all 32 edges and light both finalist and thi
 
   const allPaths = [...doc.querySelectorAll("#bracket-lines path")];
   assert.equal(allPaths.length, 32, "30 winner edges + 2 third-place consolation edges");
-  assert.equal(
-    allPaths.filter((p) => p.classList.contains("consolation")).length,
-    2,
-  );
+  assert.equal(allPaths.filter((p) => p.classList.contains("consolation")).length, 2);
   assert.equal(
     allPaths.every((p) => p.classList.contains("live") && p.dataset.team),
     true,
@@ -597,12 +541,8 @@ test("knockout connector lines draw all 32 edges and light both finalist and thi
   );
 
   // Hovering the champion lights its 4 winner edges (R32 -> R16 -> QF -> SF -> Final).
-  const champion = doc
-    .querySelector("#d-podium .podium-item.gold .podium-team-name")
-    .textContent.trim();
-  const finalChampRow = [...doc.querySelectorAll("#d-final .match-team")].find(
-    (el) => el.dataset.team === champion,
-  );
+  const champion = doc.querySelector("#d-podium .podium-item.gold .podium-team-name").textContent.trim();
+  const finalChampRow = [...doc.querySelectorAll("#d-final .match-team")].find((el) => el.dataset.team === champion);
   finalChampRow.dispatchEvent(new window.MouseEvent("mouseover", { bubbles: true }));
 
   const champEdges = [...doc.querySelectorAll("#bracket-lines path.route")];
@@ -612,17 +552,11 @@ test("knockout connector lines draw all 32 edges and light both finalist and thi
     true,
   );
 
-  finalChampRow.dispatchEvent(
-    new window.MouseEvent("mouseout", { bubbles: true, relatedTarget: doc.body }),
-  );
+  finalChampRow.dispatchEvent(new window.MouseEvent("mouseout", { bubbles: true, relatedTarget: doc.body }));
 
   // Hovering the third-place winner lights its 3 winner edges plus its SF -> 3rd-place consolation edge.
-  const bronze = doc
-    .querySelector("#d-podium .podium-item.bronze .podium-team-name")
-    .textContent.trim();
-  const bronzeRow = [...doc.querySelectorAll("#d-third-place .match-team")].find(
-    (el) => el.dataset.team === bronze,
-  );
+  const bronze = doc.querySelector("#d-podium .podium-item.bronze .podium-team-name").textContent.trim();
+  const bronzeRow = [...doc.querySelectorAll("#d-third-place .match-team")].find((el) => el.dataset.team === bronze);
   bronzeRow.dispatchEvent(new window.MouseEvent("mouseover", { bubbles: true }));
 
   const bronzeEdges = [...doc.querySelectorAll("#bracket-lines path.route")];

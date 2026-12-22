@@ -2,12 +2,7 @@
  * TypeScript wire contract mirroring `server/schemas/quant.py` and `/api/auth/me`.
  */
 
-export type PermissionKey =
-  | "owner_analytics"
-  | "client_errors"
-  | "visitor_ips"
-  | "hunter"
-  | "quant";
+export type PermissionKey = "owner_analytics" | "client_errors" | "visitor_ips" | "hunter" | "quant";
 
 export interface AuthUser {
   id: string;
@@ -33,36 +28,16 @@ export type TemplateKey =
   | "conservative_formula"
   | "residual_momentum";
 
-export type AssetClass =
-  | "equity"
-  | "bond"
-  | "commodity"
-  | "real_estate"
-  | "currency"
-  | "cash"
-  | "other";
+export type AssetClass = "equity" | "bond" | "commodity" | "real_estate" | "currency" | "cash" | "other";
 
 export type DeploymentStage = "draft" | "backtested" | "shadow" | "paper" | "paused" | "stopped";
 export type Verdict = "validated" | "unvalidated" | "rejected";
 export type VerdictState = "judged" | "pending" | "not_judged" | "none";
 export type RunStatus = "running" | "succeeded" | "failed";
 export type JobStatus = "queued" | "running" | "succeeded" | "failed" | "cancelled";
-export type JobKind =
-  | "trading_cycle"
-  | "ingest"
-  | "backtest"
-  | "sensitivity_grid"
-  | "monitoring"
-  | "broker_check";
+export type JobKind = "trading_cycle" | "ingest" | "backtest" | "sensitivity_grid" | "monitoring" | "broker_check";
 
-export type TickerRule =
-  | "list"
-  | "reference"
-  | "history"
-  | "liquidity"
-  | "fund_type"
-  | "broker"
-  | "asset_class";
+export type TickerRule = "list" | "reference" | "history" | "liquidity" | "fund_type" | "broker" | "asset_class";
 
 export type ReadinessCode =
   | "invalid_status"

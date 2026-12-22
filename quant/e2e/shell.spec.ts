@@ -100,9 +100,7 @@ const MOCK_BACKTESTS = {
 
 function makeFakeJwt() {
   const header = Buffer.from(JSON.stringify({ alg: "HS256", typ: "JWT" })).toString("base64url");
-  const payload = Buffer.from(JSON.stringify({ sub: "admin-1", exp: 4102444800 })).toString(
-    "base64url"
-  );
+  const payload = Buffer.from(JSON.stringify({ sub: "admin-1", exp: 4102444800 })).toString("base64url");
   return `${header}.${payload}.sig`;
 }
 
@@ -136,28 +134,28 @@ test.beforeEach(async ({ page }) => {
       status: 200,
       contentType: "application/json",
       body: JSON.stringify(MOCK_ADMIN),
-    })
+    }),
   );
   await page.route("**/api/quant/overview", (route) =>
     route.fulfill({
       status: 200,
       contentType: "application/json",
       body: JSON.stringify(MOCK_OVERVIEW),
-    })
+    }),
   );
   await page.route("**/api/quant/deployments", (route) =>
     route.fulfill({
       status: 200,
       contentType: "application/json",
       body: JSON.stringify({ deployments: MOCK_OVERVIEW.deployments }),
-    })
+    }),
   );
   await page.route("**/api/quant/backtests?*", (route) =>
     route.fulfill({
       status: 200,
       contentType: "application/json",
       body: JSON.stringify(MOCK_BACKTESTS),
-    })
+    }),
   );
   await page.route("**/api/quant/backtests/99999999-aaaa-bbbb-cccc-dddddddddddd", (route) =>
     route.fulfill({
@@ -174,7 +172,7 @@ test.beforeEach(async ({ page }) => {
         preregistration: null,
         holdout: null,
       }),
-    })
+    }),
   );
   await page.route("**/api/quant/catalog", (route) =>
     route.fulfill({
@@ -193,14 +191,14 @@ test.beforeEach(async ({ page }) => {
         },
         asset_classes: ["equity"],
       }),
-    })
+    }),
   );
   await page.route("**/api/quant/alerts?*", (route) =>
     route.fulfill({
       status: 200,
       contentType: "application/json",
       body: JSON.stringify({ alerts: [], open_count: 0 }),
-    })
+    }),
   );
   await page.route("**/api/quant/data/health", (route) =>
     route.fulfill({
@@ -221,7 +219,7 @@ test.beforeEach(async ({ page }) => {
         heartbeat: MOCK_OVERVIEW.heartbeat,
         instruments: { count: 6412, as_of: "2026-12-18" },
       }),
-    })
+    }),
   );
   await page.route("**/api/quant/tickers/search**", (route) =>
     route.fulfill({
@@ -253,13 +251,11 @@ test.beforeEach(async ({ page }) => {
           },
         ],
       }),
-    })
+    }),
   );
 });
 
-test("persists independent dark/light theme across reload without portfolio coupling", async ({
-  page,
-}) => {
+test("persists independent dark/light theme across reload without portfolio coupling", async ({ page }) => {
   const { consoleErrors, thirdPartyRequests } = attachStrictMonitors(page);
 
   await page.goto("/quant/");
@@ -276,9 +272,7 @@ test("persists independent dark/light theme across reload without portfolio coup
   expect(thirdPartyRequests).toEqual([]);
 });
 
-test("supports Command Palette search for backtest runs and tickers with zero errors", async ({
-  page,
-}) => {
+test("supports Command Palette search for backtest runs and tickers with zero errors", async ({ page }) => {
   const { consoleErrors, thirdPartyRequests } = attachStrictMonitors(page);
 
   await page.goto("/quant/");
@@ -292,9 +286,7 @@ test("supports Command Palette search for backtest runs and tickers with zero er
   await expect(page.getByRole("option", { name: /99999999/i })).toBeVisible();
   // R7: Navigate directly with keyboard Enter without clicking
   await paletteInput.press("Enter");
-  await expect(
-    page.getByRole("heading", { level: 1, name: /Multi-Asset Trend Core · v2/i })
-  ).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: /Multi-Asset Trend Core · v2/i })).toBeVisible();
 
   await page.getByRole("button", { name: "Open quick jump command palette" }).click();
   const tickerInput = page.getByRole("combobox", {

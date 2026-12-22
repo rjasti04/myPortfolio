@@ -66,7 +66,7 @@ describe("Quant Desk Overview & Kill Switch (R14)", () => {
               }),
             ],
             recent_risk_events: [makeRiskEvent()],
-          })
+          }),
         );
       }
       if (url.endsWith("/quant/step-up")) {
@@ -182,8 +182,6 @@ describe("Quant Desk Overview & Kill Switch (R14)", () => {
     expect(await screen.findByRole("heading", { name: "Desk Overview" })).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Open paper account equity" }));
-    expect(
-      await screen.findByRole("heading", { level: 1, name: "Paper Trading" })
-    ).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "Paper Trading" })).toBeInTheDocument();
   });
 });

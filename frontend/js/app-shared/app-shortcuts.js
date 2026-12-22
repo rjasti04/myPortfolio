@@ -90,13 +90,7 @@ const instancesByDoc = new WeakMap();
  * @param {Document} [options.doc]
  * @returns {{ open: () => void, close: () => void, shortcuts: Array }}
  */
-export function initAppShortcuts({
-  focusPrimary,
-  tabs,
-  extra = [],
-  suppress,
-  doc = document,
-} = {}) {
+export function initAppShortcuts({ focusPrimary, tabs, extra = [], suppress, doc = document } = {}) {
   const cached = instancesByDoc.get(doc);
   if (cached && doc.getElementById("shortcuts-sheet")?.isConnected) {
     return cached.api;
@@ -146,7 +140,11 @@ export function initAppShortcuts({
       const first = focusable[0];
       const last = focusable[focusable.length - 1];
       const active = doc.activeElement;
-      if (!sheet.root.contains(active) || (event.shiftKey && active === first) || (!event.shiftKey && active === last)) {
+      if (
+        !sheet.root.contains(active) ||
+        (event.shiftKey && active === first) ||
+        (!event.shiftKey && active === last)
+      ) {
         event.preventDefault();
         (event.shiftKey ? last : first).focus();
       }
@@ -166,9 +164,7 @@ export function initAppShortcuts({
 
     for (const shortcut of shortcuts) {
       if (typeof shortcut.run !== "function") continue;
-      const matches = shortcut.match
-        ? shortcut.match(event)
-        : shortcut.keys.includes(event.key);
+      const matches = shortcut.match ? shortcut.match(event) : shortcut.keys.includes(event.key);
       if (matches && shortcut.run(event) !== false) return;
     }
   });

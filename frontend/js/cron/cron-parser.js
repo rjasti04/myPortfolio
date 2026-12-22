@@ -8,21 +8,25 @@
  * Zero external dependencies.
  */
 
-const MONTH_NAMES = [
-  "JAN", "FEB", "MAR", "APR", "MAY", "JUN",
-  "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"
-];
+const MONTH_NAMES = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
 
 const FULL_MONTHS = [
-  "January", "February", "March", "April", "May", "June",
-  "July", "August", "September", "October", "November", "December"
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
 ];
 
 const DAY_NAMES = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"];
-const FULL_DAYS = [
-  "Sunday", "Monday", "Tuesday", "Wednesday",
-  "Thursday", "Friday", "Saturday"
-];
+const FULL_DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
 const FIELD_RANGES = [
   { name: "minute", min: 0, max: 59, names: null },
@@ -160,9 +164,7 @@ export const CRON_MACROS = {
 export function expandMacro(cronExpr) {
   if (typeof cronExpr !== "string") return cronExpr;
   const token = cronExpr.trim().toLowerCase();
-  return Object.prototype.hasOwnProperty.call(CRON_MACROS, token)
-    ? CRON_MACROS[token]
-    : cronExpr;
+  return Object.prototype.hasOwnProperty.call(CRON_MACROS, token) ? CRON_MACROS[token] : cronExpr;
 }
 
 /**

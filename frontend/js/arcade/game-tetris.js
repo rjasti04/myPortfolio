@@ -19,10 +19,8 @@ import { bindKeys, bindSwipe } from "./input.js";
 export const meta = {
   id: "tetris",
   name: "Tetris",
-  tagline:
-    "Seven-bag randomiser, wall kicks, and gravity that keeps its promises.",
-  controls:
-    "Arrows or swipe to move · Up or tap to rotate · Space or swipe down to drop",
+  tagline: "Seven-bag randomiser, wall kicks, and gravity that keeps its promises.",
+  controls: "Arrows or swipe to move · Up or tap to rotate · Space or swipe down to drop",
   rules:
     "Lines score, and clearing several at once scores far more than clearing them one by one. The run ends when a new piece has nowhere to spawn.",
 };
@@ -212,18 +210,13 @@ const KICKS_I = {
 /** Points per simultaneous line clear, multiplied by the level. */
 const LINE_SCORES = [0, 100, 300, 500, 800];
 
-export const emptyBoard = () =>
-  Array.from({ length: ROWS }, () =>
-    Array.from({ length: COLUMNS }, () => null),
-  );
+export const emptyBoard = () => Array.from({ length: ROWS }, () => Array.from({ length: COLUMNS }, () => null));
 
 /** Quarter turn clockwise (`dir` 1) or anticlockwise (`dir` -1). */
 export function rotateMatrix(matrix, dir = 1) {
   const size = matrix.length;
   return Array.from({ length: size }, (_, row) =>
-    Array.from({ length: size }, (_, col) =>
-      dir === 1 ? matrix[size - 1 - col][row] : matrix[col][size - 1 - row],
-    ),
+    Array.from({ length: size }, (_, col) => (dir === 1 ? matrix[size - 1 - col][row] : matrix[col][size - 1 - row])),
   );
 }
 
@@ -251,8 +244,7 @@ export function kickedRotation(board, piece, dir) {
   const to = (from + (dir === 1 ? 1 : 3)) % 4;
   const shape = rotateMatrix(piece.shape, dir);
 
-  if (piece.type === "O")
-    return { shape, rotation: to, x: piece.x, y: piece.y };
+  if (piece.type === "O") return { shape, rotation: to, x: piece.x, y: piece.y };
 
   const table = piece.type === "I" ? KICKS_I : KICKS_JLSTZ;
   for (const [offsetX, offsetY] of table[`${from}>${to}`]) {
@@ -268,9 +260,7 @@ export function kickedRotation(board, piece, dir) {
 export function clearLines(board) {
   const kept = board.filter((row) => row.some((cell) => !cell));
   const cleared = board.length - kept.length;
-  const fresh = Array.from({ length: cleared }, () =>
-    Array.from({ length: COLUMNS }, () => null),
-  );
+  const fresh = Array.from({ length: cleared }, () => Array.from({ length: COLUMNS }, () => null));
   return { board: [...fresh, ...kept], cleared };
 }
 
@@ -466,13 +456,7 @@ export function create({ mount, api }) {
     // A lighter top edge is the whole of the 3D read at this size.
     target.fillStyle = "rgba(255, 255, 255, 0.34)";
     target.beginPath();
-    target.roundRect(
-      x + size * 0.16,
-      y + size * 0.14,
-      size * 0.68,
-      Math.max(1, size * 0.16),
-      size * 0.08,
-    );
+    target.roundRect(x + size * 0.16, y + size * 0.14, size * 0.68, Math.max(1, size * 0.16), size * 0.08);
     target.fill();
     target.globalAlpha = 1;
   }
@@ -483,27 +467,18 @@ export function create({ mount, api }) {
 
     const shape = SHAPES[queued];
     const cells = [];
-    shape.forEach((row, r) =>
-      row.forEach((filled, c) => filled && cells.push([c, r])),
-    );
+    shape.forEach((row, r) => row.forEach((filled, c) => filled && cells.push([c, r])));
     const minX = Math.min(...cells.map(([c]) => c));
     const maxX = Math.max(...cells.map(([c]) => c));
     const minY = Math.min(...cells.map(([, r]) => r));
     const maxY = Math.max(...cells.map(([, r]) => r));
 
-    const size =
-      Math.min(width / (maxX - minX + 1), height / (maxY - minY + 1)) * 0.8;
+    const size = Math.min(width / (maxX - minX + 1), height / (maxY - minY + 1)) * 0.8;
     const offsetX = (width - (maxX - minX + 1) * size) / 2;
     const offsetY = (height - (maxY - minY + 1) * size) / 2;
 
     cells.forEach(([c, r]) => {
-      drawCell(
-        nextCtx,
-        offsetX + (c - minX) * size,
-        offsetY + (r - minY) * size,
-        size,
-        queued,
-      );
+      drawCell(nextCtx, offsetX + (c - minX) * size, offsetY + (r - minY) * size, size, queued);
     });
   }
 
@@ -538,16 +513,13 @@ export function create({ mount, api }) {
 
     board.forEach((row, y) => {
       row.forEach((type, x) => {
-        if (type)
-          drawCell(ctx, originX + x * cell, originY + y * cell, cell, type);
+        if (type) drawCell(ctx, originX + x * cell, originY + y * cell, cell, type);
       });
     });
 
     if (flashTimer > 0) {
       ctx.fillStyle = `rgba(255, 249, 235, ${(flashTimer / 0.18) * 0.72})`;
-      flashRows.forEach((y) =>
-        ctx.fillRect(originX, originY + y * cell, cell * COLUMNS, cell),
-      );
+      flashRows.forEach((y) => ctx.fillRect(originX, originY + y * cell, cell * COLUMNS, cell));
     }
 
     if (piece && !finished) {
@@ -561,14 +533,7 @@ export function create({ mount, api }) {
           if (!filled) return;
           const y = ghostY + r;
           if (y < 0) return;
-          drawCell(
-            ctx,
-            originX + (piece.x + c) * cell,
-            originY + y * cell,
-            cell,
-            piece.type,
-            0.18,
-          );
+          drawCell(ctx, originX + (piece.x + c) * cell, originY + y * cell, cell, piece.type, 0.18);
         });
       });
 
@@ -577,13 +542,7 @@ export function create({ mount, api }) {
           if (!filled) return;
           const y = piece.y + r;
           if (y < 0) return;
-          drawCell(
-            ctx,
-            originX + (piece.x + c) * cell,
-            originY + y * cell,
-            cell,
-            piece.type,
-          );
+          drawCell(ctx, originX + (piece.x + c) * cell, originY + y * cell, cell, piece.type);
         });
       });
     }

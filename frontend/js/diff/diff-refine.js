@@ -93,7 +93,7 @@ export function refineLinePair(leftLine, rightLine) {
 
   const { ops } = diffSequences(
     leftTokens.map((token) => token.text),
-    rightTokens.map((token) => token.text)
+    rightTokens.map((token) => token.text),
   );
 
   // Similarity counts only tokens with substance. Two lines that share nothing

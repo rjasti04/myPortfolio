@@ -43,7 +43,7 @@ export function buildInitialUniverseDraft(
     preset?: string | null;
     tickers?: string[];
     assetClasses?: Record<string, AssetClass>;
-  }
+  },
 ): UniverseDraftState {
   const fitting = presets.filter((p) => p.templates.includes(template.key));
   const listAllowed = template.universe_kind !== "rule";
@@ -61,10 +61,7 @@ export function buildInitialUniverseDraft(
     };
   }
 
-  const presetKey =
-    existing?.kind === "preset" && existing.preset
-      ? existing.preset
-      : (fitting[0]?.key ?? "");
+  const presetKey = existing?.kind === "preset" && existing.preset ? existing.preset : (fitting[0]?.key ?? "");
 
   return {
     mode: fitting.length > 0 || !listAllowed ? "preset" : "custom",
@@ -111,7 +108,7 @@ export function UniversePicker({
 
   const fitting = useMemo(
     () => presets.filter((preset) => preset.templates.includes(template.key)),
-    [presets, template.key]
+    [presets, template.key],
   );
   const listAllowed = template.universe_kind !== "rule";
 
@@ -209,7 +206,7 @@ export function UniversePicker({
     setSearchError(null);
     setSearching(true);
     const res = await quantSend<TickerSearchOut>(
-      `/tickers/search?q=${encodeURIComponent(q)}&template=${encodeURIComponent(template.key)}`
+      `/tickers/search?q=${encodeURIComponent(q)}&template=${encodeURIComponent(template.key)}`,
     );
     setSearching(false);
     if (!res.ok || !res.data) {
@@ -242,9 +239,7 @@ export function UniversePicker({
     }
     const invalid = tickers.find((t) => !TICKER_PATTERN.test(t));
     if (invalid) {
-      setValidateError(
-        `${invalid} is not a valid ticker symbol (letters, digits, dots, or hyphens, up to 16 chars).`
-      );
+      setValidateError(`${invalid} is not a valid ticker symbol (letters, digits, dots, or hyphens, up to 16 chars).`);
       return;
     }
     if (tickers.length > 500) {
@@ -283,13 +278,11 @@ export function UniversePicker({
   const validation = draft.validation;
   const refusedIssues = validation?.issues.filter((i) => i.level === "refuse") ?? [];
   const warningIssues = validation?.issues.filter((i) => i.level !== "refuse") ?? [];
-  const assumedAssetClassIssues =
-    validation?.issues.filter((i) => i.code === "asset_class_assumed" && i.ticker) ?? [];
+  const assumedAssetClassIssues = validation?.issues.filter((i) => i.code === "asset_class_assumed" && i.ticker) ?? [];
   const customUncheckedBroker = collectUncheckedBrokerSymbols(validation?.issues ?? []);
 
   const pCheck =
-    (draft.mode === "preset" || draft.mode === "derived") &&
-    draft.presetCheck?.preset === draft.presetKey
+    (draft.mode === "preset" || draft.mode === "derived") && draft.presetCheck?.preset === draft.presetKey
       ? draft.presetCheck
       : null;
   const presetUncheckedBroker = collectUncheckedBrokerSymbols([
@@ -306,9 +299,7 @@ export function UniversePicker({
 
         <div className="grid gap-2.5 md:grid-cols-2">
           {fitting.map((preset) => {
-            const selected =
-              (draft.mode === "preset" || draft.mode === "derived") &&
-              draft.presetKey === preset.key;
+            const selected = (draft.mode === "preset" || draft.mode === "derived") && draft.presetKey === preset.key;
             return (
               <label
                 key={preset.key}
@@ -316,7 +307,7 @@ export function UniversePicker({
                   "flex cursor-pointer items-start gap-3 rounded-[var(--q-radius-md)] border p-3.5 transition-colors",
                   selected
                     ? "border-[var(--q-accent)] bg-[var(--q-accent-soft)]"
-                    : "border-[var(--q-border-subtle)] bg-[var(--q-bg-surface)] hover:border-[var(--q-border-strong)]"
+                    : "border-[var(--q-border-subtle)] bg-[var(--q-bg-surface)] hover:border-[var(--q-border-strong)]",
                 )}
               >
                 <input
@@ -337,12 +328,8 @@ export function UniversePicker({
                 />
                 <div className="min-w-0 flex-1 space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-sm font-semibold text-[var(--q-text-primary)]">
-                      {preset.name}
-                    </span>
-                    <Badge tone="neutral">
-                      {preset.kind === "rule" ? "Rule" : `${preset.tickers.length} tickers`}
-                    </Badge>
+                    <span className="text-sm font-semibold text-[var(--q-text-primary)]">{preset.name}</span>
+                    <Badge tone="neutral">{preset.kind === "rule" ? "Rule" : `${preset.tickers.length} tickers`}</Badge>
                     {selected && draft.mode === "derived" && <HindsightBadge />}
                   </div>
                   <p className="text-xs text-[var(--q-text-secondary)]">{preset.description}</p>
@@ -365,7 +352,7 @@ export function UniversePicker({
               !listAllowed ? "cursor-not-allowed opacity-60" : "cursor-pointer",
               draft.mode === "custom" && listAllowed
                 ? "border-[var(--q-accent)] bg-[var(--q-accent-soft)]"
-                : "border-[var(--q-border-subtle)] bg-[var(--q-bg-surface)] hover:border-[var(--q-border-strong)]"
+                : "border-[var(--q-border-subtle)] bg-[var(--q-bg-surface)] hover:border-[var(--q-border-strong)]",
             )}
           >
             <input
@@ -385,9 +372,7 @@ export function UniversePicker({
             />
             <div className="min-w-0 flex-1 space-y-1">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="text-sm font-semibold text-[var(--q-text-primary)]">
-                  Custom ticker list
-                </span>
+                <span className="text-sm font-semibold text-[var(--q-text-primary)]">Custom ticker list</span>
                 <HindsightBadge />
               </div>
               <p className="text-xs text-[var(--q-text-secondary)]">
@@ -415,19 +400,13 @@ export function UniversePicker({
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="font-semibold text-[var(--q-text-primary)]">
-                Preset eligibility check
-              </span>
+              <span className="font-semibold text-[var(--q-text-primary)]">Preset eligibility check</span>
               {pCheck?.reference_as_of && (
                 <span className="q-num text-[11px] text-[var(--q-text-muted)]">
                   Reference as of {pCheck.reference_as_of}
                 </span>
               )}
-              {draft.mode === "derived" && (
-                <Badge tone="warning">
-                  Derived ({draft.derivedDrop.length} dropped)
-                </Badge>
-              )}
+              {draft.mode === "derived" && <Badge tone="warning">Derived ({draft.derivedDrop.length} dropped)</Badge>}
             </div>
             {!disabled && (
               <div className="flex items-center gap-1.5">
@@ -469,11 +448,9 @@ export function UniversePicker({
 
           {pCheck && draft.mode === "derived" && pCheck.derivable && (
             <InlineAlert tone="warning" title="Using derived custom list (hindsight-selected)">
-              Dropping{" "}
-              <span className="q-num font-semibold">{pCheck.derivable.drop.join(", ")}</span> and
-              keeping the remaining{" "}
-              <span className="q-num font-semibold">{pCheck.derivable.tickers.length}</span>{" "}
-              symbols with immutable rule provenance.{" "}
+              Dropping <span className="q-num font-semibold">{pCheck.derivable.drop.join(", ")}</span> and keeping the
+              remaining <span className="q-num font-semibold">{pCheck.derivable.tickers.length}</span> symbols with
+              immutable rule provenance.{" "}
               {!disabled && (
                 <button
                   type="button"
@@ -488,9 +465,7 @@ export function UniversePicker({
 
           {pCheck && pCheck.refusals.length > 0 && draft.mode === "preset" && (
             <div className="space-y-1.5">
-              <p className="font-semibold text-[var(--q-negative)]">
-                Refused ({pCheck.refusals.length})
-              </p>
+              <p className="font-semibold text-[var(--q-negative)]">Refused ({pCheck.refusals.length})</p>
               <ul className="list-disc space-y-0.5 pl-4 text-[var(--q-text-secondary)]">
                 {pCheck.refusals.map((issue, idx) => (
                   <li key={`${issue.code}-${issue.ticker ?? idx}`}>{issueSentence(issue)}</li>
@@ -500,13 +475,11 @@ export function UniversePicker({
               {!disabled && pCheck.derivable && listAllowed && (
                 <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-[var(--q-radius-sm)] border border-[var(--q-warning-border)] bg-[var(--q-warning-soft)] p-2.5">
                   <div className="space-y-0.5">
-                    <p className="font-semibold text-[var(--q-text-primary)]">
-                      Recoverable without refused tickers
-                    </p>
+                    <p className="font-semibold text-[var(--q-text-primary)]">Recoverable without refused tickers</p>
                     <p className="text-[11px] text-[var(--q-text-secondary)]">
                       Creates a derived list of {pCheck.derivable.tickers.length} tickers (dropping{" "}
-                      <span className="q-num">{pCheck.derivable.drop.join(", ")}</span>) with
-                      recorded audit provenance and the hindsight-selected label.
+                      <span className="q-num">{pCheck.derivable.drop.join(", ")}</span>) with recorded audit provenance
+                      and the hindsight-selected label.
                     </p>
                   </div>
                   <Button
@@ -529,9 +502,7 @@ export function UniversePicker({
 
           {pCheck && pCheck.warnings.length > 0 && (
             <div className="space-y-1">
-              <p className="font-semibold text-[var(--q-warning)]">
-                Warnings ({pCheck.warnings.length})
-              </p>
+              <p className="font-semibold text-[var(--q-warning)]">Warnings ({pCheck.warnings.length})</p>
               <ul className="list-disc space-y-0.5 pl-4 text-[var(--q-text-secondary)]">
                 {pCheck.warnings.map((issue, idx) => (
                   <li key={`${issue.code}-${issue.ticker ?? idx}`}>{issueSentence(issue)}</li>
@@ -662,9 +633,7 @@ export function UniversePicker({
                               item.exchange,
                               item.sector,
                               `${fmtNum(item.sessions, 0)} sessions`,
-                              item.median_dollar_volume
-                                ? `${fmtMoney(item.median_dollar_volume, 0)}/day`
-                                : null,
+                              item.median_dollar_volume ? `${fmtMoney(item.median_dollar_volume, 0)}/day` : null,
                             ]
                               .filter(Boolean)
                               .join(" · ")}
@@ -707,9 +676,7 @@ export function UniversePicker({
 
               {refusedIssues.length > 0 && (
                 <div className="space-y-1">
-                  <p className="text-xs font-semibold text-[var(--q-negative)]">
-                    Refused ({refusedIssues.length})
-                  </p>
+                  <p className="text-xs font-semibold text-[var(--q-negative)]">Refused ({refusedIssues.length})</p>
                   <ul className="list-disc space-y-0.5 pl-4 text-xs text-[var(--q-text-secondary)]">
                     {refusedIssues.map((issue, idx) => (
                       <li key={`${issue.code}-${issue.ticker ?? idx}`}>{issueSentence(issue)}</li>
@@ -720,9 +687,7 @@ export function UniversePicker({
 
               {warningIssues.length > 0 && (
                 <div className="space-y-1">
-                  <p className="text-xs font-semibold text-[var(--q-warning)]">
-                    Warnings ({warningIssues.length})
-                  </p>
+                  <p className="text-xs font-semibold text-[var(--q-warning)]">Warnings ({warningIssues.length})</p>
                   <ul className="list-disc space-y-0.5 pl-4 text-xs text-[var(--q-text-secondary)]">
                     {warningIssues.map((issue, idx) => (
                       <li key={`${issue.code}-${issue.ticker ?? idx}`}>{issueSentence(issue)}</li>
@@ -733,14 +698,11 @@ export function UniversePicker({
 
               {assumedAssetClassIssues.length > 0 && assetClasses.length > 0 && (
                 <div className="space-y-2 rounded-[var(--q-radius-sm)] border border-[var(--q-border-subtle)] bg-[var(--q-bg-inset)] p-3">
-                  <p className="text-xs font-semibold text-[var(--q-text-primary)]">
-                    Confirm assumed asset classes
-                  </p>
+                  <p className="text-xs font-semibold text-[var(--q-text-primary)]">Confirm assumed asset classes</p>
                   <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                     {assumedAssetClassIssues.map((issue) => {
                       const sym = issue.ticker!;
-                      const currentClass =
-                        draft.assetClasses[sym] ?? validation.asset_classes[sym] ?? "other";
+                      const currentClass = draft.assetClasses[sym] ?? validation.asset_classes[sym] ?? "other";
                       return (
                         <Select
                           key={sym}
@@ -780,7 +742,7 @@ export function UniversePicker({
  */
 export async function resolveUniverseInput(
   template: TemplateOut,
-  draft: UniverseDraftState
+  draft: UniverseDraftState,
 ): Promise<
   | { ok: true; universe: UniverseIn; draft: UniverseDraftState }
   | { ok: false; error: string; draft: UniverseDraftState }
@@ -804,8 +766,7 @@ export async function resolveUniverseInput(
     if (!draft.presetKey) {
       return { ok: false, error: "Choose a preset or a custom ticker list.", draft };
     }
-    let pCheck =
-      draft.presetCheck?.preset === draft.presetKey ? draft.presetCheck : null;
+    let pCheck = draft.presetCheck?.preset === draft.presetKey ? draft.presetCheck : null;
     let updatedDraft = draft;
 
     if (!pCheck) {

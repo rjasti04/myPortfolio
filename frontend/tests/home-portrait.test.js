@@ -1,7 +1,7 @@
-import { describe, it, before, after, beforeEach } from 'node:test';
-import assert from 'node:assert';
-import { readFileSync } from 'node:fs';
-import { JSDOM } from 'jsdom';
+import { describe, it, before, after, beforeEach } from "node:test";
+import assert from "node:assert";
+import { readFileSync } from "node:fs";
+import { JSDOM } from "jsdom";
 
 // The landing portrait is a flip card, and almost all of it is CSS. What is
 // worth asserting here is the part that is not: the contract between the
@@ -45,15 +45,15 @@ const MARKUP = `<!DOCTYPE html><html><body>
   </div>
 </body></html>`;
 
-describe('Home portrait flip', () => {
+describe("Home portrait flip", () => {
   let dom;
   let initHomePortrait;
 
   before(async () => {
-    dom = new JSDOM(MARKUP, { url: 'https://rjasti.com/' });
+    dom = new JSDOM(MARKUP, { url: "https://rjasti.com/" });
     global.document = dom.window.document;
     global.window = dom.window;
-    ({ initHomePortrait } = await import('../js/home-portrait.js'));
+    ({ initHomePortrait } = await import("../js/home-portrait.js"));
   });
 
   after(() => {
@@ -66,53 +66,53 @@ describe('Home portrait flip', () => {
     dom.window.document.body.innerHTML = new JSDOM(MARKUP).window.document.body.innerHTML;
   });
 
-  const button = () => dom.window.document.getElementById('home-portrait-flip');
-  const status = () => dom.window.document.getElementById('home-portrait-status');
+  const button = () => dom.window.document.getElementById("home-portrait-flip");
+  const status = () => dom.window.document.getElementById("home-portrait-status");
 
-  it('ships disabled and is enabled only by the module', () => {
-    assert.strictEqual(button().disabled, true, 'markup must ship the button disabled');
+  it("ships disabled and is enabled only by the module", () => {
+    assert.strictEqual(button().disabled, true, "markup must ship the button disabled");
     initHomePortrait();
-    assert.strictEqual(button().disabled, false, 'initHomePortrait must enable it');
+    assert.strictEqual(button().disabled, false, "initHomePortrait must enable it");
   });
 
-  it('toggles aria-pressed, which is what the stylesheet rotates on', () => {
+  it("toggles aria-pressed, which is what the stylesheet rotates on", () => {
     initHomePortrait();
-    assert.strictEqual(button().getAttribute('aria-pressed'), 'false');
+    assert.strictEqual(button().getAttribute("aria-pressed"), "false");
 
     button().click();
-    assert.strictEqual(button().getAttribute('aria-pressed'), 'true');
+    assert.strictEqual(button().getAttribute("aria-pressed"), "true");
 
     button().click();
-    assert.strictEqual(button().getAttribute('aria-pressed'), 'false');
+    assert.strictEqual(button().getAttribute("aria-pressed"), "false");
   });
 
-  it('announces which photo is showing after every flip', () => {
+  it("announces which photo is showing after every flip", () => {
     initHomePortrait();
-    assert.strictEqual(status().textContent, '', 'says nothing before anything has happened');
+    assert.strictEqual(status().textContent, "", "says nothing before anything has happened");
 
     button().click();
     const turned = status().textContent;
     button().click();
     const rest = status().textContent;
 
-    assert.ok(turned.length > 0 && rest.length > 0, 'both faces announce something');
-    assert.notStrictEqual(turned, rest, 'the two faces must not announce the same thing');
+    assert.ok(turned.length > 0 && rest.length > 0, "both faces announce something");
+    assert.notStrictEqual(turned, rest, "the two faces must not announce the same thing");
   });
 
-  it('names the outdoor photo on the first turn, since the card rests on the studio one', () => {
+  it("names the outdoor photo on the first turn, since the card rests on the studio one", () => {
     initHomePortrait();
     button().click();
-    assert.strictEqual(button().getAttribute('aria-pressed'), 'true');
+    assert.strictEqual(button().getAttribute("aria-pressed"), "true");
     assert.match(status().textContent, /outdoor/i);
 
     button().click();
-    assert.strictEqual(button().getAttribute('aria-pressed'), 'false');
+    assert.strictEqual(button().getAttribute("aria-pressed"), "false");
     assert.match(status().textContent, /studio/i);
   });
 
-  it('raises the hidden face priority on the first hover, once', () => {
+  it("raises the hidden face priority on the first hover, once", () => {
     initHomePortrait();
-    const hidden = dom.window.document.querySelector('.home-portrait-face--front img');
+    const hidden = dom.window.document.querySelector(".home-portrait-face--front img");
     // The fixture gives both faces a `src` on purpose: an <img> with no src is
     // "completely available" per spec, so jsdom reports `complete === true` and
     // the warm-up correctly declines to touch an image it thinks has arrived.
@@ -120,79 +120,79 @@ describe('Home portrait flip', () => {
     // warm-up exists for, and the one a real slow connection produces.
     assert.strictEqual(hidden.complete, false);
 
-    button().dispatchEvent(new dom.window.Event('pointerenter'));
-    assert.strictEqual(hidden.fetchPriority, 'high');
+    button().dispatchEvent(new dom.window.Event("pointerenter"));
+    assert.strictEqual(hidden.fetchPriority, "high");
 
     // The listener is `once`, so a second hover must not re-register work.
-    hidden.fetchPriority = 'low';
-    button().dispatchEvent(new dom.window.Event('pointerenter'));
-    assert.strictEqual(hidden.fetchPriority, 'low', 'warm-up must not run twice');
+    hidden.fetchPriority = "low";
+    button().dispatchEvent(new dom.window.Event("pointerenter"));
+    assert.strictEqual(hidden.fetchPriority, "low", "warm-up must not run twice");
   });
 
-  it('does not blow up when the portrait is not on the page', () => {
-    dom.window.document.body.innerHTML = '';
+  it("does not blow up when the portrait is not on the page", () => {
+    dom.window.document.body.innerHTML = "";
     assert.doesNotThrow(() => initHomePortrait());
   });
 });
 
-describe('Home portrait markup contract', () => {
-  const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+describe("Home portrait markup contract", () => {
+  const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
   const doc = new JSDOM(html).window.document;
 
-  const front = doc.querySelector('.home-portrait-face--front img');
-  const back = doc.querySelector('.home-portrait-face--back img');
+  const front = doc.querySelector(".home-portrait-face--front img");
+  const back = doc.querySelector(".home-portrait-face--back img");
 
-  it('renders both faces of the card', () => {
-    assert.ok(front, 'front face image');
-    assert.ok(back, 'back face image');
+  it("renders both faces of the card", () => {
+    assert.ok(front, "front face image");
+    assert.ok(back, "back face image");
   });
 
   // The studio face is the rest face at every width, so it is the LCP and
   // carries the eager, high-priority attributes; the outdoor face is behind a
   // click and waits.
-  it('loads the rest face first and the turned face lazily', () => {
-    assert.strictEqual(back.getAttribute('fetchpriority'), 'high');
-    assert.strictEqual(back.getAttribute('loading'), 'eager');
-    assert.strictEqual(front.getAttribute('fetchpriority'), 'low');
-    assert.strictEqual(front.getAttribute('loading'), 'lazy');
+  it("loads the rest face first and the turned face lazily", () => {
+    assert.strictEqual(back.getAttribute("fetchpriority"), "high");
+    assert.strictEqual(back.getAttribute("loading"), "eager");
+    assert.strictEqual(front.getAttribute("fetchpriority"), "low");
+    assert.strictEqual(front.getAttribute("loading"), "lazy");
   });
 
   const imagePreloads = () => [...doc.querySelectorAll('link[rel="preload"][as="image"]')];
 
-  it('preloads the studio face, at every width, and nothing else', () => {
+  it("preloads the studio face, at every width, and nothing else", () => {
     const preloads = imagePreloads();
-    assert.strictEqual(preloads.length, 1, 'exactly one image preload');
+    assert.strictEqual(preloads.length, 1, "exactly one image preload");
 
     const [preload] = preloads;
-    assert.match(preload.getAttribute('imagesrcset') || '', /^profile-cutout-back-380\.webp/);
+    assert.match(preload.getAttribute("imagesrcset") || "", /^profile-cutout-back-380\.webp/);
     // No `media`: the studio face leads on a phone as on a desktop, so a
     // width-scoped preload would leave one of them fetching the LCP cold.
-    assert.strictEqual(preload.hasAttribute('media'), false);
+    assert.strictEqual(preload.hasAttribute("media"), false);
   });
 
-  it('preloads exactly the srcset the studio <picture> will pick from', () => {
-    const normalise = (value) => value.replace(/\s+/g, ' ').trim();
+  it("preloads exactly the srcset the studio <picture> will pick from", () => {
+    const normalise = (value) => value.replace(/\s+/g, " ").trim();
     const [preload] = imagePreloads();
     const source = doc.querySelector('.home-portrait-face--back source[type="image/webp"]');
 
     assert.strictEqual(
-      normalise(preload.getAttribute('imagesrcset')),
-      normalise(source.getAttribute('srcset')),
-      'the preload does not match its <picture>, which costs a round trip instead of saving one'
+      normalise(preload.getAttribute("imagesrcset")),
+      normalise(source.getAttribute("srcset")),
+      "the preload does not match its <picture>, which costs a round trip instead of saving one",
     );
     assert.strictEqual(
-      normalise(preload.getAttribute('imagesizes')),
-      normalise(source.getAttribute('sizes')),
-      'the preload and its <picture> disagree on sizes'
+      normalise(preload.getAttribute("imagesizes")),
+      normalise(source.getAttribute("sizes")),
+      "the preload and its <picture> disagree on sizes",
     );
   });
 
-  it('ships the flip button disabled, for the no-JS page', () => {
-    const flip = doc.getElementById('home-portrait-flip');
-    assert.ok(flip.hasAttribute('disabled'));
-    assert.strictEqual(flip.getAttribute('aria-pressed'), 'false');
-    assert.ok(flip.getAttribute('aria-label'), 'the button carries its own accessible name');
-    assert.strictEqual(front.getAttribute('alt'), '', 'faces stay decorative inside the button');
-    assert.strictEqual(back.getAttribute('alt'), '');
+  it("ships the flip button disabled, for the no-JS page", () => {
+    const flip = doc.getElementById("home-portrait-flip");
+    assert.ok(flip.hasAttribute("disabled"));
+    assert.strictEqual(flip.getAttribute("aria-pressed"), "false");
+    assert.ok(flip.getAttribute("aria-label"), "the button carries its own accessible name");
+    assert.strictEqual(front.getAttribute("alt"), "", "faces stay decorative inside the button");
+    assert.strictEqual(back.getAttribute("alt"), "");
   });
 });

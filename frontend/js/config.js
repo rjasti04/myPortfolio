@@ -38,9 +38,7 @@ export function motionMs(name, fallbackMs) {
   if (motionCache.has(name)) return motionCache.get(name);
   let resolved = fallbackMs;
   try {
-    const raw = getComputedStyle(document.documentElement)
-      .getPropertyValue(`--motion-${name}`)
-      .trim();
+    const raw = getComputedStyle(document.documentElement).getPropertyValue(`--motion-${name}`).trim();
     const match = /^([\d.]+)(ms|s)$/.exec(raw);
     if (match) {
       const value = parseFloat(match[1]);

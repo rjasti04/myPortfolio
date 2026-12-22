@@ -9,10 +9,8 @@
 export const QUANT_GLOSSARY = {
   sharpe:
     "Annualised excess return divided by annualised return volatility over the 1–3 month T-bill cash benchmark (BIL).",
-  sharpe_lo:
-    "Lo (2002) autocorrelation-adjusted Sharpe ratio, correcting for serial correlation in daily returns.",
-  sortino:
-    "Annualised excess return divided by downside deviation (penalising negative return volatility only).",
+  sharpe_lo: "Lo (2002) autocorrelation-adjusted Sharpe ratio, correcting for serial correlation in daily returns.",
+  sortino: "Annualised excess return divided by downside deviation (penalising negative return volatility only).",
   calmar: "Compound annual growth rate (CAGR) divided by worst peak-to-trough drawdown.",
   max_dd: "Deepest peak-to-trough percentage decline from a running high-water mark.",
   dsr: "Deflated Sharpe Ratio (Bailey & López de Prado): probability that true Sharpe beats the best Sharpe expected by luck across all N trials in this family.",
@@ -21,10 +19,8 @@ export const QUANT_GLOSSARY = {
   pbo: "Probability of Backtest Overfitting: cross-validated probability that an in-sample winner underperforms out of sample (passes <= 0.20; > 0.50 rejects).",
   min_trl:
     "Minimum Track Record Length: time or sessions required for the observed Sharpe to be statistically significant above zero at 95% confidence.",
-  cdar95:
-    "Conditional Drawdown at Risk (95%): average depth of the worst 5% of underwater drawdown observations.",
-  ulcer:
-    "Ulcer Index: root-mean-square drawdown depth capturing both severity and duration spent underwater.",
+  cdar95: "Conditional Drawdown at Risk (95%): average depth of the worst 5% of underwater drawdown observations.",
+  ulcer: "Ulcer Index: root-mean-square drawdown depth capturing both severity and duration spent underwater.",
   nw_t: "Newey-West HAC t-statistic: heteroskedasticity and autocorrelation-robust significance score (>= 2.0 is typically significant).",
   break_even_cost_multiple:
     "Multiplier on modeled spread, market-impact, and borrow costs at which net Sharpe drops to zero (passes >= 3.0×).",

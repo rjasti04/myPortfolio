@@ -16,8 +16,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const read = (file) =>
-  fs.readFileSync(path.join(__dirname, "..", file), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+const read = (file) => fs.readFileSync(path.join(__dirname, "..", file), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
 const STYLES = read("styles.css");
 const AUTH = read("auth-modal.css");
 const ADMIN = read("admin.css");
@@ -74,7 +73,14 @@ function parse(css) {
       const decls = new Map();
       for (const d of splitTop(css.slice(i + 1, j - 1), ";")) {
         const k = d.indexOf(":");
-        if (k > 0) decls.set(d.slice(0, k).trim(), d.slice(k + 1).trim().replace(/\s+/g, " "));
+        if (k > 0)
+          decls.set(
+            d.slice(0, k).trim(),
+            d
+              .slice(k + 1)
+              .trim()
+              .replace(/\s+/g, " "),
+          );
       }
       rules.push({
         selectors: splitTop(prelude, ",").map((s) => s.trim().replace(/\s+/g, " ")),
@@ -99,11 +105,7 @@ const RULES = [...parse(STYLES), ...parse(AUTH), ...parse(ADMIN)];
 
 /** Rules naming `selector` exactly, in an at-context matching `at` ("" = top level). */
 function rulesFor(selector, at = "") {
-  return RULES.filter(
-    (r) =>
-      r.selectors.includes(selector) &&
-      (at instanceof RegExp ? at.test(r.at) : r.at === at),
-  );
+  return RULES.filter((r) => r.selectors.includes(selector) && (at instanceof RegExp ? at.test(r.at) : r.at === at));
 }
 
 /** The last value `prop` is given for `selector` in that context. */
@@ -124,15 +126,15 @@ test("R1: the material is declared on :root and redeclared for the dark theme", 
     assert.ok(value(DARK, token), `${DARK} is missing ${token}`);
   }
   assert.equal(value(DARK, "--glass-filter"), undefined, "the filter does not change with the theme");
-  assert.equal(
-    value(":root", "--glass-filter"),
-    "blur(var(--blur-lg)) saturate(var(--glass-saturate))",
-  );
+  assert.equal(value(":root", "--glass-filter"), "blur(var(--blur-lg)) saturate(var(--glass-saturate))");
 });
 
 test("R2: one saturation, as a token - no literal saturate(N%) left", () => {
   assert.equal(value(":root", "--glass-saturate"), "180%");
-  for (const [name, css] of [["styles.css", STYLES], ["auth-modal.css", AUTH]]) {
+  for (const [name, css] of [
+    ["styles.css", STYLES],
+    ["auth-modal.css", AUTH],
+  ]) {
     assert.doesNotMatch(css, /saturate\(\d+(\.\d+)?%\)/, `${name} still writes a literal saturate()`);
   }
 });
@@ -167,7 +169,11 @@ test("R4: the header goes dense under content, and no surface restates a slate f
   assert.equal(rulesFor(`${DARK} .header-dropdown-container`).length, 0);
   assert.equal(rulesFor(`${DARK} #nav-menu`, /width <=1150px/).length, 0);
   for (const r of RULES) {
-    if (r.selectors.some((s) => /^(body\.dark-theme )?(header|\.header-dropdown-container|#nav-menu)(\.scrolled)?$/.test(s))) {
+    if (
+      r.selectors.some((s) =>
+        /^(body\.dark-theme )?(header|\.header-dropdown-container|#nav-menu)(\.scrolled)?$/.test(s),
+      )
+    ) {
       for (const [prop, v] of r.decls) {
         assert.doesNotMatch(v, /rgba\(15, 23, 42/, `${r.selectors.join(", ")} ${prop} restates a slate literal`);
       }
@@ -235,7 +241,17 @@ test("R9: reduced motion flattens the spring transforms, not just their timing",
   );
   assert.ok(rule, "no reduced-motion rule for the glass controls");
   const sel = rule.selectors.join(", ");
-  for (const part of [".item", ".stat-card", ".skill-group", ".header-icon-btn", "#nav-menu a", ".home-btn", ".home-social", ".btn", ".chat-toggle-btn"]) {
+  for (const part of [
+    ".item",
+    ".stat-card",
+    ".skill-group",
+    ".header-icon-btn",
+    "#nav-menu a",
+    ".home-btn",
+    ".home-social",
+    ".btn",
+    ".chat-toggle-btn",
+  ]) {
     assert.ok(sel.includes(part), `${part} still moves under reduced motion`);
   }
   assert.match(sel, /:is\(:hover, :active/);
@@ -279,7 +295,11 @@ test("A2: always-dark surfaces wear the dark material and the terminal's own ink
   for (const sel of [".glass-dark", ".cmd-palette-box", ".terminal-chip", ".terminal-chip:hover"]) {
     const shadow = value(sel, "box-shadow") ?? "";
     assert.match(shadow, /^var\(--glass-rim-dark\)/, `${sel} box-shadow`);
-    assert.doesNotMatch(`${shadow} ${value(sel, "background") ?? ""}`, THEME_MATERIAL, `${sel} names the theme's material`);
+    assert.doesNotMatch(
+      `${shadow} ${value(sel, "background") ?? ""}`,
+      THEME_MATERIAL,
+      `${sel} names the theme's material`,
+    );
   }
   for (const sel of [".terminal-chip:hover", ".terminal-tags span:hover"]) {
     assert.equal(value(sel, "color"), "var(--terminal-green)", `${sel} ink`);
@@ -322,7 +342,14 @@ const PILLS = {
 };
 
 test("A5: no glint under a single-line label", () => {
-  for (const sel of [...Object.keys(PILLS), ".admin-badge", ".ai-jump-btn", ".admin-trend-tip", ".shortcut-switch", ".mobile-wayfinding-hint"]) {
+  for (const sel of [
+    ...Object.keys(PILLS),
+    ".admin-badge",
+    ".ai-jump-btn",
+    ".admin-trend-tip",
+    ".shortcut-switch",
+    ".mobile-wayfinding-hint",
+  ]) {
     assert.doesNotMatch(value(sel, "background") ?? "", /--glass-sheen/, `${sel} carries the glint`);
   }
 });
@@ -380,7 +407,11 @@ test("A9: every control state that paints a fill wears the rim; one without a fi
     assert.match(value(sel, "box-shadow", at) ?? "", RIM, `${sel} ${at} rim`);
   }
   assert.equal(value("#nav-menu a:not(.active):hover", "background"), "var(--wash-raise)");
-  assert.equal(rulesFor(`${DARK} #nav-menu a:not(.active):hover`).length, 0, "a dark literal still overrides the nav hover");
+  assert.equal(
+    rulesFor(`${DARK} #nav-menu a:not(.active):hover`).length,
+    0,
+    "a dark literal still overrides the nav hover",
+  );
   assert.equal(value('.act-tab[aria-selected="true"]', "box-shadow"), undefined, "a fill-less tab wears a rim");
 });
 
@@ -398,13 +429,39 @@ test("A11: reduced motion flattens every spring and the icon nudges", () => {
   const controls = motion.find((r) => r.selectors.some((s) => s.replace(/\s+/g, "").startsWith(":where(.item")));
   assert.ok(controls, "no reduced-motion rule for the glass controls");
   const list = controls.selectors.join(", ");
-  for (const part of [".item", ".stat-card", ".skill-group", ".hobby-card", ".app-tile", ".header-icon-btn", "#nav-menu a", ".home-btn", ".home-social", ".btn", ".chat-toggle-btn", ".scroll-to-top", ".terminal-chip", ".contact-prompt", ".theme-save-confirm", ".theme-save-cancel"]) {
+  for (const part of [
+    ".item",
+    ".stat-card",
+    ".skill-group",
+    ".hobby-card",
+    ".app-tile",
+    ".header-icon-btn",
+    "#nav-menu a",
+    ".home-btn",
+    ".home-social",
+    ".btn",
+    ".chat-toggle-btn",
+    ".scroll-to-top",
+    ".terminal-chip",
+    ".contact-prompt",
+    ".theme-save-confirm",
+    ".theme-save-cancel",
+  ]) {
     assert.ok(list.includes(part), `${part} still moves under reduced motion`);
   }
   const icons = motion.find((r) => r.selectors.some((s) => s.includes(":where(i, .hobby-watermark")));
   assert.ok(icons, "no reduced-motion rule for the icon nudges");
   const iconList = icons.selectors.join(", ");
-  for (const part of [".hobby-card", ".app-tile", ".btn", ".contact-submit-btn", "#nav-menu a:not(.active)", ".hobby-glyph", ".nav-icon", ".nav-arrow"]) {
+  for (const part of [
+    ".hobby-card",
+    ".app-tile",
+    ".btn",
+    ".contact-submit-btn",
+    "#nav-menu a:not(.active)",
+    ".hobby-glyph",
+    ".nav-icon",
+    ".nav-arrow",
+  ]) {
     assert.ok(iconList.includes(part), `${part} missing from the icon rule`);
   }
   assert.equal(icons.decls.get("transform"), "none !important");
@@ -458,7 +515,10 @@ test("R15: content cards carry no backdrop-filter, and keep their stacking conte
   const privacyCard = parse(PRIVACY).filter((r) => r.selectors.includes(".privacy-card"));
   assert.ok(privacyCard.length, "no .privacy-card rule");
   for (const r of privacyCard) assert.ok(!r.decls.has("backdrop-filter"), ".privacy-card sets backdrop-filter");
-  assert.ok(privacyCard.some((r) => r.decls.get("isolation") === "isolate"), ".privacy-card lost its stacking context");
+  assert.ok(
+    privacyCard.some((r) => r.decls.get("isolation") === "isolate"),
+    ".privacy-card lost its stacking context",
+  );
   // The blur was also their stacking context; isolation keeps that part.
   for (const sel of CONTENT.filter((s) => !["#resume .item", ".glass-light"].includes(s))) {
     assert.equal(value(sel, "isolation"), "isolate", `${sel} lost its stacking context`);
@@ -475,7 +535,8 @@ test("R16: the rim lights the top edge, with a return along the bottom", () => {
 test("R17: the privacy back link goes denser on hover, and the résumé action is a capsule", () => {
   let hover;
   for (const r of parse(PRIVACY)) {
-    if (r.at === "" && r.selectors.includes(".privacy-back:hover") && r.decls.has("background")) hover = r.decls.get("background");
+    if (r.at === "" && r.selectors.includes(".privacy-back:hover") && r.decls.has("background"))
+      hover = r.decls.get("background");
   }
   // Its rest is the 4% wash, so the same wash on hover changed nothing but the
   // shadow. A3's pattern: the wash over a denser fill, and no glint under the label.

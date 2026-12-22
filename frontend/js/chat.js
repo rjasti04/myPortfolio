@@ -90,17 +90,18 @@ const COPY_LABEL_HTML = '<i class="fas fa-copy"></i> <span>Copy</span>';
 const SAFE_CODE_LANG = /^[a-z0-9+#-]{0,20}$/;
 
 function codeLangOf(code) {
-  const marker = [...code.classList].find((token) => token.startsWith('language-'));
+  const marker = [...code.classList].find((token) => token.startsWith("language-"));
   if (marker === undefined) return null;
-  const lang = marker.slice('language-'.length);
+  const lang = marker.slice("language-".length);
   return SAFE_CODE_LANG.test(lang) ? lang : null;
 }
 
 function finishCodeBlocks(html) {
-  const template = document.createElement('template');
+  const template = document.createElement("template");
   template.innerHTML = html;
-  const blocks = [...template.content.querySelectorAll('pre')]
-    .filter((pre) => pre.children.length === 1 && pre.firstElementChild.tagName === 'CODE');
+  const blocks = [...template.content.querySelectorAll("pre")].filter(
+    (pre) => pre.children.length === 1 && pre.firstElementChild.tagName === "CODE",
+  );
   if (blocks.length === 0) return html;
   for (const pre of blocks) {
     const code = pre.firstElementChild;
@@ -111,53 +112,53 @@ function finishCodeBlocks(html) {
     code.textContent = code.textContent;
     const lang = codeLangOf(code);
     if (lang !== null && code.textContent) {
-      const highlighted = document.createElement('template');
+      const highlighted = document.createElement("template");
       highlighted.innerHTML = highlightCode(code.textContent, lang);
       code.replaceWith(highlighted.content);
     }
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'code-copy-btn';
-    btn.title = 'Copy code';
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "code-copy-btn";
+    btn.title = "Copy code";
     btn.innerHTML = COPY_LABEL_HTML;
     pre.prepend(btn);
   }
   return template.innerHTML;
 }
 
-if (typeof marked !== 'undefined') {
+if (typeof marked !== "undefined") {
   const renderer = new marked.Renderer();
   renderer.code = function (token) {
-    const text = typeof token === 'object' ? token.text : arguments[0];
-    const lang = typeof token === 'object' ? (token.lang || '') : (arguments[1] || '');
-    if (!text) return '<pre></pre>';
+    const text = typeof token === "object" ? token.text : arguments[0];
+    const lang = typeof token === "object" ? token.lang || "" : arguments[1] || "";
+    if (!text) return "<pre></pre>";
     // Plain on purpose: renderBotHTML highlights and adds the Copy button
     // after sanitizing (finishCodeBlocks). The language rides in the one class
     // a reply may also carry, and is checked again when it is read back.
     return `<pre><code class="language-${escapeHTML(lang.toLowerCase().trim())}">${escapeHTML(text)}</code></pre>`;
   };
   renderer.image = function (token) {
-    const href = typeof token === 'object' ? token.href : arguments[0];
-    const label = typeof token === 'object' ? token.text : arguments[2];
-    return `<a href="${escapeHTML(href || '')}" target="_blank" rel="noopener noreferrer nofollow">${escapeHTML(label || href || 'image')}</a>`;
+    const href = typeof token === "object" ? token.href : arguments[0];
+    const label = typeof token === "object" ? token.text : arguments[2];
+    return `<a href="${escapeHTML(href || "")}" target="_blank" rel="noopener noreferrer nofollow">${escapeHTML(label || href || "image")}</a>`;
   };
   marked.use({ renderer });
 
-  document.addEventListener('click', async (e) => {
+  document.addEventListener("click", async (e) => {
     // `button.`, not just the class: every <button> in a reply is one this
     // module built, but a <span class="code-copy-btn"> could come from anywhere.
-    const btn = e.target.closest('button.code-copy-btn');
+    const btn = e.target.closest("button.code-copy-btn");
     if (btn) {
       try {
-        await copyText(btn.parentElement.querySelector(':scope > code').textContent);
-        btn.classList.add('copied');
+        await copyText(btn.parentElement.querySelector(":scope > code").textContent);
+        btn.classList.add("copied");
         btn.innerHTML = '<i class="fas fa-check"></i> <span>Copied</span>';
         setTimeout(() => {
-          btn.classList.remove('copied');
+          btn.classList.remove("copied");
           btn.innerHTML = COPY_LABEL_HTML;
         }, 1500);
       } catch (err) {
-        console.error('Failed to copy code', err);
+        console.error("Failed to copy code", err);
       }
     }
   });
@@ -166,33 +167,33 @@ let chatStatusWindow = null;
 let chatStatusSyncHandler = null;
 
 export function initChat({ apiConfigured = isApiConfigured } = {}) {
-  const widget = document.querySelector('.chat-widget');
-  const toggleBtn = document.getElementById('chat-toggle-btn');
-  const dialog = document.getElementById('chat-dialog');
-  const closeBtn = document.getElementById('chat-close-btn');
-  const messagesContainer = document.getElementById('chat-messages');
-  const chatForm = document.getElementById('chat-form');
-  const chatInput = document.getElementById('chat-input');
+  const widget = document.querySelector(".chat-widget");
+  const toggleBtn = document.getElementById("chat-toggle-btn");
+  const dialog = document.getElementById("chat-dialog");
+  const closeBtn = document.getElementById("chat-close-btn");
+  const messagesContainer = document.getElementById("chat-messages");
+  const chatForm = document.getElementById("chat-form");
+  const chatInput = document.getElementById("chat-input");
   const chatSendBtn = chatForm ? chatForm.querySelector('button[type="submit"]') : null;
 
-  const aiPageContainer = document.getElementById('ai-page-container');
-  const aiPageMessages = document.getElementById('ai-page-messages');
-  const aiPageForm = document.getElementById('ai-page-form');
-  const aiPageInput = document.getElementById('ai-page-input');
-  const aiPageSendBtn = document.getElementById('ai-page-send-btn');
-  const aiTokenCounter = document.getElementById('ai-token-counter');
-  const aiSidebarHistory = document.getElementById('ai-sidebar-history');
-  const aiContentArea = document.querySelector('#ai .ai-content-area');
-  const aiJumpBtn = document.getElementById('ai-jump-btn');
-  const aiThreadTitle = document.getElementById('ai-thread-title');
-  const usageEl = document.getElementById('ai-usage');
-  const usageTokensEl = document.getElementById('ai-usage-tokens');
-  const usageLatencyEl = document.getElementById('ai-usage-latency');
-  const aiModelEl = document.getElementById('ai-topbar-model');
-  const aiQuotaEl = document.getElementById('ai-quota');
-  const chatStatusEl = document.getElementById('chat-status');
-  const aiTopbarStatusEl = document.getElementById('ai-topbar-status');
-  const widgetStartersEl = document.getElementById('chat-widget-starters');
+  const aiPageContainer = document.getElementById("ai-page-container");
+  const aiPageMessages = document.getElementById("ai-page-messages");
+  const aiPageForm = document.getElementById("ai-page-form");
+  const aiPageInput = document.getElementById("ai-page-input");
+  const aiPageSendBtn = document.getElementById("ai-page-send-btn");
+  const aiTokenCounter = document.getElementById("ai-token-counter");
+  const aiSidebarHistory = document.getElementById("ai-sidebar-history");
+  const aiContentArea = document.querySelector("#ai .ai-content-area");
+  const aiJumpBtn = document.getElementById("ai-jump-btn");
+  const aiThreadTitle = document.getElementById("ai-thread-title");
+  const usageEl = document.getElementById("ai-usage");
+  const usageTokensEl = document.getElementById("ai-usage-tokens");
+  const usageLatencyEl = document.getElementById("ai-usage-latency");
+  const aiModelEl = document.getElementById("ai-topbar-model");
+  const aiQuotaEl = document.getElementById("ai-quota");
+  const chatStatusEl = document.getElementById("chat-status");
+  const aiTopbarStatusEl = document.getElementById("ai-topbar-status");
+  const widgetStartersEl = document.getElementById("chat-widget-starters");
 
   // The widget header said "Online", in green, whatever was true - with no
   // API configured for this host, and with the device offline. It also kept
@@ -201,13 +202,13 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
   // later request gets one, or the device comes back online.
   let assistantUnreachable = false;
   function syncChatStatus(event) {
-    if (event?.type === 'online') assistantUnreachable = false;
+    if (event?.type === "online") assistantUnreachable = false;
     if (!chatStatusEl && !aiTopbarStatusEl) return;
-    let state = 'online';
-    if (!apiConfigured()) state = 'unavailable';
-    else if (navigator.onLine === false) state = 'offline';
-    else if (assistantUnreachable) state = 'unavailable';
-    const label = { online: 'Online', offline: 'Offline', unavailable: 'Unavailable' }[state];
+    let state = "online";
+    if (!apiConfigured()) state = "unavailable";
+    else if (navigator.onLine === false) state = "offline";
+    else if (assistantUnreachable) state = "unavailable";
+    const label = { online: "Online", offline: "Offline", unavailable: "Unavailable" }[state];
     if (chatStatusEl) {
       chatStatusEl.dataset.state = state;
       chatStatusEl.textContent = label;
@@ -218,13 +219,13 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
     }
   }
   if (chatStatusWindow && chatStatusSyncHandler) {
-    chatStatusWindow.removeEventListener('online', chatStatusSyncHandler);
-    chatStatusWindow.removeEventListener('offline', chatStatusSyncHandler);
+    chatStatusWindow.removeEventListener("online", chatStatusSyncHandler);
+    chatStatusWindow.removeEventListener("offline", chatStatusSyncHandler);
   }
   chatStatusWindow = window;
   chatStatusSyncHandler = syncChatStatus;
-  window.addEventListener('online', syncChatStatus);
-  window.addEventListener('offline', syncChatStatus);
+  window.addEventListener("online", syncChatStatus);
+  window.addEventListener("offline", syncChatStatus);
   syncChatStatus();
 
   function syncWidgetStarters(hasMessages) {
@@ -248,16 +249,16 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
   const VOICE_BAR_MAX = 96;
 
   const initVoiceInput = () => {
-    const aiPageMicBtn = document.getElementById('ai-page-mic-btn');
-    const chatMicBtn = document.getElementById('chat-mic-btn');
-    const hasSpeechSupport = ('webkitSpeechRecognition' in window) || ('SpeechRecognition' in window);
+    const aiPageMicBtn = document.getElementById("ai-page-mic-btn");
+    const chatMicBtn = document.getElementById("chat-mic-btn");
+    const hasSpeechSupport = "webkitSpeechRecognition" in window || "SpeechRecognition" in window;
 
     if (!hasSpeechSupport) {
       if (aiPageMicBtn) {
-        aiPageMicBtn.style.display = 'none';
+        aiPageMicBtn.style.display = "none";
       }
       if (chatMicBtn) {
-        chatMicBtn.style.display = 'none';
+        chatMicBtn.style.display = "none";
       }
       return;
     }
@@ -273,18 +274,15 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
     // no-ops when the count is already right, so reopening rebuilds nothing.
     function buildWave(wave) {
       if (!wave) return;
-      const count = Math.max(
-        VOICE_BAR_MIN,
-        Math.min(VOICE_BAR_MAX, Math.floor(wave.clientWidth / VOICE_BAR_PITCH))
-      );
+      const count = Math.max(VOICE_BAR_MIN, Math.min(VOICE_BAR_MAX, Math.floor(wave.clientWidth / VOICE_BAR_PITCH)));
       if (wave.childElementCount === count) return;
 
       const bars = document.createDocumentFragment();
       for (let i = 0; i < count; i++) {
-        const bar = document.createElement('span');
+        const bar = document.createElement("span");
         const height = 0.775 + 0.225 * Math.sin(i * 0.9) * Math.cos(i * 0.35);
-        bar.style.setProperty('--i', String(i));
-        bar.style.setProperty('--h', height.toFixed(3));
+        bar.style.setProperty("--i", String(i));
+        bar.style.setProperty("--h", height.toFixed(3));
         bars.appendChild(bar);
       }
       wave.replaceChildren(bars);
@@ -300,9 +298,9 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
       const recognition = new SpeechRecognition();
       recognition.continuous = false;
       recognition.interimResults = false;
-      recognition.lang = 'en-US';
+      recognition.lang = "en-US";
 
-      const wave = bar.querySelector('.voice-wave');
+      const wave = bar.querySelector(".voice-wave");
 
       let isListening = false;
       // What the run should do when it ends: 'insert', 'send' or 'cancel'. It is
@@ -310,19 +308,19 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
       // is the single place that applies a result - it also fires on silence, on
       // a permission refusal and on the engine's own timeout, and all three have
       // to land in the same restore path.
-      let endIntent = 'insert';
-      let transcript = '';
+      let endIntent = "insert";
+      let transcript = "";
 
       function setRecording(recording) {
         isListening = recording;
-        form.classList.toggle('is-recording', recording);
+        form.classList.toggle("is-recording", recording);
         bar.hidden = !recording;
       }
 
       function startRecording() {
         if (isListening) return;
-        endIntent = 'insert';
-        transcript = '';
+        endIntent = "insert";
+        transcript = "";
         try {
           recognition.start();
         } catch {
@@ -332,16 +330,16 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
         }
         setRecording(true);
         buildWave(wave);
-        announceToScreenReader('Listening. Speak your message.');
+        announceToScreenReader("Listening. Speak your message.");
         // Keyboard focus was on the mic, which the bar has just covered; Stop is
         // the control that button became.
-        bar.querySelector('.voice-stop-btn')?.focus();
+        bar.querySelector(".voice-stop-btn")?.focus();
       }
 
       function endRecording(intent) {
         if (!isListening) return;
         endIntent = intent;
-        if (intent === 'cancel') {
+        if (intent === "cancel") {
           // abort() drops whatever the engine is still holding. stop() would
           // deliver it as one final result, which is the opposite of cancelling.
           recognition.abort();
@@ -350,61 +348,61 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
         }
       }
 
-      micBtn.addEventListener('click', startRecording);
+      micBtn.addEventListener("click", startRecording);
 
-      bar.addEventListener('click', (e) => {
-        const intent = e.target.closest('[data-voice]')?.dataset.voice;
+      bar.addEventListener("click", (e) => {
+        const intent = e.target.closest("[data-voice]")?.dataset.voice;
         if (intent) endRecording(intent);
       });
 
       // The bar covers the composer while it is open, so Escape here cannot be
       // meant for anything else.
-      bar.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape') {
+      bar.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") {
           e.preventDefault();
-          endRecording('cancel');
+          endRecording("cancel");
         }
       });
 
       recognition.onresult = (event) => {
         transcript = Array.from(event.results)
           .map((result) => result[0].transcript)
-          .join(' ')
+          .join(" ")
           .trim();
       };
 
       // onerror is always followed by onend, so it only has to record that the
       // run is void and let the one restore path below run.
       recognition.onerror = () => {
-        endIntent = 'cancel';
+        endIntent = "cancel";
       };
 
       recognition.onend = () => {
         const intent = endIntent;
         const text = transcript;
         setRecording(false);
-        endIntent = 'insert';
-        transcript = '';
+        endIntent = "insert";
+        transcript = "";
 
-        if (intent === 'cancel' || !text) {
+        if (intent === "cancel" || !text) {
           micBtn.focus();
-          announceToScreenReader(intent === 'cancel' ? 'Voice input cancelled.' : 'No speech detected.');
+          announceToScreenReader(intent === "cancel" ? "Voice input cancelled." : "No speech detected.");
           return;
         }
 
         input.value = text;
         // Autosize, the token counter and the send button's disabled state all
         // hang off 'input', which a programmatic value assignment does not fire.
-        input.dispatchEvent(new Event('input'));
+        input.dispatchEvent(new Event("input"));
         input.focus();
 
-        if (intent === 'send') {
+        if (intent === "send") {
           // requestSubmit() runs the form's submit handler and its validation;
           // submit() would skip both and navigate.
-          if (typeof form.requestSubmit === 'function') {
+          if (typeof form.requestSubmit === "function") {
             form.requestSubmit();
           } else {
-            form.dispatchEvent(new Event('submit', { cancelable: true }));
+            form.dispatchEvent(new Event("submit", { cancelable: true }));
           }
         }
       };
@@ -414,14 +412,14 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
       micBtn: chatMicBtn,
       input: chatInput,
       form: chatForm,
-      bar: document.getElementById('chat-voice-bar'),
+      bar: document.getElementById("chat-voice-bar"),
     });
 
     setupVoiceInput({
       micBtn: aiPageMicBtn,
       input: aiPageInput,
       form: aiPageForm,
-      bar: document.getElementById('ai-page-voice-bar'),
+      bar: document.getElementById("ai-page-voice-bar"),
     });
   };
 
@@ -443,48 +441,45 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
 
     if (aiPageSendBtn) {
       aiPageSendBtn.disabled = isOverLimit || isGenerating;
-      aiPageSendBtn.title = isOverLimit
-        ? `Message too long (${tokens}/${TOKEN_LIMIT} tokens)`
-        : 'Send message';
+      aiPageSendBtn.title = isOverLimit ? `Message too long (${tokens}/${TOKEN_LIMIT} tokens)` : "Send message";
     }
 
     // Visual feedback
     if (isOverLimit) {
-      aiTokenCounter.classList.add('is-over');
-      aiTokenCounter.classList.remove('is-warn');
-      aiPageInput.setAttribute('aria-invalid', 'true');
-      aiPageInput.setAttribute('aria-describedby', 'token-error');
+      aiTokenCounter.classList.add("is-over");
+      aiTokenCounter.classList.remove("is-warn");
+      aiPageInput.setAttribute("aria-invalid", "true");
+      aiPageInput.setAttribute("aria-describedby", "token-error");
 
       // Add error message
-      let errorMsg = document.getElementById('token-error');
+      let errorMsg = document.getElementById("token-error");
       if (!errorMsg) {
-        errorMsg = document.createElement('div');
-        errorMsg.id = 'token-error';
-        errorMsg.className = 'form-error-message';
-        errorMsg.setAttribute('role', 'alert');
+        errorMsg = document.createElement("div");
+        errorMsg.id = "token-error";
+        errorMsg.className = "form-error-message";
+        errorMsg.setAttribute("role", "alert");
         // .form-error-message already carries the colour, size and offset; the
         // cssText that used to be here restated them as literals off the ramp.
         aiPageInput.parentElement.appendChild(errorMsg);
       }
       errorMsg.textContent = `This message is over the ${TOKEN_LIMIT}-token limit. Shorten it to send.`;
-      errorMsg.setAttribute('data-active', 'true');
+      errorMsg.setAttribute("data-active", "true");
     } else {
-      aiPageInput.removeAttribute('aria-invalid');
-      aiPageInput.removeAttribute('aria-describedby');
-      document.getElementById('token-error')?.remove();
+      aiPageInput.removeAttribute("aria-invalid");
+      aiPageInput.removeAttribute("aria-describedby");
+      document.getElementById("token-error")?.remove();
 
-      aiTokenCounter.classList.toggle('is-over', tokens > TOKEN_ERROR_THRESHOLD);
-      aiTokenCounter.classList.toggle('is-warn',
-        tokens > TOKEN_WARNING_THRESHOLD && tokens <= TOKEN_ERROR_THRESHOLD);
+      aiTokenCounter.classList.toggle("is-over", tokens > TOKEN_ERROR_THRESHOLD);
+      aiTokenCounter.classList.toggle("is-warn", tokens > TOKEN_WARNING_THRESHOLD && tokens <= TOKEN_ERROR_THRESHOLD);
     }
   }
-  const newChatBtn = document.getElementById('new-chat-btn');
-  const sidebarOpenBtn = document.getElementById('sidebar-open-btn');
-  const sidebarCloseBtn = document.getElementById('sidebar-close-btn');
-  const sidebarScrim = document.getElementById('ai-sidebar-scrim');
-  const aiSidebar = document.getElementById('ai-sidebar');
-  const aiLayout = document.getElementById('ai-layout');
-  const clearAllBtn = document.getElementById('clear-all-btn');
+  const newChatBtn = document.getElementById("new-chat-btn");
+  const sidebarOpenBtn = document.getElementById("sidebar-open-btn");
+  const sidebarCloseBtn = document.getElementById("sidebar-close-btn");
+  const sidebarScrim = document.getElementById("ai-sidebar-scrim");
+  const aiSidebar = document.getElementById("ai-sidebar");
+  const aiLayout = document.getElementById("ai-layout");
+  const clearAllBtn = document.getElementById("clear-all-btn");
 
   // Matches the ≤768px breakpoint the AI page styles use for the drawer.
   const MOBILE_BREAKPOINT = 768;
@@ -494,16 +489,16 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
   // still in the a11y tree, so it has to be made inert as well as hidden.
   function setSidebarHidden(hidden, { persist = true } = {}) {
     if (!aiLayout) return;
-    aiLayout.classList.toggle('sidebar-hidden', hidden);
-    if (sidebarOpenBtn) sidebarOpenBtn.setAttribute('aria-expanded', String(!hidden));
-    if (sidebarCloseBtn) sidebarCloseBtn.setAttribute('aria-expanded', String(!hidden));
+    aiLayout.classList.toggle("sidebar-hidden", hidden);
+    if (sidebarOpenBtn) sidebarOpenBtn.setAttribute("aria-expanded", String(!hidden));
+    if (sidebarCloseBtn) sidebarCloseBtn.setAttribute("aria-expanded", String(!hidden));
     if (aiSidebar) {
       aiSidebar.inert = hidden;
-      aiSidebar.setAttribute('aria-hidden', String(hidden));
+      aiSidebar.setAttribute("aria-hidden", String(hidden));
     }
     if (persist) {
       try {
-        localStorage.setItem('rj_sidebar_hidden', String(hidden));
+        localStorage.setItem("rj_sidebar_hidden", String(hidden));
       } catch (e) {
         /* private mode / quota - preference is best-effort */
       }
@@ -516,7 +511,7 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
     if (isDrawerLayout()) setSidebarHidden(true, { persist: false });
   }
 
-  const suggestedPrompts = document.querySelectorAll('.ai-suggestion-card');
+  const suggestedPrompts = document.querySelectorAll(".ai-suggestion-card");
 
   let isOpen = false;
   let isGenerating = false;
@@ -529,14 +524,14 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
   function setChatOpen(open) {
     if (!dialog) return;
     isOpen = open;
-    dialog.classList.toggle('hidden', !open);
-    dialog.setAttribute('aria-hidden', String(!open));
+    dialog.classList.toggle("hidden", !open);
+    dialog.setAttribute("aria-hidden", String(!open));
     // `body.chat-open` paints a full-viewport scrim that takes pointer events,
     // so the widget IS modal for a mouse - it just never said so, and Tab
     // walked straight out of it into a page the visitor could no longer click.
-    dialog.setAttribute('aria-modal', String(open));
-    toggleBtn?.setAttribute('aria-expanded', String(open));
-    document.body.classList.toggle('chat-open', open);
+    dialog.setAttribute("aria-modal", String(open));
+    toggleBtn?.setAttribute("aria-expanded", String(open));
+    document.body.classList.toggle("chat-open", open);
     // A layer on modal.js's stack, so the page behind the scrim is inert for a
     // screen reader's browse cursor too, and Escape and Tab belong to whichever
     // surface is on top - a login form opened over the chat closes on its own
@@ -560,8 +555,8 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
   const FREE_MESSAGE_LIMIT = 6;
 
   // Persist sessions in localStorage
-  const STORAGE_KEY = 'rj_chat_sessions';
-  const ACTIVE_SESSION_KEY = 'rj_chat_active_session';
+  const STORAGE_KEY = "rj_chat_sessions";
+  const ACTIVE_SESSION_KEY = "rj_chat_active_session";
   let sessions = [];
   let activeSessionId = null;
 
@@ -580,21 +575,21 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
      `id` would mean either rejecting those conversations or migrating the
      active-session pointer and every stored key along with them. */
   function newConversationId() {
-    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
       return crypto.randomUUID();
     }
     // RFC 4122 v4 from getRandomValues, for browsers without randomUUID
     // (Safari < 15.4). Math.random() is not used: a collision here would merge
     // two people's transcripts into one server row.
     const bytes = new Uint8Array(16);
-    if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    if (typeof crypto !== "undefined" && typeof crypto.getRandomValues === "function") {
       crypto.getRandomValues(bytes);
     } else {
       for (let i = 0; i < 16; i++) bytes[i] = Math.floor(Math.random() * 256);
     }
     bytes[6] = (bytes[6] & 0x0f) | 0x40;
     bytes[8] = (bytes[8] & 0x3f) | 0x80;
-    const hex = [...bytes].map(b => b.toString(16).padStart(2, '0')).join('');
+    const hex = [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
     return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
   }
 
@@ -636,7 +631,7 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
     } catch (e) {
       storedId = null;
     }
-    const restored = sessions.some(sess => sess.id === storedId) ? storedId : sessions[0].id;
+    const restored = sessions.some((sess) => sess.id === storedId) ? storedId : sessions[0].id;
     setActiveSession(restored);
     backfillConversationIds();
   }
@@ -645,7 +640,7 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
      next turn in an old conversation still lands in a single server row. */
   function backfillConversationIds() {
     let changed = false;
-    sessions.forEach(session => {
+    sessions.forEach((session) => {
       if (!session.conversationId) {
         session.conversationId = newConversationId();
         changed = true;
@@ -660,7 +655,7 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
      forever: the `hydrating` guard refused to refetch, and every later save
      wrote the flag back. `loadError` is the same kind of thing: a failure of
      this page view, not a fact about the conversation. */
-  const TRANSIENT_SESSION_KEYS = new Set(['hydrating', 'loadError']);
+  const TRANSIENT_SESSION_KEYS = new Set(["hydrating", "loadError"]);
   const dropTransientKeys = (key, value) => (TRANSIENT_SESSION_KEYS.has(key) ? undefined : value);
   const serialiseSession = (session) => JSON.stringify(session, dropTransientKeys);
 
@@ -672,13 +667,11 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
      where JSON.parse does. */
   function parseStoredSessions(raw) {
     const parsed = JSON.parse(raw);
-    const list = Array.isArray(parsed)
-      ? parsed.filter(entry => entry && typeof entry === 'object' && entry.id)
-      : [];
+    const list = Array.isArray(parsed) ? parsed.filter((entry) => entry && typeof entry === "object" && entry.id) : [];
     // Rows saved before saveSessions() dropped these still carry them, and a
     // stored `hydrating: true` is a spinner that no request will clear.
-    list.forEach(session => {
-      TRANSIENT_SESSION_KEYS.forEach(key => delete session[key]);
+    list.forEach((session) => {
+      TRANSIENT_SESSION_KEYS.forEach((key) => delete session[key]);
     });
     return list;
   }
@@ -699,9 +692,9 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
   }
 
   function mergeStoredSessions(stored) {
-    const storedById = new Map(stored.map(row => [row.id, row]));
+    const storedById = new Map(stored.map((row) => [row.id, row]));
     const merged = [];
-    sessions.forEach(mine => {
+    sessions.forEach((mine) => {
       const was = storedSnapshot.get(mine.id);
       const mineChanged = serialiseSession(mine) !== was;
       const theirs = storedById.get(mine.id);
@@ -711,27 +704,26 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
         if (was === undefined || mineChanged) merged.push(mine);
         return;
       }
-      if (serialiseSession(theirs) !== was
-        && (!mineChanged || sessionTime(theirs) > sessionTime(mine))) {
+      if (serialiseSession(theirs) !== was && (!mineChanged || sessionTime(theirs) > sessionTime(mine))) {
         // Adopted in place, so a reference held across an await - a
         // streaming turn's session - stays attached to the list.
-        Object.keys(mine).forEach(key => {
+        Object.keys(mine).forEach((key) => {
           if (!TRANSIENT_SESSION_KEYS.has(key)) delete mine[key];
         });
         Object.assign(mine, theirs);
       }
       merged.push(mine);
     });
-    const ours = new Set(sessions.map(session => session.id));
-    stored.forEach(theirs => {
+    const ours = new Set(sessions.map((session) => session.id));
+    stored.forEach((theirs) => {
       // New in another tab - unless this tab had it and has deleted it since.
       if (!ours.has(theirs.id) && !storedSnapshot.has(theirs.id)) merged.push(theirs);
     });
     // A server stub listed here for a conversation another tab holds in full
     // is the same conversation twice; the full copy is the one to keep.
-    const held = new Set(merged.filter(s => !isUnhydratedStub(s)).map(s => s.conversationId));
+    const held = new Set(merged.filter((s) => !isUnhydratedStub(s)).map((s) => s.conversationId));
     return merged
-      .filter(session => !(isUnhydratedStub(session) && held.has(session.conversationId)))
+      .filter((session) => !(isUnhydratedStub(session) && held.has(session.conversationId)))
       .sort((a, b) => sessionTime(b) - sessionTime(a));
   }
 
@@ -751,11 +743,11 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
     const overflow = list.length - MAX_SESSIONS;
     const evicted = new Set(
       list
-        .filter(session => isUnhydratedStub(session) && session.id !== activeSessionId)
+        .filter((session) => isUnhydratedStub(session) && session.id !== activeSessionId)
         .sort((a, b) => sessionTime(a) - sessionTime(b))
-        .slice(0, overflow)
+        .slice(0, overflow),
     );
-    const kept = list.filter(session => !evicted.has(session));
+    const kept = list.filter((session) => !evicted.has(session));
     return kept.length > MAX_SESSIONS ? kept.slice(0, MAX_SESSIONS) : kept;
   }
 
@@ -782,14 +774,14 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
       // One serialisation serves the write and the merge baseline: an array's
       // JSON is its rows' JSON, comma-joined.
       const rows = sessions.map(serialiseSession);
-      const serialised = `[${rows.join(',')}]`;
+      const serialised = `[${rows.join(",")}]`;
       localStorage.setItem(STORAGE_KEY, serialised);
       lastStoredRaw = serialised;
       rememberStored(sessions, rows);
     } catch (e) {
       // Quota or blocked storage. The conversation still works for this view;
       // throwing here would abort the turn that is mid-flight.
-      console.warn('Chat history could not be saved:', e);
+      console.warn("Chat history could not be saved:", e);
     }
     renderSidebar();
   }
@@ -799,10 +791,10 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
     const newSession = {
       id: now.toString(),
       conversationId: newConversationId(),
-      title: 'New chat',
+      title: "New chat",
       messages: [],
       createdAt: now,
-      updatedAt: now
+      updatedAt: now,
     };
     sessions.unshift(newSession);
     setActiveSession(newSession.id);
@@ -811,7 +803,7 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
   }
 
   function getActiveSession() {
-    return sessions.find(s => s.id === activeSessionId) || sessions[0];
+    return sessions.find((s) => s.id === activeSessionId) || sessions[0];
   }
 
   /* ── When a conversation was last used ──
@@ -831,11 +823,11 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
   const DAY_MS = 86400000;
 
   function historyBucket(time, startOfToday) {
-    if (time >= startOfToday) return 'Today';
-    if (time >= startOfToday - DAY_MS) return 'Yesterday';
-    if (time >= startOfToday - 7 * DAY_MS) return 'Previous 7 days';
-    if (time >= startOfToday - 30 * DAY_MS) return 'Previous 30 days';
-    return 'Older';
+    if (time >= startOfToday) return "Today";
+    if (time >= startOfToday - DAY_MS) return "Yesterday";
+    if (time >= startOfToday - 7 * DAY_MS) return "Previous 7 days";
+    if (time >= startOfToday - 30 * DAY_MS) return "Previous 30 days";
+    return "Older";
   }
 
   /* The top bar says which conversation is open. Every path that swaps the
@@ -844,7 +836,7 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
   function renderConversationTitle() {
     if (!aiThreadTitle) return;
     const session = getActiveSession();
-    aiThreadTitle.textContent = (session && session.title) || 'New chat';
+    aiThreadTitle.textContent = (session && session.title) || "New chat";
   }
 
   /* ── Conversation usage ──
@@ -867,12 +859,12 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
      it actually used on the stream's metrics frame, so that is what this reads.
      Until a turn has been measured it stays on the neutral label it ships with. */
   function renderModelName(modelId) {
-    if (!aiModelEl || typeof modelId !== 'string' || !modelId) return;
+    if (!aiModelEl || typeof modelId !== "string" || !modelId) return;
     const parts = modelId
-      .replace(/^(us|eu|apac)\./, '')
-      .replace(/^[a-z0-9-]+\./, '')
-      .replace(/-v\d+:\d+$/, '')
-      .replace(/-\d{8}$/, '')
+      .replace(/^(us|eu|apac)\./, "")
+      .replace(/^[a-z0-9-]+\./, "")
+      .replace(/-v\d+:\d+$/, "")
+      .replace(/-\d{8}$/, "")
       .split(/[-_]/)
       .filter(Boolean);
     // "claude","3","5","sonnet" -> "claude","3.5","sonnet"
@@ -884,7 +876,7 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
     }, []);
     const pretty = merged
       .map((w) => (/^[\d.]+$/.test(w) ? w : w.charAt(0).toUpperCase() + w.slice(1)))
-      .join(' ')
+      .join(" ")
       .trim();
     if (pretty) aiModelEl.textContent = pretty;
   }
@@ -895,14 +887,21 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
      be a warning rather than a wall. */
   function renderQuota() {
     if (!aiQuotaEl) return;
-    if (getAuthToken()) { aiQuotaEl.hidden = true; return; }
+    if (getAuthToken()) {
+      aiQuotaEl.hidden = true;
+      return;
+    }
     const session = getActiveSession();
-    const used = session ? session.messages.filter((m) => m.sender === 'user').length : 0;
+    const used = session ? session.messages.filter((m) => m.sender === "user").length : 0;
     const left = Math.max(0, FREE_MESSAGE_LIMIT - used);
-    if (left > 3) { aiQuotaEl.hidden = true; return; }
-    aiQuotaEl.textContent = left === 0
-      ? 'Free messages used up in this chat. Sign in to keep going.'
-      : `${left} free message${left === 1 ? '' : 's'} left in this chat. Sign in for more.`;
+    if (left > 3) {
+      aiQuotaEl.hidden = true;
+      return;
+    }
+    aiQuotaEl.textContent =
+      left === 0
+        ? "Free messages used up in this chat. Sign in to keep going."
+        : `${left} free message${left === 1 ? "" : "s"} left in this chat. Sign in for more.`;
     aiQuotaEl.hidden = false;
   }
 
@@ -913,8 +912,7 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
     // dash is the loudest pair on the top bar while saying exactly that. The
     // strip earns its place on the first measured turn.
     if (usageEl) {
-      usageEl.hidden = !usage
-        || (usage.inputTokens === 0 && usage.outputTokens === 0 && usage.timedTurns === 0);
+      usageEl.hidden = !usage || (usage.inputTokens === 0 && usage.outputTokens === 0 && usage.timedTurns === 0);
     }
     if (usageTokensEl) {
       const input = usage ? usage.inputTokens : 0;
@@ -924,9 +922,8 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
     if (usageLatencyEl) {
       // An em dash until a turn has actually been timed: 0 ms is a measurement,
       // and this is the absence of one.
-      usageLatencyEl.textContent = usage && usage.timedTurns > 0
-        ? `${Math.round(usage.latencyMsTotal / usage.timedTurns)} ms`
-        : '—';
+      usageLatencyEl.textContent =
+        usage && usage.timedTurns > 0 ? `${Math.round(usage.latencyMsTotal / usage.timedTurns)} ms` : "—";
     }
   }
 
@@ -949,12 +946,12 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
     renderQuota();
   }
 
-  const sidebarSearchContainer = document.getElementById('ai-sidebar-search-container');
-  const sidebarSearchInput = document.getElementById('sidebar-search-input');
-  let searchQuery = '';
+  const sidebarSearchContainer = document.getElementById("ai-sidebar-search-container");
+  const sidebarSearchInput = document.getElementById("sidebar-search-input");
+  let searchQuery = "";
 
   if (sidebarSearchInput) {
-    sidebarSearchInput.addEventListener('input', (e) => {
+    sidebarSearchInput.addEventListener("input", (e) => {
       searchQuery = e.target.value.trim().toLowerCase();
       renderSidebar();
     });
@@ -966,30 +963,31 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
     // Progressive disclosure: show search filter once history grows >= 4 items or if searching
     if (sidebarSearchContainer) {
       if (sessions.length >= 4 || searchQuery.length > 0) {
-        sidebarSearchContainer.classList.remove('hidden');
+        sidebarSearchContainer.classList.remove("hidden");
       } else {
-        sidebarSearchContainer.classList.add('hidden');
+        sidebarSearchContainer.classList.add("hidden");
       }
     }
 
-    aiSidebarHistory.innerHTML = '';
+    aiSidebarHistory.innerHTML = "";
     renderConversationTitle();
 
-    const filteredSessions = (searchQuery
-      ? sessions.filter(s => s.title.toLowerCase().includes(searchQuery))
-      : sessions.slice()
+    const filteredSessions = (
+      searchQuery ? sessions.filter((s) => s.title.toLowerCase().includes(searchQuery)) : sessions.slice()
     ).sort((a, b) => sessionTime(b) - sessionTime(a));
 
     if (filteredSessions.length === 0) {
-      const empty = document.createElement('div');
-      empty.className = 'ai-history-empty';
-      const icon = document.createElement('i');
-      icon.className = 'fas fa-file-lines';
-      icon.setAttribute('aria-hidden', 'true');
+      const empty = document.createElement("div");
+      empty.className = "ai-history-empty";
+      const icon = document.createElement("i");
+      icon.className = "fas fa-file-lines";
+      icon.setAttribute("aria-hidden", "true");
       empty.appendChild(icon);
-      empty.appendChild(document.createTextNode(
-        searchQuery ? 'No chats match that search.' : 'No chats yet. Select New chat to start one.'
-      ));
+      empty.appendChild(
+        document.createTextNode(
+          searchQuery ? "No chats match that search." : "No chats yet. Select New chat to start one.",
+        ),
+      );
       aiSidebarHistory.appendChild(empty);
       return;
     }
@@ -1003,10 +1001,10 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
       const name = historyBucket(sessionTime(session), startOfToday);
       let group = groups.get(name);
       if (!group) {
-        group = document.createElement('div');
-        group.className = 'ai-history-group';
-        const label = document.createElement('p');
-        label.className = 'ai-history-group-label';
+        group = document.createElement("div");
+        group.className = "ai-history-group";
+        const label = document.createElement("p");
+        label.className = "ai-history-group-label";
         label.textContent = name;
         group.appendChild(label);
         groups.set(name, group);
@@ -1015,88 +1013,88 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
       return group;
     }
 
-    filteredSessions.forEach(session => {
-      const item = document.createElement('div');
-      item.className = `history-item ${session.id === activeSessionId ? 'active' : ''}`;
+    filteredSessions.forEach((session) => {
+      const item = document.createElement("div");
+      item.className = `history-item ${session.id === activeSessionId ? "active" : ""}`;
 
       // The row used to be a bare div with a click listener: unreachable by
       // keyboard and invisible to assistive tech, which is most of a chat
       // history unusable without a mouse. The title is a real button now, and
       // the div is only the surface the hover and active states paint on.
-      const openBtn = document.createElement('button');
-      openBtn.type = 'button';
-      openBtn.className = 'history-item-open';
+      const openBtn = document.createElement("button");
+      openBtn.type = "button";
+      openBtn.className = "history-item-open";
       openBtn.textContent = session.title;
       openBtn.title = session.title;
-      if (session.id === activeSessionId) openBtn.setAttribute('aria-current', 'true');
+      if (session.id === activeSessionId) openBtn.setAttribute("aria-current", "true");
       item.appendChild(openBtn);
 
       // Three-dot menu button replacing persistent delete icon
-      const menuBtn = document.createElement('button');
-      menuBtn.type = 'button';
-      menuBtn.className = 'session-menu-btn';
+      const menuBtn = document.createElement("button");
+      menuBtn.type = "button";
+      menuBtn.className = "session-menu-btn";
       menuBtn.innerHTML = '<i class="fas fa-ellipsis-v" aria-hidden="true"></i>';
-      menuBtn.title = 'Chat options';
+      menuBtn.title = "Chat options";
       // `title` is a tooltip, not an accessible name on every combination, and
       // the panel was a bare div: nothing announced that this opened a menu or
       // whether it was open.
-      menuBtn.setAttribute('aria-label', `Options for ${session.title}`);
-      menuBtn.setAttribute('aria-haspopup', 'menu');
-      menuBtn.setAttribute('aria-expanded', 'false');
+      menuBtn.setAttribute("aria-label", `Options for ${session.title}`);
+      menuBtn.setAttribute("aria-haspopup", "menu");
+      menuBtn.setAttribute("aria-expanded", "false");
 
       // Dropdown menu
-      const dropdown = document.createElement('div');
-      dropdown.className = 'session-dropdown-menu hidden';
-      dropdown.setAttribute('role', 'menu');
-      dropdown.setAttribute('aria-label', `Options for ${session.title}`);
+      const dropdown = document.createElement("div");
+      dropdown.className = "session-dropdown-menu hidden";
+      dropdown.setAttribute("role", "menu");
+      dropdown.setAttribute("aria-label", `Options for ${session.title}`);
 
-      const renameItem = document.createElement('button');
-      renameItem.type = 'button';
-      renameItem.setAttribute('role', 'menuitem');
-      renameItem.className = 'dropdown-item';
+      const renameItem = document.createElement("button");
+      renameItem.type = "button";
+      renameItem.setAttribute("role", "menuitem");
+      renameItem.className = "dropdown-item";
       renameItem.innerHTML = '<i class="fas fa-pen" aria-hidden="true"></i> Rename';
       // Nothing dismissed this by keyboard, and focus was neither moved into
       // the menu nor returned when it closed.
-      dropdown.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape') {
+      dropdown.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") {
           e.stopPropagation();
-          dropdown.classList.add('hidden');
-          menuBtn.classList.remove('active');
-          menuBtn.setAttribute('aria-expanded', 'false');
+          dropdown.classList.add("hidden");
+          menuBtn.classList.remove("active");
+          menuBtn.setAttribute("aria-expanded", "false");
           menuBtn.focus();
           return;
         }
         const items = [...dropdown.querySelectorAll('[role="menuitem"]')];
         if (items.length === 0) return;
         const idx = items.indexOf(document.activeElement);
-        if (e.key === 'ArrowDown') {
+        if (e.key === "ArrowDown") {
           e.preventDefault();
           items[idx < 0 ? 0 : (idx + 1) % items.length].focus();
-        } else if (e.key === 'ArrowUp') {
+        } else if (e.key === "ArrowUp") {
           e.preventDefault();
           items[idx <= 0 ? items.length - 1 : idx - 1].focus();
-        } else if (e.key === 'Home') {
+        } else if (e.key === "Home") {
           e.preventDefault();
           items[0].focus();
-        } else if (e.key === 'End') {
+        } else if (e.key === "End") {
           e.preventDefault();
           items[items.length - 1].focus();
         }
       });
 
-      renameItem.addEventListener('click', (e) => {
+      renameItem.addEventListener("click", (e) => {
         e.stopPropagation();
-        dropdown.classList.add('hidden');
-        menuBtn.classList.remove('active');
-        menuBtn.setAttribute('aria-expanded', 'false');
+        dropdown.classList.add("hidden");
+        menuBtn.classList.remove("active");
+        menuBtn.setAttribute("aria-expanded", "false");
 
         // The open button steps aside for the field, and renderSidebar()
         // puts it back on save or on Escape.
-        const input = document.createElement('input');
-        input.type = 'text';
-        input.className = 'session-rename-input';
+        const input = document.createElement("input");
+        input.type = "text";
+        input.className = "session-rename-input";
         input.value = session.title;
-        input.setAttribute('aria-label', 'Rename chat');
+        input.setAttribute("aria-label", "Rename chat");
         item.replaceChild(input, openBtn);
         input.focus();
         input.select();
@@ -1114,35 +1112,35 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
           }
         };
 
-        input.addEventListener('keydown', (evt) => {
-          if (evt.key === 'Enter') {
+        input.addEventListener("keydown", (evt) => {
+          if (evt.key === "Enter") {
             if (evt.isComposing || evt.keyCode === 229) return;
             evt.preventDefault();
             saveRename();
           }
-          if (evt.key === 'Escape') renderSidebar();
+          if (evt.key === "Escape") renderSidebar();
         });
-        input.addEventListener('blur', saveRename);
+        input.addEventListener("blur", saveRename);
       });
 
-      const deleteItem = document.createElement('button');
-      deleteItem.type = 'button';
-      deleteItem.setAttribute('role', 'menuitem');
-      deleteItem.className = 'dropdown-item danger';
+      const deleteItem = document.createElement("button");
+      deleteItem.type = "button";
+      deleteItem.setAttribute("role", "menuitem");
+      deleteItem.className = "dropdown-item danger";
       deleteItem.innerHTML = '<i class="fas fa-trash" aria-hidden="true"></i> Delete';
-      deleteItem.addEventListener('click', async (e) => {
+      deleteItem.addEventListener("click", async (e) => {
         e.stopPropagation();
         if (isGenerating) return;
-        dropdown.classList.add('hidden');
-        menuBtn.classList.remove('active');
-        menuBtn.setAttribute('aria-expanded', 'false');
+        dropdown.classList.add("hidden");
+        menuBtn.classList.remove("active");
+        menuBtn.setAttribute("aria-expanded", "false");
         // Deleting one conversation is as irreversible as clearing them all,
         // and it is the control that gets used - it asked nothing at all
         // while "Clear all history" two steps away asked via confirm().
         const ok = await confirmAction({
-          title: 'Delete this chat?',
+          title: "Delete this chat?",
           body: `"${session.title}" and its messages will be removed from this browser. This cannot be undone.`,
-          confirmLabel: 'Delete',
+          confirmLabel: "Delete",
         });
         if (ok) deleteSession(session.id);
       });
@@ -1152,25 +1150,25 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
       item.appendChild(menuBtn);
       item.appendChild(dropdown);
 
-      menuBtn.addEventListener('click', (e) => {
+      menuBtn.addEventListener("click", (e) => {
         e.stopPropagation();
-        const isHidden = dropdown.classList.contains('hidden');
-        document.querySelectorAll('.session-dropdown-menu').forEach(m => m.classList.add('hidden'));
-        document.querySelectorAll('.session-menu-btn').forEach(b => {
-          b.classList.remove('active');
-          b.setAttribute('aria-expanded', 'false');
+        const isHidden = dropdown.classList.contains("hidden");
+        document.querySelectorAll(".session-dropdown-menu").forEach((m) => m.classList.add("hidden"));
+        document.querySelectorAll(".session-menu-btn").forEach((b) => {
+          b.classList.remove("active");
+          b.setAttribute("aria-expanded", "false");
         });
         if (isHidden) {
-          dropdown.classList.remove('hidden');
-          dropdown.classList.remove('drop-up');
-          menuBtn.classList.add('active');
-          menuBtn.setAttribute('aria-expanded', 'true');
+          dropdown.classList.remove("hidden");
+          dropdown.classList.remove("drop-up");
+          menuBtn.classList.add("active");
+          menuBtn.setAttribute("aria-expanded", "true");
           // .ai-sidebar-history scrolls, so a menu opened near its bottom edge
           // gets clipped. Flip it above the row when it would not fit below.
           if (aiSidebarHistory) {
             const historyRect = aiSidebarHistory.getBoundingClientRect();
             if (dropdown.getBoundingClientRect().bottom > historyRect.bottom) {
-              dropdown.classList.add('drop-up');
+              dropdown.classList.add("drop-up");
             }
           }
           // Same reasoning as the header dropdowns in js/navigation.js: an
@@ -1180,7 +1178,7 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
         }
       });
 
-      openBtn.addEventListener('click', () => {
+      openBtn.addEventListener("click", () => {
         if (isGenerating) return;
         openSession(session);
         closeSidebarOnDrawerLayout();
@@ -1191,8 +1189,8 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
   }
 
   function deleteSession(id) {
-    const removed = sessions.find(s => s.id === id);
-    sessions = sessions.filter(s => s.id !== id);
+    const removed = sessions.find((s) => s.id === id);
+    sessions = sessions.filter((s) => s.id !== id);
     // Delete the server copy too, or it comes back on the next sync. Fire and
     // forget: the local removal has already happened and is what the visitor
     // asked for, so a failed request must not undo it or block the UI.
@@ -1223,7 +1221,7 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
   }
 
   function remoteTime(value) {
-    const parsed = Date.parse(value ?? '');
+    const parsed = Date.parse(value ?? "");
     return Number.isFinite(parsed) ? parsed : Date.now();
   }
 
@@ -1237,10 +1235,10 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
   async function deleteAllRemoteConversations() {
     if (!isSignedIn()) return true;
     try {
-      const res = await authenticatedFetch(`${API_BASE}/chat/history`, { method: 'DELETE' });
+      const res = await authenticatedFetch(`${API_BASE}/chat/history`, { method: "DELETE" });
       return res.ok;
     } catch (e) {
-      console.warn('Could not clear the server copy of this history:', e);
+      console.warn("Could not clear the server copy of this history:", e);
       return false;
     }
   }
@@ -1249,24 +1247,22 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
     if (!session?.conversationId || !isSignedIn()) return;
     let removed = false;
     try {
-      const res = await authenticatedFetch(
-        `${API_BASE}/chat/history/${session.conversationId}`,
-        { method: 'DELETE' }
-      );
+      const res = await authenticatedFetch(`${API_BASE}/chat/history/${session.conversationId}`, { method: "DELETE" });
       // A 404 means it was never saved - an anonymous conversation, or one
       // that never got a reply - which is as gone as a successful delete.
       removed = res.ok || res.status === 404;
     } catch (e) {
-      console.warn('Could not delete the server copy of this conversation:', e);
+      console.warn("Could not delete the server copy of this conversation:", e);
     }
     // fetch() does not throw on a 429 or a 5xx, and this used to check only
     // for a throw, so a failed delete was silent until the next sync listed
     // the conversation straight back. Same notice as Delete all.
     if (!removed) {
       renderTranscriptNotice({
-        text: 'Deleted on this device. The saved copy couldn\'t be removed from your '
-          + 'account and may reappear. Try again in a moment.',
-        className: 'chat-transcript-error',
+        text:
+          "Deleted on this device. The saved copy couldn't be removed from your " +
+          "account and may reappear. Try again in a moment.",
+        className: "chat-transcript-error",
       });
     }
   }
@@ -1285,11 +1281,11 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
       if (!conversations.length) return;
 
       const byConversationId = new Map(
-        sessions.filter(sess => sess.conversationId).map(sess => [sess.conversationId, sess])
+        sessions.filter((sess) => sess.conversationId).map((sess) => [sess.conversationId, sess]),
       );
       const owner = getTokenSubject();
 
-      conversations.forEach(remote => {
+      conversations.forEach((remote) => {
         const local = byConversationId.get(remote.id);
         if (local) {
           // The local copy is the fuller one: it has the rendered transcript
@@ -1303,13 +1299,13 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
         sessions.push({
           id: `remote-${remote.id}`,
           conversationId: remote.id,
-          title: remote.title || 'Conversation',
+          title: remote.title || "Conversation",
           messages: [],
           createdAt: remoteTime(remote.created_at),
           updatedAt: remoteTime(remote.updated_at),
           remote: true,
           ownerId: owner,
-          messageCount: remote.message_count ?? 0
+          messageCount: remote.message_count ?? 0,
         });
       });
 
@@ -1318,7 +1314,7 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
     } catch (e) {
       // The portfolio never depends on the API being reachable. Local
       // conversations are already on screen; this only adds to them.
-      console.warn('Could not load saved conversations:', e);
+      console.warn("Could not load saved conversations:", e);
     }
   }
 
@@ -1328,7 +1324,7 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
     if (!isSignedIn()) {
       // A stub only this account can fetch. Returning quietly left it painted
       // as "Loading…" with no request behind it.
-      session.loadError = 'Sign in to load this chat.';
+      session.loadError = "Sign in to load this chat.";
       return true;
     }
 
@@ -1342,7 +1338,7 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
       if (res.status === 404) {
         // Deleted from another device. Drop the stub rather than leaving a row
         // that fails every time it is opened.
-        sessions = sessions.filter(s => s.id !== session.id);
+        sessions = sessions.filter((s) => s.id !== session.id);
         if (sessions.length === 0) createNewSession();
         else if (activeSessionId === session.id) setActiveSession(sessions[0].id);
         saveSessions();
@@ -1350,9 +1346,9 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
       }
       if (!res.ok) throw new Error(`Request failed (${res.status})`);
       const detail = await res.json();
-      session.messages = (Array.isArray(detail?.messages) ? detail.messages : []).map(msg => ({
-        text: typeof msg.content === 'string' ? msg.content : String(msg.content ?? ''),
-        sender: msg.role === 'assistant' ? 'bot' : 'user'
+      session.messages = (Array.isArray(detail?.messages) ? detail.messages : []).map((msg) => ({
+        text: typeof msg.content === "string" ? msg.content : String(msg.content ?? ""),
+        sender: msg.role === "assistant" ? "bot" : "user",
       }));
       session.hydrated = true;
       session.remote = false;
@@ -1361,7 +1357,7 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
     } catch (e) {
       // Reported, not swallowed: a conversation that renders as empty is
       // indistinguishable from one the visitor never had.
-      session.loadError = 'This chat couldn\'t be loaded. Try again.';
+      session.loadError = "This chat couldn't be loaded. Try again.";
       return true;
     } finally {
       session.hydrating = false;
@@ -1386,7 +1382,7 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
   }
 
   if (newChatBtn) {
-    newChatBtn.addEventListener('click', () => {
+    newChatBtn.addEventListener("click", () => {
       if (!isGenerating) createNewSession();
       closeSidebarOnDrawerLayout();
     });
@@ -1394,17 +1390,18 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
 
   // Clear all sessions
   if (clearAllBtn) {
-    clearAllBtn.addEventListener('click', async () => {
+    clearAllBtn.addEventListener("click", async () => {
       if (isGenerating) return;
       const signedIn = isSignedIn();
       const ok = await confirmAction({
-        title: 'Delete all chats?',
-        body: `All ${sessions.length} chat${sessions.length === 1 ? '' : 's'} `
-          + (signedIn
-            ? 'will be removed from this browser and from your account on every device.'
-            : 'will be removed from this browser.')
-          + ' This cannot be undone.',
-        confirmLabel: 'Delete all chats',
+        title: "Delete all chats?",
+        body:
+          `All ${sessions.length} chat${sessions.length === 1 ? "" : "s"} ` +
+          (signedIn
+            ? "will be removed from this browser and from your account on every device."
+            : "will be removed from this browser.") +
+          " This cannot be undone.",
+        confirmLabel: "Delete all chats",
       });
       if (ok) {
         // Local first: the clear is what the visitor asked for and must not
@@ -1417,9 +1414,10 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
         createNewSession();
         if (signedIn && !(await deleteAllRemoteConversations())) {
           renderTranscriptNotice({
-            text: 'Cleared on this device. Your saved chats couldn\'t be '
-              + 'deleted from the server and may reappear. Try again in a moment.',
-            className: 'chat-transcript-error',
+            text:
+              "Cleared on this device. Your saved chats couldn't be " +
+              "deleted from the server and may reappear. Try again in a moment.",
+            className: "chat-transcript-error",
           });
         }
       }
@@ -1427,35 +1425,34 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
   }
 
   // Suggested prompt quick actions
-  suggestedPrompts.forEach(btn => {
-    btn.addEventListener('click', () => {
+  suggestedPrompts.forEach((btn) => {
+    btn.addEventListener("click", () => {
       if (isGenerating) return;
-      const prompt = btn.getAttribute('data-prompt');
+      const prompt = btn.getAttribute("data-prompt");
       if (!prompt) return;
       if (aiPageInput) {
-        aiPageInput.value = '';
-        aiPageInput.style.height = 'auto';
+        aiPageInput.value = "";
+        aiPageInput.style.height = "auto";
         updateTokenCounter();
       }
       handleChatSubmit(prompt);
     });
   });
 
-
   // Widget starter prompt chips
   if (widgetStartersEl) {
-    widgetStartersEl.querySelectorAll('.chat-widget-starter-chip').forEach((chip) => {
-      chip.addEventListener('click', () => {
+    widgetStartersEl.querySelectorAll(".chat-widget-starter-chip").forEach((chip) => {
+      chip.addEventListener("click", () => {
         if (isGenerating) return;
-        const prompt = chip.getAttribute('data-prompt')?.trim();
+        const prompt = chip.getAttribute("data-prompt")?.trim();
         if (!prompt) return;
         if (chatInput && chatForm) {
           chatInput.value = prompt;
-          chatInput.dispatchEvent(new Event('input'));
-          if (typeof chatForm.requestSubmit === 'function') {
+          chatInput.dispatchEvent(new Event("input"));
+          if (typeof chatForm.requestSubmit === "function") {
             chatForm.requestSubmit();
           } else {
-            chatForm.dispatchEvent(new Event('submit', { cancelable: true }));
+            chatForm.dispatchEvent(new Event("submit", { cancelable: true }));
           }
         } else {
           handleChatSubmit(prompt);
@@ -1465,33 +1462,33 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
   }
 
   // Widget Header Expand to #ai Workspace Action
-  const widgetExpandBtn = document.getElementById('widget-expand-ai-btn');
+  const widgetExpandBtn = document.getElementById("widget-expand-ai-btn");
   if (widgetExpandBtn) {
-    widgetExpandBtn.addEventListener('click', () => {
+    widgetExpandBtn.addEventListener("click", () => {
       setChatOpen(false);
-      navigateToSection('ai', {
+      navigateToSection("ai", {
         onAfterRender: () => aiPageInput?.focus({ preventScroll: true }),
       });
     });
   }
 
   // Widget Header New Chat Action
-  const widgetNewChatBtn = document.getElementById('widget-new-chat-btn');
+  const widgetNewChatBtn = document.getElementById("widget-new-chat-btn");
   if (widgetNewChatBtn) {
-    widgetNewChatBtn.addEventListener('click', () => {
+    widgetNewChatBtn.addEventListener("click", () => {
       if (!isGenerating) createNewSession();
     });
   }
 
   if (sidebarOpenBtn) {
-    sidebarOpenBtn.addEventListener('click', () => {
+    sidebarOpenBtn.addEventListener("click", () => {
       setSidebarHidden(false);
       if (sidebarCloseBtn) sidebarCloseBtn.focus();
     });
   }
 
   if (sidebarCloseBtn) {
-    sidebarCloseBtn.addEventListener('click', () => {
+    sidebarCloseBtn.addEventListener("click", () => {
       setSidebarHidden(true);
       if (sidebarOpenBtn) sidebarOpenBtn.focus();
     });
@@ -1500,19 +1497,19 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
   // On the drawer layout the sidebar covers the conversation, so tapping the
   // scrim or pressing Escape has to dismiss it.
   if (sidebarScrim) {
-    sidebarScrim.addEventListener('click', () => {
+    sidebarScrim.addEventListener("click", () => {
       setSidebarHidden(true, { persist: false });
       if (sidebarOpenBtn) sidebarOpenBtn.focus();
     });
   }
 
-  document.addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape' || !aiLayout) return;
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape" || !aiLayout) return;
     // An Escape meant for a dialog over the drawer - the delete-chat confirm -
     // is that dialog's alone. Either the stack has already taken it
     // (defaultPrevented) or it is about to (a layer is still open).
     if (e.defaultPrevented || hasOpenLayer()) return;
-    if (!isDrawerLayout() || aiLayout.classList.contains('sidebar-hidden')) return;
+    if (!isDrawerLayout() || aiLayout.classList.contains("sidebar-hidden")) return;
     setSidebarHidden(true, { persist: false });
     if (sidebarOpenBtn) sidebarOpenBtn.focus();
   });
@@ -1521,11 +1518,11 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
   if (aiLayout) {
     let storedHidden = null;
     try {
-      storedHidden = localStorage.getItem('rj_sidebar_hidden');
+      storedHidden = localStorage.getItem("rj_sidebar_hidden");
     } catch (e) {
       storedHidden = null;
     }
-    setSidebarHidden(storedHidden !== 'false', { persist: false });
+    setSidebarHidden(storedHidden !== "false", { persist: false });
   }
 
   /* ── Jump to latest ──
@@ -1543,22 +1540,28 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
   }
 
   if (aiContentArea && aiJumpBtn) {
-    aiContentArea.addEventListener('scroll', syncJumpBtn, { passive: true });
-    aiJumpBtn.addEventListener('click', () => {
-      aiContentArea.scrollTo({ top: aiContentArea.scrollHeight, behavior: prefersReducedMotion.matches ? 'auto' : 'smooth' });
+    aiContentArea.addEventListener("scroll", syncJumpBtn, { passive: true });
+    aiJumpBtn.addEventListener("click", () => {
+      aiContentArea.scrollTo({
+        top: aiContentArea.scrollHeight,
+        behavior: prefersReducedMotion.matches ? "auto" : "smooth",
+      });
       aiJumpBtn.hidden = true;
       aiPageInput?.focus();
     });
   }
 
   function scrollToBottom(container, force = false) {
-    const target = container || document.getElementById('ai-page-messages')?.parentElement || document.getElementById('chat-messages');
+    const target =
+      container ||
+      document.getElementById("ai-page-messages")?.parentElement ||
+      document.getElementById("chat-messages");
     if (!target) return;
-    const isNearBottom = force || (target.scrollHeight - target.scrollTop - target.clientHeight < 150);
+    const isNearBottom = force || target.scrollHeight - target.scrollTop - target.clientHeight < 150;
     if (isNearBottom) {
       target.scrollTo({
         top: target.scrollHeight,
-        behavior: prefersReducedMotion.matches ? 'auto' : 'smooth'
+        behavior: prefersReducedMotion.matches ? "auto" : "smooth",
       });
     }
     // A turn appended while the reader is scrolled up changes scrollHeight
@@ -1572,20 +1575,23 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
   const copyTooltipTimers = new WeakMap();
 
   function showCopyTooltip(targetBtn) {
-    let tooltip = targetBtn.querySelector('.copy-tooltip');
+    let tooltip = targetBtn.querySelector(".copy-tooltip");
     if (!tooltip) {
-      tooltip = document.createElement('span');
-      tooltip.className = 'copy-tooltip';
-      tooltip.textContent = 'Copied';
+      tooltip = document.createElement("span");
+      tooltip.className = "copy-tooltip";
+      tooltip.textContent = "Copied";
       targetBtn.appendChild(tooltip);
     }
     void tooltip.offsetWidth;
-    tooltip.classList.add('show');
+    tooltip.classList.add("show");
     clearTimeout(copyTooltipTimers.get(targetBtn));
-    copyTooltipTimers.set(targetBtn, setTimeout(() => {
-      tooltip.classList.remove('show');
-      copyTooltipTimers.delete(targetBtn);
-    }, 1400));
+    copyTooltipTimers.set(
+      targetBtn,
+      setTimeout(() => {
+        tooltip.classList.remove("show");
+        copyTooltipTimers.delete(targetBtn);
+      }, 1400),
+    );
   }
 
   /**
@@ -1595,26 +1601,26 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
    * is a stable element now and only its class changes.
    */
   function createActionButton(className, title, iconClass) {
-    const btn = document.createElement('button');
-    btn.type = 'button';
+    const btn = document.createElement("button");
+    btn.type = "button";
     btn.className = `msg-action-btn ${className}`;
     btn.title = title;
-    btn.setAttribute('aria-label', title);
-    const icon = document.createElement('i');
+    btn.setAttribute("aria-label", title);
+    const icon = document.createElement("i");
     icon.className = iconClass;
-    icon.setAttribute('aria-hidden', 'true');
+    icon.setAttribute("aria-hidden", "true");
     btn.appendChild(icon);
     return btn;
   }
 
   function setActionIcon(btn, iconClass) {
-    const icon = btn.querySelector('i');
+    const icon = btn.querySelector("i");
     if (icon) icon.className = iconClass;
   }
 
   function createMessageActions(getText, isBot = true, isTruncated = false) {
-    const container = document.createElement('div');
-    container.className = 'msg-actions';
+    const container = document.createElement("div");
+    container.className = "msg-actions";
 
     // Visible text, not an icon with a title: a tooltip never reaches touch,
     // keyboard or screen-reader users, who are exactly the ones who could not
@@ -1622,64 +1628,64 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
     // belongs to the server (ADR-023), and the number here had already
     // drifted from it.
     if (isTruncated) {
-      const note = document.createElement('span');
-      note.className = 'msg-truncated';
+      const note = document.createElement("span");
+      note.className = "msg-truncated";
       note.innerHTML = '<i class="fas fa-exclamation-triangle" aria-hidden="true"></i> Cut off at the length limit';
       container.appendChild(note);
     }
 
     let feedbackNote = null;
     if (isBot) {
-      const thumbUpBtn = createActionButton('msg-thumb-up', 'Good response', 'far fa-thumbs-up');
-      const thumbDownBtn = createActionButton('msg-thumb-down', 'Bad response', 'far fa-thumbs-down');
+      const thumbUpBtn = createActionButton("msg-thumb-up", "Good response", "far fa-thumbs-up");
+      const thumbDownBtn = createActionButton("msg-thumb-down", "Bad response", "far fa-thumbs-down");
 
       // These are toggles, and the only thing that announced their state was
       // the swap between the outline and solid icon - invisible to a screen
       // reader, which read both as "Good response, button" either way.
-      thumbUpBtn.setAttribute('aria-pressed', 'false');
-      thumbDownBtn.setAttribute('aria-pressed', 'false');
+      thumbUpBtn.setAttribute("aria-pressed", "false");
+      thumbDownBtn.setAttribute("aria-pressed", "false");
 
-      feedbackNote = document.createElement('span');
-      feedbackNote.className = 'msg-feedback-note';
+      feedbackNote = document.createElement("span");
+      feedbackNote.className = "msg-feedback-note";
       // Visible text only, not a live region: announceToScreenReader below
       // already says it (and "Feedback cleared"), and a role="status" here
       // made a screen reader hear it twice (weekly audit 20261122-U5).
       feedbackNote.hidden = true;
 
       const setFeedback = (choice) => {
-        const isUp = choice === 'up';
-        const isDown = choice === 'down';
+        const isUp = choice === "up";
+        const isDown = choice === "down";
         const active = isUp || isDown;
-        thumbUpBtn.classList.toggle('active', isUp);
-        thumbDownBtn.classList.toggle('active', isDown);
-        thumbUpBtn.setAttribute('aria-pressed', String(isUp));
-        thumbDownBtn.setAttribute('aria-pressed', String(isDown));
-        setActionIcon(thumbUpBtn, isUp ? 'fas fa-thumbs-up' : 'far fa-thumbs-up');
-        setActionIcon(thumbDownBtn, isDown ? 'fas fa-thumbs-down' : 'far fa-thumbs-down');
-        feedbackNote.textContent = active ? 'Feedback noted for this session.' : '';
+        thumbUpBtn.classList.toggle("active", isUp);
+        thumbDownBtn.classList.toggle("active", isDown);
+        thumbUpBtn.setAttribute("aria-pressed", String(isUp));
+        thumbDownBtn.setAttribute("aria-pressed", String(isDown));
+        setActionIcon(thumbUpBtn, isUp ? "fas fa-thumbs-up" : "far fa-thumbs-up");
+        setActionIcon(thumbDownBtn, isDown ? "fas fa-thumbs-down" : "far fa-thumbs-down");
+        feedbackNote.textContent = active ? "Feedback noted for this session." : "";
         feedbackNote.hidden = !active;
-        announceToScreenReader(active ? 'Feedback noted for this session.' : 'Feedback cleared.');
+        announceToScreenReader(active ? "Feedback noted for this session." : "Feedback cleared.");
       };
 
-      thumbUpBtn.addEventListener('click', (e) => {
+      thumbUpBtn.addEventListener("click", (e) => {
         e.stopPropagation();
-        setFeedback(thumbUpBtn.classList.contains('active') ? null : 'up');
+        setFeedback(thumbUpBtn.classList.contains("active") ? null : "up");
       });
       container.appendChild(thumbUpBtn);
 
-      thumbDownBtn.addEventListener('click', (e) => {
+      thumbDownBtn.addEventListener("click", (e) => {
         e.stopPropagation();
-        setFeedback(thumbDownBtn.classList.contains('active') ? null : 'down');
+        setFeedback(thumbDownBtn.classList.contains("active") ? null : "down");
       });
       container.appendChild(thumbDownBtn);
 
       // Regenerate / Retry Button
-      const regenBtn = createActionButton('msg-retry-btn', 'Regenerate response', 'fas fa-rotate-right');
-      regenBtn.addEventListener('click', async (e) => {
+      const regenBtn = createActionButton("msg-retry-btn", "Regenerate response", "fas fa-rotate-right");
+      regenBtn.addEventListener("click", async (e) => {
         e.stopPropagation();
         if (isGenerating) return;
         const session = getActiveSession();
-        const lastUserMsg = [...session.messages].reverse().find(m => m.sender === 'user');
+        const lastUserMsg = [...session.messages].reverse().find((m) => m.sender === "user");
         if (lastUserMsg && lastUserMsg.text) {
           await handleChatSubmit(lastUserMsg.text, { regenerate: true });
         }
@@ -1687,13 +1693,13 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
       container.appendChild(regenBtn);
     } else {
       // User Message: Edit Button
-      const editBtn = createActionButton('msg-edit-btn', 'Edit prompt', 'fas fa-pen');
-      editBtn.addEventListener('click', (e) => {
+      const editBtn = createActionButton("msg-edit-btn", "Edit prompt", "fas fa-pen");
+      editBtn.addEventListener("click", (e) => {
         e.stopPropagation();
-        const textVal = typeof getText === 'function' ? getText() : getText;
+        const textVal = typeof getText === "function" ? getText() : getText;
         if (aiPageInput) {
           aiPageInput.value = textVal;
-          aiPageInput.dispatchEvent(new Event('input'));
+          aiPageInput.dispatchEvent(new Event("input"));
           aiPageInput.focus();
         } else if (chatInput) {
           chatInput.value = textVal;
@@ -1704,15 +1710,15 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
     }
 
     // Copy Button
-    const copyBtn = createActionButton('msg-copy-btn', 'Copy text', 'fas fa-copy');
+    const copyBtn = createActionButton("msg-copy-btn", "Copy text", "fas fa-copy");
     let copyResetTimer = null;
-    copyBtn.addEventListener('click', async (e) => {
+    copyBtn.addEventListener("click", async (e) => {
       e.stopPropagation();
       try {
-        const textToCopy = typeof getText === 'function' ? getText() : getText;
+        const textToCopy = typeof getText === "function" ? getText() : getText;
         await copyText(textToCopy);
-        copyBtn.classList.add('copied');
-        setActionIcon(copyBtn, 'fas fa-check');
+        copyBtn.classList.add("copied");
+        setActionIcon(copyBtn, "fas fa-check");
         showCopyTooltip(copyBtn);
         // A second copy inside 1.5s used to be cut short by the first timer,
         // dropping the tick back to the clipboard icon while the tooltip for
@@ -1720,11 +1726,11 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
         clearTimeout(copyResetTimer);
         copyResetTimer = setTimeout(() => {
           copyResetTimer = null;
-          copyBtn.classList.remove('copied');
-          setActionIcon(copyBtn, 'fas fa-copy');
+          copyBtn.classList.remove("copied");
+          setActionIcon(copyBtn, "fas fa-copy");
         }, 1500);
       } catch (err) {
-        console.error('Copy failed', err);
+        console.error("Copy failed", err);
       }
     });
     container.appendChild(copyBtn);
@@ -1736,15 +1742,15 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
   /* `trusted` is for HTML this module built itself, never for text that came
      from the model or the visitor: it skips the reply sanitizer, which would
      strip the card's own <button> and classes. */
-  function appendMessage(text, sender, { save = true, showCopy = save, target = 'all', trusted = false } = {}) {
-    const isBot = sender === 'bot';
+  function appendMessage(text, sender, { save = true, showCopy = save, target = "all", trusted = false } = {}) {
+    const isBot = sender === "bot";
     const htmlContent = isBot && !trusted ? renderBotHTML(text) : text;
-    const renderWidget = target === 'all' || target === 'widget';
-    const renderAiPage = target === 'all' || target === 'ai';
+    const renderWidget = target === "all" || target === "widget";
+    const renderAiPage = target === "all" || target === "ai";
     const canRenderHTML = trusted || (typeof DOMPurify !== "undefined" && typeof marked !== "undefined");
 
     if (renderWidget && messagesContainer) {
-      const msgEl = document.createElement('div');
+      const msgEl = document.createElement("div");
       msgEl.className = `chat-message ${sender}`;
       if (isBot && canRenderHTML) {
         msgEl.innerHTML = htmlContent;
@@ -1762,10 +1768,10 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
     }
 
     if (renderAiPage && aiPageMessages) {
-      if (aiPageContainer && aiPageContainer.classList.contains('empty-state')) {
-        aiPageContainer.classList.remove('empty-state');
+      if (aiPageContainer && aiPageContainer.classList.contains("empty-state")) {
+        aiPageContainer.classList.remove("empty-state");
       }
-      const msgEl2 = document.createElement('div');
+      const msgEl2 = document.createElement("div");
       msgEl2.className = `chat-message ${sender}`;
       if (isBot && canRenderHTML) {
         msgEl2.innerHTML = htmlContent;
@@ -1788,15 +1794,15 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
     if (save) {
       const session = getActiveSession();
       session.messages.push({ text, sender });
-      if (session.messages.length === 1 && sender === 'user') {
-        session.title = text.slice(0, 30) + (text.length > 30 ? '...' : '');
+      if (session.messages.length === 1 && sender === "user") {
+        session.title = text.slice(0, 30) + (text.length > 30 ? "..." : "");
       }
       // What the rail buckets and orders by. Written on every saved turn, so a
       // conversation reopened a week later moves back up to Today.
       session.updatedAt = Date.now();
       saveSessions();
     }
-    if (save || (renderWidget && target !== 'widget')) {
+    if (save || (renderWidget && target !== "widget")) {
       syncWidgetStarters(true);
     }
     return { showCopy };
@@ -1808,29 +1814,29 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
      is the house rule. */
   function renderTranscriptNotice({ text, className, busy = false, retry = null }) {
     const build = () => {
-      const wrap = document.createElement('div');
+      const wrap = document.createElement("div");
       wrap.className = `chat-transcript-notice ${className}`;
       // Announced, because this replaces a transcript the visitor asked to see.
-      wrap.setAttribute('role', busy ? 'status' : 'alert');
+      wrap.setAttribute("role", busy ? "status" : "alert");
 
-      const label = document.createElement('p');
-      label.className = 'chat-transcript-notice-text';
+      const label = document.createElement("p");
+      label.className = "chat-transcript-notice-text";
       label.textContent = text;
       wrap.appendChild(label);
 
       if (busy) {
-        const spinner = document.createElement('i');
-        spinner.className = 'fas fa-spinner fa-spin';
-        spinner.setAttribute('aria-hidden', 'true');
+        const spinner = document.createElement("i");
+        spinner.className = "fas fa-spinner fa-spin";
+        spinner.setAttribute("aria-hidden", "true");
         wrap.insertBefore(spinner, label);
       }
 
       if (retry) {
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.className = 'chat-transcript-retry';
-        button.textContent = 'Try again';
-        button.addEventListener('click', retry);
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "chat-transcript-retry";
+        button.textContent = "Try again";
+        button.addEventListener("click", retry);
         wrap.appendChild(button);
       }
       return wrap;
@@ -1841,8 +1847,8 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
   }
 
   function restoreActiveSession() {
-    if (messagesContainer) messagesContainer.innerHTML = '';
-    if (aiPageMessages) aiPageMessages.innerHTML = '';
+    if (messagesContainer) messagesContainer.innerHTML = "";
+    if (aiPageMessages) aiPageMessages.innerHTML = "";
 
     const session = getActiveSession();
 
@@ -1851,12 +1857,12 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
        anything!" is the same defect this file's own activity dashboard was
        audited for: a failure reported as emptiness. */
     if (session.hydrating || (session.remote && !session.hydrated && !session.loadError)) {
-      if (aiPageContainer) aiPageContainer.classList.remove('empty-state');
+      if (aiPageContainer) aiPageContainer.classList.remove("empty-state");
       syncWidgetStarters(true);
       renderTranscriptNotice({
-        text: 'Loading this chat…',
-        className: 'chat-transcript-loading',
-        busy: true
+        text: "Loading this chat…",
+        className: "chat-transcript-loading",
+        busy: true,
       });
       renderConversationTitle();
       renderUsageSummary();
@@ -1866,12 +1872,12 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
     }
 
     if (session.loadError) {
-      if (aiPageContainer) aiPageContainer.classList.remove('empty-state');
+      if (aiPageContainer) aiPageContainer.classList.remove("empty-state");
       syncWidgetStarters(true);
       renderTranscriptNotice({
         text: session.loadError,
-        className: 'chat-transcript-error',
-        retry: () => openSession(session)
+        className: "chat-transcript-error",
+        retry: () => openSession(session),
       });
       renderConversationTitle();
       renderUsageSummary();
@@ -1881,14 +1887,18 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
     }
 
     if (session.messages.length === 0) {
-      if (aiPageContainer) aiPageContainer.classList.add('empty-state');
-      appendMessage("Ask about Rajeev's work, or anything else.", 'bot', { save: false, showCopy: false, target: 'widget' });
+      if (aiPageContainer) aiPageContainer.classList.add("empty-state");
+      appendMessage("Ask about Rajeev's work, or anything else.", "bot", {
+        save: false,
+        showCopy: false,
+        target: "widget",
+      });
       syncWidgetStarters(false);
     } else {
-      if (aiPageContainer) aiPageContainer.classList.remove('empty-state');
+      if (aiPageContainer) aiPageContainer.classList.remove("empty-state");
       syncWidgetStarters(true);
       // Temporarily disable auto-scroll to avoid jumping while rendering
-      session.messages.forEach(msg => appendMessage(msg.text, msg.sender, { save: false, showCopy: true }));
+      session.messages.forEach((msg) => appendMessage(msg.text, msg.sender, { save: false, showCopy: true }));
     }
 
     // Every path that swaps the visible conversation - New Chat, a sidebar
@@ -1902,36 +1912,39 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
 
   // Update token counter and handle Enter-to-submit (sizing is CSS field-sizing: content)
   if (aiPageInput) {
-    aiPageInput.addEventListener('input', function () {
+    aiPageInput.addEventListener("input", function () {
       updateTokenCounter();
     });
-    aiPageInput.addEventListener('keydown', function (e) {
-      if (e.key === 'Enter' && !e.shiftKey) {
+    aiPageInput.addEventListener("keydown", function (e) {
+      if (e.key === "Enter" && !e.shiftKey) {
         e.preventDefault();
         if (e.isComposing || e.keyCode === 229) return;
-        aiPageForm.dispatchEvent(new Event('submit'));
+        aiPageForm.dispatchEvent(new Event("submit"));
       }
     });
   }
 
   // Widget dragging logic
   if (toggleBtn) {
-    toggleBtn.style.touchAction = 'none';
+    toggleBtn.style.touchAction = "none";
 
     let wasDragged = false;
-    let dragStartX = 0, dragStartY = 0;
-    let initialTranslateX = 0, initialTranslateY = 0;
-    let currentTranslateX = 0, currentTranslateY = 0;
+    let dragStartX = 0,
+      dragStartY = 0;
+    let initialTranslateX = 0,
+      initialTranslateY = 0;
+    let currentTranslateX = 0,
+      currentTranslateY = 0;
 
-    toggleBtn.addEventListener('pointerdown', (e) => {
-      if (e.pointerType === 'mouse' && e.button !== 0) return;
+    toggleBtn.addEventListener("pointerdown", (e) => {
+      if (e.pointerType === "mouse" && e.button !== 0) return;
 
       wasDragged = false;
       dragStartX = e.clientX;
       dragStartY = e.clientY;
 
       toggleBtn.setPointerCapture(e.pointerId);
-      toggleBtn.style.cursor = 'grabbing';
+      toggleBtn.style.cursor = "grabbing";
 
       const onPointerMove = (moveEvent) => {
         const dx = moveEvent.clientX - dragStartX;
@@ -1950,10 +1963,10 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
 
       const onPointerUp = () => {
         toggleBtn.releasePointerCapture(e.pointerId);
-        toggleBtn.removeEventListener('pointermove', onPointerMove);
-        toggleBtn.removeEventListener('pointerup', onPointerUp);
-        toggleBtn.removeEventListener('pointercancel', onPointerUp);
-        toggleBtn.style.cursor = '';
+        toggleBtn.removeEventListener("pointermove", onPointerMove);
+        toggleBtn.removeEventListener("pointerup", onPointerUp);
+        toggleBtn.removeEventListener("pointercancel", onPointerUp);
+        toggleBtn.style.cursor = "";
 
         if (wasDragged) {
           initialTranslateX = currentTranslateX;
@@ -1961,9 +1974,9 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
         }
       };
 
-      toggleBtn.addEventListener('pointermove', onPointerMove);
-      toggleBtn.addEventListener('pointerup', onPointerUp);
-      toggleBtn.addEventListener('pointercancel', onPointerUp);
+      toggleBtn.addEventListener("pointermove", onPointerMove);
+      toggleBtn.addEventListener("pointerup", onPointerUp);
+      toggleBtn.addEventListener("pointercancel", onPointerUp);
     });
 
     function toggleChat(e) {
@@ -1987,8 +2000,8 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
       }
     }
 
-    toggleBtn.addEventListener('click', toggleChat);
-    if (closeBtn) closeBtn.addEventListener('click', toggleChat);
+    toggleBtn.addEventListener("click", toggleChat);
+    if (closeBtn) closeBtn.addEventListener("click", toggleChat);
   }
 
   /* The scrim covers the page and takes pointer events, so without a way out
@@ -2004,11 +2017,11 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
      - Only while the chat is the top layer, so a click meant for a surface
        above it never reaches through. */
   if (dialog && widget) {
-    document.addEventListener('click', (event) => {
+    document.addEventListener("click", (event) => {
       if (!isOpen) return;
       const target = event.target;
       if (widget.contains(target)) return;
-      if (typeof target?.closest === 'function' && target.closest('[role="dialog"], [role="alertdialog"]')) return;
+      if (typeof target?.closest === "function" && target.closest('[role="dialog"], [role="alertdialog"]')) return;
       if (!isTopLayer(widget)) return;
       setChatOpen(false);
     });
@@ -2042,14 +2055,14 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
     // at the end is what tells the visitor the turn finished.
     for (const list of [aiPageMessages, messagesContainer]) {
       if (!list) continue;
-      if (busy) list.setAttribute('aria-busy', 'true');
-      else list.removeAttribute('aria-busy');
+      if (busy) list.setAttribute("aria-busy", "true");
+      else list.removeAttribute("aria-busy");
     }
 
     // The label as well as the title: a static aria-label="Send message" in
     // the markup outranks the title, so the Stop button was still announced
     // as "Send message" for the whole stream.
-    const sendLabel = busy ? 'Stop generating' : 'Send message';
+    const sendLabel = busy ? "Stop generating" : "Send message";
     const sendIcon = busy
       ? '<i class="fas fa-square" aria-hidden="true"></i>'
       : '<i class="fas fa-arrow-up" aria-hidden="true"></i>';
@@ -2058,13 +2071,13 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
       btn.disabled = false;
       btn.innerHTML = sendIcon;
       btn.title = sendLabel;
-      btn.setAttribute('aria-label', sendLabel);
+      btn.setAttribute("aria-label", sendLabel);
     }
     if (newChatBtn) newChatBtn.disabled = busy;
   }
 
   if (aiPageSendBtn) {
-    aiPageSendBtn.addEventListener('click', (e) => {
+    aiPageSendBtn.addEventListener("click", (e) => {
       if (isGenerating) {
         e.preventDefault();
         e.stopPropagation();
@@ -2074,7 +2087,7 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
   }
 
   if (chatSendBtn) {
-    chatSendBtn.addEventListener('click', (e) => {
+    chatSendBtn.addEventListener("click", (e) => {
       if (isGenerating) {
         e.preventDefault();
         e.stopPropagation();
@@ -2114,29 +2127,29 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
         // Neither sends Retry-After, and server/main.py exposes only
         // Server-Timing and X-Request-ID through CORS, so there is no wait to
         // quote - both clear on their own within seconds.
-        return 'The assistant is handling too many requests right now. Try again in a moment.';
+        return "The assistant is handling too many requests right now. Try again in a moment.";
       case 400:
       case 422:
-        return 'That message could not be sent. It may be too long - try shortening it.';
+        return "That message could not be sent. It may be too long - try shortening it.";
       case 401:
       case 403:
-        return 'Sign in to continue this chat.';
+        return "Sign in to continue this chat.";
       default:
         return response.status >= 500
-          ? 'The assistant is temporarily unavailable. Try again in a moment.'
+          ? "The assistant is temporarily unavailable. Try again in a moment."
           : "That message didn't send. Try again.";
     }
   }
 
   function createTypingIndicator() {
-    const indicator = document.createElement('div');
-    indicator.className = 'chat-message bot typing-indicator';
-    indicator.setAttribute('role', 'status');
-    indicator.setAttribute('aria-live', 'polite');
-    indicator.setAttribute('aria-label', 'Assistant is responding');
+    const indicator = document.createElement("div");
+    indicator.className = "chat-message bot typing-indicator";
+    indicator.setAttribute("role", "status");
+    indicator.setAttribute("aria-live", "polite");
+    indicator.setAttribute("aria-label", "Assistant is responding");
 
     if (prefersReducedMotion.matches) {
-      indicator.textContent = 'Replying…';
+      indicator.textContent = "Replying…";
       return indicator;
     }
 
@@ -2159,13 +2172,16 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
    */
   function removeTrailingBotMessage(container) {
     if (!container) return;
-    const replies = container.querySelectorAll(':scope > .chat-message.bot:not(.typing-indicator)');
+    const replies = container.querySelectorAll(":scope > .chat-message.bot:not(.typing-indicator)");
     replies[replies.length - 1]?.remove();
   }
 
   async function handleChatSubmit(text, { regenerate = false } = {}) {
     if (!isApiConfigured()) {
-      appendMessage("The AI chat isn't available here. Use the contact form instead.", 'bot', { save: false, showCopy: false });
+      appendMessage("The AI chat isn't available here. Use the contact form instead.", "bot", {
+        save: false,
+        showCopy: false,
+      });
       return;
     }
 
@@ -2192,14 +2208,16 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
         setInputState(false);
       }
       if (!controller.signal.aborted) {
-        appendMessage("The AI chat is offline right now. Try again in a few minutes.", 'bot', { save: false, showCopy: false });
+        appendMessage("The AI chat is offline right now. Try again in a few minutes.", "bot", {
+          save: false,
+          showCopy: false,
+        });
       }
       return;
     }
     // Stopped while the session was being created. abortGeneration() has
     // already reset the composer, and a new turn may own it by now.
     if (controller.signal.aborted) return;
-
 
     if (regenerate) {
       // Re-runs a prompt that is already in the transcript, so it must not be
@@ -2216,7 +2234,7 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
       // here with no reply to replace - the turn that failed never saved one -
       // so dropping the bubbles unconditionally would delete the previous
       // reply, which is still in the history and still sent as context.
-      if (lastEntry && lastEntry.sender === 'bot') {
+      if (lastEntry && lastEntry.sender === "bot") {
         history.pop();
         saveSessions();
         removeTrailingBotMessage(messagesContainer);
@@ -2227,11 +2245,11 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
       // nothing to re-run: append the prompt rather than send a request whose
       // transcript never held it.
       const trailing = history[history.length - 1];
-      if (!(trailing && trailing.sender === 'user' && trailing.text === text)) {
-        appendMessage(text, 'user', { save: true, showCopy: true });
+      if (!(trailing && trailing.sender === "user" && trailing.text === text)) {
+        appendMessage(text, "user", { save: true, showCopy: true });
       }
     } else {
-      appendMessage(text, 'user', { save: true, showCopy: true });
+      appendMessage(text, "user", { save: true, showCopy: true });
     }
 
     let widgetIndicator = null;
@@ -2257,14 +2275,17 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
     const session = getActiveSession();
 
     // Check if user is unauthenticated and reached limit
-    const userMessageCount = session.messages.filter(m => m.sender === 'user').length;
+    const userMessageCount = session.messages.filter((m) => m.sender === "user").length;
     if (!getAuthToken() && userMessageCount > FREE_MESSAGE_LIMIT) {
       if (widgetIndicator) widgetIndicator.remove();
       if (aiIndicator) aiIndicator.remove();
       currentAbortController = null;
       setInputState(false);
-      window.dispatchEvent(new Event('request-login-modal'));
-      appendMessage("You've used your free messages. Sign in to keep chatting.", 'bot', { save: false, showCopy: false });
+      window.dispatchEvent(new Event("request-login-modal"));
+      appendMessage("You've used your free messages. Sign in to keep chatting.", "bot", {
+        save: false,
+        showCopy: false,
+      });
       return;
     }
 
@@ -2280,19 +2301,19 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
       // Everything before the current message gets summarized.
       const messagesToSummarize = session.messages.slice(0, session.messages.length - 1);
       const summaryPayload = messagesToSummarize
-        .filter(h => h && typeof h.text === 'string' && h.text.trim().length > 0)
-        .map(h => ({
-          role: h.sender === 'bot' ? 'assistant' : 'user',
-          content: h.text.trim()
+        .filter((h) => h && typeof h.text === "string" && h.text.trim().length > 0)
+        .map((h) => ({
+          role: h.sender === "bot" ? "assistant" : "user",
+          content: h.text.trim(),
         }));
 
       if (summaryPayload.length > 0) {
         try {
           const sumRes = await authenticatedFetch(`${API_BASE}/chat/summarize`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', ...sessionHeaders() },
+            method: "POST",
+            headers: { "Content-Type": "application/json", ...sessionHeaders() },
             body: JSON.stringify({ messages: summaryPayload }),
-            signal: controller.signal
+            signal: controller.signal,
           });
           if (sumRes.ok) {
             const sumData = await sumRes.json();
@@ -2306,9 +2327,9 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
             // summary they never asked for and no way back to their
             // conversation.
             compactedMessages = [
-              { text: "Summarize our conversation so far.", sender: 'user' },
-              { text: sumData.summary, sender: 'bot' },
-              currentUserMsg
+              { text: "Summarize our conversation so far.", sender: "user" },
+              { text: sumData.summary, sender: "bot" },
+              currentUserMsg,
             ];
           }
         } catch (err) {
@@ -2326,14 +2347,14 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
     }
 
     let messages = (compactedMessages ?? session.messages)
-      .filter(h => h && typeof h.text === 'string' && h.text.trim().length > 0)
-      .map(h => ({
-        role: h.sender === 'bot' ? 'assistant' : 'user',
-        content: h.text.trim()
+      .filter((h) => h && typeof h.text === "string" && h.text.trim().length > 0)
+      .map((h) => ({
+        role: h.sender === "bot" ? "assistant" : "user",
+        content: h.text.trim(),
       }));
 
     if (messages.length === 0) {
-      messages = [{ role: 'user', content: text.trim() || 'Hello' }];
+      messages = [{ role: "user", content: text.trim() || "Hello" }];
     }
 
     let widgetMsgEl = null;
@@ -2347,10 +2368,10 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
     let gotResponse = false;
     try {
       const response = await authenticatedFetch(apiUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...sessionHeaders() },
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...sessionHeaders() },
         body: JSON.stringify({ messages, stream: true, conversation_id: session.conversationId }),
-        signal: controller.signal
+        signal: controller.signal,
       });
       gotResponse = true;
       if (assistantUnreachable) {
@@ -2360,15 +2381,15 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
 
       if (!response.ok) {
         if (response.status === 401 && !getAuthToken()) {
-          window.dispatchEvent(new Event('request-login-modal'));
-          throw chatError(
-            'You have used the free messages for this browser. Sign in to keep chatting.',
-            { status: 401, logMessage: 'Chat free-message limit reached' }
-          );
+          window.dispatchEvent(new Event("request-login-modal"));
+          throw chatError("You have used the free messages for this browser. Sign in to keep chatting.", {
+            status: 401,
+            logMessage: "Chat free-message limit reached",
+          });
         }
         throw chatError(describeHttpFailure(response), {
           status: response.status,
-          logMessage: `Chat API ${response.status}`
+          logMessage: `Chat API ${response.status}`,
         });
       }
 
@@ -2378,26 +2399,32 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
          nothing on screen moving, which reads as a hang. It now survives until
          there is actual text to replace it with. */
       const dropIndicators = () => {
-        if (widgetIndicator) { widgetIndicator.remove(); widgetIndicator = null; }
-        if (aiIndicator) { aiIndicator.remove(); aiIndicator = null; }
+        if (widgetIndicator) {
+          widgetIndicator.remove();
+          widgetIndicator = null;
+        }
+        if (aiIndicator) {
+          aiIndicator.remove();
+          aiIndicator = null;
+        }
       };
 
       const reader = response.body.getReader();
-      const decoder = new TextDecoder('utf-8');
+      const decoder = new TextDecoder("utf-8");
 
       if (messagesContainer) {
-        widgetMsgEl = document.createElement('div');
-        widgetMsgEl.className = 'chat-message bot streaming';
+        widgetMsgEl = document.createElement("div");
+        widgetMsgEl.className = "chat-message bot streaming";
         messagesContainer.appendChild(widgetMsgEl);
       }
 
       if (aiPageMessages) {
-        aiMsgEl = document.createElement('div');
-        aiMsgEl.className = 'chat-message bot streaming';
+        aiMsgEl = document.createElement("div");
+        aiMsgEl.className = "chat-message bot streaming";
         aiPageMessages.appendChild(aiMsgEl);
       }
 
-      let botFullText = '';
+      let botFullText = "";
       let parseTimer = null;
       let streamMetrics = null;
 
@@ -2459,10 +2486,7 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
             return false;
           }
 
-          const textContent =
-            parsed.text ??
-            parsed.delta ??
-            (parsed.type === "content" ? parsed.text : null);
+          const textContent = parsed.text ?? parsed.delta ?? (parsed.type === "content" ? parsed.text : null);
           if (textContent !== null && textContent !== undefined) {
             botFullText += textContent;
           }
@@ -2501,7 +2525,7 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
           processSSELine(buffer);
         }
       } catch (streamError) {
-        if (streamError.name === 'AbortError' || controller.signal.aborted) {
+        if (streamError.name === "AbortError" || controller.signal.aborted) {
           console.log("Stream generation stopped by user.");
           if (!botFullText) {
             // Stopped before the first token. There is no partial reply to
@@ -2536,12 +2560,15 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
       }
 
       // Final flush to ensure all content is rendered
-      if (parseTimer) { clearTimeout(parseTimer); parseTimer = null; }
+      if (parseTimer) {
+        clearTimeout(parseTimer);
+        parseTimer = null;
+      }
 
       let isTruncated = false;
-      if (botFullText.endsWith('\n[__TRUNCATED__]')) {
+      if (botFullText.endsWith("\n[__TRUNCATED__]")) {
         isTruncated = true;
-        botFullText = botFullText.replace('\n[__TRUNCATED__]', '');
+        botFullText = botFullText.replace("\n[__TRUNCATED__]", "");
       }
 
       flushParse();
@@ -2549,8 +2576,8 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
       dropIndicators();
 
       // Always unmount streaming class before rendering final content or error states
-      if (widgetMsgEl) widgetMsgEl.classList.remove('streaming');
-      if (aiMsgEl) aiMsgEl.classList.remove('streaming');
+      if (widgetMsgEl) widgetMsgEl.classList.remove("streaming");
+      if (aiMsgEl) aiMsgEl.classList.remove("streaming");
 
       if (!botFullText.trim()) {
         const retryText = text;
@@ -2565,9 +2592,9 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
         `;
         if (widgetMsgEl) widgetMsgEl.innerHTML = emptyErrorMsg;
         if (aiMsgEl) aiMsgEl.innerHTML = emptyErrorMsg;
-        announceToScreenReader('No reply came back.');
+        announceToScreenReader("No reply came back.");
       } else {
-        announceToScreenReader('Response received');
+        announceToScreenReader("Response received");
         // Widget answers get no toolbar - see appendMessage().
         if (aiMsgEl) {
           aiMsgEl.appendChild(createMessageActions(() => botFullText, true, isTruncated));
@@ -2584,19 +2611,16 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
         // rebuilds the transcript from a history that does not contain it yet
         // and the message the user just watched arrive disappears.
         if (compactedMessages) {
-          session.messages = [...compactedMessages, { text: botFullText, sender: 'bot' }];
+          session.messages = [...compactedMessages, { text: botFullText, sender: "bot" }];
           saveSessions();
           restoreActiveSession();
         } else {
-          session.messages.push({ text: botFullText, sender: 'bot' });
+          session.messages.push({ text: botFullText, sender: "bot" });
           saveSessions();
         }
       }
-
-
-
     } catch (err) {
-      if (err?.name === 'AbortError' || controller.signal.aborted) {
+      if (err?.name === "AbortError" || controller.signal.aborted) {
         // Stopped before the response headers arrived. The fetch rejects here,
         // not in the stream loop, and this branch used to lack the check the
         // inner one has: it showed "Could not reach the assistant" and a Retry
@@ -2607,7 +2631,7 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
         aiMsgEl?.remove();
         return;
       }
-      console.error('Chat API Error:', err);
+      console.error("Chat API Error:", err);
       if (widgetIndicator) widgetIndicator.remove();
       if (aiIndicator) aiIndicator.remove();
       if (!gotResponse && !err?.userMessage) {
@@ -2617,11 +2641,11 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
 
       // Unmount any active streaming placeholders on error to prevent orphan cursor blocks
       if (widgetMsgEl) {
-        widgetMsgEl.classList.remove('streaming');
+        widgetMsgEl.classList.remove("streaming");
         widgetMsgEl.remove();
       }
       if (aiMsgEl) {
-        aiMsgEl.classList.remove('streaming');
+        aiMsgEl.classList.remove("streaming");
         aiMsgEl.remove();
       }
 
@@ -2635,30 +2659,29 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
       // err.userMessage is set by chatError() and already says what happened.
       // A thrown TypeError from fetch() itself is the one case that really IS
       // the network, so that is the only path that still says so.
-      const detail = err.userMessage
-        || 'Could not reach the assistant. Check your connection and try again.';
+      const detail = err.userMessage || "Could not reach the assistant. Check your connection and try again.";
       const errorMsg =
         '<div class="chat-error-boundary">' +
         '<i class="fas fa-exclamation-triangle"></i>' +
         `<span>${escapeHTML(detail)}</span>` +
         `<button type="button" class="btn btn-outline retry-btn" data-retry-text="${escapeHTML(retryText)}">` +
         '<i class="fas fa-sync-alt"></i> Try again' +
-        '</button>' +
-        '</div>';
+        "</button>" +
+        "</div>";
       // Trusted: built here from constants, with detail and retryText escaped.
-      appendMessage(errorMsg, 'bot', { save: false, showCopy: false, trusted: true });
+      appendMessage(errorMsg, "bot", { save: false, showCopy: false, trusted: true });
 
       // Bring the widget forward so the error and its Retry are reachable - but
       // only when the widget is the surface the visitor is on. appendMessage()
       // has just rendered the same card into the AI page, and opening the
       // dialog over it blurred the whole layout behind a second copy of an
       // error the visitor was already reading.
-      const onAiPage = document.getElementById('ai')?.classList.contains('active');
-      if (!onAiPage && dialog && dialog.classList.contains('hidden')) {
+      const onAiPage = document.getElementById("ai")?.classList.contains("active");
+      if (!onAiPage && dialog && dialog.classList.contains("hidden")) {
         setChatOpen(true);
       }
       if (widget) {
-        widget.classList.remove('is-hidden');
+        widget.classList.remove("is-hidden");
       }
     } finally {
       // The controller belongs to the stream that just ended. Leaving it set
@@ -2671,12 +2694,12 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
         setInputState(false);
       }
       if (aiPageInput) {
-        aiPageInput.style.height = 'auto'; // Reset height
+        aiPageInput.style.height = "auto"; // Reset height
         // Only if the AI page is still the section on screen. This refocused
         // unconditionally, so a turn that finished after the visitor had
         // navigated to Work or Contact pulled focus back to a composer they
         // could no longer see.
-        if (document.getElementById('ai')?.classList.contains('active')) {
+        if (document.getElementById("ai")?.classList.contains("active")) {
           aiPageInput.focus();
         }
       }
@@ -2692,19 +2715,19 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
   // streams raced to push into the same session transcript. The error boundary
   // is rendered into both the widget and the AI page, so there are two buttons
   // carrying the same text - all the more reason to guard.
-  document.addEventListener('click', (e) => {
+  document.addEventListener("click", (e) => {
     // A <button> only: replies cannot carry one, so a reply's
     // <span class="retry-btn" data-retry-text> cannot send a prompt as the user.
-    const retryBtn = e.target.closest('button.retry-btn');
+    const retryBtn = e.target.closest("button.retry-btn");
     if (!retryBtn) return;
     if (isGenerating) return;
 
-    const retryText = retryBtn.getAttribute('data-retry-text');
+    const retryText = retryBtn.getAttribute("data-retry-text");
     if (!retryText) return;
 
     // Drop both copies of the error card, not just the clicked one.
-    document.querySelectorAll('.retry-btn').forEach((button) => {
-      button.closest('.chat-message')?.remove();
+    document.querySelectorAll(".retry-btn").forEach((button) => {
+      button.closest(".chat-message")?.remove();
     });
     // The failed turn appended and saved this prompt already, so it re-runs
     // through the same path as regenerate. Sent fresh, it duplicated the user
@@ -2713,34 +2736,34 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
   });
 
   if (chatForm) {
-    chatForm.addEventListener('submit', async (e) => {
+    chatForm.addEventListener("submit", async (e) => {
       e.preventDefault();
       if (isGenerating) return;
       const text = chatInput.value.trim();
       if (!text) return;
-      chatInput.value = '';
+      chatInput.value = "";
       await handleChatSubmit(text);
     });
   }
 
   if (aiPageForm) {
-    aiPageForm.addEventListener('submit', async (e) => {
+    aiPageForm.addEventListener("submit", async (e) => {
       e.preventDefault();
       if (isGenerating) return;
       const text = aiPageInput.value.trim();
       if (!text) return;
-      aiPageInput.value = '';
-      aiPageInput.style.height = 'auto';
+      aiPageInput.value = "";
+      aiPageInput.style.height = "auto";
       updateTokenCounter();
       await handleChatSubmit(text);
     });
   }
 
   // Close dropdown menus when clicking outside
-  document.addEventListener('click', (e) => {
-    if (!e.target.closest('.history-item')) {
-      document.querySelectorAll('.session-dropdown-menu').forEach(m => m.classList.add('hidden'));
-      document.querySelectorAll('.session-menu-btn').forEach(b => b.classList.remove('active'));
+  document.addEventListener("click", (e) => {
+    if (!e.target.closest(".history-item")) {
+      document.querySelectorAll(".session-dropdown-menu").forEach((m) => m.classList.add("hidden"));
+      document.querySelectorAll(".session-menu-btn").forEach((b) => b.classList.remove("active"));
     }
   });
 
@@ -2765,14 +2788,15 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
     // A token whose subject cannot be read says nothing about whose rows
     // these are, so it drops nothing.
     if (!signedOut && !owner) return false;
-    const foreign = session => (signedOut
-      ? Boolean(session.ownerId) || (Boolean(session.remote) && !session.ownerId)
-      : Boolean(session.ownerId) && session.ownerId !== owner);
+    const foreign = (session) =>
+      signedOut
+        ? Boolean(session.ownerId) || (Boolean(session.remote) && !session.ownerId)
+        : Boolean(session.ownerId) && session.ownerId !== owner;
     if (!sessions.some(foreign)) return false;
 
     const activeGoes = foreign(getActiveSession());
     if (activeGoes && isGenerating) abortGeneration();
-    sessions = sessions.filter(session => !foreign(session));
+    sessions = sessions.filter((session) => !foreign(session));
     if (sessions.length === 0) {
       createNewSession();
       return true;
@@ -2816,7 +2840,7 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
   // auth-ui.js fires this on login, logout, magic-link verification and 2FA
   // completion, which is exactly when the set of readable conversations moves:
   // the previous account's rows go first, then the current one's are listed.
-  window.addEventListener('auth-changed', () => {
+  window.addEventListener("auth-changed", () => {
     dropForeignSessions();
     refreshServerHistory();
   });
@@ -2824,7 +2848,7 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
   // Another tab saved the history. Fold it in now, so this rail is current and
   // this tab's next save starts from what is stored. Nothing here writes the
   // list back - the other tab just did - so two open tabs cannot echo saves.
-  window.addEventListener('storage', (event) => {
+  window.addEventListener("storage", (event) => {
     if (event.key !== STORAGE_KEY) return;
     // What is stored now, not the event's newValue: an event can arrive after
     // this tab has written something newer, and merging the older value would
@@ -2857,7 +2881,7 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
       createNewSession();
       return;
     }
-    const current = sessions.find(session => session.id === activeSessionId);
+    const current = sessions.find((session) => session.id === activeSessionId);
     if (!current) {
       // The open conversation was deleted in the other tab. openSession()
       // fetches the next one's transcript if it is only a server stub.
@@ -2880,9 +2904,9 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
    a row is still announced; navigation.js writes route labels to the same
    node, and both are polite. */
 function announceToScreenReader(message) {
-  const announcer = document.getElementById('route-announcer');
+  const announcer = document.getElementById("route-announcer");
   if (!announcer) return;
-  announcer.textContent = '';
+  announcer.textContent = "";
   requestAnimationFrame(() => {
     announcer.textContent = message;
   });

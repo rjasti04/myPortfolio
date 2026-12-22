@@ -7,9 +7,7 @@ export default defineConfig({
   resolve: {
     alias: {
       "@": fileURLToPath(new URL("./src", import.meta.url)),
-      "react-style-singleton": fileURLToPath(
-        new URL("./src/lib/csp-style-singleton.ts", import.meta.url)
-      ),
+      "react-style-singleton": fileURLToPath(new URL("./src/lib/csp-style-singleton.ts", import.meta.url)),
     },
   },
   test: {

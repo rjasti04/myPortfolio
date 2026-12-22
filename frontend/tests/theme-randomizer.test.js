@@ -1,6 +1,6 @@
-import { describe, it, before, after } from 'node:test';
-import assert from 'node:assert';
-import { JSDOM } from 'jsdom';
+import { describe, it, before, after } from "node:test";
+import assert from "node:assert";
+import { JSDOM } from "jsdom";
 
 // `randomPalette` is the shuffle button in the theme customiser. The point of
 // testing a random function is that it is NOT uniformly random: the colours it
@@ -40,18 +40,18 @@ function hueGap(a, b) {
   return Math.min(raw, 360 - raw);
 }
 
-describe('Theme randomizer', () => {
+describe("Theme randomizer", () => {
   let dom;
   let randomPalette;
 
   before(async () => {
     // The url matters: the module reaches for `localStorage`, and jsdom gives
     // an opaque origin - where localStorage throws - to a document with none.
-    dom = new JSDOM('<!DOCTYPE html><html><body></body></html>', { url: 'https://rjasti.com/' });
+    dom = new JSDOM("<!DOCTYPE html><html><body></body></html>", { url: "https://rjasti.com/" });
     global.document = dom.window.document;
     global.window = dom.window;
     global.localStorage = dom.window.localStorage;
-    ({ randomPalette } = await import('../js/theme-palette.js'));
+    ({ randomPalette } = await import("../js/theme-palette.js"));
   });
 
   after(() => {
@@ -60,19 +60,19 @@ describe('Theme randomizer', () => {
     delete global.localStorage;
   });
 
-  it('returns a six-digit uppercase hex for all three controls', () => {
+  it("returns a six-digit uppercase hex for all three controls", () => {
     for (let i = 0; i < ROLLS; i += 1) {
-      const palette = randomPalette('#F59E0B');
-      assert.deepStrictEqual(Object.keys(palette).sort(), ['accent', 'primary', 'secondary']);
+      const palette = randomPalette("#F59E0B");
+      assert.deepStrictEqual(Object.keys(palette).sort(), ["accent", "primary", "secondary"]);
       for (const [key, value] of Object.entries(palette)) {
         assert.match(value, HEX, `${key} was ${value}`);
       }
     }
   });
 
-  it('keeps saturation and lightness inside the bands the variant generator can use', () => {
+  it("keeps saturation and lightness inside the bands the variant generator can use", () => {
     for (let i = 0; i < ROLLS; i += 1) {
-      for (const hex of Object.values(randomPalette('#F59E0B'))) {
+      for (const hex of Object.values(randomPalette("#F59E0B"))) {
         const [, s, l] = hexToHsl(hex);
         // One point of slack each way: the bands are chosen in HSL and the
         // returned value is hex, so quantising to 8 bits per channel moves
@@ -83,22 +83,22 @@ describe('Theme randomizer', () => {
     }
   });
 
-  it('always lands a visible distance from the palette already on screen', () => {
+  it("always lands a visible distance from the palette already on screen", () => {
     // Without this the button appears broken every so often: a base hue that
     // rolls close to the current one returns a palette the eye reads as the
     // one already there.
     for (let i = 0; i < ROLLS; i += 1) {
-      const current = '#F59E0B';
+      const current = "#F59E0B";
       const [currentHue] = hexToHsl(current);
       const [primaryHue] = hexToHsl(randomPalette(current).primary);
       assert.ok(
         hueGap(currentHue, primaryHue) >= 35,
-        `new primary hue ${primaryHue.toFixed(1)} too close to ${currentHue.toFixed(1)}`
+        `new primary hue ${primaryHue.toFixed(1)} too close to ${currentHue.toFixed(1)}`,
       );
     }
   });
 
-  it('relates the three colours to each other rather than rolling them independently', () => {
+  it("relates the three colours to each other rather than rolling them independently", () => {
     // Every harmony puts secondary and highlight at fixed offsets from the
     // primary, so the gaps that actually occur are a small closed set. Three
     // independent hues would spread across every gap there is.
@@ -131,17 +131,15 @@ describe('Theme randomizer', () => {
     // independent hues fail on the first roll instead of 2.7% of the time.
     const seen = new Set();
     for (let i = 0; i < ROLLS; i += 1) {
-      const { primary, secondary, accent } = randomPalette('#F59E0B');
+      const { primary, secondary, accent } = randomPalette("#F59E0B");
       const [ph] = hexToHsl(primary);
       for (const hex of [secondary, accent]) {
         const gap = hueGap(ph, hexToHsl(hex)[0]);
-        const nearest = NOMINAL_GAPS.reduce((best, n) =>
-          Math.abs(gap - n) < Math.abs(gap - best) ? n : best
-        );
+        const nearest = NOMINAL_GAPS.reduce((best, n) => (Math.abs(gap - n) < Math.abs(gap - best) ? n : best));
         assert.ok(
           Math.abs(gap - nearest) < 1,
-          `hue gap ${gap.toFixed(3)} is not one of ${NOMINAL_GAPS.join(', ')} ` +
-            `(nearest ${nearest}, off by ${Math.abs(gap - nearest).toFixed(3)})`
+          `hue gap ${gap.toFixed(3)} is not one of ${NOMINAL_GAPS.join(", ")} ` +
+            `(nearest ${nearest}, off by ${Math.abs(gap - nearest).toFixed(3)})`,
         );
         seen.add(nearest);
       }
@@ -153,11 +151,11 @@ describe('Theme randomizer', () => {
     assert.deepStrictEqual(
       [...seen].sort((a, b) => a - b),
       NOMINAL_GAPS,
-      'expected every harmony in SHUFFLE_HARMONIES to be reachable'
+      "expected every harmony in SHUFFLE_HARMONIES to be reachable",
     );
   });
 
-  it('still works when no current colour is supplied', () => {
+  it("still works when no current colour is supplied", () => {
     for (let i = 0; i < ROLLS; i += 1) {
       for (const hex of Object.values(randomPalette())) {
         assert.match(hex, HEX);

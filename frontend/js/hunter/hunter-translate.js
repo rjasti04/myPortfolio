@@ -18,7 +18,19 @@
 
 import { API_BASE } from "../analytics.js";
 import { el, badge, card } from "../admin-ui.js";
-import { announce, busy, button, downloadBlob, field, isDenied, message, nextId, select, send, showMessage } from "./hunter-api.js";
+import {
+  announce,
+  busy,
+  button,
+  downloadBlob,
+  field,
+  isDenied,
+  message,
+  nextId,
+  select,
+  send,
+  showMessage,
+} from "./hunter-api.js";
 import { LANGUAGES, LINKEDIN_TONES, label } from "./hunter-labels.js";
 
 const TEXT_MAX = 20000;
@@ -47,7 +59,12 @@ export function translationIssues(check, lang = "") {
     // The latin-script band is 0.5-2.5; a denser script has its own, so a
     // failure nothing else explains is put down to length.
     const outside = DENSE.has(lang) ? !issues.length : ratio < 0.5 || ratio > 2.5;
-    if (outside) issues.push(ratio < 1 ? "The translation is much shorter than the original" : "The translation is much longer than the original");
+    if (outside)
+      issues.push(
+        ratio < 1
+          ? "The translation is much shorter than the original"
+          : "The translation is much longer than the original",
+      );
   }
   if (check.passed === false && !issues.length) issues.push("The check found a difference from the original");
   return issues;
@@ -60,7 +77,9 @@ export function linkedinIssues(check, which, lang = "") {
   for (const number of list(check.numbers?.invented)) issues.push(`Number ${number} is not in your resume`);
   for (const entity of list(check.entities?.invented)) issues.push(`${quoted(entity)} is not in your resume`);
   if (check.length?.truncated) {
-    issues.push(`The ${which} was too long and was cut to ${Number(check.length.limit).toLocaleString("en-US")} characters`);
+    issues.push(
+      `The ${which} was too long and was cut to ${Number(check.length.limit).toLocaleString("en-US")} characters`,
+    );
   }
   if (check.consistency) issues.push(...translationIssues(check.consistency, lang));
   if (check.passed === false && !issues.length) issues.push(`The ${which} differs from your resume`);
@@ -139,7 +158,10 @@ export function createTranslate(ctx = {}) {
     const out = el("div", "hunter-translate-result");
     const heading = el("h4", "hunter-subheading", `Translation into ${lang}`);
     heading.tabIndex = -1;
-    out.append(heading, checkView(row.check_result?.passed ?? row.passed, translationIssues(row.check_result, row.target_lang)));
+    out.append(
+      heading,
+      checkView(row.check_result?.passed ?? row.passed, translationIssues(row.check_result, row.target_lang)),
+    );
     const slot = el("div", "hunter-msg-slot");
     const actions = el("div", "hunter-action-row");
     if (row.output && typeof row.output.text === "string") {
@@ -148,8 +170,14 @@ export function createTranslate(ctx = {}) {
       out.appendChild(field(`Translated text (${lang})`, area));
       actions.appendChild(copyButton(() => area.value, `Copy the ${lang} translation`));
     } else {
-      out.appendChild(el("p", "hunter-hint", "Your resume was translated section by section. Download it to read and edit it."));
-      const get = button("Download Word file", { variant: "primary", iconName: "download", label: `Download the ${lang} resume as a Word file` });
+      out.appendChild(
+        el("p", "hunter-hint", "Your resume was translated section by section. Download it to read and edit it."),
+      );
+      const get = button("Download Word file", {
+        variant: "primary",
+        iconName: "download",
+        label: `Download the ${lang} resume as a Word file`,
+      });
       get.classList.add("hunter-translate-docx");
       get.addEventListener("click", () => downloadDocx(row, slot, get));
       actions.appendChild(get);
@@ -251,7 +279,13 @@ export function createTranslate(ctx = {}) {
     const wrap = field(title, area, { action: copyButton(() => area.value, `Copy the LinkedIn ${title}`) });
     area.setAttribute("aria-describedby", count.id);
     wrap.appendChild(count);
-    part.append(wrap, checkView(row?.check_result?.passed ?? row?.passed, linkedinIssues(row?.check_result, which === "headline" ? "headline" : "About section", lang)));
+    part.append(
+      wrap,
+      checkView(
+        row?.check_result?.passed ?? row?.passed,
+        linkedinIssues(row?.check_result, which === "headline" ? "headline" : "About section", lang),
+      ),
+    );
     const english = row?.output?.english;
     if (english && lang !== "en") {
       const details = el("details", "hunter-details hunter-linkedin-english");
@@ -287,7 +321,7 @@ export function createTranslate(ctx = {}) {
       result.replaceChildren(
         heading,
         linkedinPart(answer.data?.headline, "headline", HEADLINE_MAX, lang.value),
-        linkedinPart(answer.data?.about, "about", ABOUT_MAX, lang.value)
+        linkedinPart(answer.data?.about, "about", ABOUT_MAX, lang.value),
       );
       announce("Your LinkedIn headline and About are ready to copy.", "ok");
       heading.focus();
@@ -298,8 +332,12 @@ export function createTranslate(ctx = {}) {
   function render() {
     translateHost.replaceChildren(
       el("h3", "hunter-subheading", "Translate"),
-      el("p", "hunter-hint", "Hunter keeps employers, schools, dates and skills as written and checks every number came across."),
-      ...translateForm()
+      el(
+        "p",
+        "hunter-hint",
+        "Hunter keeps employers, schools, dates and skills as written and checks every number came across.",
+      ),
+      ...translateForm(),
     );
     const note = el("p", "hunter-hint hunter-linkedin-note");
     note.setAttribute("role", "note");

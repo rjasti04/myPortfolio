@@ -6,22 +6,10 @@
  */
 
 import type { BacktestOut } from "@/api/types";
-import type {
-  SensitivityHeatmapData,
-  TornadoRow,
-} from "@/components/charts/QuantCharts";
+import type { SensitivityHeatmapData, TornadoRow } from "@/components/charts/QuantCharts";
 import { fmtBps, fmtNum, fmtPct, fmtSignedPct } from "./format";
 
-export type MetricFormatKind =
-  | "pct"
-  | "signedPct"
-  | "num2"
-  | "num3"
-  | "int"
-  | "bp"
-  | "ratio"
-  | "years"
-  | "text";
+export type MetricFormatKind = "pct" | "signedPct" | "num2" | "num3" | "int" | "bp" | "ratio" | "years" | "text";
 
 export function isFiniteNumber(v: unknown): v is number {
   return typeof v === "number" && Number.isFinite(v);
@@ -51,10 +39,7 @@ export function formatMetricValue(value: unknown, kind: MetricFormatKind): strin
   }
 }
 
-export function getDiagValue(
-  diag: Record<string, unknown> | null | undefined,
-  dottedPath: string
-): unknown {
+export function getDiagValue(diag: Record<string, unknown> | null | undefined, dottedPath: string): unknown {
   if (!diag || typeof diag !== "object") return undefined;
   let cur: unknown = diag;
   for (const part of dottedPath.split(".")) {
@@ -126,7 +111,12 @@ export const B2_SECTIONS: ReadonlyArray<B2SectionSpec> = [
     fields: [
       { path: "drawdown.max_dd", label: "Max drawdown", format: "pct", higherIsBetter: false },
       { path: "drawdown.avg_dd", label: "Average episode drawdown", format: "pct", higherIsBetter: false },
-      { path: "drawdown.longest_underwater_sessions", label: "Longest underwater (sessions)", format: "int", higherIsBetter: false },
+      {
+        path: "drawdown.longest_underwater_sessions",
+        label: "Longest underwater (sessions)",
+        format: "int",
+        higherIsBetter: false,
+      },
       { path: "drawdown.ulcer", label: "Ulcer index", format: "num3", higherIsBetter: false },
       { path: "drawdown.cdar95", label: "CDaR (95%)", format: "pct", higherIsBetter: false },
     ],
@@ -165,8 +155,18 @@ export const B2_SECTIONS: ReadonlyArray<B2SectionSpec> = [
       { path: "benchmark.sixty_forty.beta", label: "60/40 beta", format: "num2" },
       { path: "benchmark.sixty_forty.correlation", label: "60/40 correlation", format: "num2" },
       { path: "benchmark.sixty_forty.up_capture", label: "60/40 up capture", format: "ratio", higherIsBetter: true },
-      { path: "benchmark.sixty_forty.down_capture", label: "60/40 down capture", format: "ratio", higherIsBetter: false },
-      { path: "benchmark.template.information_ratio", label: "Information ratio", format: "num2", higherIsBetter: true },
+      {
+        path: "benchmark.sixty_forty.down_capture",
+        label: "60/40 down capture",
+        format: "ratio",
+        higherIsBetter: false,
+      },
+      {
+        path: "benchmark.template.information_ratio",
+        label: "Information ratio",
+        format: "num2",
+        higherIsBetter: true,
+      },
       { path: "benchmark.template.tracking_error", label: "Tracking error", format: "pct" },
       { path: "benchmark.factor.alpha", label: "Factor alpha (ann.)", format: "signedPct", higherIsBetter: true },
       { path: "benchmark.factor.alpha_t", label: "Factor alpha NW t-stat", format: "num2", higherIsBetter: true },
@@ -177,9 +177,19 @@ export const B2_SECTIONS: ReadonlyArray<B2SectionSpec> = [
     title: "Implementation & Costs",
     description: "Trading friction, turnover, effective breadth, and break-even cost tolerance.",
     fields: [
-      { path: "implementation.turnover_annual_one_way", label: "Annual 1-way turnover", format: "pct", higherIsBetter: false },
+      {
+        path: "implementation.turnover_annual_one_way",
+        label: "Annual 1-way turnover",
+        format: "pct",
+        higherIsBetter: false,
+      },
       { path: "implementation.cost_drag_bp", label: "Annual cost drag", format: "bp", higherIsBetter: false },
-      { path: "implementation.break_even_cost_multiple", label: "Break-even cost multiple", format: "ratio", higherIsBetter: true },
+      {
+        path: "implementation.break_even_cost_multiple",
+        label: "Break-even cost multiple",
+        format: "ratio",
+        higherIsBetter: true,
+      },
       { path: "implementation.effective_n_mean", label: "Effective N (mean)", format: "num2", higherIsBetter: true },
       { path: "implementation.effective_n_last", label: "Effective N (last)", format: "num2" },
       { path: "implementation.holding_period.mean", label: "Mean holding period (sessions)", format: "num2" },
@@ -198,8 +208,18 @@ export const B2_SECTIONS: ReadonlyArray<B2SectionSpec> = [
       { path: "signal.quintile_monotonicity", label: "Quintile monotonicity", format: "num2", higherIsBetter: true },
       { path: "signal.quintile_spread", label: "Quintile spread (Q5 − Q1)", format: "signedPct", higherIsBetter: true },
       { path: "signal.long_contribution", label: "Long side contribution", format: "signedPct", higherIsBetter: true },
-      { path: "signal.short_contribution", label: "Short side contribution", format: "signedPct", higherIsBetter: true },
-      { path: "signal.worst_equity_months_return", label: "Return in worst 10% SPY months", format: "signedPct", higherIsBetter: true },
+      {
+        path: "signal.short_contribution",
+        label: "Short side contribution",
+        format: "signedPct",
+        higherIsBetter: true,
+      },
+      {
+        path: "signal.worst_equity_months_return",
+        label: "Return in worst 10% SPY months",
+        format: "signedPct",
+        higherIsBetter: true,
+      },
     ],
   },
   {
@@ -207,15 +227,31 @@ export const B2_SECTIONS: ReadonlyArray<B2SectionSpec> = [
     title: "Concentration & Rolling Stability",
     description: "Dependence on outlier months and 36-month rolling Sharpe persistence.",
     fields: [
-      { path: "concentration.top5pct_months_pnl_share", label: "Top 5% months P&L share", format: "pct", higherIsBetter: false },
-      { path: "concentration.ex_top10_months_sharpe", label: "Sharpe excl. top 10 months", format: "num2", higherIsBetter: true },
-      { path: "stability.rolling36_positive_share", label: "Rolling 36m Sharpe > 0 share", format: "pct", higherIsBetter: true },
+      {
+        path: "concentration.top5pct_months_pnl_share",
+        label: "Top 5% months P&L share",
+        format: "pct",
+        higherIsBetter: false,
+      },
+      {
+        path: "concentration.ex_top10_months_sharpe",
+        label: "Sharpe excl. top 10 months",
+        format: "num2",
+        higherIsBetter: true,
+      },
+      {
+        path: "stability.rolling36_positive_share",
+        label: "Rolling 36m Sharpe > 0 share",
+        format: "pct",
+        higherIsBetter: true,
+      },
     ],
   },
   {
     id: "significance",
     title: "Statistical Significance (Bailey & López de Prado)",
-    description: "Probabilistic Sharpe, Deflated Sharpe accounting for multiple testing, and Minimum Track Record Length.",
+    description:
+      "Probabilistic Sharpe, Deflated Sharpe accounting for multiple testing, and Minimum Track Record Length.",
     fields: [
       { path: "significance.psr_zero", label: "PSR (vs 0)", format: "num3", higherIsBetter: true },
       { path: "significance.psr_haircut", label: "PSR (vs 50% published)", format: "num3", higherIsBetter: true },
@@ -258,7 +294,7 @@ export interface MonthlyReturnRow {
  */
 export function computeMonthlyAnnualReturns(
   dates: readonly string[] | undefined,
-  nav: readonly number[] | undefined
+  nav: readonly number[] | undefined,
 ): MonthlyReturnRow[] {
   if (!Array.isArray(dates) || !Array.isArray(nav) || dates.length < 2) {
     return [];
@@ -312,8 +348,7 @@ export function computeMonthlyAnnualReturns(
     .sort(([a], [b]) => a - b)
     .map(([year, months]) => {
       const present = months.filter((m): m is number => m !== null);
-      const annual =
-        present.length > 0 ? present.reduce((acc, r) => acc * (1 + r), 1) - 1 : null;
+      const annual = present.length > 0 ? present.reduce((acc, r) => acc * (1 + r), 1) - 1 : null;
       return { year, months, annual };
     });
 }
@@ -384,7 +419,7 @@ export interface SensitivityPlateauPayload {
  */
 export function extractSensitivityPlateau(
   sensitivity: Record<string, unknown> | null | undefined,
-  diagnostics?: Record<string, unknown> | null
+  diagnostics?: Record<string, unknown> | null,
 ): SensitivityPlateauPayload | null {
   if (sensitivity && typeof sensitivity === "object" && !Array.isArray(sensitivity)) {
     const nested = sensitivity.plateau;
@@ -415,7 +450,7 @@ export function extractSensitivityPlateau(
  * Falls back to flat `metrics` when already flat.
  */
 export function extractHoldoutSummaryMetrics(
-  metrics: Record<string, unknown> | null | undefined
+  metrics: Record<string, unknown> | null | undefined,
 ): Record<string, unknown> | null {
   if (!metrics || typeof metrics !== "object" || Array.isArray(metrics)) {
     return null;

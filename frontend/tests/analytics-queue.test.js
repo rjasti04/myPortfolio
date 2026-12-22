@@ -55,26 +55,23 @@ test("the queue key is namespaced per session, not shared", async () => {
   // Tab A leaves a queue behind.
   window.localStorage.setItem(
     `${QUEUE_PREFIX}:${TAB_A_SESSION}`,
-    JSON.stringify([{ session_id: TAB_A_SESSION, event_type: "page_view" }])
+    JSON.stringify([{ session_id: TAB_A_SESSION, event_type: "page_view" }]),
   );
 
   const namespaced = keysMatching(`${QUEUE_PREFIX}:`);
   assert.equal(namespaced.length, 1);
-  assert.ok(
-    namespaced[0].includes(TAB_A_SESSION),
-    "a queue must be addressable by the session that owns it"
-  );
+  assert.ok(namespaced[0].includes(TAB_A_SESSION), "a queue must be addressable by the session that owns it");
 });
 
 test("initAnalytics discards another session's persisted queue", async () => {
   // Tab A's leftovers, plus the unscoped key older builds wrote.
   window.localStorage.setItem(
     `${QUEUE_PREFIX}:${TAB_A_SESSION}`,
-    JSON.stringify([{ session_id: TAB_A_SESSION, event_type: "click" }])
+    JSON.stringify([{ session_id: TAB_A_SESSION, event_type: "click" }]),
   );
   window.localStorage.setItem(
     QUEUE_PREFIX,
-    JSON.stringify([{ session_id: TAB_A_SESSION, event_type: "scroll_depth" }])
+    JSON.stringify([{ session_id: TAB_A_SESSION, event_type: "scroll_depth" }]),
   );
 
   // This tab is session B.
@@ -87,12 +84,12 @@ test("initAnalytics discards another session's persisted queue", async () => {
   assert.equal(
     window.localStorage.getItem(QUEUE_PREFIX),
     null,
-    "the legacy unscoped queue must be removed, not adopted"
+    "the legacy unscoped queue must be removed, not adopted",
   );
   assert.equal(
     window.localStorage.getItem(`${QUEUE_PREFIX}:${TAB_A_SESSION}`),
     null,
-    "another session's queue is unflushable and must not be adopted"
+    "another session's queue is unflushable and must not be adopted",
   );
 
   // Whatever this tab now persists must belong to this tab.
@@ -111,7 +108,7 @@ test("a restored queue is filtered down to the owning session's events", async (
     JSON.stringify([
       { session_id: TAB_B_SESSION, event_type: "page_view" },
       { session_id: TAB_A_SESSION, event_type: "click" },
-    ])
+    ]),
   );
   window.sessionStorage.setItem("rj_session_id", TAB_B_SESSION);
   window.sessionStorage.setItem("rj_session_token", "token-b");
@@ -122,7 +119,7 @@ test("a restored queue is filtered down to the owning session's events", async (
   const persisted = JSON.parse(window.localStorage.getItem(`${QUEUE_PREFIX}:${TAB_B_SESSION}`) ?? "[]");
   assert.ok(
     persisted.every((event) => event.session_id === TAB_B_SESSION),
-    "a foreign event must never survive into a flush"
+    "a foreign event must never survive into a flush",
   );
 });
 
@@ -148,16 +145,22 @@ test("each queued event carries a key that its retries resend unchanged", async 
   assert.ok(batches.length >= 2, "the threshold flush and its retry");
   const [first, retry] = batches;
   const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
-  assert.ok(first.every((event) => uuid.test(event.client_event_id)), "every event is keyed");
+  assert.ok(
+    first.every((event) => uuid.test(event.client_event_id)),
+    "every event is keyed",
+  );
   assert.equal(new Set(first.map((event) => event.client_event_id)).size, first.length, "keys are unique");
   const resent = new Set(retry.map((event) => event.client_event_id));
   assert.ok(
     first.every((event) => resent.has(event.client_event_id)),
-    "a retried event keeps the key it was queued with"
+    "a retried event keeps the key it was queued with",
   );
 
   const persisted = JSON.parse(window.localStorage.getItem(`${QUEUE_PREFIX}:${TAB_B_SESSION}`) || "[]");
-  assert.ok(persisted.every((event) => uuid.test(event.client_event_id)), "the key survives a reload");
+  assert.ok(
+    persisted.every((event) => uuid.test(event.client_event_id)),
+    "the key survives a reload",
+  );
 });
 
 test("a queue over the cap drops its oldest events, not its newest", async () => {
@@ -193,19 +196,10 @@ test("a queue over the cap drops its oldest events, not its newest", async () =>
   analytics.trackEvent("theme_change", { theme: "newest-event" });
   await new Promise((resolve) => setTimeout(resolve, 20));
 
-  const stored = JSON.parse(
-    window.localStorage.getItem(`${QUEUE_PREFIX}:${TAB_B_SESSION}`) || "[]"
-  );
+  const stored = JSON.parse(window.localStorage.getItem(`${QUEUE_PREFIX}:${TAB_B_SESSION}`) || "[]");
   assert.equal(stored.length, MAX_QUEUE_SIZE, "the queue must stay at its cap");
-  assert.ok(
-    !stored.some((event) => event.page_path === "/n-0"),
-    "the oldest event is the one to drop"
-  );
-  assert.equal(
-    stored[stored.length - 1].event_data?.theme,
-    "newest-event",
-    "the newest event must survive the trim"
-  );
+  assert.ok(!stored.some((event) => event.page_path === "/n-0"), "the oldest event is the one to drop");
+  assert.equal(stored[stored.length - 1].event_data?.theme, "newest-event", "the newest event must survive the trim");
 });
 
 test("two overlapping 404 heartbeats replace a dead session once (20261001-C7)", async () => {
@@ -231,7 +225,12 @@ test("two overlapping 404 heartbeats replace a dead session once (20261001-C7)",
     if (href.endsWith("/sessions") && options.method === "POST") {
       created += 1;
       const id = created === 1 ? REPLACEMENT : `55555555-5555-5555-5555-55555555555${created}`;
-      return { ok: true, status: 201, headers: { get: () => null }, json: async () => ({ session_id: id, session_token: `token-${created}` }) };
+      return {
+        ok: true,
+        status: 201,
+        headers: { get: () => null },
+        json: async () => ({ session_id: id, session_token: `token-${created}` }),
+      };
     }
     return { ok: true, status: 200, headers: { get: () => null }, json: async () => ({ inserted: 0, rejected: [] }) };
   };

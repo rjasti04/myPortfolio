@@ -19,7 +19,8 @@ const PRESETS = [
   },
   {
     label: "URL / Link",
-    pattern: "https?:\\/\\/(?:www\\.)?[-a-zA-Z0-9@:%._\\+~#=]{1,256}\\.[a-zA-Z0-9()]{1,6}\\b[-a-zA-Z0-9()@:%_\\+.~#?&//=]*",
+    pattern:
+      "https?:\\/\\/(?:www\\.)?[-a-zA-Z0-9@:%._\\+~#=]{1,256}\\.[a-zA-Z0-9()]{1,6}\\b[-a-zA-Z0-9()@:%_\\+.~#?&//=]*",
     flags: "g",
     text: "Visit https://rjasti.com or read the docs at https://github.com/rjasti04/rjWebApp today!",
   },
@@ -203,7 +204,7 @@ export function initRegexUI({ container, onStateChange, initialPattern = "", ini
       matchesSummaryEl.className = "matches-summary text-error";
       renderMatchesEmptyState(
         "fas fa-triangle-exclamation",
-        "The pattern above could not be compiled. See the error for details."
+        "The pattern above could not be compiled. See the error for details.",
       );
       return;
     }
@@ -214,7 +215,7 @@ export function initRegexUI({ container, onStateChange, initialPattern = "", ini
       matchesSummaryEl.textContent = "";
       renderMatchesEmptyState(
         "fas fa-wand-magic-sparkles",
-        "Write a pattern above, or pick a preset, to see matches and capture groups here."
+        "Write a pattern above, or pick a preset, to see matches and capture groups here.",
       );
       return;
     }
@@ -227,7 +228,7 @@ export function initRegexUI({ container, onStateChange, initialPattern = "", ini
         "fas fa-magnifying-glass",
         testTextarea?.value
           ? "No matches in the sample text. Try loosening the pattern or toggling a flag."
-          : "Paste some sample text on the left to test this pattern against it."
+          : "Paste some sample text on the left to test this pattern against it.",
       );
       return;
     }

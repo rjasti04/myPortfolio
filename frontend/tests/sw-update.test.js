@@ -13,16 +13,16 @@
 // Imports the real main.js. Its boot waits for DOMContentLoaded, which has
 // already fired by the time a JSDOM exists, so only the module-level wiring
 // and the exported helpers run here.
-import { describe, it, before, after, beforeEach } from 'node:test';
-import assert from 'node:assert/strict';
-import { JSDOM } from 'jsdom';
+import { describe, it, before, after, beforeEach } from "node:test";
+import assert from "node:assert/strict";
+import { JSDOM } from "jsdom";
 
-describe('Update prompt', () => {
+describe("Update prompt", () => {
   let dom;
   let main;
   let posted;
 
-  const banners = () => document.querySelectorAll('.update-banner');
+  const banners = () => document.querySelectorAll(".update-banner");
   const fakeRegistration = (overrides = {}) => ({
     waiting: null,
     installing: null,
@@ -32,7 +32,7 @@ describe('Update prompt', () => {
   });
 
   before(async () => {
-    dom = new JSDOM('<!doctype html><html><body></body></html>', { url: 'https://rjasti.com/' });
+    dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "https://rjasti.com/" });
     global.window = dom.window;
     global.document = dom.window.document;
     global.localStorage = dom.window.localStorage;
@@ -42,15 +42,17 @@ describe('Update prompt', () => {
     global.requestAnimationFrame = (cb) => setTimeout(cb, 0);
     dom.window.matchMedia = () => ({
       matches: false,
-      addEventListener() {}, removeEventListener() {},
-      addListener() {}, removeListener() {},
+      addEventListener() {},
+      removeEventListener() {},
+      addListener() {},
+      removeListener() {},
     });
     global.matchMedia = dom.window.matchMedia;
     // A page this worker already controls - the only case an update applies to.
-    Object.defineProperty(global, 'navigator', {
+    Object.defineProperty(global, "navigator", {
       value: {
         onLine: true,
-        userAgent: 'node',
+        userAgent: "node",
         serviceWorker: { controller: {}, addEventListener() {} },
       },
       configurable: true,
@@ -60,7 +62,7 @@ describe('Update prompt', () => {
     global.setInterval = () => 0;
     global.fetch = async () => ({ ok: true, status: 200, headers: { get: () => null }, json: async () => ({}) });
 
-    main = await import('../js/main.js');
+    main = await import("../js/main.js");
   });
 
   after(() => {
@@ -69,66 +71,83 @@ describe('Update prompt', () => {
   });
 
   beforeEach(() => {
-    banners().forEach((banner) => banner.querySelector('.update-dismiss-btn').click());
+    banners().forEach((banner) => banner.querySelector(".update-dismiss-btn").click());
     posted = [];
   });
 
-  it('offers a worker that was already waiting when the page loaded', () => {
-    main.watchServiceWorkerUpdates(fakeRegistration({
-      waiting: { postMessage: (message) => posted.push(message) },
-    }));
+  it("offers a worker that was already waiting when the page loaded", () => {
+    main.watchServiceWorkerUpdates(
+      fakeRegistration({
+        waiting: { postMessage: (message) => posted.push(message) },
+      }),
+    );
 
-    assert.equal(banners().length, 1, 'no updatefound will ever fire for this worker');
-    banners()[0].querySelector('.update-refresh-btn').click();
-    assert.deepEqual(posted, [{ type: 'SKIP_WAITING' }], 'Refresh activates the waiting worker');
+    assert.equal(banners().length, 1, "no updatefound will ever fire for this worker");
+    banners()[0].querySelector(".update-refresh-btn").click();
+    assert.deepEqual(posted, [{ type: "SKIP_WAITING" }], "Refresh activates the waiting worker");
   });
 
-  it('offers nothing when no worker is waiting', () => {
+  it("offers nothing when no worker is waiting", () => {
     main.watchServiceWorkerUpdates(fakeRegistration());
     assert.equal(banners().length, 0);
   });
 
-  it('offers a reload, once, when a lazy chunk cannot be imported', async () => {
-    const missingChunk = () => Promise.reject(new TypeError('Failed to fetch dynamically imported module'));
+  it("offers a reload, once, when a lazy chunk cannot be imported", async () => {
+    const missingChunk = () => Promise.reject(new TypeError("Failed to fetch dynamically imported module"));
     await assert.rejects(main.loadLazyModule(missingChunk, () => {}));
     await assert.rejects(main.loadLazyModule(missingChunk, () => {}));
 
-    assert.equal(banners().length, 1, 'a stale build is announced, and only once');
+    assert.equal(banners().length, 1, "a stale build is announced, and only once");
   });
 
-  it('does not call a throwing initialiser a stale build', async () => {
-    const loaded = () => Promise.resolve({ init() { throw new Error('a bug in init'); } });
-    await assert.rejects(main.loadLazyModule(loaded, (module) => module.init()), /a bug in init/);
+  it("does not call a throwing initialiser a stale build", async () => {
+    const loaded = () =>
+      Promise.resolve({
+        init() {
+          throw new Error("a bug in init");
+        },
+      });
+    await assert.rejects(
+      main.loadLazyModule(loaded, (module) => module.init()),
+      /a bug in init/,
+    );
 
-    assert.equal(banners().length, 0, 'a reload would not fix this, so it is not offered');
+    assert.equal(banners().length, 0, "a reload would not fix this, so it is not offered");
   });
 
-  it('does not blame a new version for being offline', async () => {
+  it("does not blame a new version for being offline", async () => {
     navigator.onLine = false;
     try {
-      await assert.rejects(main.loadLazyModule(() => Promise.reject(new TypeError('offline')), () => {}));
+      await assert.rejects(
+        main.loadLazyModule(
+          () => Promise.reject(new TypeError("offline")),
+          () => {},
+        ),
+      );
     } finally {
       navigator.onLine = true;
     }
     assert.equal(banners().length, 0);
   });
 
-  it('activates a worker that started waiting after the banner went up (20261001-C2)', async () => {
+  it("activates a worker that started waiting after the banner went up (20261001-C2)", async () => {
     // A stale chunk can raise the banner before the load-time register()
     // resolves, when there is no waiting worker to offer yet. The handler
     // used to keep the registration it was built with, so Refresh reloaded
     // under the old worker and the new one stayed waiting.
-    const missingChunk = () => Promise.reject(new TypeError('Failed to fetch dynamically imported module'));
+    const missingChunk = () => Promise.reject(new TypeError("Failed to fetch dynamically imported module"));
     await assert.rejects(main.loadLazyModule(missingChunk, () => {}));
     assert.equal(banners().length, 1);
 
-    main.watchServiceWorkerUpdates(fakeRegistration({
-      waiting: { postMessage: (message) => posted.push(message) },
-    }));
-    assert.equal(banners().length, 1, 'the open banner serves the new worker too');
+    main.watchServiceWorkerUpdates(
+      fakeRegistration({
+        waiting: { postMessage: (message) => posted.push(message) },
+      }),
+    );
+    assert.equal(banners().length, 1, "the open banner serves the new worker too");
 
-    banners()[0].querySelector('.update-refresh-btn').click();
-    assert.deepEqual(posted, [{ type: 'SKIP_WAITING' }], 'Refresh activates the worker waiting now');
+    banners()[0].querySelector(".update-refresh-btn").click();
+    assert.deepEqual(posted, [{ type: "SKIP_WAITING" }], "Refresh activates the worker waiting now");
   });
 });
 
@@ -137,30 +156,43 @@ describe('Update prompt', () => {
    the token into Cache Storage with no expiry, and every `?s=` share link
    added another whole copy of the page. Driven against the real sw.js in a
    bare VM context, with just enough of a worker around it. */
-describe('Service worker navigation cache', () => {
+describe("Service worker navigation cache", () => {
   const load = async () => {
-    const { readFileSync } = await import('node:fs');
-    const vm = await import('node:vm');
-    const source = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
+    const { readFileSync } = await import("node:fs");
+    const vm = await import("node:vm");
+    const source = readFileSync(new URL("../sw.js", import.meta.url), "utf8");
     const listeners = {};
     const stored = new Map();
     const cache = {
-      put: async (key, response) => { stored.set(typeof key === 'string' ? key : key.url, response); },
-      match: async (key) => stored.get(typeof key === 'string' ? key : key.url),
+      put: async (key, response) => {
+        stored.set(typeof key === "string" ? key : key.url, response);
+      },
+      match: async (key) => stored.get(typeof key === "string" ? key : key.url),
     };
     const context = vm.createContext({
-      self: { addEventListener: (type, fn) => { listeners[type] = fn; } },
+      self: {
+        addEventListener: (type, fn) => {
+          listeners[type] = fn;
+        },
+      },
       caches: { open: async () => cache, match: async (key) => cache.match(key) },
-      fetch: async () => new Response('<!doctype html>', { status: 200 }),
-      location: { origin: 'https://rjasti.com' },
-      URL, Response, Headers, Promise, Date, console,
+      fetch: async () => new Response("<!doctype html>", { status: 200 }),
+      location: { origin: "https://rjasti.com" },
+      URL,
+      Response,
+      Headers,
+      Promise,
+      Date,
+      console,
     });
     vm.runInContext(source, context);
     const navigate = async (href) => {
       let responded;
       listeners.fetch({
-        request: { url: href, method: 'GET', mode: 'navigate', headers: new Headers() },
-        respondWith: (promise) => { responded = promise; },
+        request: { url: href, method: "GET", mode: "navigate", headers: new Headers() },
+        respondWith: (promise) => {
+          responded = promise;
+        },
       });
       await responded;
       await new Promise((resolve) => setTimeout(resolve, 0));
@@ -168,49 +200,62 @@ describe('Service worker navigation cache', () => {
     return { navigate, stored };
   };
 
-  it('caches a navigation under its path, never its query string', async () => {
+  it("caches a navigation under its path, never its query string", async () => {
     const { navigate, stored } = await load();
-    await navigate('https://rjasti.com/?magic_token=eyJ.secret.sig');
-    await navigate('https://rjasti.com/?s=abc123');
-    await navigate('https://rjasti.com/');
+    await navigate("https://rjasti.com/?magic_token=eyJ.secret.sig");
+    await navigate("https://rjasti.com/?s=abc123");
+    await navigate("https://rjasti.com/");
 
-    assert.deepEqual([...stored.keys()], ['https://rjasti.com/']);
-    assert.ok(![...stored.keys()].some((key) => key.includes('token')), 'a token must not become a cache key');
+    assert.deepEqual([...stored.keys()], ["https://rjasti.com/"]);
+    assert.ok(![...stored.keys()].some((key) => key.includes("token")), "a token must not become a cache key");
   });
 
-  it('bypasses /quant, /quant/*, and /quant.html completely (ADR-038)', async () => {
-    const { readFileSync } = await import('node:fs');
-    const vm = await import('node:vm');
-    const source = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
+  it("bypasses /quant, /quant/*, and /quant.html completely (ADR-038)", async () => {
+    const { readFileSync } = await import("node:fs");
+    const vm = await import("node:vm");
+    const source = readFileSync(new URL("../sw.js", import.meta.url), "utf8");
     const listeners = {};
     const stored = new Map();
     const cache = {
-      put: async (key, response) => { stored.set(typeof key === 'string' ? key : key.url, response); },
-      match: async (key) => stored.get(typeof key === 'string' ? key : key.url),
+      put: async (key, response) => {
+        stored.set(typeof key === "string" ? key : key.url, response);
+      },
+      match: async (key) => stored.get(typeof key === "string" ? key : key.url),
     };
     const context = vm.createContext({
-      self: { addEventListener: (type, fn) => { listeners[type] = fn; } },
+      self: {
+        addEventListener: (type, fn) => {
+          listeners[type] = fn;
+        },
+      },
       caches: { open: async () => cache, match: async (key) => cache.match(key) },
-      fetch: async () => new Response('<!doctype html>', { status: 200 }),
-      location: { origin: 'https://rjasti.com' },
-      URL, Response, Headers, Promise, Date, console,
+      fetch: async () => new Response("<!doctype html>", { status: 200 }),
+      location: { origin: "https://rjasti.com" },
+      URL,
+      Response,
+      Headers,
+      Promise,
+      Date,
+      console,
     });
     vm.runInContext(source, context);
 
     for (const href of [
-      'https://rjasti.com/quant',
-      'https://rjasti.com/quant/',
-      'https://rjasti.com/quant/deployments/123',
-      'https://rjasti.com/quant/assets/index-abc12345.js',
-      'https://rjasti.com/quant.html',
+      "https://rjasti.com/quant",
+      "https://rjasti.com/quant/",
+      "https://rjasti.com/quant/deployments/123",
+      "https://rjasti.com/quant/assets/index-abc12345.js",
+      "https://rjasti.com/quant.html",
     ]) {
       let called = false;
       listeners.fetch({
-        request: { url: href, method: 'GET', mode: 'navigate', headers: new Headers() },
-        respondWith: () => { called = true; },
+        request: { url: href, method: "GET", mode: "navigate", headers: new Headers() },
+        respondWith: () => {
+          called = true;
+        },
       });
       assert.equal(called, false, `sw.js must not intercept ${href}`);
     }
-    assert.equal(stored.size, 0, 'sw.js must not cache any /quant response');
+    assert.equal(stored.size, 0, "sw.js must not cache any /quant response");
   });
 });

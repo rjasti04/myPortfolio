@@ -184,8 +184,7 @@ document.addEventListener("DOMContentLoaded", () => {
       btn.addEventListener("keydown", (e) => {
         let nextIdx = null;
         if (e.key === "ArrowRight" || e.key === "ArrowDown") nextIdx = (idx + 1) % list.length;
-        else if (e.key === "ArrowLeft" || e.key === "ArrowUp")
-          nextIdx = (idx - 1 + list.length) % list.length;
+        else if (e.key === "ArrowLeft" || e.key === "ArrowUp") nextIdx = (idx - 1 + list.length) % list.length;
         else if (e.key === "Home") nextIdx = 0;
         else if (e.key === "End") nextIdx = list.length - 1;
         if (nextIdx === null) return;
@@ -210,11 +209,13 @@ document.addEventListener("DOMContentLoaded", () => {
 
   function persistCurrentState() {
     const cronExpr = cronController ? cronController.getExpression() : initialCronExpr;
-    const regexState = regexController ? regexController.getState() : {
-      pattern: initialRegexPattern,
-      flags: initialRegexFlags,
-      text: initialRegexText,
-    };
+    const regexState = regexController
+      ? regexController.getState()
+      : {
+          pattern: initialRegexPattern,
+          flags: initialRegexFlags,
+          text: initialRegexText,
+        };
 
     saveState({
       activeTab,
@@ -277,9 +278,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   // Theme management
   function getSystemTheme() {
-    return window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches
-      ? "dark"
-      : "light";
+    return window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
   }
 
   function syncThemeColorMeta(theme) {
@@ -295,10 +294,7 @@ document.addEventListener("DOMContentLoaded", () => {
     if (icon) {
       icon.className = theme === "dark" ? "fas fa-sun" : "fas fa-moon";
     }
-    themeToggleBtn.setAttribute(
-      "aria-label",
-      `Switch to ${theme === "dark" ? "light" : "dark"} theme`
-    );
+    themeToggleBtn.setAttribute("aria-label", `Switch to ${theme === "dark" ? "light" : "dark"} theme`);
   }
 
   function applyTheme(theme) {

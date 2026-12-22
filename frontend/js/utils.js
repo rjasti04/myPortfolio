@@ -49,9 +49,9 @@ export function showToast(message, type = "info") {
   if (!toastContainer) return;
 
   const iconMap = {
-    success: 'fa-check',
-    error: 'fa-exclamation-circle',
-    info: 'fa-info-circle'
+    success: "fa-check",
+    error: "fa-exclamation-circle",
+    info: "fa-info-circle",
   };
 
   const toast = document.createElement("div");
@@ -160,20 +160,20 @@ export function throttle(fn, interval = 0) {
 
 export function estimateTokens(text) {
   if (!text || text.length === 0) return 0;
-  
+
   // More accurate estimation based on GPT tokenization patterns
   const words = text.trim().split(/\s+/).length;
   const specialChars = (text.match(/[^\w\s]/g) || []).length;
   const codeBlocks = (text.match(/```[\s\S]*?```/g) || []).length;
   const urls = (text.match(/https?:\/\/[^\s]+/g) || []).length;
-  
+
   // Rough formula (calibrated against actual tokenizers)
   const baseTokens = Math.ceil(text.length / 4);
   const wordBonus = Math.ceil(words * 0.3);
   const specialBonus = Math.ceil(specialChars * 0.5);
   const codeBonus = codeBlocks * 50;
   const urlBonus = urls * 10;
-  
+
   return baseTokens + wordBonus + specialBonus + codeBonus + urlBonus;
 }
 
@@ -193,8 +193,7 @@ export function getResumeUrl() {
   if (typeof document === "undefined") return "rjasti_resume.pdf";
   // The download links keep their `download` attribute verbatim through the
   // build - only the href is rewritten - so they are a stable handle on it.
-  const link = document.getElementById("resume-pdf-view")
-    || document.querySelector('a[download$="Resume.pdf"]');
+  const link = document.getElementById("resume-pdf-view") || document.querySelector('a[download$="Resume.pdf"]');
   return link?.getAttribute("href") || "rjasti_resume.pdf";
 }
 
@@ -216,13 +215,13 @@ export function isNetworkOnline() {
 }
 
 if (typeof window !== "undefined") {
-  window.addEventListener('online', () => {
+  window.addEventListener("online", () => {
     isOnline = true;
-    onlineCallbacks.forEach(cb => cb());
+    onlineCallbacks.forEach((cb) => cb());
   });
 
-  window.addEventListener('offline', () => {
+  window.addEventListener("offline", () => {
     isOnline = false;
-    offlineCallbacks.forEach(cb => cb());
+    offlineCallbacks.forEach((cb) => cb());
   });
 }

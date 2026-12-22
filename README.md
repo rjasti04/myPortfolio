@@ -112,7 +112,7 @@ Instrument Explorer, and Alerts, deployed into `dist/quant/` with legacy
 .
 ├── frontend/                    # Static SPA + PWA (source of truth, runs standalone)
 │   ├── index.html               # Single page: all 8 sections, CSP, inline theme bootstrap, pre-boot section router
-│   ├── styles.css               # ~15.2k lines, 27 `#region` blocks (grep '#region' for a map)
+│   ├── styles.css               # ~15.3k lines, 28 `#region` blocks (grep '#region' for a map)
 │   ├── styles/                  # Design system tokens and proposal definitions (tokens.css)
 │   ├── auth-modal.css           # Account modal, profile dropdown, 2FA and session UI
 │   ├── app-chrome.css / app-shared.css # Shared header/footer chrome, app-switcher and `?` shortcuts sheet for standalone apps
@@ -133,7 +133,7 @@ Instrument Explorer, and Alerts, deployed into `dist/quant/` with legacy
 │   ├── cron.html / cron.css     # Standalone developer tool: cron expression logic inspector
 │   ├── crypto.html / crypto.css # Standalone developer tool: cryptography workbench
 │   ├── diff.html / diff.css     # Standalone developer tool: in-browser text diff workbench
-│   ├── hunter.html / hunter.css # Hunter, the job-application copilot (admin, or a superuser granted `hunter`; ~3.7k lines of CSS)
+│   ├── hunter.html / hunter.css # Hunter, the job-application copilot (admin, or a superuser granted `hunter`; ~3.8k lines of CSS)
 │   ├── json.html / json.css     # Standalone developer tool: zero-eval JSON parser, JSONPath & converter
 │   ├── admin.html / admin.css   # Private session-activity & visitor management dashboard, plus the contact-form Inbox tab
 │   ├── privacy.html / privacy.css # Static privacy policy
@@ -566,7 +566,7 @@ npm run lint          # JavaScript + CSS linters
 npm run lint:js       # ESLint over frontend/*.js, frontend/js/**/*.js, extension/hunter/*.js, frontend/tests/ and scripts/ (*.mjs, tests/)
 npm run lint:css      # Stylelint over frontend/**/*.css
 npm run format        # Prettier write over **/*.{html,css,js,mjs,ts,tsx,json,yml,yaml} (Markdown excluded; printWidth 120 in .prettierrc.json; skips .prettierignore)
-npm run format:check  # Prettier check over the same globs and ignores
+npm run format:check  # Prettier check over the same globs and ignores (enforced in CI)
 npm test              # Node test runner over frontend/tests/ and scripts/tests/
 npm run audit         # npm audit --audit-level=high
 npm run check:csp     # Verify index.html inline scripts match their CSP sha256 hashes
@@ -626,7 +626,7 @@ and **342 KiB JS / 60 KiB CSS** for Hunter's standalone bundle
 - the agent configuration
 - `actionlint` over the workflows
 - a gitleaks secret scan of the checked-out tree (pull requests only; gitleaks 8.30.1 built with `go install` at a pinned version, configured by `.gitleaks.toml`)
-- frontend lint, test, build, CSP and the shipped-package audit
+- frontend lint, Prettier formatting check, test, build, CSP and the shipped-package audit
 - Quant frontend (`Quant Frontend Lint, Tests & E2E`, ADR-038; in `.github/pr-autopilot.json`): typecheck, lint, Vitest + `vitest-axe`, build, `check:budget`, `check:boundaries`, Playwright E2E and shipped audit
 - backend lint, `pip-audit` and pytest, on Python 3.11
 - migrations and `alembic check` drift detection against a real PostgreSQL,

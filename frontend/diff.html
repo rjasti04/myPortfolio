@@ -6,10 +6,7 @@
       http-equiv="Content-Security-Policy"
       content="default-src 'self'; base-uri 'self'; object-src 'none'; form-action 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'none';"
     />
-    <meta
-      name="viewport"
-      content="width=device-width, initial-scale=1.0, viewport-fit=cover"
-    />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta
       name="description"
       content="Client-side code difference checker. Compare two files with character-level highlighting, read and render unified patches, and copy the result as a standard patch. Nothing you paste leaves the tab."
@@ -28,10 +25,7 @@
       content="Compare two files or render a unified patch, entirely in your browser. Myers diff with character-level highlighting. Nothing you paste leaves the tab."
     />
     <meta property="og:image" content="https://rjasti.com/diff-preview.png" />
-    <meta
-      property="og:image:secure_url"
-      content="https://rjasti.com/diff-preview.png"
-    />
+    <meta property="og:image:secure_url" content="https://rjasti.com/diff-preview.png" />
     <meta property="og:image:type" content="image/png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
@@ -75,16 +69,10 @@
           </div>
 
           <div class="header-actions">
-            <a
-              href="/"
-              class="action-btn back-btn"
-              title="Back to portfolio"
-              aria-label="Back to portfolio"
-            >
+            <a href="/" class="action-btn back-btn" title="Back to portfolio" aria-label="Back to portfolio">
               <i class="fas fa-arrow-left" aria-hidden="true"></i>
               <span class="back-label"
-                ><span class="back-label-long">Portfolio</span
-                ><span class="back-label-short">Back</span></span
+                ><span class="back-label-long">Portfolio</span><span class="back-label-short">Back</span></span
               >
             </a>
             <button
@@ -155,12 +143,7 @@
 
     <main id="main-content" class="main-content diff-shell" tabindex="-1" data-view="split" data-tab="compare">
       <!-- Compare -->
-      <section
-        id="panel-compare"
-        class="panel-container"
-        role="tabpanel"
-        aria-labelledby="tab-compare"
-      >
+      <section id="panel-compare" class="panel-container" role="tabpanel" aria-labelledby="tab-compare">
         <div class="pane-grid">
           <div class="card pane-card">
             <div class="card-header-row">
@@ -253,15 +236,12 @@
 
             <fieldset class="opt-group opt-group-session">
               <legend class="opt-legend">Session</legend>
-              <label class="opt"
-                ><input type="checkbox" id="opt-remember" />Remember my panes</label
-              >
+              <label class="opt"><input type="checkbox" id="opt-remember" />Remember my panes</label>
             </fieldset>
           </div>
           <p class="card-hint" id="remember-hint">
             Nothing you paste is stored or sent anywhere. Turn on
-            <strong>Remember my panes</strong> only if you want this browser to keep both
-            sides between visits.
+            <strong>Remember my panes</strong> only if you want this browser to keep both sides between visits.
           </p>
         </div>
 
@@ -272,10 +252,24 @@
             >
             <span class="algo-note" id="diff-algo" hidden></span>
             <span class="result-actions">
-              <button type="button" class="btn-sm" id="btn-prev-change" aria-label="Previous change" title="Previous change" disabled>
+              <button
+                type="button"
+                class="btn-sm"
+                id="btn-prev-change"
+                aria-label="Previous change"
+                title="Previous change"
+                disabled
+              >
                 <i class="fas fa-chevron-up" aria-hidden="true"></i>Prev
               </button>
-              <button type="button" class="btn-sm" id="btn-next-change" aria-label="Next change" title="Next change" disabled>
+              <button
+                type="button"
+                class="btn-sm"
+                id="btn-next-change"
+                aria-label="Next change"
+                title="Next change"
+                disabled
+              >
                 <i class="fas fa-chevron-down" aria-hidden="true"></i>Next
               </button>
               <button type="button" class="btn-sm" id="btn-copy-patch" disabled>
@@ -291,13 +285,7 @@
       </section>
 
       <!-- Patch -->
-      <section
-        id="panel-patch"
-        class="panel-container"
-        role="tabpanel"
-        aria-labelledby="tab-patch"
-        hidden
-      >
+      <section id="panel-patch" class="panel-container" role="tabpanel" aria-labelledby="tab-patch" hidden>
         <div class="card">
           <div class="card-header-row">
             <h2 class="card-title" id="label-patch">Unified patch</h2>
@@ -329,10 +317,24 @@
               >Paste a patch to render it.</span
             >
             <span class="result-actions">
-              <button type="button" class="btn-sm" id="btn-patch-prev" aria-label="Previous change" title="Previous change" disabled>
+              <button
+                type="button"
+                class="btn-sm"
+                id="btn-patch-prev"
+                aria-label="Previous change"
+                title="Previous change"
+                disabled
+              >
                 <i class="fas fa-chevron-up" aria-hidden="true"></i>Prev
               </button>
-              <button type="button" class="btn-sm" id="btn-patch-next" aria-label="Next change" title="Next change" disabled>
+              <button
+                type="button"
+                class="btn-sm"
+                id="btn-patch-next"
+                aria-label="Next change"
+                title="Next change"
+                disabled
+              >
                 <i class="fas fa-chevron-down" aria-hidden="true"></i>Next
               </button>
             </span>
@@ -342,70 +344,54 @@
       </section>
 
       <!-- About -->
-      <section
-        id="panel-about"
-        class="panel-container"
-        role="tabpanel"
-        aria-labelledby="tab-about"
-        hidden
-      >
+      <section id="panel-about" class="panel-container" role="tabpanel" aria-labelledby="tab-about" hidden>
         <div class="card prose-card">
           <h2 class="card-title">What this does, and where it stops</h2>
           <p>
             Everything happens in this tab. The page declares
-            <code>connect-src 'none'</code>, so it cannot make a network request even if
-            something in it tried to: no upload, no URL fetch, no analytics. That is the
-            point of it — people diff production configs and proprietary source, and
-            pasting either into someone else's server is a poor trade.
+            <code>connect-src 'none'</code>, so it cannot make a network request even if something in it tried to: no
+            upload, no URL fetch, no analytics. That is the point of it — people diff production configs and proprietary
+            source, and pasting either into someone else's server is a poor trade.
           </p>
 
           <h3 class="prose-heading">The engine</h3>
           <p>
-            Line differences come from Myers' O(ND) algorithm in its linear-space
-            divide-and-conquer form, written from scratch. Before it runs, the shared
-            prefix and suffix are stripped, which collapses the common case — a few
-            changed lines in a large file — to a problem of a few lines. Inside a changed
-            pair, the same algorithm runs again over tokens to highlight the characters
-            that actually moved.
+            Line differences come from Myers' O(ND) algorithm in its linear-space divide-and-conquer form, written from
+            scratch. Before it runs, the shared prefix and suffix are stripped, which collapses the common case — a few
+            changed lines in a large file — to a problem of a few lines. Inside a changed pair, the same algorithm runs
+            again over tokens to highlight the characters that actually moved.
           </p>
           <p>
-            Myers is O(ND) in the <em>edit distance</em>, not the file size, so two large
-            files with little in common are expensive. The search is metered; when the
-            meter trips, a histogram diff takes over, anchoring on the rarest line the two
-            sides share. That result is good rather than provably minimal, and the bar
-            above says so when it happens. A diff that quietly stopped being minimal is a
-            diff you cannot calibrate against.
+            Myers is O(ND) in the <em>edit distance</em>, not the file size, so two large files with little in common
+            are expensive. The search is metered; when the meter trips, a histogram diff takes over, anchoring on the
+            rarest line the two sides share. That result is good rather than provably minimal, and the bar above says so
+            when it happens. A diff that quietly stopped being minimal is a diff you cannot calibrate against.
           </p>
 
           <h3 class="prose-heading">Patches</h3>
           <p>
             The patch this page copies out is a standard unified diff and applies with
-            <code>git apply</code>. The <strong>Patch</strong> tab reads the same format:
-            paste <code>git diff</code> output and it renders side by side, hunk headers
-            resolved. Both tabs draw from one structure, which is why a pasted patch and a
-            computed diff look identical.
+            <code>git apply</code>. The <strong>Patch</strong> tab reads the same format: paste
+            <code>git diff</code> output and it renders side by side, hunk headers resolved. Both tabs draw from one
+            structure, which is why a pasted patch and a computed diff look identical.
           </p>
 
           <h3 class="prose-heading">Syntax colour</h3>
           <p>
-            One generic lexer handles strings, comments, numbers and a pooled keyword set,
-            rather than a grammar per language. It reads well for the C family,
-            JavaScript, Python, Go, Java, SQL, JSON and YAML, and it is knowingly wrong
-            about <code>#</code> in a language where that is not a comment. Diff colour
-            always wins over syntax colour: the difference is the signal.
+            One generic lexer handles strings, comments, numbers and a pooled keyword set, rather than a grammar per
+            language. It reads well for the C family, JavaScript, Python, Go, Java, SQL, JSON and YAML, and it is
+            knowingly wrong about <code>#</code> in a language where that is not a comment. Diff colour always wins over
+            syntax colour: the difference is the signal.
           </p>
 
           <h3 class="prose-heading">Limits</h3>
           <ul class="prose-list">
             <li>5 MB per pane. Larger input is refused rather than silently truncated.</li>
             <li>No three-way merge, no folder or archive comparison.</li>
+            <li>Text comparison only — two JSON documents that differ just in key order are reported as different.</li>
             <li>
-              Text comparison only — two JSON documents that differ just in key order are
-              reported as different.
-            </li>
-            <li>
-              Nothing is stored unless you turn on <strong>Remember my panes</strong>, and
-              turning it back off deletes what was kept.
+              Nothing is stored unless you turn on <strong>Remember my panes</strong>, and turning it back off deletes
+              what was kept.
             </li>
           </ul>
         </div>
@@ -414,10 +400,7 @@
 
     <footer class="app-footer">
       <div class="footer-container">
-        <p>
-          100% Client-Side Comparison &bull; No Network Egress &bull; Myers Diff, Written
-          From Scratch
-        </p>
+        <p>100% Client-Side Comparison &bull; No Network Egress &bull; Myers Diff, Written From Scratch</p>
         <p>
           <a href="/" class="footer-link">Rajeev Jasti &mdash; Portfolio</a> &bull;
           <a href="/#apps" class="footer-link">Apps</a> &bull;

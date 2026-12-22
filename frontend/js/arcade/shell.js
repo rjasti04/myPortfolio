@@ -159,9 +159,7 @@ function refreshSummary() {
     return;
   }
 
-  const top = played.reduce((best, game) =>
-    bests[game.meta.id] > bests[best.meta.id] ? game : best,
-  );
+  const top = played.reduce((best, game) => (bests[game.meta.id] > bests[best.meta.id] ? game : best));
 
   launcherSummary.hidden = false;
   launcherSummaryText.textContent =
@@ -198,19 +196,13 @@ const api = {
     clearPause();
     const record = writeBest(current.meta.id, finalScore);
     overlayScore.textContent = String(finalScore);
-    overlayNote.textContent = record
-      ? "New personal best."
-      : `Best ${readBest(current.meta.id)}.`;
+    overlayNote.textContent = record ? "New personal best." : `Best ${readBest(current.meta.id)}.`;
     bestOut.textContent = String(readBest(current.meta.id));
     overlay.hidden = false;
     // Move focus to the overlay so a keyboard player is not left tabbing
     // through a board that no longer responds.
     overlay.querySelector("button").focus();
-    announce(
-      record
-        ? `Game over. ${finalScore}. New personal best.`
-        : `Game over. ${finalScore}.`,
-    );
+    announce(record ? `Game over. ${finalScore}. New personal best.` : `Game over. ${finalScore}.`);
   },
 };
 
@@ -368,15 +360,9 @@ window.addEventListener("popstate", route);
 
 /* ---- Wiring ------------------------------------------------------------ */
 
-document
-  .querySelectorAll('[data-action="restart"]')
-  .forEach((el) => el.addEventListener("click", restart));
-document
-  .querySelectorAll('[data-action="exit"]')
-  .forEach((el) => el.addEventListener("click", closeGame));
-document
-  .querySelectorAll('[data-action="resume"]')
-  .forEach((el) => el.addEventListener("click", resume));
+document.querySelectorAll('[data-action="restart"]').forEach((el) => el.addEventListener("click", restart));
+document.querySelectorAll('[data-action="exit"]').forEach((el) => el.addEventListener("click", closeGame));
+document.querySelectorAll('[data-action="resume"]').forEach((el) => el.addEventListener("click", resume));
 
 pauseButton.addEventListener("click", () => {
   if (resumeLoops) resume();
@@ -416,9 +402,9 @@ window.addEventListener("keydown", (event) => {
   const dialog = !overlay.hidden ? overlay : !pausePanel.hidden ? pausePanel : null;
   if (!dialog) return;
 
-  const focusable = Array.from(
-    dialog.querySelectorAll("button, [href], input, select, textarea, [tabindex]"),
-  ).filter((el) => !el.hasAttribute("disabled") && el.tabIndex !== -1);
+  const focusable = Array.from(dialog.querySelectorAll("button, [href], input, select, textarea, [tabindex]")).filter(
+    (el) => !el.hasAttribute("disabled") && el.tabIndex !== -1,
+  );
   if (focusable.length === 0) {
     event.preventDefault();
     return;
@@ -490,9 +476,7 @@ if (clearScoresButton) {
     refreshBests();
     refreshSummary();
     announce(
-      removed === 0
-        ? "There were no scores to clear."
-        : `Cleared ${removed} saved score${removed === 1 ? "" : "s"}.`,
+      removed === 0 ? "There were no scores to clear." : `Cleared ${removed} saved score${removed === 1 ? "" : "s"}.`,
     );
   });
 }

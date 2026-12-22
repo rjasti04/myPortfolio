@@ -5,30 +5,30 @@
  */
 
 const KEYWORDS = {
-  python: /\b(def|class|return|import|from|as|if|elif|else|for|while|try|except|finally|raise|with|lambda|yield|async|await|None|True|False|and|or|not|is|in|pass|break|continue)\b/g,
-  javascript: /\b(function|const|let|var|return|if|else|for|while|switch|case|break|continue|try|catch|finally|throw|import|export|from|default|class|extends|new|this|async|await|yield|null|undefined|true|false|typeof|instanceof)\b/g,
+  python:
+    /\b(def|class|return|import|from|as|if|elif|else|for|while|try|except|finally|raise|with|lambda|yield|async|await|None|True|False|and|or|not|is|in|pass|break|continue)\b/g,
+  javascript:
+    /\b(function|const|let|var|return|if|else|for|while|switch|case|break|continue|try|catch|finally|throw|import|export|from|default|class|extends|new|this|async|await|yield|null|undefined|true|false|typeof|instanceof)\b/g,
   sql: /\b(SELECT|FROM|WHERE|JOIN|LEFT|RIGHT|INNER|OUTER|FULL|ON|GROUP|BY|ORDER|HAVING|LIMIT|OFFSET|INSERT|INTO|VALUES|UPDATE|SET|DELETE|CREATE|TABLE|ALTER|DROP|INDEX|PRIMARY|KEY|FOREIGN|REFERENCES|AND|OR|NOT|IN|EXISTS|LIKE|BETWEEN|IS|NULL|AS|COUNT|SUM|AVG|MIN|MAX|CASE|WHEN|THEN|ELSE|END|UNION|ALL|WITH)\b/gi,
   bash: /\b(echo|export|cd|ls|mkdir|rm|chmod|chown|git|curl|wget|python|python3|npm|npx|pip|systemctl|sudo|grep|find|sed|awk|docker|kubectl)\b/g,
-  json: /\b(true|false|null)\b/g
+  json: /\b(true|false|null)\b/g,
 };
 
 export function highlightCode(code, lang = "") {
   if (!code) return "";
-  
+
   const normalizedLang = (lang || "").toLowerCase().trim();
-  
+
   // Basic HTML escaping first
-  let escaped = code
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;");
+  let escaped = code.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
   // Regex patterns
-  const comments = normalizedLang === "python" || normalizedLang === "bash" 
-    ? /(#.*$)/gm 
-    : normalizedLang === "sql" 
-      ? /(--.*$|\/\*[\s\S]*?\*\/)/gm 
-      : /(\/\/.*$|\/\*[\s\S]*?\*\/)/gm;
+  const comments =
+    normalizedLang === "python" || normalizedLang === "bash"
+      ? /(#.*$)/gm
+      : normalizedLang === "sql"
+        ? /(--.*$|\/\*[\s\S]*?\*\/)/gm
+        : /(\/\/.*$|\/\*[\s\S]*?\*\/)/gm;
 
   const strings = /(["'`])(?:(?=(\\?))\2[\s\S])*?\1/g;
   const numbers = /\b(0x[0-9a-fA-F]+|\d+(?:\.\d+)?)\b/g;

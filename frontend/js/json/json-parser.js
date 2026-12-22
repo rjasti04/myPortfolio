@@ -451,7 +451,12 @@ function createScanner(src, options) {
     return value;
   }
 
-  return { parseDocument, get offset() { return i; } };
+  return {
+    parseDocument,
+    get offset() {
+      return i;
+    },
+  };
 }
 
 /* -------------------------------------------------------------------------
@@ -466,7 +471,11 @@ function createScanner(src, options) {
  */
 export function parseJson(text) {
   if (typeof text !== "string" || text.trim() === "") {
-    return { ok: false, value: null, error: { message: "Input is empty", line: 1, column: 1, offset: 0, excerpt: null } };
+    return {
+      ok: false,
+      value: null,
+      error: { message: "Input is empty", line: 1, column: 1, offset: 0, excerpt: null },
+    };
   }
   try {
     return { ok: true, value: JSON.parse(text), error: null };
@@ -511,7 +520,13 @@ export function parseJson(text) {
 export function repairJson(text, options = {}) {
   const indent = options.indent ?? 2;
   if (typeof text !== "string" || text.trim() === "") {
-    return { ok: false, text: text ?? "", value: null, repairs: [], error: { message: "Input is empty", line: 1, column: 1 } };
+    return {
+      ok: false,
+      text: text ?? "",
+      value: null,
+      repairs: [],
+      error: { message: "Input is empty", line: 1, column: 1 },
+    };
   }
   const repairs = [];
   try {
@@ -525,7 +540,13 @@ export function repairJson(text, options = {}) {
       text,
       value: null,
       repairs,
-      error: { message: scanError.message, line: excerpt.line, column: excerpt.column, offset: scanError.offset, excerpt },
+      error: {
+        message: scanError.message,
+        line: excerpt.line,
+        column: excerpt.column,
+        offset: scanError.offset,
+        excerpt,
+      },
     };
   }
 }

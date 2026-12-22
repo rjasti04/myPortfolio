@@ -111,7 +111,7 @@ export function fitBadge(score) {
 export function openAndFocus(details) {
   details.open = true;
   const first = details.querySelector(
-    "input:not([type=hidden]):not([disabled]), select:not([disabled]), textarea:not([disabled])"
+    "input:not([type=hidden]):not([disabled]), select:not([disabled]), textarea:not([disabled])",
   );
   (first || details.querySelector("summary"))?.focus();
 }

@@ -30,9 +30,36 @@ test("YAML: round-trips every JSON shape", () => {
 test("YAML: the 1.1 ambiguity vectors survive as strings — the Norway problem", () => {
   // Each of these, written bare, is re-read by YAML as a boolean, null or number.
   const vectors = [
-    "no", "NO", "No", "yes", "y", "n", "on", "off", "true", "false",
-    "null", "~", "0755", "1:30", "1.0", "0x1A", "0o17", "1e5", "", " padded ",
-    "-", "- dash", "#hash", "@at", "*star", "&amp", "!bang", "|pipe", ">gt", "%pct",
+    "no",
+    "NO",
+    "No",
+    "yes",
+    "y",
+    "n",
+    "on",
+    "off",
+    "true",
+    "false",
+    "null",
+    "~",
+    "0755",
+    "1:30",
+    "1.0",
+    "0x1A",
+    "0o17",
+    "1e5",
+    "",
+    " padded ",
+    "-",
+    "- dash",
+    "#hash",
+    "@at",
+    "*star",
+    "&amp",
+    "!bang",
+    "|pipe",
+    ">gt",
+    "%pct",
   ];
   for (const vector of vectors) {
     const yaml = toYaml({ k: vector });
@@ -117,9 +144,7 @@ test("CSV: the header is the union of every row's keys, in first-seen order", ()
 });
 
 test("CSV: RFC 4180 quoting round-trips commas, quotes and newlines", () => {
-  const rows = [
-    { plain: "simple", comma: "a,b", quote: 'he said "hi"', newline: "one\ntwo", crlf: "x\r\ny" },
-  ];
+  const rows = [{ plain: "simple", comma: "a,b", quote: 'he said "hi"', newline: "one\ntwo", crlf: "x\r\ny" }];
   const csv = toCsv(rows);
   assert.equal(csv.ok, true);
   const back = fromCsv(csv.text);
@@ -178,7 +203,13 @@ test("CSV: arrays of scalars join; arrays of objects are refused by name", () =>
 });
 
 test("CSV: an API envelope is tabulated from its one array, and says which", () => {
-  const result = toCsv({ page: 1, members: [{ id: 1, name: "Ada" }, { id: 2, name: "Alan" }] });
+  const result = toCsv({
+    page: 1,
+    members: [
+      { id: 1, name: "Ada" },
+      { id: 2, name: "Alan" },
+    ],
+  });
   assert.equal(result.ok, true);
   assert.equal(result.sourceKey, "members", "the caller must be told the envelope was unwrapped");
   assert.equal(result.rows, 2);

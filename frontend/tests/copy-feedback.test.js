@@ -27,27 +27,28 @@ test("json flash() restores markup, not just text", () => {
   assert.match(
     flash[0],
     /dataset\.originalMarkup\s*\?\?\s*button\.innerHTML/,
-    "flash() must snapshot innerHTML, or the button's icon is lost on first click"
+    "flash() must snapshot innerHTML, or the button's icon is lost on first click",
   );
   assert.match(
     flash[0],
     /button\.innerHTML = button\.dataset\.originalMarkup/,
-    "flash() must restore innerHTML, or the icon never comes back"
+    "flash() must restore innerHTML, or the icon never comes back",
   );
   assert.doesNotMatch(
     flash[0],
     /dataset\.originalLabel/,
-    "the textContent-based snapshot is what destroyed the icon; it should be gone"
+    "the textContent-based snapshot is what destroyed the icon; it should be gone",
   );
 });
 
 test("json copy buttons actually carry an icon worth preserving", () => {
   const html = read("../json.html");
-  const withIcon = [...html.matchAll(/<button[^>]*class="btn-sm"[^>]*>([\s\S]*?)<\/button>/g)]
-    .filter((m) => /<i\s+class="fa/.test(m[1]));
+  const withIcon = [...html.matchAll(/<button[^>]*class="btn-sm"[^>]*>([\s\S]*?)<\/button>/g)].filter((m) =>
+    /<i\s+class="fa/.test(m[1]),
+  );
   assert.ok(
     withIcon.length > 0,
-    "no icon-bearing .btn-sm found; if the markup changed, the flash() guarantee above needs rechecking"
+    "no icon-bearing .btn-sm found; if the markup changed, the flash() guarantee above needs rechecking",
   );
 });
 
@@ -59,12 +60,12 @@ test("diff copy announces with a label, not colour alone", () => {
   assert.match(
     copy[0],
     /textContent = "Copied!"/,
-    "the copy needs a visible, announced label; .copied only recolours the border"
+    "the copy needs a visible, announced label; .copied only recolours the border",
   );
   assert.match(
     copy[0],
     /innerHTML = button\.dataset\.originalMarkup/,
-    "restore innerHTML so this does not reintroduce the json icon bug"
+    "restore innerHTML so this does not reintroduce the json icon bug",
   );
 });
 
@@ -76,7 +77,7 @@ test("crypto and cron tablists use a roving tabindex", () => {
     assert.match(
       read(rel),
       /\.tabIndex = is(Target|Active) \? 0 : -1/,
-      `${rel} must set a roving tabindex when switching tabs`
+      `${rel} must set a roving tabindex when switching tabs`,
     );
   }
 });
@@ -88,9 +89,7 @@ test("every Font Awesome glyph referenced in the SPA is in the vendored subset",
   // in production with nothing failing along the way. That is exactly what a
   // circle-half-stroke theme icon and an earth-americas header link did before
   // this test existed.
-  const available = new Set(
-    [...read("../fonts.css").matchAll(/^\.(fa-[a-z0-9-]+)/gm)].map((m) => m[1])
-  );
+  const available = new Set([...read("../fonts.css").matchAll(/^\.(fa-[a-z0-9-]+)/gm)].map((m) => m[1]));
 
   // Only real usages, never prose: class attributes in the markup, and the
   // "fas fa-x" string literals theme.js swaps onto the button. Scanning raw
@@ -113,6 +112,6 @@ test("every Font Awesome glyph referenced in the SPA is in the vendored subset",
   assert.deepEqual(
     missing,
     [],
-    `these glyphs are not in the vendored subset and will render blank: ${missing.join(", ")}`
+    `these glyphs are not in the vendored subset and will render blank: ${missing.join(", ")}`,
   );
 });

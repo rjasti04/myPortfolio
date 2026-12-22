@@ -32,9 +32,7 @@ import { fmtAge, humanize } from "@/lib/format";
 import { usePreferences, type QuantSidebarMode } from "@/lib/theme";
 import { NAV_GROUPS, NAV_ITEMS } from "./nav";
 
-const CommandPalette = lazy(() =>
-  import("./CommandPalette").then((m) => ({ default: m.CommandPalette }))
-);
+const CommandPalette = lazy(() => import("./CommandPalette").then((m) => ({ default: m.CommandPalette })));
 
 export const HEARTBEAT_STALE_SECONDS = 180;
 
@@ -56,10 +54,7 @@ function SidebarContent({
   return (
     <nav
       aria-label="Quant navigation"
-      className={cn(
-        "flex flex-1 flex-col gap-5 overflow-y-auto py-3.5",
-        collapsed ? "px-2" : "px-2.5"
-      )}
+      className={cn("flex flex-1 flex-col gap-5 overflow-y-auto py-3.5", collapsed ? "px-2" : "px-2.5")}
     >
       {NAV_GROUPS.map((group) => {
         const items = NAV_ITEMS.filter((item) => item.group === group);
@@ -74,8 +69,7 @@ function SidebarContent({
               {items.map((item) => {
                 const Icon = item.icon;
                 const badgeCount = item.badgeKey === "alerts" ? openAlerts : 0;
-                const accessibleLabel =
-                  badgeCount > 0 ? `${item.label} (${badgeCount} open)` : item.label;
+                const accessibleLabel = badgeCount > 0 ? `${item.label} (${badgeCount} open)` : item.label;
 
                 const linkNode = (
                   <NavLink
@@ -89,7 +83,7 @@ function SidebarContent({
                         isActive
                           ? "bg-[var(--q-accent-soft)] text-[var(--q-accent)]"
                           : "text-[var(--q-text-secondary)] hover:bg-[var(--q-bg-subtle)] hover:text-[var(--q-text-primary)]",
-                        collapsed && "justify-center px-2"
+                        collapsed && "justify-center px-2",
                       )
                     }
                   >
@@ -171,10 +165,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   const canSeeAdmin = Boolean(user && (isAdmin || holdsAnyPermission(user, ADMIN_PAGE_PERMISSIONS)));
   const canSeeHunter = Boolean(user && holdsPermission(user, "hunter"));
 
-  const isHoverOverlayOpen =
-    sidebarMode === "hover" && (sidebarHovered || sidebarFocused || sidebarMenuOpen);
-  const visuallyCollapsed =
-    sidebarMode === "collapsed" || (sidebarMode === "hover" && !isHoverOverlayOpen);
+  const isHoverOverlayOpen = sidebarMode === "hover" && (sidebarHovered || sidebarFocused || sidebarMenuOpen);
+  const visuallyCollapsed = sidebarMode === "collapsed" || (sidebarMode === "hover" && !isHoverOverlayOpen);
 
   return (
     <TooltipProvider>
@@ -209,19 +201,12 @@ export function AppShell({ children }: { children: ReactNode }) {
                 Q
               </span>
               <div className="min-w-0 leading-tight">
-                <p className="truncate text-sm font-semibold tracking-[-0.01em] text-[var(--q-text-primary)]">
-                  Quant
-                </p>
-                <p className="hidden sm:block truncate text-[11px] text-[var(--q-text-muted)]">
-                  Research Desk
-                </p>
+                <p className="truncate text-sm font-semibold tracking-[-0.01em] text-[var(--q-text-primary)]">Quant</p>
+                <p className="hidden sm:block truncate text-[11px] text-[var(--q-text-muted)]">Research Desk</p>
               </div>
             </NavLink>
 
-            <span
-              aria-hidden="true"
-              className="hidden sm:block h-5 w-px shrink-0 bg-[var(--q-border-subtle)]"
-            />
+            <span aria-hidden="true" className="hidden sm:block h-5 w-px shrink-0 bg-[var(--q-border-subtle)]" />
 
             <Badge tone="warning" className="font-semibold">
               Paper trading only
@@ -233,15 +218,10 @@ export function AppShell({ children }: { children: ReactNode }) {
                 onClick={() => navigate("/")}
                 className="hidden md:inline-flex cursor-pointer"
                 aria-label={
-                  killEngaged
-                    ? "Kill switch engaged — open Overview"
-                    : "Kill switch released — open Overview"
+                  killEngaged ? "Kill switch engaged — open Overview" : "Kill switch released — open Overview"
                 }
               >
-                <Badge
-                  tone={killEngaged ? "negative" : "positive"}
-                  icon={<OctagonAlert className="h-3 w-3" />}
-                >
+                <Badge tone={killEngaged ? "negative" : "positive"} icon={<OctagonAlert className="h-3 w-3" />}>
                   {killEngaged ? "Kill switch: Engaged" : "Kill switch: Released"}
                 </Badge>
               </button>
@@ -254,10 +234,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 aria-label={`${openAlerts} open alerts — open Alerts`}
                 className="hidden sm:inline-flex cursor-pointer"
               >
-                <Badge
-                  tone={overview.open_p1_alerts > 0 ? "negative" : "warning"}
-                  icon={<Bell className="h-3 w-3" />}
-                >
+                <Badge tone={overview.open_p1_alerts > 0 ? "negative" : "warning"} icon={<Bell className="h-3 w-3" />}>
                   <span className="q-num">{openAlerts}</span> open
                 </Badge>
               </button>
@@ -274,13 +251,11 @@ export function AppShell({ children }: { children: ReactNode }) {
                     "h-3 w-3",
                     heartbeat && heartbeat.age_seconds <= HEARTBEAT_STALE_SECONDS
                       ? "text-[var(--q-positive)]"
-                      : "text-[var(--q-warning)]"
+                      : "text-[var(--q-warning)]",
                   )}
                   aria-hidden="true"
                 />
-                <span className="q-num">
-                  {heartbeat ? `Worker ${fmtAge(heartbeat.age_seconds)}` : "Worker idle"}
-                </span>
+                <span className="q-num">{heartbeat ? `Worker ${fmtAge(heartbeat.age_seconds)}` : "Worker idle"}</span>
               </button>
             )}
           </div>
@@ -314,9 +289,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                     )
                   }
                 >
-                  <span className="q-num hidden sm:inline">
-                    {activeCount > 0 ? `${activeCount} running` : "Jobs"}
-                  </span>
+                  <span className="q-num hidden sm:inline">{activeCount > 0 ? `${activeCount} running` : "Jobs"}</span>
                 </Button>
               </Popover.Trigger>
               <Popover.Portal>
@@ -326,9 +299,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                   className="z-[var(--q-z-popover)] w-80 rounded-[var(--q-radius-md)] border border-[var(--q-border-default)] bg-[var(--q-bg-elevated)] p-3 shadow-[var(--q-shadow-md)]"
                 >
                   <div className="flex items-center justify-between border-b border-[var(--q-border-subtle)] pb-2">
-                    <p className="text-xs font-semibold text-[var(--q-text-primary)]">
-                      Background jobs
-                    </p>
+                    <p className="text-xs font-semibold text-[var(--q-text-primary)]">Background jobs</p>
                     {jobs.length > 0 && (
                       <button
                         type="button"
@@ -347,10 +318,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                     <ul className="mt-2 max-h-64 space-y-2 overflow-y-auto">
                       {jobs.map((job) => {
                         const navHref =
-                          job.targetHref ??
-                          (job.runId
-                            ? `/validation/${encodeURIComponent(job.runId)}`
-                            : null);
+                          job.targetHref ?? (job.runId ? `/validation/${encodeURIComponent(job.runId)}` : null);
                         const navLabel = job.targetLabel ?? "Open validation report →";
 
                         return (
@@ -360,14 +328,10 @@ export function AppShell({ children }: { children: ReactNode }) {
                           >
                             <div className="flex items-start justify-between gap-2">
                               <div className="min-w-0">
-                                <p className="truncate font-medium text-[var(--q-text-primary)]">
-                                  {job.label}
-                                </p>
+                                <p className="truncate font-medium text-[var(--q-text-primary)]">{job.label}</p>
                                 <p className="q-num text-[var(--q-text-secondary)]">
                                   {humanize(job.status)}
-                                  {typeof job.progress === "number"
-                                    ? ` · ${Math.round(job.progress * 100)}%`
-                                    : ""}
+                                  {typeof job.progress === "number" ? ` · ${Math.round(job.progress * 100)}%` : ""}
                                 </p>
                               </div>
                               <button
@@ -379,9 +343,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                                 <X className="h-3.5 w-3.5" aria-hidden="true" />
                               </button>
                             </div>
-                            {job.error && (
-                              <p className="mt-1 text-[var(--q-negative)]">{job.error}</p>
-                            )}
+                            {job.error && <p className="mt-1 text-[var(--q-negative)]">{job.error}</p>}
                             {navHref && (
                               <button
                                 type="button"
@@ -442,9 +404,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                   className="z-[var(--q-z-popover)] w-60 rounded-[var(--q-radius-md)] border border-[var(--q-border-default)] bg-[var(--q-bg-elevated)] p-1.5 shadow-[var(--q-shadow-md)]"
                 >
                   <div className="border-b border-[var(--q-border-subtle)] px-2.5 py-2">
-                    <p className="truncate text-xs font-semibold text-[var(--q-text-primary)]">
-                      {displayName}
-                    </p>
+                    <p className="truncate text-xs font-semibold text-[var(--q-text-primary)]">{displayName}</p>
                     <div className="mt-1">
                       <Badge
                         tone={isAdmin ? "accent" : "violet"}
@@ -522,7 +482,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             aria-hidden="true"
             className={cn(
               "hidden lg:block lg:shrink-0 transition-[width] duration-[var(--q-duration-base)]",
-              sidebarMode === "expanded" ? "w-60" : "w-14"
+              sidebarMode === "expanded" ? "w-60" : "w-14",
             )}
           />
 
@@ -540,10 +500,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               if (sidebarMode === "hover") setSidebarFocused(true);
             }}
             onBlur={(event) => {
-              if (
-                sidebarMode === "hover" &&
-                !event.currentTarget.contains(event.relatedTarget as Node | null)
-              ) {
+              if (sidebarMode === "hover" && !event.currentTarget.contains(event.relatedTarget as Node | null)) {
                 setSidebarFocused(false);
               }
             }}
@@ -552,7 +509,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               visuallyCollapsed ? "w-14" : "w-60",
               isHoverOverlayOpen
                 ? "border-[var(--q-border-default)] shadow-[var(--q-shadow-lg)]"
-                : "border-[var(--q-border-subtle)]"
+                : "border-[var(--q-border-subtle)]",
             )}
           >
             <SidebarContent collapsed={visuallyCollapsed} openAlerts={openAlerts} />
@@ -561,7 +518,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             <div
               className={cn(
                 "flex items-center border-t border-[var(--q-border-subtle)] p-2",
-                visuallyCollapsed ? "justify-center" : "justify-between gap-2 px-2.5"
+                visuallyCollapsed ? "justify-center" : "justify-between gap-2 px-2.5",
               )}
             >
               <DropdownMenu.Root open={sidebarMenuOpen} onOpenChange={setSidebarMenuOpen}>
@@ -616,9 +573,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               </DropdownMenu.Root>
 
               {!visuallyCollapsed && (
-                <span className="truncate text-[11px] text-[var(--q-text-muted)]">
-                  Simulated paper only
-                </span>
+                <span className="truncate text-[11px] text-[var(--q-text-muted)]">Simulated paper only</span>
               )}
             </div>
           </aside>
@@ -631,11 +586,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             title="Quant"
             description="Research & paper-trading navigation"
           >
-            <SidebarContent
-              collapsed={false}
-              openAlerts={openAlerts}
-              onNavigate={() => setMobileNavOpen(false)}
-            />
+            <SidebarContent collapsed={false} openAlerts={openAlerts} onNavigate={() => setMobileNavOpen(false)} />
           </Drawer>
 
           {/* Main Content Column */}
@@ -643,9 +594,9 @@ export function AppShell({ children }: { children: ReactNode }) {
             <div className="mx-auto max-w-[1440px] space-y-5">
               {isResearchOnly && (
                 <InlineAlert tone="info" title="Research access (ADR-037)">
-                  You can build deployments, run backtests, run one-time holdouts, and start shadow
-                  runs. Activating, pausing, stopping, the kill switch, limits, risk thresholds,
-                  budgets, and alert acknowledgements stay with the site owner.
+                  You can build deployments, run backtests, run one-time holdouts, and start shadow runs. Activating,
+                  pausing, stopping, the kill switch, limits, risk thresholds, budgets, and alert acknowledgements stay
+                  with the site owner.
                 </InlineAlert>
               )}
               {children}

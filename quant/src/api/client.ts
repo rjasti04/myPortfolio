@@ -41,18 +41,14 @@ export function quantUrl(path: string): string {
 
 const NON_REVOCATION_403_CODES = new Set(["step_up_required", "totp_required_for_step_up"]);
 
-export function isDeniedResult(result: {
-  status: number;
-  code: string | null;
-  rejected?: boolean;
-}): boolean {
+export function isDeniedResult(result: { status: number; code: string | null; rejected?: boolean }): boolean {
   if (result.status === 401) return result.rejected !== false;
   return result.status === 403 && !NON_REVOCATION_403_CODES.has(result.code ?? "");
 }
 
 export async function quantSend<T>(
   path: string,
-  options: { method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; json?: unknown } = {}
+  options: { method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; json?: unknown } = {},
 ): Promise<QuantApiResult<T>> {
   const { method = "GET", json } = options;
   const init: RequestInit = { method };
@@ -84,9 +80,7 @@ export async function quantSend<T>(
   }
 
   const detail =
-    data && typeof data === "object" && !Array.isArray(data)
-      ? ((data as { detail?: unknown }).detail ?? null)
-      : null;
+    data && typeof data === "object" && !Array.isArray(data) ? ((data as { detail?: unknown }).detail ?? null) : null;
 
   let code: string | null = typeof detail === "string" ? detail : null;
   let issues: TickerIssue[] = [];
@@ -129,7 +123,7 @@ export async function quantSend<T>(
 
 export async function quantFetchOrThrow<T>(
   path: string,
-  options?: { method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; json?: unknown }
+  options?: { method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; json?: unknown },
 ): Promise<T> {
   const result = await quantSend<T>(path, options);
   if (!result.ok || result.data === null) {

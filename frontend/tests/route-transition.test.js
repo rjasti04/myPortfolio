@@ -62,7 +62,15 @@ describe("Route view transitions", () => {
   });
 
   afterEach(() => {
-    for (const key of ["window", "document", "localStorage", "getComputedStyle", "history", "requestAnimationFrame", "cancelAnimationFrame"]) {
+    for (const key of [
+      "window",
+      "document",
+      "localStorage",
+      "getComputedStyle",
+      "history",
+      "requestAnimationFrame",
+      "cancelAnimationFrame",
+    ]) {
       delete global[key];
     }
   });
@@ -77,7 +85,10 @@ describe("Route view transitions", () => {
     nav.navigateToSection("resume");
     nav.navigateToSection("about");
 
-    assert.deepStrictEqual(calls.map((call) => call.direction), ["forward", "back"]);
+    assert.deepStrictEqual(
+      calls.map((call) => call.direction),
+      ["forward", "back"],
+    );
     assert.strictEqual(calls[0].outgoingName, "route-out");
     assert.strictEqual(calls[0].incomingName, "route-in");
     assert.ok(section("about").classList.contains("active"));

@@ -269,20 +269,21 @@ exempts every future line in it.
 
 1. `npm ci`
 2. `npm run lint` — ESLint + Stylelint
-3. `npm test` — Node test runner + jsdom
-4. `npm run build` — a build failure is caught here rather than mid-deploy
-5. `python3 scripts/check_csp_hashes.py` — sees both the source and the built page
-6. `python3 scripts/check_docs.py` — the counts the docs quote still match the
+3. `npm run format:check` — Prettier, **blocking**; `npm run format` fixes it
+4. `npm test` — Node test runner + jsdom
+5. `npm run build` — a build failure is caught here rather than mid-deploy
+6. `python3 scripts/check_csp_hashes.py` — sees both the source and the built page
+7. `python3 scripts/check_docs.py` — the counts the docs quote still match the
    repository; `--fix` applies the corrections locally
-7. `python3 scripts/generate_resume.py --check` — the generated regions of the
+8. `python3 scripts/generate_resume.py --check` — the generated regions of the
    biography copies (`index.html`, the terminal registry, the search index, the
    chat persona's context) still match `content/resume.json`; a hand-edit to
    one fails here
-8. `npm run audit` — `continue-on-error`, so transitive dev advisories are
+9. `npm run audit` — `continue-on-error`, so transitive dev advisories are
    visible without blocking a portfolio deploy
-9. `npm audit --omit=dev --audit-level=high` — **blocking**, over the three
-   packages whose bytes ship (`dompurify`, `marked`, Font Awesome, now
-   `dependencies`). An unreachable advisory endpoint is a warning, not a failure
+10. `npm audit --omit=dev --audit-level=high` — **blocking**, over the three
+    packages whose bytes ship (`dompurify`, `marked`, Font Awesome, now
+    `dependencies`). An unreachable advisory endpoint is a warning, not a failure
 
 The release the deploy ships is not this job's `dist/`: `deploy.yml`'s `build`
 job makes it, so it exists whether or not `ci.yml` ran on `main`. See

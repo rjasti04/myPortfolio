@@ -140,7 +140,10 @@ test("the brand names now stand alone below 1280px, where the tag is hidden", ()
   const chrome = read("app-chrome.css");
   assert.match(chrome, /@media \(max-width: 1280px\)[\s\S]*?\.brand-tag \{\s*display: none;/);
 
-  for (const [app, title] of [["diff", "Diff Checker"], ["cron", "Cron &amp; Regex"]]) {
+  for (const [app, title] of [
+    ["diff", "Diff Checker"],
+    ["cron", "Cron &amp; Regex"],
+  ]) {
     const brand = doc(`${app}.html`).querySelector(".brand-title").textContent.trim();
     assert.equal(brand, title.replace("&amp;", "&"));
     // A title that is a noun phrase missing its noun is what this fixes.
@@ -169,18 +172,23 @@ test("every icon the apps ask for is one the vendored font actually carries", ()
   // error, which is exactly the kind of thing that ships unnoticed. /ucl and
   // /worldcup load Font Awesome from cdnjs, so they are excluded - that is the
   // standing exception in AGENTS.md, not an oversight here.
-  const vendored = new Set(
-    [...read("fonts.css").matchAll(/^\.(fa-[a-z0-9-]+)::before/gm)].map((m) => m[1]),
-  );
+  const vendored = new Set([...read("fonts.css").matchAll(/^\.(fa-[a-z0-9-]+)::before/gm)].map((m) => m[1]));
 
-  const sources = ["cron.html", "crypto.html", "json.html", "diff.html", "arcade.html",
-    "js/app-shared/app-switcher.js", "js/app-shared/app-shortcuts.js",
-    "js/json/json-ui.js", "js/crypto/crypto-ui.js", "js/diff/diff-ui.js"];
+  const sources = [
+    "cron.html",
+    "crypto.html",
+    "json.html",
+    "diff.html",
+    "arcade.html",
+    "js/app-shared/app-switcher.js",
+    "js/app-shared/app-shortcuts.js",
+    "js/json/json-ui.js",
+    "js/crypto/crypto-ui.js",
+    "js/diff/diff-ui.js",
+  ];
 
   for (const file of sources) {
-    const used = new Set(
-      [...read(file).matchAll(/\bfa-[a-z0-9-]+/g)].map((m) => m[0]),
-    );
+    const used = new Set([...read(file).matchAll(/\bfa-[a-z0-9-]+/g)].map((m) => m[0]));
     for (const icon of used) {
       if (["fa-solid", "fa-regular", "fa-brands"].includes(icon)) continue;
       assert.ok(vendored.has(icon), `${file} uses ${icon}, which fonts.css does not carry`);

@@ -1,17 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { diffLines } from "../js/diff/diff-engine.js";
-import {
-  refineLinePair,
-  refineChanges,
-  tokenizeForRefine,
-  MIN_SIMILARITY,
-} from "../js/diff/diff-refine.js";
-import {
-  tokenizeLine,
-  tokenizeDocument,
-  createState,
-} from "../js/diff/diff-tokenize.js";
+import { refineLinePair, refineChanges, tokenizeForRefine, MIN_SIMILARITY } from "../js/diff/diff-refine.js";
+import { tokenizeLine, tokenizeDocument, createState } from "../js/diff/diff-tokenize.js";
 
 /** Read a span list back as the substrings it points at. */
 const slice = (line, spans, predicate = () => true) =>
@@ -19,9 +10,7 @@ const slice = (line, spans, predicate = () => true) =>
 
 test("tokenizeForRefine: words, whitespace runs, and punctuation one at a time", () => {
   const tokens = tokenizeForRefine("const a = fn(x, 1);").map((token) => token.text);
-  assert.deepEqual(tokens, [
-    "const", " ", "a", " ", "=", " ", "fn", "(", "x", ",", " ", "1", ")", ";",
-  ]);
+  assert.deepEqual(tokens, ["const", " ", "a", " ", "=", " ", "fn", "(", "x", ",", " ", "1", ")", ";"]);
 });
 
 test("tokenizeForRefine: spans cover the line exactly, with no gaps", () => {
@@ -40,8 +29,14 @@ test("refineLinePair: pinpoints the one token that changed", () => {
   const result = refineLinePair(left, right);
 
   assert.notEqual(result, null);
-  assert.deepEqual(slice(left, result.left, (span) => span.changed), ["30"]);
-  assert.deepEqual(slice(right, result.right, (span) => span.changed), ["300"]);
+  assert.deepEqual(
+    slice(left, result.left, (span) => span.changed),
+    ["30"],
+  );
+  assert.deepEqual(
+    slice(right, result.right, (span) => span.changed),
+    ["300"],
+  );
 
   // The unchanged prefix is one span, not a scatter of them.
   const unchangedLeft = slice(left, result.left, (span) => !span.changed);
@@ -95,7 +90,7 @@ test("refineChanges: attaches refinement to replace changes only", () => {
   assert.equal(replaced.refine.length, 1);
   assert.deepEqual(
     slice("const x = 1;", replaced.refine[0].left, (span) => span.changed),
-    ["1"]
+    ["1"],
   );
 
   for (const change of result.changes) {
@@ -115,19 +110,19 @@ test("refineChanges: an uneven replace refines the paired lines and no more", ()
 test("tokenizeLine: strings, in all three quote styles", () => {
   const line = `a "double" b 'single' c \`template\``;
   const spans = tokenizeLine(line);
-  assert.deepEqual(slice(line, spans, (span) => span.type === "string"), [
-    '"double"',
-    "'single'",
-    "`template`",
-  ]);
+  assert.deepEqual(
+    slice(line, spans, (span) => span.type === "string"),
+    ['"double"', "'single'", "`template`"],
+  );
 });
 
 test("tokenizeLine: escaped quotes do not end a string early", () => {
   const line = `x = "a \\" still string"`;
   const spans = tokenizeLine(line);
-  assert.deepEqual(slice(line, spans, (span) => span.type === "string"), [
-    '"a \\" still string"',
-  ]);
+  assert.deepEqual(
+    slice(line, spans, (span) => span.type === "string"),
+    ['"a \\" still string"'],
+  );
 });
 
 test("tokenizeLine: an unterminated string stops at the end of its own line", () => {
@@ -150,22 +145,19 @@ test("tokenizeLine: every comment dialect runs to end of line", () => {
 test("tokenizeLine: numbers, including hex and exponents", () => {
   const line = "a = 42 + 0xFF + 1e-9 + 3.14";
   const spans = tokenizeLine(line);
-  assert.deepEqual(slice(line, spans, (span) => span.type === "number"), [
-    "42",
-    "0xFF",
-    "1e-9",
-    "3.14",
-  ]);
+  assert.deepEqual(
+    slice(line, spans, (span) => span.type === "number"),
+    ["42", "0xFF", "1e-9", "3.14"],
+  );
 });
 
 test("tokenizeLine: keywords, case-insensitively, and not inside identifiers", () => {
   const line = "const iffy = if SELECT";
   const spans = tokenizeLine(line);
-  assert.deepEqual(slice(line, spans, (span) => span.type === "keyword"), [
-    "const",
-    "if",
-    "SELECT",
-  ]);
+  assert.deepEqual(
+    slice(line, spans, (span) => span.type === "keyword"),
+    ["const", "if", "SELECT"],
+  );
 });
 
 test("tokenizeLine: spans never overlap and stay within the line", () => {
@@ -182,20 +174,35 @@ test("tokenizeDocument: a block comment carries across lines and then stops", ()
   const lines = ["before /* open", "still comment", "close */ after", "code = 1"];
   const perLine = tokenizeDocument(lines);
 
-  assert.equal(perLine[0].some((span) => span.type === "comment"), true);
+  assert.equal(
+    perLine[0].some((span) => span.type === "comment"),
+    true,
+  );
   assert.deepEqual(slice(lines[1], perLine[1]), ["still comment"]);
   assert.equal(perLine[1][0].type, "comment");
-  assert.deepEqual(slice(lines[2], perLine[2], (span) => span.type === "comment"), ["close */"]);
+  assert.deepEqual(
+    slice(lines[2], perLine[2], (span) => span.type === "comment"),
+    ["close */"],
+  );
   // Back to normal code on the line after the comment closes.
-  assert.equal(perLine[3].some((span) => span.type === "comment"), false);
-  assert.equal(perLine[3].some((span) => span.type === "keyword" || span.type === "number"), true);
+  assert.equal(
+    perLine[3].some((span) => span.type === "comment"),
+    false,
+  );
+  assert.equal(
+    perLine[3].some((span) => span.type === "keyword" || span.type === "number"),
+    true,
+  );
 });
 
 test("tokenizeLine: a single-line block comment does not open a run", () => {
   const state = createState();
   const line = "a /* inline */ b";
   const spans = tokenizeLine(line, state);
-  assert.deepEqual(slice(line, spans, (span) => span.type === "comment"), ["/* inline */"]);
+  assert.deepEqual(
+    slice(line, spans, (span) => span.type === "comment"),
+    ["/* inline */"],
+  );
   assert.equal(state.inBlockComment, false);
 });
 

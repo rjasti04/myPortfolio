@@ -96,7 +96,7 @@ export function readChartPalette(theme: QuantTheme): ChartPalette {
  */
 export function buildTooltipNode(
   title: string,
-  rows: ReadonlyArray<{ label: string; value: string; color?: string }>
+  rows: ReadonlyArray<{ label: string; value: string; color?: string }>,
 ): HTMLElement {
   const root = document.createElement("div");
   root.className = "space-y-1 text-xs";

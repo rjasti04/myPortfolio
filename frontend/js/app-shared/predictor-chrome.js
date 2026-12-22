@@ -17,7 +17,11 @@ import { initAppShortcuts } from "./app-shortcuts.js";
 
 /** `/ucl`, `/ucl.html` and `/ucl#anything` all resolve to the same app. */
 function currentApp(pathname = window.location.pathname) {
-  const slug = pathname.replace(/\.html$/, "").replace(/\/+$/, "").split("/").pop();
+  const slug = pathname
+    .replace(/\.html$/, "")
+    .replace(/\/+$/, "")
+    .split("/")
+    .pop();
   return APPS.some((app) => app.id === slug) ? slug : null;
 }
 

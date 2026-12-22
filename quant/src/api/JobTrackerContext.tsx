@@ -1,13 +1,4 @@
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { isDeniedResult, quantSend } from "@/api/client";
 import { quantKeys } from "@/api/queries";
@@ -51,7 +42,7 @@ const JobTrackerContext = createContext<JobTrackerContextValue | null>(null);
 
 function resolveJobTarget(
   result: Record<string, unknown> | null,
-  deploymentId?: string | null
+  deploymentId?: string | null,
 ): { runId: string | null; targetHref: string | null; targetLabel: string | null } {
   if (!result) {
     return { runId: null, targetHref: null, targetLabel: null };
@@ -73,11 +64,7 @@ function resolveJobTarget(
       targetLabel: "Open validation report →",
     };
   }
-  if (
-    typeof result.holdout_run_id === "string" ||
-    typeof result.holdout_id === "string" ||
-    result.mode === "holdout"
-  ) {
+  if (typeof result.holdout_run_id === "string" || typeof result.holdout_id === "string" || result.mode === "holdout") {
     if (deploymentId) {
       return {
         runId: null,
@@ -180,10 +167,7 @@ export function JobTrackerProvider({
     setJobs((prev) => prev.filter((item) => !TERMINAL.has(item.status)));
   }, []);
 
-  const activeCount = useMemo(
-    () => jobs.filter((item) => !TERMINAL.has(item.status)).length,
-    [jobs]
-  );
+  const activeCount = useMemo(() => jobs.filter((item) => !TERMINAL.has(item.status)).length, [jobs]);
 
   useEffect(() => {
     if (gate !== "admitted" || activeCount === 0) return;
@@ -217,10 +201,8 @@ export function JobTrackerProvider({
               settledTransitions.push({ label: item.label, status: "failed", error: errMsg, kind: item.kind });
               setJobs((prev) =>
                 prev.map((j) =>
-                  j.id === item.id
-                    ? { ...j, status: "failed", error: errMsg, updatedAt: Date.now() }
-                    : j
-                )
+                  j.id === item.id ? { ...j, status: "failed", error: errMsg, updatedAt: Date.now() } : j,
+                ),
               );
             }
             return;
@@ -254,10 +236,10 @@ export function JobTrackerProvider({
                     targetLabel: resolved.targetLabel ?? j.targetLabel,
                     updatedAt: Date.now(),
                   }
-                : j
-            )
+                : j,
+            ),
           );
-        })
+        }),
       );
 
       if (!cancelled && denied) {
@@ -307,7 +289,7 @@ export function JobTrackerProvider({
 
   const value = useMemo(
     () => ({ jobs, activeCount, trackJob, syncRunningJobs, dismissJob, clearSettled }),
-    [jobs, activeCount, trackJob, syncRunningJobs, dismissJob, clearSettled]
+    [jobs, activeCount, trackJob, syncRunningJobs, dismissJob, clearSettled],
   );
 
   return <JobTrackerContext.Provider value={value}>{children}</JobTrackerContext.Provider>;

@@ -31,11 +31,7 @@ import {
   generateBatch,
 } from "./generators.js";
 
-import {
-  getLiveClock,
-  epochToDetails,
-  parseDateInput,
-} from "./time-workbench.js";
+import { getLiveClock, epochToDetails, parseDateInput } from "./time-workbench.js";
 
 /**
  * Initializes DOM interactions across all crypto workbench panels.
@@ -173,9 +169,7 @@ function setupEncodersUI() {
     decodeBtn?.classList.toggle("active", !isEncoding);
     decodeBtn?.setAttribute("aria-pressed", String(!isEncoding));
     if (outputEl) {
-      outputEl.placeholder = isEncoding
-        ? "Encoded output will appear here..."
-        : "Decoded output will appear here...";
+      outputEl.placeholder = isEncoding ? "Encoded output will appear here..." : "Decoded output will appear here...";
     }
   }
 
@@ -482,12 +476,7 @@ function setupJwtUI() {
 
     if (statusEl) {
       const alg = result.header?.alg ? String(result.header.alg) : "unspecified";
-      const expiry =
-        result.expired === null
-          ? "no expiry claim"
-          : result.expired
-            ? "expired"
-            : "not yet expired";
+      const expiry = result.expired === null ? "no expiry claim" : result.expired ? "expired" : "not yet expired";
       statusEl.textContent = `Decoded. Algorithm ${alg}, ${expiry}. Signature not verified.`;
     }
   }
@@ -699,7 +688,8 @@ function setupPrivacyClear() {
   clearBtn.addEventListener("click", () => {
     if (!clearBtn.classList.contains("is-confirming")) {
       clearBtn.classList.add("is-confirming");
-      clearBtn.innerHTML = '<i class="fas fa-exclamation-triangle" aria-hidden="true"></i> <span class="action-label">Confirm?</span>';
+      clearBtn.innerHTML =
+        '<i class="fas fa-exclamation-triangle" aria-hidden="true"></i> <span class="action-label">Confirm?</span>';
       // The fixed aria-label outranked the armed text, so a screen reader
       // never heard that the button was armed.
       clearBtn.setAttribute("aria-label", "Confirm clear: press again to confirm");

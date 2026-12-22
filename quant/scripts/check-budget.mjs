@@ -71,10 +71,10 @@ const jsKiB = measureGzipKiB(jsRefs);
 const cssKiB = measureGzipKiB(cssRefs);
 
 console.log(
-  `Quant initial JS  (gzip): ${jsKiB.toFixed(1).padStart(6)} KiB / ${BUDGET_GZIP_KIB.js} KiB (${jsRefs.length} files)`
+  `Quant initial JS  (gzip): ${jsKiB.toFixed(1).padStart(6)} KiB / ${BUDGET_GZIP_KIB.js} KiB (${jsRefs.length} files)`,
 );
 console.log(
-  `Quant initial CSS (gzip): ${cssKiB.toFixed(1).padStart(6)} KiB / ${BUDGET_GZIP_KIB.css} KiB (${cssRefs.length} files)`
+  `Quant initial CSS (gzip): ${cssKiB.toFixed(1).padStart(6)} KiB / ${BUDGET_GZIP_KIB.css} KiB (${cssRefs.length} files)`,
 );
 
 if (jsKiB > BUDGET_GZIP_KIB.js) {

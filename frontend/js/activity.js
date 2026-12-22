@@ -268,9 +268,7 @@ export function describeEvent(event) {
     }
     case "scroll_depth": {
       const percent = Number(data.percent);
-      return Number.isFinite(percent)
-        ? { text: `Read <b>${percent}%</b> of ${path}` }
-        : { text: `Scrolled ${path}` };
+      return Number.isFinite(percent) ? { text: `Read <b>${percent}%</b> of ${path}` } : { text: `Scrolled ${path}` };
     }
     case "click": {
       // `data.tag` is escaped and the lookup is guarded, like every other
@@ -280,8 +278,7 @@ export function describeEvent(event) {
       // also walked the prototype chain: "constructor" resolved to Object and
       // stringified the native function into the sentence.
       const known = Object.hasOwn(CLICK_TAGS, data.tag) ? CLICK_TAGS[data.tag] : null;
-      const what = known
-        || (data.tag ? `a ${escapeHTML(String(data.tag).toLowerCase())}` : "something");
+      const what = known || (data.tag ? `a ${escapeHTML(String(data.tag).toLowerCase())}` : "something");
       const origin = data.link_origin ? hostOf(data.link_origin) : null;
       const offsite = origin && origin !== hostOf(window.location.origin);
       return { text: `Clicked ${what} on ${path}`, aside: offsite ? `→ ${origin}` : "" };
@@ -335,9 +332,7 @@ function identityOf(event) {
  * paged past; the loaded set is the fallback before it lands.
  */
 function sessionWindow() {
-  const summaryStart = summaryState?.first_event_at
-    ? new Date(summaryState.first_event_at).getTime()
-    : NaN;
+  const summaryStart = summaryState?.first_event_at ? new Date(summaryState.first_event_at).getTime() : NaN;
   const oldestLoaded = sessionEvents.length ? eventTime(sessionEvents[sessionEvents.length - 1]) : NaN;
 
   const to = Date.now();
@@ -356,9 +351,7 @@ function sessionWindow() {
  * the moment the API answered.
  */
 function sessionStartMs() {
-  const summaryStart = summaryState?.first_event_at
-    ? new Date(summaryState.first_event_at).getTime()
-    : NaN;
+  const summaryStart = summaryState?.first_event_at ? new Date(summaryState.first_event_at).getTime() : NaN;
   if (Number.isFinite(summaryStart)) return summaryStart;
 
   const oldestLoaded = sessionEvents.length ? eventTime(sessionEvents[sessionEvents.length - 1]) : NaN;
@@ -836,10 +829,7 @@ function paintStream() {
     list.innerHTML = shown
       .map((event, index) => {
         const group = groupLabel(eventTime(event));
-        const header =
-          group === lastGroup
-            ? ""
-            : `<li class="act-group" role="presentation">${group}</li>`;
+        const header = group === lastGroup ? "" : `<li class="act-group" role="presentation">${group}</li>`;
         lastGroup = group;
         return header + eventRow(event, index);
       })
@@ -962,9 +952,7 @@ function paintChain() {
   setStage(
     "act-stage-api",
     latencyBand(p95),
-    lastServerMs === null
-      ? "FastAPI worker"
-      : `FastAPI worker - ${Math.round(lastServerMs)}ms server time`,
+    lastServerMs === null ? "FastAPI worker" : `FastAPI worker - ${Math.round(lastServerMs)}ms server time`,
   );
 
   const rows = summaryState?.total_events;
@@ -1049,10 +1037,9 @@ function startActivityStream() {
   //
   // The token used to travel in the query string here, which put it in the
   // access log and in browser history.
-  const source = new EventSource(
-    withSessionToken(`${API_BASE}/sessions/${sessionId}/stream`),
-    { withCredentials: true },
-  );
+  const source = new EventSource(withSessionToken(`${API_BASE}/sessions/${sessionId}/stream`), {
+    withCredentials: true,
+  });
   activityStreamSource = source;
   activityStreamSource.onopen = () => {
     streamErrorCount = 0;

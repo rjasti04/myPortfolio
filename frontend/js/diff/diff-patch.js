@@ -84,8 +84,7 @@ export function writePatch(result, options = {}) {
       if (change.type === "equal") {
         change.leftLines.forEach((line, index) => {
           out.push(` ${line}`);
-          const isLast =
-            change.leftStart + index === lastLeft && change.rightStart + index === lastRight;
+          const isLast = change.leftStart + index === lastLeft && change.rightStart + index === lastRight;
           if (isLast && (result.left.noEol || result.right.noEol)) out.push(NO_EOL);
         });
         continue;
@@ -167,7 +166,7 @@ export function parsePatch(text) {
         index,
         1,
         `Hunk claims ${hunk.leftCount} line(s) before and ${hunk.rightCount} after, but carries ${seenLeft} and ${seenRight}`,
-        lines
+        lines,
       );
     }
     hunk.changes = pairRuns(raw);

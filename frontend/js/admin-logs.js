@@ -104,7 +104,9 @@ export function createLogs(panelNode, { onDenied, onUpdate } = {}) {
       throw error;
     }
     if (!res.ok) {
-      throw new Error(res.status === 429 ? "Too many log requests right now." : `The logs request failed (${res.status}).`);
+      throw new Error(
+        res.status === 429 ? "Too many log requests right now." : `The logs request failed (${res.status}).`,
+      );
     }
     return res.json();
   }
@@ -198,7 +200,11 @@ export function createLogs(panelNode, { onDenied, onUpdate } = {}) {
     const titles = el("div", "admin-log-titles");
     titles.append(
       el("h2", "admin-log-title", "Service logs"),
-      el("p", "admin-log-subtitle", "Newest first, from the Valkey buffer Vector fills from journald and the httpd and Alembic logs.")
+      el(
+        "p",
+        "admin-log-subtitle",
+        "Newest first, from the Valkey buffer Vector fills from journald and the httpd and Alembic logs.",
+      ),
     );
     const liveBtn = el("button", "admin-btn admin-btn--sm admin-log-live");
     liveBtn.type = "button";
@@ -309,8 +315,21 @@ export function createLogs(panelNode, { onDenied, onUpdate } = {}) {
     root.append(header, toolbar, summary, consoleNode, footer, status);
     panelNode.replaceChildren(root);
     ui = {
-      liveBtn, serviceGroup, levelGroup, input, ridPill, ridText, reset, summary,
-      console: consoleNode, pendingBtn, notice, list, scope, olderBtn, status,
+      liveBtn,
+      serviceGroup,
+      levelGroup,
+      input,
+      ridPill,
+      ridText,
+      reset,
+      summary,
+      console: consoleNode,
+      pendingBtn,
+      notice,
+      list,
+      scope,
+      olderBtn,
+      status,
     };
   }
 
@@ -340,7 +359,12 @@ export function createLogs(panelNode, { onDenied, onUpdate } = {}) {
   function timeNode(value) {
     const date = value ? new Date(value) : null;
     if (!date || Number.isNaN(date.getTime())) return el("span", "admin-log-time", "—");
-    const clock = date.toLocaleTimeString(undefined, { hour12: false, hour: "2-digit", minute: "2-digit", second: "2-digit" });
+    const clock = date.toLocaleTimeString(undefined, {
+      hour12: false,
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+    });
     const label = `${date.toLocaleDateString(undefined, { month: "short", day: "numeric" })} ${clock}`;
     const node = el("time", "admin-log-time", label);
     node.dateTime = date.toISOString();
@@ -418,7 +442,7 @@ export function createLogs(panelNode, { onDenied, onUpdate } = {}) {
     meta.append(
       timeNode(entry.timestamp),
       el("span", "admin-log-service", SERVICE_LABELS[entry.service] || String(entry.service || "")),
-      badge(String(entry.level || "INFO"), LEVEL_BADGE[entry.level] || "muted")
+      badge(String(entry.level || "INFO"), LEVEL_BADGE[entry.level] || "muted"),
     );
     const message = el("span", "admin-log-msg", entry.message || "—");
 
@@ -438,7 +462,11 @@ export function createLogs(panelNode, { onDenied, onUpdate } = {}) {
 
     if (hasDetails(entry)) {
       const open = expanded.has(entry.id);
-      const expand = iconButton(open ? "chevron-down" : "chevron-right", open ? "Hide details" : "Show details", "admin-log-expand");
+      const expand = iconButton(
+        open ? "chevron-down" : "chevron-right",
+        open ? "Hide details" : "Show details",
+        "admin-log-expand",
+      );
       expand.setAttribute("aria-expanded", String(open));
       expand.setAttribute("aria-controls", drawerId(entry));
       expand.addEventListener("click", () => toggle(entry, row, expand));
@@ -491,13 +519,17 @@ export function createLogs(panelNode, { onDenied, onUpdate } = {}) {
     const node = ui.summary;
     node.replaceChildren();
     if (!response) return;
-    const statusText = response.status === "connected"
-      ? `Valkey connected · ${formatNumber(response.total_buffered)} buffered`
-      : response.status === "empty"
-        ? "Valkey connected · buffer empty"
-        : "Log store unavailable";
+    const statusText =
+      response.status === "connected"
+        ? `Valkey connected · ${formatNumber(response.total_buffered)} buffered`
+        : response.status === "empty"
+          ? "Valkey connected · buffer empty"
+          : "Log store unavailable";
     const status = el("span", "admin-log-store");
-    status.append(icon(response.status === "connected" || response.status === "empty" ? "circle-info" : "triangle-exclamation"), el("span", "", statusText));
+    status.append(
+      icon(response.status === "connected" || response.status === "empty" ? "circle-info" : "triangle-exclamation"),
+      el("span", "", statusText),
+    );
     node.appendChild(status);
 
     const counts = Array.isArray(response.summary) ? response.summary : null;
@@ -531,9 +563,10 @@ export function createLogs(panelNode, { onDenied, onUpdate } = {}) {
       return;
     }
     const since = oldestScannedAt ? new Date(oldestScannedAt) : null;
-    const back = since && !Number.isNaN(since.getTime())
-      ? ` back to ${since.toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}`
-      : "";
+    const back =
+      since && !Number.isNaN(since.getTime())
+        ? ` back to ${since.toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}`
+        : "";
     // Say how far the search reached: a miss in the newest few hundred is not
     // a miss in the whole buffer.
     ui.scope.textContent = truncated
@@ -546,7 +579,9 @@ export function createLogs(panelNode, { onDenied, onUpdate } = {}) {
     if (entries.length || !response) return;
     if (response.status === "empty") {
       ui.list.replaceChildren(el("li", "admin-log-empty-row", ""));
-      ui.list.firstChild.appendChild(emptyState("The buffer is empty: nothing has been logged since Vector started writing to it.", "file-lines"));
+      ui.list.firstChild.appendChild(
+        emptyState("The buffer is empty: nothing has been logged since Vector started writing to it.", "file-lines"),
+      );
       return;
     }
     if (response.status !== "connected") return;
@@ -575,7 +610,9 @@ export function createLogs(panelNode, { onDenied, onUpdate } = {}) {
     if (data.status === "error" || data.status === "unconfigured") {
       ui.list.replaceChildren();
       const card = failureCard("Log store unavailable", "triangle-exclamation", () => loadNewest());
-      card.querySelector(".admin-card-body")?.appendChild(el("p", "admin-log-detail", data.detail || "The API could not read the log buffer."));
+      card
+        .querySelector(".admin-card-body")
+        ?.appendChild(el("p", "admin-log-detail", data.detail || "The API could not read the log buffer."));
       ui.notice.appendChild(card);
     } else {
       renderRows();
@@ -591,7 +628,9 @@ export function createLogs(panelNode, { onDenied, onUpdate } = {}) {
     response = null;
     renderSummary();
     const card = failureCard("Logs unavailable", "triangle-exclamation", () => loadNewest());
-    card.querySelector(".admin-card-body")?.appendChild(el("p", "admin-log-detail", error.message || "The logs request failed."));
+    card
+      .querySelector(".admin-card-body")
+      ?.appendChild(el("p", "admin-log-detail", error.message || "The logs request failed."));
     ui.notice.replaceChildren(card);
     ui.scope.textContent = "";
     ui.olderBtn.hidden = true;
@@ -660,7 +699,10 @@ export function createLogs(panelNode, { onDenied, onUpdate } = {}) {
     if (!incoming.length) return;
     if (isReading()) {
       pending = [...incoming, ...pending];
-      ui.pendingBtn.replaceChildren(icon("arrow-up"), el("span", "", `${formatNumber(pending.length)} new ${pending.length === 1 ? "entry" : "entries"}`));
+      ui.pendingBtn.replaceChildren(
+        icon("arrow-up"),
+        el("span", "", `${formatNumber(pending.length)} new ${pending.length === 1 ? "entry" : "entries"}`),
+      );
       ui.pendingBtn.hidden = false;
       return;
     }

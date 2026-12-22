@@ -92,7 +92,9 @@ test("a hidden flush removes only what it sent, once the send succeeds", async (
   const { dom, analytics } = await boot(queued(3), async (url, options) => {
     if (isKeepaliveBulk(url, options)) {
       sentBody = JSON.parse(options.body);
-      await new Promise((resolve) => { release = resolve; });
+      await new Promise((resolve) => {
+        release = resolve;
+      });
       return ok();
     }
     return ok();
@@ -114,7 +116,7 @@ test("a hidden flush removes only what it sent, once the send succeeds", async (
   }
   assert.ok(
     kept.some((event) => event.event_data?.theme === "during-flight"),
-    "an event queued during the flight was not part of it and must survive"
+    "an event queued during the flight was not part of it and must survive",
   );
 });
 
@@ -133,7 +135,9 @@ test("a second hide while the first is in flight does not send its events again"
   hide(dom);
   await tick();
 
-  const sentTwice = pathsIn(bodies[0].events).filter((path) => bodies.slice(1).some((b) => pathsIn(b.events).includes(path)));
+  const sentTwice = pathsIn(bodies[0].events).filter((path) =>
+    bodies.slice(1).some((b) => pathsIn(b.events).includes(path)),
+  );
   assert.deepEqual(sentTwice, []);
 });
 

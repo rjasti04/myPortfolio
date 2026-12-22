@@ -10,8 +10,7 @@ import {
 } from "@/lib/theme";
 
 function ThemeProbe() {
-  const { theme, toggleTheme, density, toggleDensity, sidebarMode, setSidebarMode } =
-    usePreferences();
+  const { theme, toggleTheme, density, toggleDensity, sidebarMode, setSidebarMode } = usePreferences();
   return (
     <div>
       <span data-testid="theme">{theme}</span>
@@ -55,7 +54,7 @@ describe("Quant independent theme & density preferences (R7)", () => {
     render(
       <PreferencesProvider>
         <ThemeProbe />
-      </PreferencesProvider>
+      </PreferencesProvider>,
     );
 
     expect(screen.getByTestId("theme")).toHaveTextContent("dark");
@@ -67,9 +66,7 @@ describe("Quant independent theme & density preferences (R7)", () => {
     expect(screen.getByTestId("theme")).toHaveTextContent("light");
     expect(document.documentElement.getAttribute("data-quant-theme")).toBe("light");
     expect(window.localStorage.getItem(QUANT_THEME_KEY)).toBe("light");
-    expect(document.querySelector('meta[name="theme-color"]')?.getAttribute("content")).toBe(
-      "#F8FAFC"
-    );
+    expect(document.querySelector('meta[name="theme-color"]')?.getAttribute("content")).toBe("#F8FAFC");
     expect(document.body.classList.contains("dark-theme")).toBe(false);
   });
 
@@ -78,7 +75,7 @@ describe("Quant independent theme & density preferences (R7)", () => {
     render(
       <PreferencesProvider>
         <ThemeProbe />
-      </PreferencesProvider>
+      </PreferencesProvider>,
     );
 
     expect(screen.getByTestId("density")).toHaveTextContent("comfortable");
@@ -92,7 +89,7 @@ describe("Quant independent theme & density preferences (R7)", () => {
     render(
       <PreferencesProvider>
         <ThemeProbe />
-      </PreferencesProvider>
+      </PreferencesProvider>,
     );
 
     expect(screen.getByTestId("sidebar-mode")).toHaveTextContent("hover");

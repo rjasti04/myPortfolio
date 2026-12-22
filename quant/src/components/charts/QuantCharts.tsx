@@ -1,11 +1,7 @@
 import { useCallback, useMemo } from "react";
 import { Badge } from "@/components/ui/Badge";
 import { EmptyState } from "@/components/ui/States";
-import {
-  computeMonthlyAnnualReturns,
-  isFiniteNumber,
-  type AlignedComparisonSeries,
-} from "@/lib/analytics";
+import { computeMonthlyAnnualReturns, isFiniteNumber, type AlignedComparisonSeries } from "@/lib/analytics";
 import { fmtMoney, fmtNum, fmtPct, fmtSignedPct, humanize } from "@/lib/format";
 import { ChartCard } from "./ChartCard";
 import { buildTooltipNode, type ChartPalette } from "./echarts-core";
@@ -75,7 +71,7 @@ export function EquityCurveChart({
                 value: isFiniteNumber(p.value) ? fmtNum(p.value, 3) : "—",
                 color: typeof p.color === "string" ? p.color : undefined,
               };
-            })
+            }),
           );
         },
       },
@@ -135,16 +131,14 @@ export function EquityCurveChart({
           : []),
       ],
     }),
-    [dates, frictionlessNav, nav]
+    [dates, frictionlessNav, nav],
   );
 
   const tableRows = useMemo(() => {
     if (!dates || !nav) return [];
     const hasFrict = Boolean(frictionlessNav && frictionlessNav.some(isFiniteNumber));
     return dates.map((d, i) =>
-      hasFrict
-        ? [d, fmtNum(nav[i], 3), fmtNum(frictionlessNav?.[i], 3)]
-        : [d, fmtNum(nav[i], 3)]
+      hasFrict ? [d, fmtNum(nav[i], 3), fmtNum(frictionlessNav?.[i], 3)] : [d, fmtNum(nav[i], 3)],
     );
   }, [dates, frictionlessNav, nav]);
 
@@ -166,11 +160,7 @@ export function EquityCurveChart({
       buildOption={buildOption}
       tableColumns={
         hasFrict
-          ? [
-              { label: "Date" },
-              { label: "Net NAV", align: "end" },
-              { label: "Frictionless NAV", align: "end" },
-            ]
+          ? [{ label: "Date" }, { label: "Net NAV", align: "end" }, { label: "Frictionless NAV", align: "end" }]
           : [{ label: "Date" }, { label: "Net NAV", align: "end" }]
       }
       tableRows={tableRows}
@@ -180,21 +170,12 @@ export function EquityCurveChart({
 
 // --- 2. Underwater Drawdown ---
 
-export function DrawdownChart({
-  dates,
-  drawdown,
-}: {
-  dates?: string[];
-  drawdown?: number[];
-}) {
+export function DrawdownChart({ dates, drawdown }: { dates?: string[]; drawdown?: number[] }) {
   // Backend stores drawdowns as non-negative magnitudes (or negative in older fixtures).
   // Display underwater strictly <= 0 so peak-to-trough depth reads intuitively downward.
   const underwater = useMemo(
-    () =>
-      (drawdown ?? []).map((v) =>
-        isFiniteNumber(v) ? (v > 0 ? -v : v) : null
-      ),
-    [drawdown]
+    () => (drawdown ?? []).map((v) => (isFiniteNumber(v) ? (v > 0 ? -v : v) : null)),
+    [drawdown],
   );
 
   const valid = Boolean(dates && dates.length >= 2 && underwater.some(isFiniteNumber));
@@ -259,13 +240,10 @@ export function DrawdownChart({
         },
       ],
     }),
-    [dates, underwater]
+    [dates, underwater],
   );
 
-  const tableRows = useMemo(
-    () => (dates ?? []).map((d, i) => [d, fmtPct(underwater[i], 2)]),
-    [dates, underwater]
-  );
+  const tableRows = useMemo(() => (dates ?? []).map((d, i) => [d, fmtPct(underwater[i], 2)]), [dates, underwater]);
 
   if (!valid) {
     return <EmptyState title="No drawdown series" description="Underwater drawdown points were not recorded." />;
@@ -282,10 +260,7 @@ export function DrawdownChart({
       heightClass="h-60"
       exportFilename="quant-drawdown"
       buildOption={buildOption}
-      tableColumns={[
-        { label: "Date" },
-        { label: "Drawdown", align: "end" },
-      ]}
+      tableColumns={[{ label: "Date" }, { label: "Drawdown", align: "end" }]}
       tableRows={tableRows}
     />
   );
@@ -371,13 +346,10 @@ export function RollingSharpeChart({
         },
       ],
     }),
-    [points]
+    [points],
   );
 
-  const tableRows = useMemo(
-    () => points.map((p) => [p.month, fmtNum(p.sharpe, 2)]),
-    [points]
-  );
+  const tableRows = useMemo(() => points.map((p) => [p.month, fmtNum(p.sharpe, 2)]), [points]);
 
   if (!valid) {
     return (
@@ -406,10 +378,7 @@ export function RollingSharpeChart({
       heightClass="h-64"
       exportFilename="quant-rolling-sharpe"
       buildOption={buildOption}
-      tableColumns={[
-        { label: "Month" },
-        { label: "Rolling 36m Sharpe", align: "end" },
-      ]}
+      tableColumns={[{ label: "Month" }, { label: "Rolling 36m Sharpe", align: "end" }]}
       tableRows={tableRows}
     />
   );
@@ -417,13 +386,7 @@ export function RollingSharpeChart({
 
 // --- 4. Monthly & Annual Returns Grid ---
 
-export function MonthlyReturnsChart({
-  dates,
-  nav,
-}: {
-  dates?: string[];
-  nav?: number[];
-}) {
+export function MonthlyReturnsChart({ dates, nav }: { dates?: string[]; nav?: number[] }) {
   const rows = useMemo(() => computeMonthlyAnnualReturns(dates, nav), [dates, nav]);
 
   const buildOption = useCallback(
@@ -520,17 +483,12 @@ export function MonthlyReturnsChart({
         ],
       };
     },
-    [rows]
+    [rows],
   );
 
   const tableRows = useMemo(
-    () =>
-      rows.map((r) => [
-        String(r.year),
-        ...r.months.map((v) => fmtSignedPct(v, 2)),
-        fmtSignedPct(r.annual, 2),
-      ]),
-    [rows]
+    () => rows.map((r) => [String(r.year), ...r.months.map((v) => fmtSignedPct(v, 2)), fmtSignedPct(r.annual, 2)]),
+    [rows],
   );
 
   if (rows.length === 0) {
@@ -554,10 +512,7 @@ export function MonthlyReturnsChart({
       heightClass={rows.length > 8 ? "h-96" : "h-72"}
       exportFilename="quant-monthly-returns"
       buildOption={buildOption}
-      tableColumns={[
-        { label: "Year" },
-        ...MONTH_LABELS.map((m) => ({ label: m, align: "end" as const })),
-      ]}
+      tableColumns={[{ label: "Year" }, ...MONTH_LABELS.map((m) => ({ label: m, align: "end" as const }))]}
       tableRows={tableRows}
     />
   );
@@ -574,16 +529,11 @@ export interface TornadoRow {
 }
 
 export function SensitivityTornadoChart({ rows }: { rows: ReadonlyArray<TornadoRow> }) {
-  const usable = useMemo(
-    () => rows.filter((row) => Array.isArray(row.r) && row.r.some(isFiniteNumber)),
-    [rows]
-  );
+  const usable = useMemo(() => rows.filter((row) => Array.isArray(row.r) && row.r.some(isFiniteNumber)), [rows]);
 
   const buildOption = useCallback(
     (palette: ChartPalette) => {
-      const labels = usable.map(
-        (row) => `${humanize(row.param)}${row.passed === false ? " (FAILED)" : ""}`
-      );
+      const labels = usable.map((row) => `${humanize(row.param)}${row.passed === false ? " (FAILED)" : ""}`);
       const mins = usable.map((row) => Math.min(...row.r.filter(isFiniteNumber)));
       const spans = usable.map((row, i) => {
         const hi = Math.max(...row.r.filter(isFiniteNumber));
@@ -676,7 +626,7 @@ export function SensitivityTornadoChart({ rows }: { rows: ReadonlyArray<TornadoR
         ],
       };
     },
-    [usable]
+    [usable],
   );
 
   const tableRows = useMemo(
@@ -688,7 +638,7 @@ export function SensitivityTornadoChart({ rows }: { rows: ReadonlyArray<TornadoR
         row.r.map((v) => (isFiniteNumber(v) ? v.toFixed(2) : "—")).join(", "),
         row.passed === true ? "Passed" : row.passed === false ? "Failed" : "—",
       ]),
-    [usable]
+    [usable],
   );
 
   if (usable.length === 0) {
@@ -736,13 +686,7 @@ export interface SensitivityHeatmapData {
   passed?: boolean;
 }
 
-export function SensitivityHeatmapChart({
-  data,
-  threshold,
-}: {
-  data: SensitivityHeatmapData;
-  threshold: number;
-}) {
+export function SensitivityHeatmapChart({ data, threshold }: { data: SensitivityHeatmapData; threshold: number }) {
   const xs = useMemo(() => (Array.isArray(data.x_values) ? data.x_values : []), [data.x_values]);
   const ys = useMemo(() => (Array.isArray(data.y_values) ? data.y_values : []), [data.y_values]);
   const byX = Array.isArray(data.r) && data.r.length === xs.length;
@@ -752,7 +696,7 @@ export function SensitivityHeatmapChart({
       const val = byX ? data.r?.[i]?.[j] : data.r?.[j]?.[i];
       return isFiniteNumber(val) ? val : null;
     },
-    [byX, data.r]
+    [byX, data.r],
   );
 
   const buildOption = useCallback(
@@ -855,7 +799,7 @@ export function SensitivityHeatmapChart({
         ],
       };
     },
-    [cellAt, data.name, data.x, data.y, threshold, xs, ys]
+    [cellAt, data.name, data.x, data.y, threshold, xs, ys],
   );
 
   const tableRows = useMemo(() => {
@@ -884,12 +828,12 @@ export function SensitivityHeatmapChart({
       meta={
         <div className="flex items-center gap-1.5">
           {isFiniteNumber(data.share) && (
-            <Badge tone="neutral">{fmtPct(data.share, 0)} ≥ {threshold}</Badge>
+            <Badge tone="neutral">
+              {fmtPct(data.share, 0)} ≥ {threshold}
+            </Badge>
           )}
           {data.passed !== undefined && (
-            <Badge tone={data.passed ? "positive" : "negative"}>
-              {data.passed ? "Passed" : "Failed"}
-            </Badge>
+            <Badge tone={data.passed ? "positive" : "negative"}>{data.passed ? "Passed" : "Failed"}</Badge>
           )}
         </div>
       }
@@ -911,8 +855,7 @@ export function SensitivityHeatmapChart({
 // --- 7. Multi-Run Normalized Overlay Chart ---
 
 export function MultiRunOverlayChart({ aligned }: { aligned: AlignedComparisonSeries }) {
-  const valid =
-    aligned.dates.length >= 2 && aligned.runs.some((r) => r.values.some(isFiniteNumber));
+  const valid = aligned.dates.length >= 2 && aligned.runs.some((r) => r.values.some(isFiniteNumber));
 
   const buildOption = useCallback(
     (palette: ChartPalette) => ({
@@ -934,7 +877,7 @@ export function MultiRunOverlayChart({ aligned }: { aligned: AlignedComparisonSe
                 value: isFiniteNumber(p.value) ? fmtNum(p.value, 2) : "—",
                 color: typeof p.color === "string" ? p.color : undefined,
               };
-            })
+            }),
           );
         },
       },
@@ -985,16 +928,12 @@ export function MultiRunOverlayChart({ aligned }: { aligned: AlignedComparisonSe
         itemStyle: { color: palette.series[idx % palette.series.length] },
       })),
     }),
-    [aligned]
+    [aligned],
   );
 
   const tableRows = useMemo(
-    () =>
-      aligned.dates.map((d, i) => [
-        d,
-        ...aligned.runs.map((r) => fmtNum(r.values[i], 2)),
-      ]),
-    [aligned]
+    () => aligned.dates.map((d, i) => [d, ...aligned.runs.map((r) => fmtNum(r.values[i], 2))]),
+    [aligned],
   );
 
   if (!valid) {
@@ -1016,10 +955,7 @@ export function MultiRunOverlayChart({ aligned }: { aligned: AlignedComparisonSe
       heightClass="h-80"
       exportFilename="quant-run-comparison"
       buildOption={buildOption}
-      tableColumns={[
-        { label: "Date" },
-        ...aligned.runs.map((r) => ({ label: r.label, align: "end" as const })),
-      ]}
+      tableColumns={[{ label: "Date" }, ...aligned.runs.map((r) => ({ label: r.label, align: "end" as const }))]}
       tableRows={tableRows}
     />
   );
@@ -1073,7 +1009,7 @@ export function PaperEquityChart({
                 value: isFiniteNumber(p.value) ? fmtMoney(p.value) : "—",
                 color: typeof p.color === "string" ? p.color : undefined,
               };
-            })
+            }),
           );
         },
       },
@@ -1137,17 +1073,15 @@ export function PaperEquityChart({
           : []),
       ],
     }),
-    [dates, hasSecondary, secondaryName, secondaryValues, seriesName, values]
+    [dates, hasSecondary, secondaryName, secondaryValues, seriesName, values],
   );
 
   const tableRows = useMemo(
     () =>
       dates.map((d, i) =>
-        hasSecondary
-          ? [d, fmtMoney(values[i]), fmtMoney(secondaryValues?.[i])]
-          : [d, fmtMoney(values[i])]
+        hasSecondary ? [d, fmtMoney(values[i]), fmtMoney(secondaryValues?.[i])] : [d, fmtMoney(values[i])],
       ),
-    [dates, hasSecondary, secondaryValues, values]
+    [dates, hasSecondary, secondaryValues, values],
   );
 
   if (!valid) {
@@ -1173,10 +1107,7 @@ export function PaperEquityChart({
               { label: seriesName, align: "end" },
               { label: secondaryName ?? "Secondary", align: "end" },
             ]
-          : [
-              { label: "Session" },
-              { label: seriesName, align: "end" },
-            ]
+          : [{ label: "Session" }, { label: seriesName, align: "end" }]
       }
       tableRows={tableRows}
     />

@@ -6,10 +6,7 @@
       http-equiv="Content-Security-Policy"
       content="default-src 'self'; base-uri 'self'; object-src 'none'; form-action 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'none';"
     />
-    <meta
-      name="viewport"
-      content="width=device-width, initial-scale=1.0, viewport-fit=cover"
-    />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta
       name="description"
       content="Visual logic inspector for developers. Real-time cron schedule translator, trigger timeline, and interactive regex pattern matcher with syntax color-coding."
@@ -22,36 +19,24 @@
     <meta property="og:site_name" content="Rajeev Jasti" />
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://rjasti.com/cron" />
-    <meta
-      property="og:title"
-      content="Cron &amp; Regex Visualizer — Logic Inspector for Developers"
-    />
+    <meta property="og:title" content="Cron &amp; Regex Visualizer — Logic Inspector for Developers" />
     <meta
       property="og:description"
       content="Translate cron schedules, inspect next 10 triggers, and match regex patterns in real time with syntax breakdown and capture group extraction."
     />
     <meta property="og:image" content="https://rjasti.com/cron-preview.png" />
-    <meta
-      property="og:image:secure_url"
-      content="https://rjasti.com/cron-preview.png"
-    />
+    <meta property="og:image:secure_url" content="https://rjasti.com/cron-preview.png" />
     <meta property="og:image:type" content="image/png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
     <meta property="og:image:alt" content="Cron and Regex Visualizer preview card" />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta
-      name="twitter:title"
-      content="Cron &amp; Regex Visualizer — Logic Inspector for Developers"
-    />
+    <meta name="twitter:title" content="Cron &amp; Regex Visualizer — Logic Inspector for Developers" />
     <meta
       name="twitter:description"
       content="Interactive cron schedule translator, trigger timeline, and real-time regex pattern matcher."
     />
-    <meta
-      name="twitter:image"
-      content="https://rjasti.com/cron-preview.png"
-    />
+    <meta name="twitter:image" content="https://rjasti.com/cron-preview.png" />
     <meta name="twitter:image:alt" content="Cron and Regex Visualizer preview card" />
     <link rel="icon" href="/favicon.ico" />
 
@@ -83,25 +68,13 @@
           </div>
 
           <div class="header-actions">
-            <a
-              href="/"
-              class="action-btn back-btn"
-              title="Back to portfolio"
-              aria-label="Back to portfolio"
-            >
+            <a href="/" class="action-btn back-btn" title="Back to portfolio" aria-label="Back to portfolio">
               <i class="fas fa-arrow-left" aria-hidden="true"></i>
               <span class="back-label"
-                ><span class="back-label-long">Portfolio</span
-                ><span class="back-label-short">Back</span></span
+                ><span class="back-label-long">Portfolio</span><span class="back-label-short">Back</span></span
               >
             </a>
-            <button
-              type="button"
-              id="share-link-btn"
-              class="action-btn"
-              title="Copy link"
-              aria-label="Share link"
-            >
+            <button type="button" id="share-link-btn" class="action-btn" title="Copy link" aria-label="Share link">
               <i class="fas fa-copy" aria-hidden="true"></i>
               <span class="action-label">Share</span>
             </button>
@@ -162,13 +135,7 @@
 
     <main id="main-content" class="main-content" tabindex="-1">
       <!-- CRON INSPECTOR PANEL -->
-      <section
-        id="panel-cron"
-        class="panel-container"
-        role="tabpanel"
-        aria-labelledby="tab-cron"
-        tabindex="0"
-      >
+      <section id="panel-cron" class="panel-container" role="tabpanel" aria-labelledby="tab-cron" tabindex="0">
         <!-- Row 1: the expression, its five fields, and what it means -->
         <div class="card hero-card">
           <div class="card-head">
@@ -177,8 +144,8 @@
               <span>Cron Expression</span>
             </h2>
             <p class="card-hint">
-              Five space-separated fields. Type here, click a field below, or use
-              the builder &mdash; all three stay in sync.
+              Five space-separated fields. Type here, click a field below, or use the builder &mdash; all three stay in
+              sync.
             </p>
           </div>
 
@@ -193,31 +160,16 @@
               aria-label="Cron schedule expression"
               aria-describedby="cron-translation"
             />
-            <button
-              type="button"
-              id="cron-copy-btn"
-              class="action-btn action-btn-strong"
-              title="Copy expression"
-            >
+            <button type="button" id="cron-copy-btn" class="action-btn action-btn-strong" title="Copy expression">
               <i class="fas fa-copy" aria-hidden="true"></i>
               <span>Copy</span>
             </button>
           </div>
 
-          <div
-            id="cron-error"
-            class="error-banner"
-            role="alert"
-            aria-live="polite"
-            hidden
-          ></div>
+          <div id="cron-error" class="error-banner" role="alert" aria-live="polite" hidden></div>
 
           <!-- Field map: makes the 1:1 mapping between token and meaning literal -->
-          <ol
-            id="cron-segments"
-            class="segment-strip"
-            aria-label="Expression fields"
-          ></ol>
+          <ol id="cron-segments" class="segment-strip" aria-label="Expression fields"></ol>
 
           <!-- Primary answer, promoted out of its old nested card -->
           <div class="translation-banner">
@@ -225,9 +177,7 @@
               <i class="fas fa-wand-magic-sparkles" aria-hidden="true"></i>
               In plain English
             </span>
-            <p id="cron-translation" class="translation-text" aria-live="polite">
-              Translating schedule&hellip;
-            </p>
+            <p id="cron-translation" class="translation-text" aria-live="polite">Translating schedule&hellip;</p>
           </div>
 
           <div class="presets-wrap">
@@ -244,9 +194,7 @@
                 <i class="fas fa-diagram-project" aria-hidden="true"></i>
                 <span>Field Builder</span>
               </h2>
-              <p class="card-hint">
-                Choose a value for any field to rewrite the expression above.
-              </p>
+              <p class="card-hint">Choose a value for any field to rewrite the expression above.</p>
             </div>
 
             <div class="builder-grid">
@@ -343,14 +291,7 @@
       </section>
 
       <!-- REGEX INSPECTOR PANEL -->
-      <section
-        id="panel-regex"
-        class="panel-container"
-        role="tabpanel"
-        aria-labelledby="tab-regex"
-        tabindex="0"
-        hidden
-      >
+      <section id="panel-regex" class="panel-container" role="tabpanel" aria-labelledby="tab-regex" tabindex="0" hidden>
         <!-- Row 1: the pattern, as a literal, plus its syntax breakdown -->
         <div class="card hero-card">
           <div class="card-head">
@@ -358,10 +299,7 @@
               <i class="fas fa-search" aria-hidden="true"></i>
               <span>Pattern</span>
             </h2>
-            <p class="card-hint">
-              Write the body only &mdash; the delimiters and flags are part of the
-              editor.
-            </p>
+            <p class="card-hint">Write the body only &mdash; the delimiters and flags are part of the editor.</p>
           </div>
 
           <div class="input-group">
@@ -378,12 +316,7 @@
               />
               <span class="regex-delim" aria-hidden="true">/</span>
 
-              <div
-                id="regex-flags"
-                class="flags-bar"
-                role="group"
-                aria-label="Regex Flags"
-              >
+              <div id="regex-flags" class="flags-bar" role="group" aria-label="Regex Flags">
                 <button
                   type="button"
                   class="flag-pill active"
@@ -393,13 +326,7 @@
                 >
                   g
                 </button>
-                <button
-                  type="button"
-                  class="flag-pill"
-                  data-flag="i"
-                  title="Case-insensitive"
-                  aria-pressed="false"
-                >
+                <button type="button" class="flag-pill" data-flag="i" title="Case-insensitive" aria-pressed="false">
                   i
                 </button>
                 <button
@@ -420,13 +347,7 @@
                 >
                   s
                 </button>
-                <button
-                  type="button"
-                  class="flag-pill"
-                  data-flag="u"
-                  title="Unicode support"
-                  aria-pressed="false"
-                >
+                <button type="button" class="flag-pill" data-flag="u" title="Unicode support" aria-pressed="false">
                   u
                 </button>
                 <button
@@ -452,13 +373,7 @@
             </button>
           </div>
 
-          <div
-            id="regex-error"
-            class="error-banner"
-            role="alert"
-            aria-live="polite"
-            hidden
-          ></div>
+          <div id="regex-error" class="error-banner" role="alert" aria-live="polite" hidden></div>
 
           <div class="presets-wrap">
             <span class="presets-label">Start from</span>
@@ -483,11 +398,7 @@
             </div>
 
             <div class="test-text-wrapper">
-              <div
-                id="regex-highlight-overlay"
-                class="test-backdrop"
-                aria-hidden="true"
-              ></div>
+              <div id="regex-highlight-overlay" class="test-backdrop" aria-hidden="true"></div>
               <textarea
                 id="regex-textarea"
                 class="test-textarea"
@@ -512,79 +423,62 @@
       </section>
 
       <!-- ABOUT PANEL -->
-      <section
-        id="panel-about"
-        class="panel-container"
-        role="tabpanel"
-        aria-labelledby="tab-about"
-        tabindex="0"
-        hidden
-      >
+      <section id="panel-about" class="panel-container" role="tabpanel" aria-labelledby="tab-about" tabindex="0" hidden>
         <div class="card prose-card">
           <h2 class="card-title">What this does, and where it stops</h2>
           <p>
             Both inspectors run in this tab. The page declares
-            <code>connect-src 'none'</code>, so it cannot make a network request even if
-            something in it tried to. Nothing you paste — a crontab line from a production
-            box, a pattern you are debugging against real log text — leaves the browser.
+            <code>connect-src 'none'</code>, so it cannot make a network request even if something in it tried to.
+            Nothing you paste — a crontab line from a production box, a pattern you are debugging against real log text
+            — leaves the browser.
           </p>
 
           <h3 class="prose-heading">The cron parser</h3>
           <p>
-            Written from scratch against the POSIX crontab format: five fields, with
-            ranges (<code>1-5</code>), steps (<code>*/15</code>), lists
-            (<code>1,15,30</code>) and the three-letter names for months and weekdays
-            (<code>JAN</code>, <code>MON</code>). The six standard macros —
-            <code>@yearly</code>, <code>@annually</code>, <code>@monthly</code>,
-            <code>@weekly</code>, <code>@daily</code>, <code>@hourly</code> — expand to
-            their canonical five-field forms before anything else looks at them.
+            Written from scratch against the POSIX crontab format: five fields, with ranges (<code>1-5</code>), steps
+            (<code>*/15</code>), lists (<code>1,15,30</code>) and the three-letter names for months and weekdays
+            (<code>JAN</code>, <code>MON</code>). The six standard macros — <code>@yearly</code>,
+            <code>@annually</code>, <code>@monthly</code>, <code>@weekly</code>, <code>@daily</code>,
+            <code>@hourly</code> — expand to their canonical five-field forms before anything else looks at them.
           </p>
           <p>
-            One rule surprises people and is worth stating: when <em>both</em> day-of-month
-            and day-of-week are set to something other than <code>*</code>, POSIX cron
-            fires when <strong>either</strong> matches, not both. This parser follows
-            that, which is why <code>0 0 13 * 5</code> means "the 13th, and every Friday",
-            not "Friday the 13th".
+            One rule surprises people and is worth stating: when <em>both</em> day-of-month and day-of-week are set to
+            something other than <code>*</code>, POSIX cron fires when <strong>either</strong> matches, not both. This
+            parser follows that, which is why <code>0 0 13 * 5</code> means "the 13th, and every Friday", not "Friday
+            the 13th".
           </p>
 
           <h3 class="prose-heading">Next 10 Triggers</h3>
           <p>
-            The timeline walks forward a minute at a time from now, skipping whole months,
-            days and hours that cannot match, and stops after five years — which is what
-            bounds an expression like <code>0 0 31 2 *</code> that can never fire at all.
-            A cron expression is <em>wall clock</em>, so the zone picker is not a display
-            setting: changing it re-evaluates the schedule against that clock, including
-            its daylight-saving rules. That is what makes "when does this fire on a server
-            in UTC" answerable.
+            The timeline walks forward a minute at a time from now, skipping whole months, days and hours that cannot
+            match, and stops after five years — which is what bounds an expression like <code>0 0 31 2 *</code> that can
+            never fire at all. A cron expression is <em>wall clock</em>, so the zone picker is not a display setting:
+            changing it re-evaluates the schedule against that clock, including its daylight-saving rules. That is what
+            makes "when does this fire on a server in UTC" answerable.
           </p>
 
           <h3 class="prose-heading">The regex matcher</h3>
           <p>
-            Patterns run through the browser's own <code>RegExp</code>, so the dialect is
-            exactly JavaScript's — not PCRE, not RE2, not Python's <code>re</code>. A
-            pattern that works here may still need adjusting for the language you are
-            pasting it into, and one that hangs the page is a catastrophic-backtracking
-            problem in the pattern rather than in this tool.
+            Patterns run through the browser's own <code>RegExp</code>, so the dialect is exactly JavaScript's — not
+            PCRE, not RE2, not Python's <code>re</code>. A pattern that works here may still need adjusting for the
+            language you are pasting it into, and one that hangs the page is a catastrophic-backtracking problem in the
+            pattern rather than in this tool.
           </p>
 
           <h3 class="prose-heading">Limits</h3>
           <ul class="prose-list">
             <li>
-              Five fields only. A six- or seven-field Quartz expression is named as such
-              rather than rejected with a field count, but it is not evaluated.
+              Five fields only. A six- or seven-field Quartz expression is named as such rather than rejected with a
+              field count, but it is not evaluated.
+            </li>
+            <li>No <code>@reboot</code>: it has no schedule, so there is nothing to show.</li>
+            <li>
+              None of the non-standard extensions — <code>L</code>, <code>W</code>, <code>#</code>, <code>?</code> —
+              which Quartz and some cloud schedulers accept but a POSIX crontab does not.
             </li>
             <li>
-              No <code>@reboot</code>: it has no schedule, so there is nothing to show.
-            </li>
-            <li>
-              None of the non-standard extensions — <code>L</code>, <code>W</code>,
-              <code>#</code>, <code>?</code> — which Quartz and some cloud schedulers
-              accept but a POSIX crontab does not.
-            </li>
-            <li>
-              The expression and the pattern are kept in this browser's storage so the
-              page survives a reload. Nothing else is stored, and a share link carries
-              only what is in the fields.
+              The expression and the pattern are kept in this browser's storage so the page survives a reload. Nothing
+              else is stored, and a share link carries only what is in the fields.
             </li>
           </ul>
         </div>
@@ -594,7 +488,12 @@
     <footer class="app-footer">
       <div class="footer-container">
         <p>100% Client-Side Logic Inspection &bull; Zero Server Processing &bull; No Network Egress</p>
-        <p><a href="/" class="footer-link">Rajeev Jasti &mdash; Portfolio</a> &bull; <a href="/#apps" class="footer-link">Apps</a> &bull; <a href="/crypto" class="footer-link">Crypto &amp; Encoders</a> &bull; <a href="/arcade" class="footer-link">Arcade</a></p>
+        <p>
+          <a href="/" class="footer-link">Rajeev Jasti &mdash; Portfolio</a> &bull;
+          <a href="/#apps" class="footer-link">Apps</a> &bull;
+          <a href="/crypto" class="footer-link">Crypto &amp; Encoders</a> &bull;
+          <a href="/arcade" class="footer-link">Arcade</a>
+        </p>
       </div>
     </footer>
 

@@ -1,6 +1,7 @@
 import { ModalSwipeDismiss } from "./swipe-handler.js";
 
-const FOCUSABLE_SELECTOR = 'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
+const FOCUSABLE_SELECTOR =
+  'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
 const modalFocusReturn = new WeakMap();
 const modalSwipeHandlers = new WeakMap();
 // Per-modal teardown, so a dialog with bookkeeping of its own still gets it run
@@ -283,9 +284,10 @@ export function openModal(modal, { initialFocus = null, onClose = null, requestC
   if (requestClose) modalRequestClose.set(modal, requestClose);
   else modalRequestClose.delete(modal);
   const activeEl = typeof document !== "undefined" ? document.activeElement : null;
-  const isElement = typeof HTMLElement !== "undefined"
-    ? activeEl instanceof HTMLElement
-    : Boolean(activeEl && typeof activeEl.focus === "function");
+  const isElement =
+    typeof HTMLElement !== "undefined"
+      ? activeEl instanceof HTMLElement
+      : Boolean(activeEl && typeof activeEl.focus === "function");
   modalFocusReturn.set(modal, isElement ? activeEl : null);
   modal.classList.add("active");
   modal.setAttribute("aria-hidden", "false");

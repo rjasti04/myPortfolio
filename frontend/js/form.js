@@ -5,7 +5,7 @@ import { triggerConfetti, confettiPresets } from "./confetti.js";
 
 // Constants
 const SUBMIT_TIMEOUT_MS = 10000;
-const CONTACT_FIELD_SELECTOR = '.floating-label-group input[id], .floating-label-group textarea[id]';
+const CONTACT_FIELD_SELECTOR = ".floating-label-group input[id], .floating-label-group textarea[id]";
 const CONTACT_FORM_SUBMIT_LABEL = 'Send message <i class="fas fa-paper-plane"></i>';
 const CONTACT_FORM_SENDING_LABEL = '<i class="fas fa-spinner fa-spin"></i> Sending…';
 const COPY_RESET_MS = 2000;
@@ -276,10 +276,10 @@ export function initContactForm() {
   initMessageCounter();
 
   // Real-time validation feedback with ARIA announcements
-  contactForm.querySelectorAll(CONTACT_FIELD_SELECTOR).forEach(field => {
+  contactForm.querySelectorAll(CONTACT_FIELD_SELECTOR).forEach((field) => {
     const errorEl = getFieldErrorElement(field);
 
-    field.addEventListener('blur', () => {
+    field.addEventListener("blur", () => {
       // The guard here used to be `field.value &&`, so tabbing through the
       // form blank produced no inline error at all - the emptiest, most
       // common way to get it wrong was the one case with no feedback.
@@ -287,8 +287,8 @@ export function initContactForm() {
       else showFieldError(field, errorEl);
     });
 
-    field.addEventListener('input', () => {
-      if (field.hasAttribute('aria-invalid') && field.checkValidity()) {
+    field.addEventListener("input", () => {
+      if (field.hasAttribute("aria-invalid") && field.checkValidity()) {
         clearFieldError(field, errorEl);
       }
     });
@@ -418,7 +418,7 @@ export function initContactForm() {
       });
       setFormStatus(contactStatus, "Message sent. Thanks for reaching out.", "success");
       showToast("Message sent.", "success");
-      
+
       // Trigger confetti celebration
       try {
         triggerConfetti(confettiPresets.success);
@@ -439,29 +439,19 @@ export function initContactForm() {
       // Please try again" - which is wrong about the cause and, for the 429,
       // invites a retry that cannot succeed for up to an hour.
       const status = error?.status ?? null;
-      const reason = timedOut
-        ? "timeout"
-        : status === 429
-          ? "rate_limited"
-          : status === 422
-            ? "rejected"
-            : "network";
+      const reason = timedOut ? "timeout" : status === 429 ? "rate_limited" : status === 422 ? "rejected" : "network";
 
       const MESSAGES = {
         timeout: [
-          "That took longer than expected. Your message may still have arrived. "
-            + "Check your inbox before you resend, or email me directly.",
+          "That took longer than expected. Your message may still have arrived. " +
+            "Check your inbox before you resend, or email me directly.",
           "Sending timed out. Check your inbox before you resend.",
         ],
         rate_limited: [
-          "Too many messages. Wait a few minutes, then send again, "
-            + "or email me directly.",
+          "Too many messages. Wait a few minutes, then send again, " + "or email me directly.",
           "Too many messages. Wait a few minutes, then send again.",
         ],
-        rejected: [
-          "Check your name, email and message, then send again.",
-          "Check your name, email and message.",
-        ],
+        rejected: ["Check your name, email and message, then send again.", "Check your name, email and message."],
         network: [
           "Your message didn't send. Try again, or email inboxtorj@gmail.com.",
           "Your message didn't send. Try again.",

@@ -161,8 +161,7 @@ export function initWorkbench() {
     context: contextSelect.value === "-1" ? Number.MAX_SAFE_INTEGER : Number(contextSelect.value),
   });
 
-  const effectiveView = () =>
-    window.innerWidth < SPLIT_MIN_WIDTH ? "unified" : state.view;
+  const effectiveView = () => (window.innerWidth < SPLIT_MIN_WIDTH ? "unified" : state.view);
 
   // --- Statistics -----------------------------------------------------------
 
@@ -198,9 +197,7 @@ export function initWorkbench() {
     const rendered = renderDiff(diffView, state.result, {
       view,
       expanded: state.expanded,
-      emptyMessage: state.result
-        ? "The two sides are identical."
-        : "Paste or drop a file into each pane.",
+      emptyMessage: state.result ? "The two sides are identical." : "Paste or drop a file into each pane.",
       onExpand: (index) => {
         state.expanded.add(index);
         draw();
@@ -244,8 +241,7 @@ export function initWorkbench() {
     paintStats(statsEl, result);
     if (result.algorithm === "histogram") {
       algoEl.hidden = false;
-      algoEl.textContent =
-        "Large edit — switched to a histogram diff. The result is good, but not guaranteed minimal.";
+      algoEl.textContent = "Large edit — switched to a histogram diff. The result is good, but not guaranteed minimal.";
     } else {
       algoEl.hidden = true;
     }
@@ -309,9 +305,7 @@ export function initWorkbench() {
     const files = parsed.files.filter((file) => file.hunks.length > 0).length;
     paintStats(patchStats, view);
     if (files > 1) {
-      patchStats.append(
-        document.createTextNode(` · showing the first of ${files} files`)
-      );
+      patchStats.append(document.createTextNode(` · showing the first of ${files} files`));
     }
     drawPatch();
   }
@@ -346,8 +340,7 @@ export function initWorkbench() {
     if (file.size > MAX_FILE_BYTES) {
       target.value = "";
       if (note) {
-        note.textContent =
-          `That file is ${(file.size / 1024 / 1024).toFixed(1)} MB. The limit is 5 MB, so it has not been loaded.`;
+        note.textContent = `That file is ${(file.size / 1024 / 1024).toFixed(1)} MB. The limit is 5 MB, so it has not been loaded.`;
       }
       return;
     }
@@ -513,18 +506,10 @@ export function initWorkbench() {
     }
   });
 
-  document
-    .getElementById("btn-prev-change")
-    .addEventListener("click", () => step("rows", "cursor", -1));
-  document
-    .getElementById("btn-next-change")
-    .addEventListener("click", () => step("rows", "cursor", 1));
-  document
-    .getElementById("btn-patch-prev")
-    .addEventListener("click", () => step("patchRows", "patchCursor", -1));
-  document
-    .getElementById("btn-patch-next")
-    .addEventListener("click", () => step("patchRows", "patchCursor", 1));
+  document.getElementById("btn-prev-change").addEventListener("click", () => step("rows", "cursor", -1));
+  document.getElementById("btn-next-change").addEventListener("click", () => step("rows", "cursor", 1));
+  document.getElementById("btn-patch-prev").addEventListener("click", () => step("patchRows", "patchCursor", -1));
+  document.getElementById("btn-patch-next").addEventListener("click", () => step("patchRows", "patchCursor", 1));
 
   const copyButton = document.getElementById("btn-copy-patch");
   copyButton.addEventListener("click", () => copyText(currentPatch(), copyButton));

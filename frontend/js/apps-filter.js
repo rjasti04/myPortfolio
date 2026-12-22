@@ -105,9 +105,7 @@ export function initAppsFilter() {
       // Announced because the only other feedback is tiles vanishing, which a
       // screen reader has no way to notice.
       status.textContent =
-        next === ALL
-          ? `Showing all ${shown} apps.`
-          : `Showing ${shown} ${shown === 1 ? "app" : "apps"} in ${label}.`;
+        next === ALL ? `Showing all ${shown} apps.` : `Showing ${shown} ${shown === 1 ? "app" : "apps"} in ${label}.`;
     }
   }
 

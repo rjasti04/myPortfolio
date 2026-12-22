@@ -77,7 +77,7 @@ test("registering does not attempt a login that cannot succeed", async () => {
   assert.deepEqual(
     calls,
     ["/auth/register"],
-    "the auto-login was guaranteed to 403 and burned a strict-budget request"
+    "the auto-login was guaranteed to 403 and burned a strict-budget request",
   );
   assert.equal(sentBodies[0].email, "New@Example.com", "the client trims; the server normalises");
   assert.match(created.message, /check your inbox/i, "the server's message is returned to the caller");
@@ -90,7 +90,7 @@ test("a successful registration does not report a failure", async () => {
   // into the register form's error slot and treated as a failed registration.
   await assert.doesNotReject(
     () => auth.registerUser("someone@example.com", "Str0ngPassw0rd!"),
-    "a 202 from /auth/register is a success, whatever /auth/login would say"
+    "a 202 from /auth/register is a success, whatever /auth/login would say",
   );
 });
 
@@ -109,10 +109,7 @@ test("a real registration failure still throws with the server's reason", async 
     return { ok: false, status: 429, json: async () => ({ detail: "Too many requests" }) };
   };
 
-  await assert.rejects(
-    () => auth.registerUser("someone@example.com", "Str0ngPassw0rd!"),
-    /Too many requests/
-  );
+  await assert.rejects(() => auth.registerUser("someone@example.com", "Str0ngPassw0rd!"), /Too many requests/);
 });
 
 // Codebase review U7: the show/hide-password toggle inside the register and

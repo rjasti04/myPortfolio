@@ -176,7 +176,9 @@ body {
   min-height: 100vh;
   display: flex;
   flex-direction: column;
-  transition: background-color 0.2s ease, color 0.2s ease;
+  transition:
+    background-color 0.2s ease,
+    color 0.2s ease;
 }
 
 /* Typography Utilities */
@@ -452,7 +454,8 @@ body {
   .rail-card {
     background:
       linear-gradient(transparent, var(--surface) 75%) center bottom / 100% 2.5rem no-repeat local,
-      radial-gradient(farthest-side at 50% 100%, color-mix(in srgb, var(--text) 22%, transparent), transparent) center bottom / 100% 0.75rem no-repeat scroll,
+      radial-gradient(farthest-side at 50% 100%, color-mix(in srgb, var(--text) 22%, transparent), transparent) center
+        bottom / 100% 0.75rem no-repeat scroll,
       var(--surface);
   }
 }
@@ -533,7 +536,9 @@ body {
   border-radius: var(--radius-md);
   color: var(--text);
   outline: none;
-  transition: border-color 0.15s ease, background-color 0.15s ease;
+  transition:
+    border-color 0.15s ease,
+    background-color 0.15s ease;
 }
 
 .primary-input:focus {
@@ -648,7 +653,9 @@ body {
   cursor: pointer;
   font: inherit;
   color: inherit;
-  transition: transform 0.15s ease, box-shadow 0.15s ease;
+  transition:
+    transform 0.15s ease,
+    box-shadow 0.15s ease;
 }
 
 .segment:hover {
@@ -1661,7 +1668,6 @@ mark.match-alt-1 {
    applied globally. `max()` keeps a raised root font-size winning.
    ---------------------------------------------------------------------- */
 @media (pointer: coarse) {
-
   input[type="text"],
   input[type="search"],
   input[type="number"],

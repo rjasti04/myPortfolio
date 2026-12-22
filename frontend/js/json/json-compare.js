@@ -67,8 +67,7 @@ export function compareDocuments(leftText, rightText, options = {}) {
     };
   }
 
-  const render = (value) =>
-    ignoreKeyOrder ? canonicalise(value, indent) : JSON.stringify(value, null, indent);
+  const render = (value) => (ignoreKeyOrder ? canonicalise(value, indent) : JSON.stringify(value, null, indent));
 
   const leftCanonical = render(left.value);
   const rightCanonical = render(right.value);

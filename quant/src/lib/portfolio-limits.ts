@@ -76,7 +76,7 @@ function parseSingleBound(
   raw: string,
   direction: "max" | "loss",
   defaultVal: number | null,
-  label: string
+  label: string,
 ): { value: number | null; error: string | null } {
   const trimmed = raw.trim();
   if (!trimmed) {
@@ -128,7 +128,7 @@ function parseSingleBound(
 export function validatePortfolioLimitRow(
   row: PortfolioLimitOut,
   softRaw: string,
-  hardRaw: string
+  hardRaw: string,
 ): PortfolioLimitValidationResult {
   const name = humanize(row.limit_key);
   const softRes = parseSingleBound(softRaw, row.direction, row.default_soft, `${name} (soft)`);
@@ -141,9 +141,7 @@ export function validatePortfolioLimitRow(
   }
   if (softRes.value !== null && hardRes.value !== null) {
     const softLooser =
-      row.direction === "loss"
-        ? softRes.value < hardRes.value - 1e-12
-        : softRes.value > hardRes.value + 1e-12;
+      row.direction === "loss" ? softRes.value < hardRes.value - 1e-12 : softRes.value > hardRes.value + 1e-12;
     if (softLooser) {
       return {
         soft: softRes.value,

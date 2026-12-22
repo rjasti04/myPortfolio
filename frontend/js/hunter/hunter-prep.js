@@ -71,7 +71,10 @@ export function sourceLabel(source, id = source?.id) {
  * side. `{ before, match, after }`, or null when it is not there.
  */
 export function quoteWindow(text, quote, radius = 240) {
-  const words = String(quote || "").trim().split(/\s+/).filter(Boolean);
+  const words = String(quote || "")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
   if (!words.length || !text) return null;
   const pattern = new RegExp(words.map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("\\s+"), "i");
   const found = pattern.exec(text);
@@ -159,7 +162,13 @@ export function createPrep(root, ctx = {}) {
     box.setAttribute("role", "group");
     box.setAttribute("aria-label", "Practice summary");
     box.appendChild(el("p", "hunter-list-title", "Practice summary"));
-    box.appendChild(el("p", "", `You answered ${summary.answered} of ${summary.question_count} questions. Mean score: ${scoreText(summary.mean_score)}.`));
+    box.appendChild(
+      el(
+        "p",
+        "",
+        `You answered ${summary.answered} of ${summary.question_count} questions. Mean score: ${scoreText(summary.mean_score)}.`,
+      ),
+    );
     if (summary.weakest_competency) box.appendChild(el("p", "", `Work on next: ${summary.weakest_competency}.`));
     return box;
   }
@@ -179,7 +188,11 @@ export function createPrep(root, ctx = {}) {
     const slot = el("div", "hunter-msg-slot");
 
     if (question) {
-      const position = el("p", "hunter-hint", `Question ${questionAt + 1} of ${questions.length} · ${turns.size} answered`);
+      const position = el(
+        "p",
+        "hunter-hint",
+        `Question ${questionAt + 1} of ${questions.length} · ${turns.size} answered`,
+      );
       const text = el("p", "hunter-prep-question hunter-prep-heading", question.text);
       text.id = nextId("hunter-prep-question");
       body.append(position, text);
@@ -199,7 +212,11 @@ export function createPrep(root, ctx = {}) {
           hint: "In your own words, at most 4,000 characters. Answering again replaces the feedback.",
         });
         answer.setAttribute("aria-describedby", `${answer.getAttribute("aria-describedby")} ${text.id}`);
-        const submit = button(turn ? "Get new feedback" : "Get feedback", { variant: "primary", iconName: "check", type: "submit" });
+        const submit = button(turn ? "Get new feedback" : "Get feedback", {
+          variant: "primary",
+          iconName: "check",
+          type: "submit",
+        });
         form.append(answerField, el("p", "hunter-hint", SLOW), submit);
         form.addEventListener("submit", (event) => {
           event.preventDefault();
@@ -217,7 +234,7 @@ export function createPrep(root, ctx = {}) {
               `${API_BASE}/hunter/prep/sessions/${encodeURIComponent(session.id)}/answers`,
               { method: "POST", json: { question_id: question.id, answer: value } },
               slot,
-              form
+              form,
             );
             if (!result) return;
             const others = (session.turns || []).filter((item) => item.question_id !== question.id);
@@ -263,7 +280,11 @@ export function createPrep(root, ctx = {}) {
       finish.addEventListener("click", () =>
         busy(finish, async () => {
           showMessage(slot, "");
-          const result = await request(`${API_BASE}/hunter/prep/sessions/${encodeURIComponent(session.id)}/complete`, { method: "POST" }, slot);
+          const result = await request(
+            `${API_BASE}/hunter/prep/sessions/${encodeURIComponent(session.id)}/complete`,
+            { method: "POST" },
+            slot,
+          );
           if (!result) return;
           session = { ...session, status: "completed", summary: result.data };
           say("Practice finished. Your summary is shown.");
@@ -273,7 +294,7 @@ export function createPrep(root, ctx = {}) {
             summary.tabIndex = -1;
             summary.focus();
           }
-        })
+        }),
       );
       nav.appendChild(finish);
     }
@@ -316,7 +337,8 @@ export function createPrep(root, ctx = {}) {
         const title = el("span", "hunter-list-title", name);
         title.appendChild(item.status === "completed" ? badge("Completed", "ok") : badge("In progress", "info"));
         const facts = [`${item.answered} of ${item.question_count} answered`];
-        if (item.mean_score !== null && item.mean_score !== undefined) facts.push(`mean score ${scoreText(item.mean_score)}`);
+        if (item.mean_score !== null && item.mean_score !== undefined)
+          facts.push(`mean score ${scoreText(item.mean_score)}`);
         facts.push(formatDate(item.created_at, { time: false }));
         text.append(title, el("span", "hunter-hint", facts.join(" · ")));
         const slot = el("div", "hunter-msg-slot");
@@ -326,7 +348,11 @@ export function createPrep(root, ctx = {}) {
           label: `${item.status === "completed" ? "Review" : "Continue"} ${name} from ${formatDate(item.created_at, { time: false })}`,
         });
         open.addEventListener("click", () => openSession(item.id, open, slot));
-        const del = button("Delete", { variant: "danger", iconName: "trash-can", label: `Delete ${name} from ${formatDate(item.created_at, { time: false })}` });
+        const del = button("Delete", {
+          variant: "danger",
+          iconName: "trash-can",
+          label: `Delete ${name} from ${formatDate(item.created_at, { time: false })}`,
+        });
         del.addEventListener("click", async () => {
           showMessage(slot, "");
           const confirmed = await confirmFirst({
@@ -336,7 +362,11 @@ export function createPrep(root, ctx = {}) {
           });
           if (!confirmed) return;
           await busy(del, async () => {
-            const result = await request(`${API_BASE}/hunter/prep/sessions/${encodeURIComponent(item.id)}`, { method: "DELETE" }, slot);
+            const result = await request(
+              `${API_BASE}/hunter/prep/sessions/${encodeURIComponent(item.id)}`,
+              { method: "DELETE" },
+              slot,
+            );
             if (!result) return;
             say("Practice session deleted.");
             await loadLists();
@@ -353,7 +383,11 @@ export function createPrep(root, ctx = {}) {
     const form = el("form", "hunter-form hunter-form--inline hunter-prep-start");
     form.noValidate = true;
     const kind = select(Object.entries(PREP_KINDS), "behavioral", { name: "kind" });
-    const count = select(COUNTS.map((num) => [num, `${num} questions`]), 5, { name: "question_count" });
+    const count = select(
+      COUNTS.map((num) => [num, `${num} questions`]),
+      5,
+      { name: "question_count" },
+    );
     const start = button("Start practice", { variant: "primary", iconName: "play", type: "submit" });
     const slot = el("div", "hunter-msg-slot");
     form.append(field("Kind of interview", kind), field("Length", count), start);
@@ -366,7 +400,7 @@ export function createPrep(root, ctx = {}) {
           `${API_BASE}/hunter/prep/sessions`,
           { method: "POST", json: { application_id: appId, kind: kind.value, question_count: Number(count.value) } },
           slot,
-          form
+          form,
         );
         if (!result) return;
         session = result.data;
@@ -434,10 +468,22 @@ export function createPrep(root, ctx = {}) {
     node.id = "hunter-prep-brief";
     const sources = new Map((brief.sources || []).map((source) => [source.id, source]));
     if (brief.status === "empty" || !(brief.sections || []).length) {
-      body.appendChild(el("p", "hunter-msg hunter-msg--warn", "No point in this brief could be traced to its sources, so there is nothing to show. Add a note with what you know about the company and build it again."));
+      body.appendChild(
+        el(
+          "p",
+          "hunter-msg hunter-msg--warn",
+          "No point in this brief could be traced to its sources, so there is nothing to show. Add a note with what you know about the company and build it again.",
+        ),
+      );
     }
     if (brief.dropped) {
-      body.appendChild(el("p", "hunter-hint", `${brief.dropped} point${brief.dropped === 1 ? " was" : "s were"} left out because the quote could not be found in its source.`));
+      body.appendChild(
+        el(
+          "p",
+          "hunter-hint",
+          `${brief.dropped} point${brief.dropped === 1 ? " was" : "s were"} left out because the quote could not be found in its source.`,
+        ),
+      );
     }
     for (const section of brief.sections || []) {
       body.appendChild(el("h3", "hunter-subheading", section.heading));
@@ -475,10 +521,18 @@ export function createPrep(root, ctx = {}) {
 
   async function deleteBrief(id, btn, slot) {
     showMessage(slot, "");
-    const confirmed = await confirmFirst({ title: "Delete this brief?", body: "The brief and its stored sources go.", confirmLabel: "Delete brief" });
+    const confirmed = await confirmFirst({
+      title: "Delete this brief?",
+      body: "The brief and its stored sources go.",
+      confirmLabel: "Delete brief",
+    });
     if (!confirmed) return;
     await busy(btn, async () => {
-      const result = await request(`${API_BASE}/hunter/prep/briefs/${encodeURIComponent(id)}`, { method: "DELETE" }, slot);
+      const result = await request(
+        `${API_BASE}/hunter/prep/briefs/${encodeURIComponent(id)}`,
+        { method: "DELETE" },
+        slot,
+      );
       if (!result) return;
       if (brief?.id === id) brief = null;
       say("Brief deleted.");
@@ -491,7 +545,13 @@ export function createPrep(root, ctx = {}) {
   function notesEditor() {
     const group = el("fieldset", "hunter-fieldset hunter-brief-notes");
     group.appendChild(el("legend", "hunter-label", "Your notes (optional)"));
-    group.appendChild(el("p", "hunter-hint", "Paste what you know about the company: an article, the careers page, your own notes. A link is kept as a label; Hunter never opens it."));
+    group.appendChild(
+      el(
+        "p",
+        "hunter-hint",
+        "Paste what you know about the company: an article, the careers page, your own notes. A link is kept as a label; Hunter never opens it.",
+      ),
+    );
     const list = el("div", "hunter-brief-note-rows");
     const add = button("Add a note", { iconName: "plus" });
     group.append(list, add);
@@ -514,7 +574,13 @@ export function createPrep(root, ctx = {}) {
       text.maxLength = 8000;
       const url = input("url", { name: "note_url", maxlength: 500, autocomplete: "off", placeholder: "https://" });
       const remove = button("Remove", { iconName: "times" });
-      node.append(legend, field("Title", title), field("Text", text, { hint: "At most 8,000 characters." }), field("Link", url, { hint: "Optional, https only." }), remove);
+      node.append(
+        legend,
+        field("Title", title),
+        field("Text", text, { hint: "At most 8,000 characters." }),
+        field("Link", url, { hint: "Optional, https only." }),
+        remove,
+      );
       const row = { node, legend, title, text, url, remove };
       remove.addEventListener("click", () => {
         const at = rows.indexOf(row);
@@ -567,7 +633,10 @@ export function createPrep(root, ctx = {}) {
         const when = formatDate(item.created_at, { time: false });
         const name = item.company_name ? `Brief: ${item.company_name}` : "Brief";
         const text = el("div", "hunter-list-text");
-        const facts = item.status === "empty" ? "Nothing could be cited" : `${item.bullets} cited point${item.bullets === 1 ? "" : "s"}`;
+        const facts =
+          item.status === "empty"
+            ? "Nothing could be cited"
+            : `${item.bullets} cited point${item.bullets === 1 ? "" : "s"}`;
         text.append(el("span", "hunter-list-title", name), el("span", "hunter-hint", `${facts} · ${when}`));
         const slot = el("div", "hunter-msg-slot");
         const actions = el("div", "hunter-action-row");
@@ -579,9 +648,13 @@ export function createPrep(root, ctx = {}) {
             brief = result.data;
             renderBriefs();
             focusHeading(briefHost);
-          })
+          }),
         );
-        const del = button("Delete", { variant: "danger", iconName: "trash-can", label: `Delete ${name} from ${when}` });
+        const del = button("Delete", {
+          variant: "danger",
+          iconName: "trash-can",
+          label: `Delete ${name} from ${when}`,
+        });
         del.addEventListener("click", () => deleteBrief(item.id, del, slot));
         actions.append(open, del);
         row.append(text, actions, slot);
@@ -604,7 +677,13 @@ export function createPrep(root, ctx = {}) {
     wikiRow.append(wiki, wikiLabel);
     const slot = el("div", "hunter-msg-slot");
     const build = button("Build brief", { variant: "primary", iconName: "wand-magic-sparkles", type: "submit" });
-    form.append(notes.node, wikiRow, el("p", "hunter-hint", `Every point cites the job description, one of your notes or Wikipedia. ${SLOW}`), slot, build);
+    form.append(
+      notes.node,
+      wikiRow,
+      el("p", "hunter-hint", `Every point cites the job description, one of your notes or Wikipedia. ${SLOW}`),
+      slot,
+      build,
+    );
     form.addEventListener("submit", (event) => {
       event.preventDefault();
       showMessage(slot, "");
@@ -635,7 +714,8 @@ export function createPrep(root, ctx = {}) {
     const { node, body } = card({ title: "Prepare for an application", iconName: "briefcase" });
     node.id = "hunter-prep-choose";
     const options = [["", "Choose an application"], ...(apps || []).map((app) => [app.id, appName(app)])];
-    if (appId && !(apps || []).some((app) => String(app.id) === String(appId))) options.push([appId, "This application"]);
+    if (appId && !(apps || []).some((app) => String(app.id) === String(appId)))
+      options.push([appId, "This application"]);
     const picker = select(options, appId, { name: "application_id" });
     picker.id = "hunter-prep-application";
     picker.addEventListener("change", () => choose(picker.value, { focus: false }));

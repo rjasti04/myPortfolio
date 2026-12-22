@@ -14,11 +14,7 @@ export const REFRESH_TOKEN_KEY = "rj_refresh_token";
 export const REFRESH_LOCK_NAME = "rj-auth-refresh";
 export const QUANT_AUTH_CHANGED_EVENT = "quant-auth-changed";
 
-export const ADMIN_PAGE_PERMISSIONS: readonly PermissionKey[] = [
-  "owner_analytics",
-  "client_errors",
-  "visitor_ips",
-];
+export const ADMIN_PAGE_PERMISSIONS: readonly PermissionKey[] = ["owner_analytics", "client_errors", "visitor_ips"];
 
 /** Runtime API base resolution (ADR-008): no build-time URL bake-in. */
 export function getApiBaseUrl(): string {
@@ -92,10 +88,7 @@ export function holdsPermission(user: AuthUser | null | undefined, perm: Permiss
   return Array.isArray(user.permissions) && user.permissions.includes(perm);
 }
 
-export function holdsAnyPermission(
-  user: AuthUser | null | undefined,
-  perms: readonly PermissionKey[]
-): boolean {
+export function holdsAnyPermission(user: AuthUser | null | undefined, perms: readonly PermissionKey[]): boolean {
   return perms.some((p) => holdsPermission(user, p));
 }
 
@@ -103,11 +96,7 @@ export function holdsAnyPermission(
 export function isTwoFactorCode(value: string): boolean {
   const raw = value.trim();
   if (/^\d{6}$/.test(raw)) return true;
-  const norm = raw
-    .replace(/[\s-]/g, "")
-    .toLowerCase()
-    .replace(/o/g, "0")
-    .replace(/[il]/g, "1");
+  const norm = raw.replace(/[\s-]/g, "").toLowerCase().replace(/o/g, "0").replace(/[il]/g, "1");
   return raw.length <= 16 && /^[0-9a-hjkmnp-tv-z]{10}$/.test(norm);
 }
 
@@ -184,10 +173,7 @@ export function isRejectedResponse(response: Response): boolean {
  * Authenticated fetch with single-retry Web-Lock refresh rotation.
  * Transient refresh failures keep existing tokens intact.
  */
-export async function authenticatedFetch(
-  url: string,
-  init: RequestInit = {}
-): Promise<Response> {
+export async function authenticatedFetch(url: string, init: RequestInit = {}): Promise<Response> {
   const accessToken = getAuthToken();
   const initialRefresh = getRefreshToken();
 
@@ -228,7 +214,7 @@ function extractAuthError(data: unknown, fallback: string): string {
           ? item
           : typeof (item as { msg?: unknown })?.msg === "string"
             ? (item as { msg: string }).msg
-            : fallback
+            : fallback,
       )
       .join(", ");
   }
@@ -247,10 +233,7 @@ export class AuthRequestError extends Error {
   }
 }
 
-export async function loginWithPassword(
-  identifier: string,
-  password: string
-): Promise<LoginResponse> {
+export async function loginWithPassword(identifier: string, password: string): Promise<LoginResponse> {
   const clean = identifier.trim();
   const payload: Record<string, string> = { identifier: clean, password };
   if (clean.includes("@")) payload.email = clean;
@@ -263,11 +246,7 @@ export async function loginWithPassword(
       body: JSON.stringify(payload),
     });
   } catch {
-    throw new AuthRequestError(
-      "Could not reach the server. Check your connection and try again.",
-      0,
-      true
-    );
+    throw new AuthRequestError("Could not reach the server. Check your connection and try again.", 0, true);
   }
 
   const data = (await response.json().catch(() => null)) as LoginResponse | null;
@@ -275,7 +254,7 @@ export async function loginWithPassword(
     throw new AuthRequestError(
       extractAuthError(data, "Invalid credentials. Check your details and try again."),
       response.status,
-      false
+      false,
     );
   }
 
@@ -294,11 +273,7 @@ export async function verifyTwoFactor(preAuthToken: string, code: string): Promi
       body: JSON.stringify({ pre_auth_token: preAuthToken, code: code.trim() }),
     });
   } catch {
-    throw new AuthRequestError(
-      "Could not reach the server. Check your connection and try again.",
-      0,
-      true
-    );
+    throw new AuthRequestError("Could not reach the server. Check your connection and try again.", 0, true);
   }
 
   const data = (await response.json().catch(() => null)) as LoginResponse | null;
@@ -306,7 +281,7 @@ export async function verifyTwoFactor(preAuthToken: string, code: string): Promi
     throw new AuthRequestError(
       extractAuthError(data, "That verification code was not accepted."),
       response.status,
-      false
+      false,
     );
   }
   if (data?.access_token) {

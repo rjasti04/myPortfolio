@@ -25,7 +25,7 @@ function StepUpHarness() {
             quantSend<{ released: boolean }>("/kill-switch", {
               method: "POST",
               json: { engaged: false },
-            })
+            }),
           );
           if (!res) setStatus("cancelled");
           else if (res.ok) setStatus("succeeded");
@@ -73,7 +73,7 @@ describe("Quant Step-Up re-authentication modal (R11)", () => {
             <StepUpHarness />
           </StepUpProvider>
         </AuthProvider>
-      </QueryClientProvider>
+      </QueryClientProvider>,
     );
 
     // Wait for AuthProvider to admit admin
@@ -111,7 +111,7 @@ describe("Quant Step-Up re-authentication modal (R11)", () => {
             <StepUpHarness />
           </StepUpProvider>
         </AuthProvider>
-      </QueryClientProvider>
+      </QueryClientProvider>,
     );
 
     await screen.findByText("admitted");
@@ -144,7 +144,7 @@ describe("Quant Step-Up re-authentication modal (R11)", () => {
             <StepUpHarness />
           </StepUpProvider>
         </AuthProvider>
-      </QueryClientProvider>
+      </QueryClientProvider>,
     );
 
     await screen.findByText("admitted");

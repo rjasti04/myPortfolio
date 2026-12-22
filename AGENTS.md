@@ -189,9 +189,9 @@ report format. A clean review is not a PASS, and this table is not a verdict.
     doing it. SMALL and COMPLEX work runs the `testing` gates and then `verify` (§2).
     *   **Gates:** the lint and test commands below for each layer you touched, run **once,
         after the last edit**; if one fails, fix it and re-run that gate alone. For `frontend/`
-        that is `npm run lint` and `npm test` — `npm test` already builds `dist/` and enforces
-        the size budget (`scripts/tests/build.test.js`), so a separate `npm run build` adds
-        nothing. The `check_docs.py` repair below still applies.
+        that is `npm run format:check`, `npm run lint` and `npm test` — `npm test` already
+        builds `dist/` and enforces the size budget (`scripts/tests/build.test.js`), so a
+        separate `npm run build` adds nothing. The `check_docs.py` repair below still applies.
     *   **Evidence:** at most one check that the bug is gone, at the width or state that showed
         it. No sweeps across widths or font sizes, no before/after diffs, no screenshots, no
         browser subagents.
@@ -213,7 +213,8 @@ report format. A clean review is not a PASS, and this table is not a verdict.
         drops coverage under 55% fails the build. Lint with `ruff check server tests`.
         On Windows PowerShell the same thing reads `$env:PYTHONPATH='.'; pytest`.
     *   *Frontend (Node test runner + jsdom):* `npm test`. Lint with `npm run lint`
-        (ESLint + Stylelint).
+        (ESLint + Stylelint). CI also fails on `npm run format:check` (Prettier, `quant/`,
+        `scripts/`, YAML and JSON included); `npm run format` fixes it.
     *   **Install the dependencies before you judge a failure.** A fresh clone has
         no `node_modules` and no installed backend packages, and both suites fail
         loudly and misleadingly without them — missing-module errors that read like

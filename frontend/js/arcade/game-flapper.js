@@ -123,9 +123,7 @@ export function create({ mount, api }) {
     // Before the first flap the orb hovers: a run should not be lost to
     // gravity that started before the player did.
     if (!started) {
-      orb.y =
-        WORLD.height / 2 +
-        Math.sin(performance.now() / 320) * (reduceMotion ? 0 : 8);
+      orb.y = WORLD.height / 2 + Math.sin(performance.now() / 320) * (reduceMotion ? 0 : 8);
       return;
     }
 
@@ -197,12 +195,7 @@ export function create({ mount, api }) {
     sky.addColorStop(0.55, "#3f6fd8");
     sky.addColorStop(1, "#22b5c9");
     ctx.fillStyle = sky;
-    ctx.fillRect(
-      -bleedX,
-      -bleedY,
-      WORLD.width + bleedX * 2,
-      WORLD.height + bleedY * 2,
-    );
+    ctx.fillRect(-bleedX, -bleedY, WORLD.width + bleedX * 2, WORLD.height + bleedY * 2);
 
     columns.forEach((column) => {
       columnRects(column).forEach((rect) => {
@@ -213,13 +206,7 @@ export function create({ mount, api }) {
         // A light stripe down the column, the gloss the launcher cards wear.
         ctx.fillStyle = "rgba(255, 255, 255, 0.22)";
         ctx.beginPath();
-        ctx.roundRect(
-          rect.x + 9,
-          rect.y + 8,
-          12,
-          Math.max(rect.height - 26, 0),
-          6,
-        );
+        ctx.roundRect(rect.x + 9, rect.y + 8, 12, Math.max(rect.height - 26, 0), 6);
         ctx.fill();
         ctx.fillStyle = "#ffc933";
         // Lip on the gap-facing end, so the hazard boundary is unambiguous.
@@ -231,12 +218,7 @@ export function create({ mount, api }) {
     });
 
     ctx.fillStyle = "#2b1b52";
-    ctx.fillRect(
-      -bleedX,
-      WORLD.height - 24,
-      WORLD.width + bleedX * 2,
-      24 + bleedY,
-    );
+    ctx.fillRect(-bleedX, WORLD.height - 24, WORLD.width + bleedX * 2, 24 + bleedY);
     ctx.fillStyle = "#a5d94a";
     for (let x = -groundOffset - bleedX; x < WORLD.width + bleedX; x += 40) {
       ctx.fillRect(x, WORLD.height - 24, 20, 4);
@@ -246,13 +228,7 @@ export function create({ mount, api }) {
       ctx.globalAlpha = (1 - i / trail.length) * 0.34;
       ctx.fillStyle = "#ffe066";
       ctx.beginPath();
-      ctx.arc(
-        point.x,
-        point.y,
-        ORB_RADIUS * (1 - i / trail.length) * 0.8,
-        0,
-        Math.PI * 2,
-      );
+      ctx.arc(point.x, point.y, ORB_RADIUS * (1 - i / trail.length) * 0.8, 0, Math.PI * 2);
       ctx.fill();
     });
     ctx.globalAlpha = 1;

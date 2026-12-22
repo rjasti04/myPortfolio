@@ -18,8 +18,7 @@ import { buildShareUrl, applyShareState } from "../js/crypto/share-state.js";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const MARKUP = fs.readFileSync(path.join(__dirname, "../crypto.html"), "utf8");
 
-const mount = (url = "https://rjasti.com/crypto#hasher") =>
-  new JSDOM(MARKUP, { url }).window.document;
+const mount = (url = "https://rjasti.com/crypto#hasher") => new JSDOM(MARKUP, { url }).window.document;
 
 test("the link carries the tab and the settings", () => {
   const doc = mount("https://rjasti.com/crypto#generators");

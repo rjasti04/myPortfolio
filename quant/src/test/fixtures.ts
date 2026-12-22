@@ -52,9 +52,7 @@ export function makeResearchUser(overrides: Partial<AuthUser> = {}): AuthUser {
   };
 }
 
-export function makeDeploymentSummary(
-  overrides: Partial<DeploymentSummary> = {}
-): DeploymentSummary {
+export function makeDeploymentSummary(overrides: Partial<DeploymentSummary> = {}): DeploymentSummary {
   return {
     id: "11111111-1111-1111-1111-111111111111",
     name: "Multi-Asset Trend Core",
@@ -146,9 +144,7 @@ export function makeTicker(overrides: Partial<TickerOut> = {}): TickerOut {
   };
 }
 
-export function makeBacktestSummary(
-  overrides: Partial<BacktestSummary> = {}
-): BacktestSummary {
+export function makeBacktestSummary(overrides: Partial<BacktestSummary> = {}): BacktestSummary {
   return {
     id: "33333333-3333-3333-3333-333333333333",
     deployment_id: "11111111-1111-1111-1111-111111111111",

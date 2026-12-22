@@ -69,7 +69,11 @@ export function stripShareParams() {
   const params = new URLSearchParams(window.location.search);
   for (const name of [...SHARE_PARAMS, SOURCE_PARAM]) params.delete(name);
   const query = params.toString();
-  window.history.replaceState(null, "", `${window.location.pathname}${query ? `?${query}` : ""}${window.location.hash}`);
+  window.history.replaceState(
+    null,
+    "",
+    `${window.location.pathname}${query ? `?${query}` : ""}${window.location.hash}`,
+  );
 }
 
 function httpUrl(value) {
@@ -138,7 +142,9 @@ export function linkName(body) {
 /** What a LinkOut means, in a sentence that names the job. */
 export function describeLink(data, name = "The job") {
   const next =
-    data.status === "needs_input" && data.block_reason ? blockReasonLabel(data.block_reason) : statusNextStep(data.status);
+    data.status === "needs_input" && data.block_reason
+      ? blockReasonLabel(data.block_reason)
+      : statusNextStep(data.status);
   const nextCopy = next ? ` Next: ${next}` : "";
   if (data.created) return `Added ${name}.${nextCopy}`;
   return `Already tracked: ${name}, ${statusLabel(data.status)}.${nextCopy}`;
@@ -272,16 +278,27 @@ export function createShare(ctx) {
       node.appendChild(body);
       const form = el("form", "hunter-form hunter-intake-form");
       form.noValidate = true;
-      const urlInput = input("url", { name: "url", required: true, placeholder: "Paste a job posting link", autocomplete: "off" });
+      const urlInput = input("url", {
+        name: "url",
+        required: true,
+        placeholder: "Paste a job posting link",
+        autocomplete: "off",
+      });
       const status = el("div", "hunter-msg-slot");
       const add = button("Add", { variant: "primary", iconName: "plus", type: "submit" });
-      const paste = button("Paste", { variant: "outline", iconName: "copy", type: "button", className: "hunter-paste-btn" });
+      const paste = button("Paste", {
+        variant: "outline",
+        iconName: "copy",
+        type: "button",
+        className: "hunter-paste-btn",
+      });
       paste.setAttribute("title", "Paste posting link from clipboard");
       paste.addEventListener("click", async () => {
         try {
           if (navigator?.clipboard?.readText) {
             const clipText = await navigator.clipboard.readText();
-            const extracted = firstHttpsUrl({ url: clipText }) || (httpUrl((clipText || "").trim()) ? (clipText || "").trim() : null);
+            const extracted =
+              firstHttpsUrl({ url: clipText }) || (httpUrl((clipText || "").trim()) ? (clipText || "").trim() : null);
             if (extracted) {
               urlInput.value = extracted;
               urlInput.removeAttribute("aria-invalid");
@@ -319,7 +336,7 @@ export function createShare(ctx) {
       const share = el(
         "p",
         "hunter-hint",
-        "On a phone, install this site as an app, then use Share → RJ on any posting. On a computer, drag this button to the bookmarks bar and click it on a posting:"
+        "On a phone, install this site as an app, then use Share → RJ on any posting. On a computer, drag this button to the bookmarks bar and click it on a posting:",
       );
       const link = el("a", "admin-btn admin-btn--accent hunter-bookmarklet");
       link.setAttribute("href", bookmarkletSource());

@@ -39,8 +39,7 @@ export const quantKeys = {
   backtests: (limit = 50) => [...quantKeys.all, "backtests", limit] as const,
   backtest: (id: string) => [...quantKeys.all, "backtest", id] as const,
   alerts: (state: "open" | "all") => [...quantKeys.all, "alerts", state] as const,
-  tickerSearch: (q: string, template?: TemplateKey) =>
-    [...quantKeys.all, "tickers", q, template ?? ""] as const,
+  tickerSearch: (q: string, template?: TemplateKey) => [...quantKeys.all, "tickers", q, template ?? ""] as const,
   job: (id: string) => [...quantKeys.all, "job", id] as const,
 };
 
@@ -50,11 +49,9 @@ export const quantQueries = {
   presets: () => quantFetchOrThrow<PresetsOut>("/presets"),
   globalLimits: () => quantFetchOrThrow<GlobalLimitsOut>("/limits"),
   deployments: () => quantFetchOrThrow<DeploymentsOut>("/deployments"),
-  deployment: (id: string) =>
-    quantFetchOrThrow<DeploymentOut>(`/deployments/${encodeURIComponent(id)}`),
+  deployment: (id: string) => quantFetchOrThrow<DeploymentOut>(`/deployments/${encodeURIComponent(id)}`),
   backtests: (limit = 50) => quantFetchOrThrow<BacktestsOut>(`/backtests?limit=${limit}`),
-  backtest: (id: string) =>
-    quantFetchOrThrow<BacktestOut>(`/backtests/${encodeURIComponent(id)}`),
+  backtest: (id: string) => quantFetchOrThrow<BacktestOut>(`/backtests/${encodeURIComponent(id)}`),
   alerts: (state: "open" | "all" = "open") => quantFetchOrThrow<AlertsOut>(`/alerts?state=${state}`),
   tickerSearch: (q: string, template?: TemplateKey) => {
     const params = new URLSearchParams({ q });

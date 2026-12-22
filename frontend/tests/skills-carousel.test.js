@@ -1,6 +1,6 @@
-import { describe, it, before, beforeEach, after } from 'node:test';
-import assert from 'node:assert/strict';
-import { JSDOM } from 'jsdom';
+import { describe, it, before, beforeEach, after } from "node:test";
+import assert from "node:assert/strict";
+import { JSDOM } from "jsdom";
 
 // The carousel's dots are a tablist. A tablist is one Tab stop - the selected
 // tab carries tabindex 0, the rest -1 - and the arrow keys, Home and End move
@@ -25,15 +25,15 @@ const FIXTURE = `<!DOCTYPE html><html><body>
   </div>
 </body></html>`;
 
-describe('Skills carousel dots', () => {
+describe("Skills carousel dots", () => {
   let dom;
   let initSkillsCarousel;
 
-  const dots = () => Array.from(document.querySelectorAll('.skills-carousel-dot'));
+  const dots = () => Array.from(document.querySelectorAll(".skills-carousel-dot"));
   const activeSlide = () =>
-    Array.from(document.querySelectorAll('.skill-group')).findIndex((s) => s.classList.contains('is-active'));
+    Array.from(document.querySelectorAll(".skill-group")).findIndex((s) => s.classList.contains("is-active"));
   const press = (key) => {
-    const event = new dom.window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+    const event = new dom.window.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
     document.activeElement.dispatchEvent(event);
     return event;
   };
@@ -41,24 +41,25 @@ describe('Skills carousel dots', () => {
   function assertSelected(i) {
     dots().forEach((dot, j) => {
       assert.equal(dot.tabIndex, j === i ? 0 : -1, `dot ${j} tabindex with ${i} selected`);
-      assert.equal(dot.getAttribute('aria-selected'), j === i ? 'true' : 'false');
+      assert.equal(dot.getAttribute("aria-selected"), j === i ? "true" : "false");
     });
-    assert.equal(activeSlide(), i, 'the slide follows the selection');
-    assert.equal(document.activeElement, dots()[i], 'focus follows the selection');
+    assert.equal(activeSlide(), i, "the slide follows the selection");
+    assert.equal(document.activeElement, dots()[i], "focus follows the selection");
   }
 
   before(async () => {
-    dom = new JSDOM(FIXTURE, { url: 'https://rjasti.com/' });
+    dom = new JSDOM(FIXTURE, { url: "https://rjasti.com/" });
     global.window = dom.window;
     global.document = dom.window.document;
     // The phone layout (where the dots show) with reduced motion, so no
     // autoplay interval is left running behind the test.
     dom.window.matchMedia = () => ({
       matches: true,
-      addEventListener() {}, removeEventListener() {},
+      addEventListener() {},
+      removeEventListener() {},
     });
     global.requestAnimationFrame = (cb) => cb();
-    ({ initSkillsCarousel } = await import('../js/skills-carousel.js'));
+    ({ initSkillsCarousel } = await import("../js/skills-carousel.js"));
     initSkillsCarousel();
   });
 
@@ -75,55 +76,55 @@ describe('Skills carousel dots', () => {
   });
 
   // Weekly audit 20261122-U3: one state channel, not two.
-  it('the pause button keeps its name and toggles only aria-pressed', () => {
-    const button = document.getElementById('skills-carousel-pause');
-    const name = () => button.querySelector('.sr-only').textContent;
-    assert.equal(button.getAttribute('aria-pressed'), 'false');
+  it("the pause button keeps its name and toggles only aria-pressed", () => {
+    const button = document.getElementById("skills-carousel-pause");
+    const name = () => button.querySelector(".sr-only").textContent;
+    assert.equal(button.getAttribute("aria-pressed"), "false");
     button.click();
-    assert.equal(button.getAttribute('aria-pressed'), 'true');
-    assert.equal(name(), 'Pause the skill carousel');
+    assert.equal(button.getAttribute("aria-pressed"), "true");
+    assert.equal(name(), "Pause the skill carousel");
     button.click();
-    assert.equal(button.getAttribute('aria-pressed'), 'false');
-    assert.equal(name(), 'Pause the skill carousel');
+    assert.equal(button.getAttribute("aria-pressed"), "false");
+    assert.equal(name(), "Pause the skill carousel");
   });
 
-  it('is one Tab stop: only the selected dot is tabbable', () => {
+  it("is one Tab stop: only the selected dot is tabbable", () => {
     assert.equal(dots().length, 4);
     assertSelected(0);
   });
 
-  it('keeps the tabindex in sync when a dot is clicked', () => {
+  it("keeps the tabindex in sync when a dot is clicked", () => {
     dots()[2].click();
     dots()[2].focus();
     assertSelected(2);
   });
 
-  it('ArrowRight steps forward and wraps from the last dot to the first', () => {
-    assert.ok(press('ArrowRight').defaultPrevented, 'the key is consumed');
+  it("ArrowRight steps forward and wraps from the last dot to the first", () => {
+    assert.ok(press("ArrowRight").defaultPrevented, "the key is consumed");
     assertSelected(1);
-    press('ArrowRight');
-    press('ArrowRight');
+    press("ArrowRight");
+    press("ArrowRight");
     assertSelected(3);
-    press('ArrowRight');
+    press("ArrowRight");
     assertSelected(0);
   });
 
-  it('ArrowLeft steps back and wraps from the first dot to the last', () => {
-    press('ArrowLeft');
+  it("ArrowLeft steps back and wraps from the first dot to the last", () => {
+    press("ArrowLeft");
     assertSelected(3);
-    press('ArrowLeft');
+    press("ArrowLeft");
     assertSelected(2);
   });
 
-  it('Home and End jump to the first and last dot', () => {
-    press('End');
+  it("Home and End jump to the first and last dot", () => {
+    press("End");
     assertSelected(3);
-    press('Home');
+    press("Home");
     assertSelected(0);
   });
 
-  it('leaves every other key alone', () => {
-    const event = press('Tab');
+  it("leaves every other key alone", () => {
+    const event = press("Tab");
     assert.equal(event.defaultPrevented, false);
     assertSelected(0);
   });

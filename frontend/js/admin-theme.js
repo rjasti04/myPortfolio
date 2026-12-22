@@ -159,7 +159,7 @@ function combobox({ id, label, options, value, signal, onChange }) {
     (event) => {
       if (!wrap.contains(event.target)) close();
     },
-    { signal }
+    { signal },
   );
   // The other direction of the sync: a programmatic change to the native control.
   native.addEventListener("change", () => {
@@ -223,9 +223,7 @@ export function createTheme(root, { onDenied = () => {} } = {}) {
   }
 
   function savedLabel() {
-    return saved
-      ? `Saved ${saved.updated_at ? formatDate(saved.updated_at) : ""}`.trim()
-      : "Built-in theme";
+    return saved ? `Saved ${saved.updated_at ? formatDate(saved.updated_at) : ""}`.trim() : "Built-in theme";
   }
 
   function build() {
@@ -240,8 +238,8 @@ export function createTheme(root, { onDenied = () => {} } = {}) {
       el(
         "p",
         "admin-theme-intro",
-        "Visitors who have not chosen their own colours or light/dark mode see these. A visitor's own choice always wins."
-      )
+        "Visitors who have not chosen their own colours or light/dark mode see these. A visitor's own choice always wins.",
+      ),
     );
 
     const formNode = el("form", "admin-theme-form");
@@ -312,7 +310,7 @@ export function createTheme(root, { onDenied = () => {} } = {}) {
       el("span", "admin-theme-sample-title", "Rajeev Jasti"),
       el("span", "admin-theme-sample-btn", "Primary action"),
       el("span", "admin-theme-sample-secondary", "Secondary"),
-      el("span", "admin-theme-sample-data", "Highlight")
+      el("span", "admin-theme-sample-data", "Highlight"),
     );
     const swatches = el("div", "admin-theme-swatches");
     swatches.setAttribute("aria-hidden", "true");
@@ -382,8 +380,7 @@ export function createTheme(root, { onDenied = () => {} } = {}) {
         validate(key);
       }
       preview();
-      status.textContent =
-        `Randomised colours: primary ${next.primary}, secondary ${next.secondary}, accent ${next.accent}.`;
+      status.textContent = `Randomised colours: primary ${next.primary}, secondary ${next.secondary}, accent ${next.accent}.`;
     }
 
     formNode.addEventListener("submit", (event) => {

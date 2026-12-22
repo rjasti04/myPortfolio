@@ -59,7 +59,7 @@ test("textToHex & hexToText: handles byte conversions and formatting", () => {
 });
 
 test("encodeHtmlEntities & decodeHtmlEntities: escapes and restores safely", () => {
-  const raw = '<script>alert("XSS & \'security\'");</script>';
+  const raw = "<script>alert(\"XSS & 'security'\");</script>";
   const encoded = encodeHtmlEntities(raw);
   assert.ok(!encoded.includes("<script>"));
   assert.ok(encoded.includes("&lt;script&gt;"));

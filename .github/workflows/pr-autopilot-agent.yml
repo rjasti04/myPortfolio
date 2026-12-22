@@ -29,32 +29,32 @@ on:
       pr:
         description: Pull request number (remediate)
         type: string
-        default: ''
+        default: ""
       head_sha:
         description: The head commit the failing CI run tested (remediate)
         type: string
-        default: ''
+        default: ""
       ci_run:
         description: The failed CI run id (remediate)
         type: string
-        default: ''
+        default: ""
       attempt:
         description: Attempt number, as the orchestrator's ledger records it
         type: string
-        default: '1'
+        default: "1"
       issue:
         description: Task issue number (develop)
         type: string
-        default: ''
+        default: ""
       task:
         description: Task text, for a develop dispatch without an issue
         type: string
-        default: ''
+        default: ""
       automerge:
         description: Label the new pull request autopilot:merge (develop)
         type: choice
-        options: ['false', 'true']
-        default: 'false'
+        options: ["false", "true"]
+        default: "false"
 
 permissions: {}
 
@@ -74,7 +74,7 @@ env:
 
 jobs:
   agent:
-    name: 'Autopilot: Agent'
+    name: "Autopilot: Agent"
     if: github.ref == 'refs/heads/main' && vars.PR_AUTOPILOT_MODE == 'on'
     runs-on: ubuntu-latest
     timeout-minutes: 90
@@ -127,7 +127,7 @@ jobs:
         if: steps.prepare.outputs.proceed == 'true'
         uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
-          python-version: '3.11'
+          python-version: "3.11"
 
       # The same pinned installs as CI, so the agent and the validation step
       # see what CI will see.
@@ -144,9 +144,9 @@ jobs:
       - name: Install Claude Code
         if: steps.prepare.outputs.proceed == 'true'
         env:
-          CLAUDE_CODE_PACKAGE: '@anthropic-ai/claude-code-linux-x64'
-          CLAUDE_CODE_VERSION: '2.1.341'
-          CLAUDE_CODE_SHA512: '/RFy7Mpgfj+RNDr8u8FAIYMvC/utAAmJHJ5fvMIi6lkOr7WRV7i+AnbqChSvqWhRfC2kvo7e/nPIKXx1aDB6zQ=='
+          CLAUDE_CODE_PACKAGE: "@anthropic-ai/claude-code-linux-x64"
+          CLAUDE_CODE_VERSION: "2.1.341"
+          CLAUDE_CODE_SHA512: "/RFy7Mpgfj+RNDr8u8FAIYMvC/utAAmJHJ5fvMIi6lkOr7WRV7i+AnbqChSvqWhRfC2kvo7e/nPIKXx1aDB6zQ=="
         run: |
           set -euo pipefail
           dir="$RUNNER_TEMP/claude-code"
@@ -201,7 +201,7 @@ jobs:
           retention-days: 30
 
   publish:
-    name: 'Autopilot: Publish'
+    name: "Autopilot: Publish"
     needs: agent
     if: needs.agent.outputs.publish == 'true'
     runs-on: ubuntu-latest
@@ -249,7 +249,7 @@ jobs:
   # orchestrator), but a run that publishes nothing would otherwise wait for
   # the six-hourly sweep.
   wake:
-    name: 'Autopilot: Wake Orchestrator'
+    name: "Autopilot: Wake Orchestrator"
     needs: [agent, publish]
     if: always() && needs.agent.result != 'skipped'
     runs-on: ubuntu-latest

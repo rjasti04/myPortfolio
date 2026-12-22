@@ -75,9 +75,7 @@ describe("Quant Deployments Table & Workspace Lifecycle Rail (R15)", () => {
     // Back to All and open Paper Trend Core workspace
     await user.click(screen.getByRole("button", { name: /^All/i }));
     await user.click(screen.getByRole("button", { name: "Open Paper Trend Core" }));
-    expect(
-      await screen.findByRole("heading", { level: 1, name: "Paper Trend Core" })
-    ).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "Paper Trend Core" })).toBeInTheDocument();
   });
 
   it("supports in-place PATCH rename/versioning, Step-Up limits, write-once Pre-registration, backtest & holdout queuing, and readiness-gated Lifecycle actions", async () => {
@@ -174,7 +172,7 @@ describe("Quant Deployments Table & Workspace Lifecycle Rail (R15)", () => {
               },
             ],
           },
-          202
+          202,
         );
       }
       if (url.includes("/holdout") && init?.method === "POST") {
@@ -192,7 +190,7 @@ describe("Quant Deployments Table & Workspace Lifecycle Rail (R15)", () => {
             started_at: null,
             finished_at: null,
           },
-          202
+          202,
         );
       }
       if (url.endsWith(`/quant/deployments/${currentDep.id}/activate`) && init?.method === "POST") {
@@ -206,13 +204,10 @@ describe("Quant Deployments Table & Workspace Lifecycle Rail (R15)", () => {
 
     render(<App basename="/" />);
 
-    expect(
-      await screen.findByRole("heading", { level: 1, name: "Multi-Asset Trend Core" })
-    ).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "Multi-Asset Trend Core" })).toBeInTheDocument();
     // Persistent Readiness blockers rendered as human sentences
     expect(
-      screen.getAllByText(/Pre-register the hypothesis and gates for the current version first/i)
-        .length
+      screen.getAllByText(/Pre-register the hypothesis and gates for the current version first/i).length,
     ).toBeGreaterThan(0);
 
     // 1. In-place rename via PATCH
@@ -220,9 +215,7 @@ describe("Quant Deployments Table & Workspace Lifecycle Rail (R15)", () => {
     await user.clear(nameInput);
     await user.type(nameInput, "Trend Core Renamed");
     await user.click(screen.getByRole("button", { name: "Save changes" }));
-    expect(
-      await screen.findByRole("heading", { level: 1, name: "Trend Core Renamed" })
-    ).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "Trend Core Renamed" })).toBeInTheDocument();
     expect(patchBodies).toEqual([{ name: "Trend Core Renamed" }]);
 
     // 2. Check Lifecycle step while blocked -> Activate & Shadow must be disabled (A11)
@@ -237,9 +230,7 @@ describe("Quant Deployments Table & Workspace Lifecycle Rail (R15)", () => {
     await user.type(screen.getByLabelText("Max traded per day ($)"), "10000");
     await user.type(screen.getByLabelText("Max per position ($)"), "10000");
     await user.click(screen.getByRole("button", { name: "Save dollar limits" }));
-    expect(
-      await screen.findByText(/The per-order cap cannot be above the daily cap/i)
-    ).toBeInTheDocument();
+    expect(await screen.findByText(/The per-order cap cannot be above the daily cap/i)).toBeInTheDocument();
 
     await user.clear(screen.getByLabelText("Max per order ($)"));
     await user.type(screen.getByLabelText("Max per order ($)"), "5000");
@@ -255,7 +246,7 @@ describe("Quant Deployments Table & Workspace Lifecycle Rail (R15)", () => {
     await user.click(screen.getByRole("button", { name: /Pre-Registration/i }));
     await user.type(
       screen.getByLabelText("Hypothesis"),
-      "Time-series momentum across diversified ETFs persists due to slow institutional capital flows."
+      "Time-series momentum across diversified ETFs persists due to slow institutional capital flows.",
     );
     await user.type(screen.getByLabelText("Max drawdown limit (required)"), "0.2");
     await user.click(screen.getByRole("button", { name: /Pre-register v1/i }));
@@ -385,9 +376,7 @@ describe("Quant Deployments Table & Workspace Lifecycle Rail (R15)", () => {
 
     render(<App basename="/" />);
 
-    expect(
-      await screen.findByRole("heading", { level: 1, name: "Deployment Alpha" })
-    ).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "Deployment Alpha" })).toBeInTheDocument();
     expect(screen.getByLabelText("Allocated capital ($)")).toHaveValue("25000");
 
     // Draft an unsaved hypothesis on Deployment Alpha
@@ -397,9 +386,7 @@ describe("Quant Deployments Table & Workspace Lifecycle Rail (R15)", () => {
     // Jump directly to Deployment Beta via Command Palette
     await user.keyboard("{Control>}k{/Control}");
     await user.click(await screen.findByRole("option", { name: /Deployment Beta/i }));
-    expect(
-      await screen.findByRole("heading", { level: 1, name: "Deployment Beta" })
-    ).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "Deployment Beta" })).toBeInTheDocument();
 
     // Beta must have empty Pre-registration draft (no Alpha leakage) and its own Limits ($40,000)
     await user.click(screen.getByRole("button", { name: /Pre-Registration/i }));
@@ -558,14 +545,10 @@ describe("Quant Deployments Table & Workspace Lifecycle Rail (R15)", () => {
     });
 
     render(<App basename="/" />);
-    expect(
-      await screen.findByRole("heading", { level: 1, name: "Rejected Derived Trend" })
-    ).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "Rejected Derived Trend" })).toBeInTheDocument();
 
     // R11: Derived universe_provenance banner renders on Configuration step
-    expect(
-      screen.getByText(/Derived universe provenance \(preset core_etf_5\)/i)
-    ).toBeInTheDocument();
+    expect(screen.getByText(/Derived universe provenance \(preset core_etf_5\)/i)).toBeInTheDocument();
 
     // R15: Reset modified Lookback sessions back to template default -> marks form dirty
     await user.click(screen.getByRole("button", { name: "Reset Lookback sessions to default" }));
@@ -573,9 +556,7 @@ describe("Quant Deployments Table & Workspace Lifecycle Rail (R15)", () => {
 
     // R9: Clicking actionable ReadinessList "Pre-register" button while configDirty opens ConfirmDialog
     await user.click(screen.getByRole("button", { name: "Pre-register" }));
-    expect(
-      await screen.findByRole("dialog", { name: "Discard unsaved edits?" })
-    ).toBeInTheDocument();
+    expect(await screen.findByRole("dialog", { name: "Discard unsaved edits?" })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Discard & switch" }));
 
     // R5: PreregistrationView defaults to return_risk.sharpe and drawdown.max_dd (not return_risk.max_drawdown)
@@ -583,16 +564,13 @@ describe("Quant Deployments Table & Workspace Lifecycle Rail (R15)", () => {
     expect(screen.queryByText("return_risk.max_drawdown")).not.toBeInTheDocument();
 
     // Search and add a B2 metric chip ("ulcer" -> drawdown.ulcer)
-    await user.type(
-      screen.getByPlaceholderText(/Search diagnostic metrics/i),
-      "ulcer"
-    );
+    await user.type(screen.getByPlaceholderText(/Search diagnostic metrics/i), "ulcer");
     await user.click(screen.getByRole("button", { name: /Ulcer index/i }));
     expect(screen.getByText("drawdown.ulcer")).toBeInTheDocument();
 
     await user.type(
       screen.getByLabelText("Hypothesis"),
-      "Derived ETF trend basket maintains positive crisis convexity despite shorter commodity history."
+      "Derived ETF trend basket maintains positive crisis convexity despite shorter commodity history.",
     );
     await user.type(screen.getByLabelText("Max drawdown limit (required)"), "0.2");
     await user.click(screen.getByRole("button", { name: /Pre-register v1/i }));
@@ -608,9 +586,7 @@ describe("Quant Deployments Table & Workspace Lifecycle Rail (R15)", () => {
 
     // R15: Limits & Risk shows Auto-fill caps from capital and Trend stop-loss guidance
     await user.click(screen.getByRole("button", { name: /Limits & Risk/i }));
-    expect(
-      await screen.findByText(/Trend template exit guidance/i)
-    ).toBeInTheDocument();
+    expect(await screen.findByText(/Trend template exit guidance/i)).toBeInTheDocument();
     const allocInput = screen.getByLabelText("Allocated capital ($)");
     await user.clear(allocInput);
     await user.type(allocInput, "20000");
@@ -626,20 +602,16 @@ describe("Quant Deployments Table & Workspace Lifecycle Rail (R15)", () => {
 
     // R12: Activating rejected backtest enforces 20–500 char override_reason before Step-Up
     await user.click(screen.getByRole("button", { name: /Activate on paper/i }));
-    expect(
-      await screen.findByText(/Write a 20 to 500 character override reason/i)
-    ).toBeInTheDocument();
+    expect(await screen.findByText(/Write a 20 to 500 character override reason/i)).toBeInTheDocument();
 
     await user.type(
       screen.getByLabelText(/Rejected backtest override rationale/i),
-      "Intentional small-allocation paper test of derived basket."
+      "Intentional small-allocation paper test of derived basket.",
     );
     await user.click(screen.getByRole("button", { name: /Activate on paper/i }));
     expect(activatePayloads[0]).toEqual({
       override_reason: "Intentional small-allocation paper test of derived basket.",
     });
-    expect(
-      await screen.findByText(/Activated with rejected-verdict override/i)
-    ).toBeInTheDocument();
+    expect(await screen.findByText(/Activated with rejected-verdict override/i)).toBeInTheDocument();
   });
 });

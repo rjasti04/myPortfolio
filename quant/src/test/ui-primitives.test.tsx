@@ -34,15 +34,7 @@ import {
   VerdictBadge,
   useToast,
 } from "@/components/ui";
-import {
-  buildCsv,
-  fmtAge,
-  fmtBps,
-  fmtMoney,
-  fmtPct,
-  fmtSignedPct,
-  humanize,
-} from "@/lib/format";
+import { buildCsv, fmtAge, fmtBps, fmtMoney, fmtPct, fmtSignedPct, humanize } from "@/lib/format";
 import { PreferencesProvider } from "@/lib/theme";
 
 interface Row {
@@ -90,7 +82,7 @@ describe("Quant formatters & UI primitives (R8)", () => {
 
     const csv = buildCsv(
       ["Name", "Formula", "Spaced", "Newline"],
-      [["Alpha", "=CMD|' /C calc'!A0", ' =HYPERLINK("x")', "\n=1+1"]]
+      [["Alpha", "=CMD|' /C calc'!A0", ' =HYPERLINK("x")', "\n=1+1"]],
     );
     expect(csv).toContain("'=CMD");
     expect(csv).toContain("' =HYPERLINK");
@@ -101,9 +93,7 @@ describe("Quant formatters & UI primitives (R8)", () => {
     const user = userEvent.setup();
     const createUrlSpy = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:strategies-csv");
     const revokeUrlSpy = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
-    const anchorClickSpy = vi
-      .spyOn(HTMLAnchorElement.prototype, "click")
-      .mockImplementation(() => {});
+    const anchorClickSpy = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
     const rows: Row[] = [
       { id: "1", name: "Beta Factor", sharpe: 0.9, notional: 25000 },
       { id: "2", name: "Alpha Trend", sharpe: 1.4, notional: 40000 },
@@ -119,7 +109,7 @@ describe("Quant formatters & UI primitives (R8)", () => {
           csvFilename="strategies"
           onRowClick={onRowClick}
         />
-      </PreferencesProvider>
+      </PreferencesProvider>,
     );
 
     const sortBtn = screen.getByRole("button", { name: "Strategy" });
@@ -188,11 +178,7 @@ describe("Quant formatters & UI primitives (R8)", () => {
               <VerdictBadge verdict="validated" verdictState="judged" />
               <VerdictBadge verdict={null} verdictState="none" />
               <VerdictBadge verdict={null} verdictState="pending" />
-              <VerdictBadge
-                verdict={null}
-                verdictState="not_judged"
-                verdictNote="Walk-forward exploratory run"
-              />
+              <VerdictBadge verdict={null} verdictState="not_judged" verdictNote="Walk-forward exploratory run" />
               <SeverityBadge severity="P1" />
               <HindsightBadge />
             </div>
@@ -206,18 +192,14 @@ describe("Quant formatters & UI primitives (R8)", () => {
           ]}
           onSelect={onSelect}
         />
-        <ReadinessList
-          id="ready-activate"
-          label="To activate on paper"
-          blockers={["Set account-wide limits first."]}
-        />
+        <ReadinessList id="ready-activate" label="To activate on paper" blockers={["Set account-wide limits first."]} />
         <LoadingState message="Fetching snapshots…" />
         <EmptyState title="No runs yet" description="Queue a backtest to begin." />
         <ErrorState message="Worker timed out." onRetry={onRetry} />
         <InlineAlert tone="warning" title="Paper mode">
           No live orders are routed.
         </InlineAlert>
-      </>
+      </>,
     );
 
     await user.click(screen.getByRole("button", { name: /Pre-registration/i }));
@@ -254,7 +236,7 @@ describe("Quant formatters & UI primitives (R8)", () => {
         <Tooltip content="Uses walk-forward and Monte Carlo gates">
           <Button variant="ghost">Info</Button>
         </Tooltip>
-      </TooltipProvider>
+      </TooltipProvider>,
     );
 
     // Accessible name resolution proves htmlFor/id association works without explicit id
@@ -281,7 +263,7 @@ describe("Quant formatters & UI primitives (R8)", () => {
           <TabsContent value="diagnostics">Diagnostics content</TabsContent>
         </Tabs>
         <ToastDemo />
-      </ToastProvider>
+      </ToastProvider>,
     );
 
     expect(screen.getByText("Summary content")).toBeInTheDocument();
@@ -308,7 +290,7 @@ describe("Quant formatters & UI primitives (R8)", () => {
         body="Stops all new orders."
         confirmLabel="Engage"
         onConfirm={onConfirm}
-      />
+      />,
     );
 
     await user.click(screen.getByRole("button", { name: "Engage" }));
@@ -317,14 +299,14 @@ describe("Quant formatters & UI primitives (R8)", () => {
     rerender(
       <Dialog open onOpenChange={() => {}} title="Inspect parameters" description="v2 config">
         <p>Lookback: 63 days</p>
-      </Dialog>
+      </Dialog>,
     );
     expect(screen.getByRole("dialog", { name: "Inspect parameters" })).toBeInTheDocument();
 
     rerender(
       <Drawer open onOpenChange={() => {}} title="Risk drawer" description="Active constraints">
         <p>Max order: $10,000</p>
-      </Drawer>
+      </Drawer>,
     );
     expect(screen.getByRole("dialog", { name: "Risk drawer" })).toBeInTheDocument();
   });

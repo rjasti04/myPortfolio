@@ -18,7 +18,7 @@ permissions: {}
 
 jobs:
   wake:
-    name: 'Autopilot: Wake'
+    name: "Autopilot: Wake"
     if: >-
       (vars.PR_AUTOPILOT_MODE == 'observe' || vars.PR_AUTOPILOT_MODE == 'on')
       && github.event.pull_request.base.ref == 'main'

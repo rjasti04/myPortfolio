@@ -56,7 +56,10 @@ export function termsDialog({ mode = null, again = false } = {}) {
     box.type = "checkbox";
     box.name = "automation_terms_ack";
     box.id = "hunter-auto-terms-ack";
-    row.append(box, el("span", "hunter-check-label", "I have read these terms and want Hunter to submit applications for me."));
+    row.append(
+      box,
+      el("span", "hunter-check-label", "I have read these terms and want Hunter to submit applications for me."),
+    );
     const error = el("div", "hunter-msg-slot");
     const actions = el("div", "hunter-action-row");
     const cancel = button("Cancel", { iconName: "times" });
@@ -109,7 +112,9 @@ function consentChip(status) {
   const state = Object.hasOwn(CONSENT_STATES, status.consent_state) ? status.consent_state : "expired";
   const node = el("span", "hunter-auto-chip");
   node.dataset.consent = state;
-  node.appendChild(badge(label(CONSENT_STATES, state), CONSENT_STATES[state].tone, state === "ok" ? "circle-check" : null));
+  node.appendChild(
+    badge(label(CONSENT_STATES, state), CONSENT_STATES[state].tone, state === "ok" ? "circle-check" : null),
+  );
   if (status.consent_expires_at) {
     const verb = state === "expired" ? "Expired" : "Expires";
     node.appendChild(el("span", "hunter-hint", `${verb} ${formatDate(status.consent_expires_at)}`));
@@ -159,12 +164,22 @@ export function automationPanel(status, profile, handlers, discovery = null) {
   section.appendChild(chips);
 
   if (!status?.worker_enabled) {
-    section.appendChild(el("p", "hunter-hint", "This server does not submit applications automatically yet. Hunter prepares them and you submit."));
+    section.appendChild(
+      el(
+        "p",
+        "hunter-hint",
+        "This server does not submit applications automatically yet. Hunter prepares them and you submit.",
+      ),
+    );
   }
   const warmup = Number(status?.warmup_remaining ?? profile.warmup_remaining ?? 0);
   if (status?.worker_enabled && warmup > 0) {
     section.appendChild(
-      el("p", "hunter-hint", `Warm-up: the next ${warmup} automatic ${warmup === 1 ? "submission waits" : "submissions wait"} for your approval.`)
+      el(
+        "p",
+        "hunter-hint",
+        `Warm-up: the next ${warmup} automatic ${warmup === 1 ? "submission waits" : "submissions wait"} for your approval.`,
+      ),
     );
   }
 
@@ -208,7 +223,9 @@ export function waitingList(status, discovery) {
     const late = Number(match.late || 0);
     const matched = Number(match.matched_7d || 0);
     if (unmatched) {
-      items.push(`${plural(unmatched, "LinkedIn/Indeed job", "LinkedIn/Indeed jobs")} Hunter could not find on an employer site.`);
+      items.push(
+        `${plural(unmatched, "LinkedIn/Indeed job", "LinkedIn/Indeed jobs")} Hunter could not find on an employer site.`,
+      );
     }
     if (late) items.push(`${late} found on the employer site but already tailored for LinkedIn.`);
     if (matched) items.push(`${matched} matched this week.`);
@@ -218,7 +235,8 @@ export function waitingList(status, discovery) {
     if (!entry?.vendor || entry.applies === false || !entry.enabled || !entry.available) continue;
     if (!entry.autonomous_consent_text) continue;
     const name = entry.label || label(VENDORS, entry.vendor);
-    if (!entry.autonomous_enabled) items.push(`${name}: Autonomous accounts are off, so its jobs wait for your approval.`);
+    if (!entry.autonomous_enabled)
+      items.push(`${name}: Autonomous accounts are off, so its jobs wait for your approval.`);
     else if (consentState(entry.autonomous_expires_at) === "expired") {
       items.push(`${name}: your consent to Autonomous accounts has lapsed. Confirm it again in Vault.`);
     }
@@ -245,8 +263,12 @@ export function pacePreview(status, profile) {
     : "No submission slot is open under these settings.";
   node.append(
     el("p", "hunter-hint", next),
-    el("p", "hunter-hint", `Submitted automatically today: ${Number(status.clicks_today || 0)} of ${profile.pace_max_per_day}.`),
-    el("p", "hunter-hint", "This preview uses your saved settings. Save to update it.")
+    el(
+      "p",
+      "hunter-hint",
+      `Submitted automatically today: ${Number(status.clicks_today || 0)} of ${profile.pace_max_per_day}.`,
+    ),
+    el("p", "hunter-hint", "This preview uses your saved settings. Save to update it."),
   );
   return node;
 }

@@ -213,7 +213,7 @@ export function createVisitors(root, { onDenied = () => {} } = {}) {
     });
     if (!data.items?.length) {
       body.appendChild(
-        emptyState(q ? "No address with that prefix opened a session in this window." : "No sessions in this window.")
+        emptyState(q ? "No address with that prefix opened a session in this window." : "No sessions in this window."),
       );
     } else {
       body.appendChild(
@@ -224,17 +224,25 @@ export function createVisitors(root, { onDenied = () => {} } = {}) {
           rowKey: (row) => row.ip_address,
           cell: (row, column) => {
             switch (column.key) {
-              case "ip": return ipCell(row);
-              case "location": return locationCell(row);
-              case "first": return timeCell(row.first_seen_at);
-              case "last": return timeCell(row.last_seen_at);
-              case "sessions": return formatNumber(row.sessions);
-              case "events": return eventsCell(row);
-              case "signins": return signInsCell(row);
-              default: return devicesCell(row);
+              case "ip":
+                return ipCell(row);
+              case "location":
+                return locationCell(row);
+              case "first":
+                return timeCell(row.first_seen_at);
+              case "last":
+                return timeCell(row.last_seen_at);
+              case "sessions":
+                return formatNumber(row.sessions);
+              case "events":
+                return eventsCell(row);
+              case "signins":
+                return signInsCell(row);
+              default:
+                return devicesCell(row);
             }
           },
-        })
+        }),
       );
       if (data.total_ips > data.limit) {
         body.appendChild(
@@ -247,7 +255,7 @@ export function createVisitors(root, { onDenied = () => {} } = {}) {
               offset = next;
               fetchPage();
             },
-          })
+          }),
         );
       }
     }
@@ -257,9 +265,10 @@ export function createVisitors(root, { onDenied = () => {} } = {}) {
   return {
     /** Load for a window; a new window starts again from the first page. */
     load(nextWindow) {
-      const changed = typeof nextWindow === "object"
-        ? (nextWindow?.startDate !== currentWindow?.startDate || nextWindow?.endDate !== currentWindow?.endDate)
-        : nextWindow !== currentWindow;
+      const changed =
+        typeof nextWindow === "object"
+          ? nextWindow?.startDate !== currentWindow?.startDate || nextWindow?.endDate !== currentWindow?.endDate
+          : nextWindow !== currentWindow;
       if (changed) offset = 0;
       currentWindow = nextWindow;
       return fetchPage();

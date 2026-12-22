@@ -1057,7 +1057,6 @@ body {
    applied globally. `max()` keeps a raised root font-size winning.
    ---------------------------------------------------------------------- */
 @media (pointer: coarse) {
-
   input[type="text"],
   input[type="search"],
   input[type="number"],

@@ -42,9 +42,17 @@ const SPLITS = [
   ["by_apply_mode", "By apply mode", (row) => (row.key === UNKNOWN ? NOT_RECORDED : applyModeLabel(row.key))],
   ["by_rewrite_level", "By rewrite level", (row) => (row.key === UNKNOWN ? NOT_RECORDED : rewriteLevelLabel(row.key))],
   // `postings.source`, as recorded on the "submitted" event.
-  ["by_source", "By source", (row) => (row.key === UNKNOWN ? NOT_RECORDED : POSTING_SOURCES[row.key] || humanize(row.key))],
+  [
+    "by_source",
+    "By source",
+    (row) => (row.key === UNKNOWN ? NOT_RECORDED : POSTING_SOURCES[row.key] || humanize(row.key)),
+  ],
   // `key` is the resume's id: never shown. The server sends the label.
-  ["by_master_variant", "By base resume", (row) => row.label || (row.key === UNKNOWN ? NOT_RECORDED : "Deleted resume")],
+  [
+    "by_master_variant",
+    "By base resume",
+    (row) => row.label || (row.key === UNKNOWN ? NOT_RECORDED : "Deleted resume"),
+  ],
 ];
 
 /** A response rate, or "—" when nothing was submitted to measure it by. */
@@ -148,12 +156,15 @@ export function createDashboard(root, ctx = {}) {
     const { node, body } = card({ title: "Insights", iconName: "chart-line" });
     if (customRange) {
       body.appendChild(
-        emptyState(`No applications sent between ${customRange.startDate} and ${customRange.endDate}.`, "chart-line")
+        emptyState(`No applications sent between ${customRange.startDate} and ${customRange.endDate}.`, "chart-line"),
       );
       body.appendChild(el("p", "hunter-hint", "Try selecting a broader date range or choosing a preset window."));
     } else if (days === LONGEST) {
       body.appendChild(
-        emptyState("Insights appear once you've sent your first application. Mark a job as applied from Home.", "chart-line")
+        emptyState(
+          "Insights appear once you've sent your first application. Mark a job as applied from Home.",
+          "chart-line",
+        ),
       );
       const home = button("Go to Home", { variant: "primary", iconName: "home" });
       home.addEventListener("click", () => ctx.openTab?.("pipeline"));
@@ -187,7 +198,7 @@ export function createDashboard(root, ctx = {}) {
         value: rateText(data.response_rate, submitted),
         hint: `Of ${submitted} sent ${rangeText}`,
         iconName: "chart-line",
-      })
+      }),
     );
 
     topRow.replaceChildren(tiles, picker);
@@ -196,8 +207,8 @@ export function createDashboard(root, ctx = {}) {
     funnelCard.body.appendChild(
       barList(
         FUNNEL.map(([key, label]) => ({ label, value: Number(funnel[key] ?? 0) })),
-        { label: (row) => row.label, value: (row) => row.value, emptyText: "Nothing yet." }
-      )
+        { label: (row) => row.label, value: (row) => row.value, emptyText: "Nothing yet." },
+      ),
     );
 
     const grid = el("div", "hunter-dashboard-grid");
@@ -213,7 +224,7 @@ export function createDashboard(root, ctx = {}) {
           value: (row) => row.submitted,
           detail: (row) => `${row.responded} responded · ${rateText(row.response_rate, row.submitted)}`,
           emptyText: "No submissions in this window.",
-        })
+        }),
       );
       grid.appendChild(split.node);
     }
@@ -221,7 +232,7 @@ export function createDashboard(root, ctx = {}) {
     content.replaceChildren(
       topRow,
       grid,
-      el("p", "hunter-hint", `Bars count applications ${rangeText}. Each split shows how many heard back.`)
+      el("p", "hunter-hint", `Bars count applications ${rangeText}. Each split shows how many heard back.`),
     );
   }
 
@@ -238,9 +249,7 @@ export function createDashboard(root, ctx = {}) {
     if (!content.childNodes.length) content.replaceChildren(skeleton(4));
     // The figures on screen stay until the new window's arrive.
     content.setAttribute("aria-busy", "true");
-    const query = customRange
-      ? `start_date=${customRange.startDate}&end_date=${customRange.endDate}`
-      : `days=${days}`;
+    const query = customRange ? `start_date=${customRange.startDate}&end_date=${customRange.endDate}` : `days=${days}`;
     const result = await send(`${API_BASE}/hunter/metrics?${query}`);
     if (mine !== seq) return false;
     content.removeAttribute("aria-busy");

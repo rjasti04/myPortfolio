@@ -351,7 +351,9 @@ body:not(.dark-theme) .admin-window-btn[aria-pressed="true"] {
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
   cursor: pointer;
-  transition: background-color 0.15s, color 0.15s;
+  transition:
+    background-color 0.15s,
+    color 0.15s;
 
   &:hover:not(:disabled) {
     color: var(--text);
@@ -405,7 +407,9 @@ body:not(.dark-theme) .admin-window-btn[aria-pressed="true"] {
   border: 0;
   border-radius: var(--radius-sm);
   cursor: pointer;
-  transition: background-color 0.15s, color 0.15s;
+  transition:
+    background-color 0.15s,
+    color 0.15s;
 
   &:hover:not(:disabled) {
     background: var(--wash-raise);
@@ -478,7 +482,9 @@ body:not(.dark-theme) .admin-window-btn[aria-pressed="true"] {
   font-weight: var(--weight-semibold);
   border-radius: var(--radius-full);
   cursor: pointer;
-  transition: background-color 0.15s, opacity 0.15s;
+  transition:
+    background-color 0.15s,
+    opacity 0.15s;
 
   &--reset {
     margin-right: auto;

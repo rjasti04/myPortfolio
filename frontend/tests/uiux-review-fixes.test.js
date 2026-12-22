@@ -73,7 +73,14 @@ function parse(css) {
       const decls = new Map();
       for (const d of splitTop(css.slice(i + 1, j - 1), ";")) {
         const k = d.indexOf(":");
-        if (k > 0) decls.set(d.slice(0, k).trim(), d.slice(k + 1).trim().replace(/\s+/g, " "));
+        if (k > 0)
+          decls.set(
+            d.slice(0, k).trim(),
+            d
+              .slice(k + 1)
+              .trim()
+              .replace(/\s+/g, " "),
+          );
       }
       rules.push({
         selectors: splitTop(prelude, ",").map((s) => s.trim().replace(/\s+/g, " ")),
@@ -117,7 +124,8 @@ const APPS = { crypto: sheet("crypto.css"), json: sheet("json.css"), diff: sheet
 /** WCAG 2.2 contrast ratio of two #rrggbb colours. */
 function contrast(a, b) {
   const lum = (hex) => {
-    const [r, g, bl] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
+    const [r, g, bl] = [1, 3, 5]
+      .map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
       .map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
     return 0.2126 * r + 0.7152 * g + 0.0722 * bl;
   };
@@ -141,8 +149,10 @@ describe("UI/UX review fixes (2026-12-11)", () => {
     global.requestAnimationFrame = (cb) => setTimeout(cb, 0);
     dom.window.matchMedia = () => ({
       matches: false,
-      addEventListener() {}, removeEventListener() {},
-      addListener() {}, removeListener() {},
+      addEventListener() {},
+      removeEventListener() {},
+      addListener() {},
+      removeListener() {},
     });
     global.matchMedia = dom.window.matchMedia;
     Object.defineProperty(global, "navigator", {
@@ -183,7 +193,13 @@ describe("UI/UX review fixes (2026-12-11)", () => {
         }
         return {};
       };
-      return { toggle, loadChat, isReady: () => ready, setReady: () => loadChat(), counts: () => ({ opened, imports }) };
+      return {
+        toggle,
+        loadChat,
+        isReady: () => ready,
+        setReady: () => loadChat(),
+        counts: () => ({ opened, imports }),
+      };
     }
 
     it("replays the click once the module is up", async () => {
@@ -222,7 +238,12 @@ describe("UI/UX review fixes (2026-12-11)", () => {
     const OFFLINE = "Couldn't reach the server. Check your connection and try again.";
 
     it("words every engine's network TypeError the same way", () => {
-      for (const message of ["Failed to fetch", "NetworkError when attempting to fetch resource.", "Load failed", "Network request failed"]) {
+      for (const message of [
+        "Failed to fetch",
+        "NetworkError when attempting to fetch resource.",
+        "Load failed",
+        "Network request failed",
+      ]) {
         assert.equal(auth.errorMessageFor(new TypeError(message), "fallback"), OFFLINE, message);
       }
     });
@@ -261,14 +282,18 @@ describe("UI/UX review fixes (2026-12-11)", () => {
     });
 
     it("R11: a page's end clears the chat button at <=1150px", () => {
-      assert.equal(valueIn(STYLES, ":root", "--chat-fab-clearance"),
-        "calc(var(--chat-fab-offset) + var(--chat-fab-size) + var(--space-lg))");
+      assert.equal(
+        valueIn(STYLES, ":root", "--chat-fab-clearance"),
+        "calc(var(--chat-fab-offset) + var(--chat-fab-size) + var(--space-lg))",
+      );
       assert.equal(valueIn(STYLES, ".chat-widget", "bottom"), "var(--chat-fab-offset)");
       assert.equal(valueIn(STYLES, ".chat-toggle-btn", "width"), "var(--chat-fab-size)");
       const at = "@media (width <=1150px)";
       assert.match(valueIn(STYLES, "main", "padding-bottom", at), /var\(--chat-fab-clearance\)/);
-      assert.match(valueIn(STYLES, ".js-enabled main:has(> #contact.active)", "padding-bottom", at),
-        /var\(--chat-fab-clearance\)/);
+      assert.match(
+        valueIn(STYLES, ".js-enabled main:has(> #contact.active)", "padding-bottom", at),
+        /var\(--chat-fab-clearance\)/,
+      );
     });
 
     it("R15: the AI rail's buttons take the touch floor on a coarse pointer", () => {
@@ -293,9 +318,17 @@ describe("UI/UX review fixes (2026-12-11)", () => {
     it("R7: /crypto, /json and /diff go two-tier at 1280px, and only there", () => {
       assert.equal(valueIn(CHROME, ".header-container", "flex-direction", TWO_TIER), "column");
       assert.equal(valueIn(CHROME, ".brand-text", "min-width", TWO_TIER), "0");
-      for (const [name, rules] of Object.entries({ chrome: CHROME, crypto: APPS.crypto, json: APPS.json, diff: APPS.diff })) {
-        assert.equal(valueIn(rules, ".header-container", "flex-direction", "@media (max-width: 960px)"), undefined,
-          `${name} still restates the header at 960px`);
+      for (const [name, rules] of Object.entries({
+        chrome: CHROME,
+        crypto: APPS.crypto,
+        json: APPS.json,
+        diff: APPS.diff,
+      })) {
+        assert.equal(
+          valueIn(rules, ".header-container", "flex-direction", "@media (max-width: 960px)"),
+          undefined,
+          `${name} still restates the header at 960px`,
+        );
         assert.equal(valueIn(rules, ":root", "--header-h", TWO_TIER), "121px", `${name}: the two-tier header is 121px`);
         if (name !== "chrome") {
           assert.equal(valueIn(rules, ".header-container", "flex-direction", TWO_TIER), "column", name);
@@ -305,8 +338,11 @@ describe("UI/UX review fixes (2026-12-11)", () => {
 
     it("R7: /crypto drops three labels above 1280px, and Clear keeps its Confirm step", () => {
       const at = "@media (min-width: 1281px)";
-      for (const selector of ["#share-link-btn .action-label", ".app-switcher-trigger .action-label",
-        "#privacy-clear-all-btn:not(.is-confirming) .action-label"]) {
+      for (const selector of [
+        "#share-link-btn .action-label",
+        ".app-switcher-trigger .action-label",
+        "#privacy-clear-all-btn:not(.is-confirming) .action-label",
+      ]) {
         assert.equal(valueIn(APPS.crypto, selector, "display", at), "none", selector);
       }
     });
@@ -335,8 +371,12 @@ describe("UI/UX review fixes (2026-12-11)", () => {
         assert.ok(contrast(token(app, "--text-muted"), subtle) >= 4.5, `${app} --text-muted on --bg-subtle`);
         assert.ok(contrast(token(app, "--color-error"), "#ffffff") >= 4.5, `${app} --color-error on white`);
       }
-      for (const [app, name] of [["cron", "--accent-cron"], ["cron", "--accent-regex"], ["crypto", "--primary"],
-        ["crypto", "--accent-encoder"]]) {
+      for (const [app, name] of [
+        ["cron", "--accent-cron"],
+        ["cron", "--accent-regex"],
+        ["crypto", "--primary"],
+        ["crypto", "--accent-encoder"],
+      ]) {
         assert.ok(contrast(token(app, name), "#ffffff") >= 4.5, `${app} ${name} with white`);
       }
       assert.ok(contrast(token("cron", "--accent-cron"), token("cron", "--bg-subtle")) >= 4.5);

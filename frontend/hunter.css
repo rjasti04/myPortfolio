@@ -1105,7 +1105,10 @@ select.hunter-input option {
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   box-shadow: var(--elev-1);
-  transition: transform var(--motion-fast) var(--ease-standard), box-shadow var(--motion-fast) var(--ease-standard), border-color var(--motion-fast) var(--ease-standard);
+  transition:
+    transform var(--motion-fast) var(--ease-standard),
+    box-shadow var(--motion-fast) var(--ease-standard),
+    border-color var(--motion-fast) var(--ease-standard);
 }
 
 .hunter-kanban-card:hover {
@@ -1114,14 +1117,30 @@ select.hunter-input option {
   border-color: var(--control-accent-border);
 }
 
-.hunter-kanban-column[data-column="discovered"] { border-top: 3px solid var(--muted); }
-.hunter-kanban-column[data-column="prepare"] { border-top: 3px solid var(--color-warning); }
-.hunter-kanban-column[data-column="review"] { border-top: 3px solid var(--accent-fill); }
-.hunter-kanban-column[data-column="applying"] { border-top: 3px solid var(--accent-mild); }
-.hunter-kanban-column[data-column="applied"] { border-top: 3px solid var(--accent-text); }
-.hunter-kanban-column[data-column="responded"] { border-top: 3px solid color-mix(in srgb, var(--color-success) 50%, transparent); }
-.hunter-kanban-column[data-column="offer"] { border-top: 3px solid var(--color-success); }
-.hunter-kanban-column[data-column="closed"] { border-top: 3px solid var(--border); }
+.hunter-kanban-column[data-column="discovered"] {
+  border-top: 3px solid var(--muted);
+}
+.hunter-kanban-column[data-column="prepare"] {
+  border-top: 3px solid var(--color-warning);
+}
+.hunter-kanban-column[data-column="review"] {
+  border-top: 3px solid var(--accent-fill);
+}
+.hunter-kanban-column[data-column="applying"] {
+  border-top: 3px solid var(--accent-mild);
+}
+.hunter-kanban-column[data-column="applied"] {
+  border-top: 3px solid var(--accent-text);
+}
+.hunter-kanban-column[data-column="responded"] {
+  border-top: 3px solid color-mix(in srgb, var(--color-success) 50%, transparent);
+}
+.hunter-kanban-column[data-column="offer"] {
+  border-top: 3px solid var(--color-success);
+}
+.hunter-kanban-column[data-column="closed"] {
+  border-top: 3px solid var(--border);
+}
 
 .hunter-move .hunter-field {
   margin: 0;
@@ -1238,13 +1257,21 @@ select.hunter-input option {
 }
 
 @keyframes hunter-fade-in {
-  from { opacity: 0; }
-  to { opacity: 1; }
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }
 
 @keyframes hunter-slide-left {
-  from { transform: translateX(100%); }
-  to { transform: translateX(0); }
+  from {
+    transform: translateX(100%);
+  }
+  to {
+    transform: translateX(0);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1375,7 +1402,6 @@ select.hunter-input option {
   gap: var(--space-2xs);
   flex-wrap: wrap;
 }
-
 
 /* The card's action rows wrap: the body clips sideways scroll, so a row
    that could not wrap would push its last buttons out of reach. */
@@ -1612,7 +1638,9 @@ select.hunter-input option {
 .hunter-mode:has(input:checked) {
   border-color: var(--control-accent-border);
   background: var(--glass-sheen), var(--accent-soft);
-  box-shadow: 0 0 0 1px var(--control-accent-border), var(--elev-2);
+  box-shadow:
+    0 0 0 1px var(--control-accent-border),
+    var(--elev-2);
 }
 
 .hunter-mode-label {
@@ -2249,7 +2277,9 @@ a.hunter-mailto {
 }
 
 @keyframes hunter-spin {
-  to { transform: rotate(360deg); }
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 .admin-btn.is-busy {
@@ -2546,7 +2576,6 @@ a.hunter-mailto {
   }
 }
 
-
 .hunter-shell .admin-refresh {
   width: var(--space-2xl);
   height: var(--space-2xl);
@@ -2627,7 +2656,9 @@ a.hunter-mailto {
 .hunter-resume-card.is-active {
   border-color: var(--accent-fill);
   background: var(--glass-sheen), var(--card-bg);
-  box-shadow: 0 0 0 1px var(--accent-fill), var(--elev-2);
+  box-shadow:
+    0 0 0 1px var(--accent-fill),
+    var(--elev-2);
 }
 
 .hunter-resume-header {
@@ -3053,7 +3084,6 @@ a.hunter-mailto {
     width: 100%;
     max-width: 100%;
   }
-
 
   .hunter-kpis {
     width: 100%;
@@ -3633,7 +3663,6 @@ a.hunter-mailto {
   align-items: flex-start;
   gap: var(--space-sm);
 }
-
 
 /* R19: phones. The link takes its own row with Paste and Add under it, and
    the KPI tiles are a compact three-column strip, label above the value. */

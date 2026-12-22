@@ -6,10 +6,7 @@ import { fileURLToPath } from "node:url";
 import { JSDOM } from "jsdom";
 import "../js/app-logic.js";
 
-const {
-  getValidHashTarget,
-  setActiveSection,
-} = globalThis.AppLogic;
+const { getValidHashTarget, setActiveSection } = globalThis.AppLogic;
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 

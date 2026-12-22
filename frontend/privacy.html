@@ -1,301 +1,373 @@
 <!doctype html>
 <html lang="en">
-
-<head>
-  <meta charset="UTF-8" />
-  <!-- No inline script and no connection anywhere: the page is a document.
+  <head>
+    <meta charset="UTF-8" />
+    <!-- No inline script and no connection anywhere: the page is a document.
        The two classic files below resolve the saved theme before first paint. -->
-  <meta http-equiv="Content-Security-Policy"
-    content="default-src 'self'; base-uri 'self'; object-src 'none'; form-action 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'none';" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="description"
-    content="What rjasti.com records when you visit, what an account stores, who receives any of it, who can see it, and how long it is kept." />
-  <meta name="theme-color" content="#D88D31" />
-  <meta name="color-scheme" content="light dark" />
-  <title>Privacy note | Rajeev Jasti</title>
-  <link rel="canonical" href="https://rjasti.com/privacy" />
-  <link rel="shortcut icon" href="favicon.ico" />
-  <link rel="stylesheet" href="styles.css" />
-  <link rel="stylesheet" href="fonts.css" />
-  <link rel="stylesheet" href="privacy.css" />
-</head>
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; base-uri 'self'; object-src 'none'; form-action 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'none';"
+    />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta
+      name="description"
+      content="What rjasti.com records when you visit, what an account stores, who receives any of it, who can see it, and how long it is kept."
+    />
+    <meta name="theme-color" content="#D88D31" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Privacy note | Rajeev Jasti</title>
+    <link rel="canonical" href="https://rjasti.com/privacy" />
+    <link rel="shortcut icon" href="favicon.ico" />
+    <link rel="stylesheet" href="styles.css" />
+    <link rel="stylesheet" href="fonts.css" />
+    <link rel="stylesheet" href="privacy.css" />
+  </head>
 
-<body>
-  <script src="js/app-shared/theme-prepaint.js"></script>
-  <script src="js/theme-bootstrap.js"></script>
-  <a href="#main-content" class="skip-link">Skip to main content</a>
-  <div class="site-backdrop" aria-hidden="true"></div>
+  <body>
+    <script src="js/app-shared/theme-prepaint.js"></script>
+    <script src="js/theme-bootstrap.js"></script>
+    <a href="#main-content" class="skip-link">Skip to main content</a>
+    <div class="site-backdrop" aria-hidden="true"></div>
 
-  <div class="layout">
-    <header id="header">
-      <div class="header-left">
-        <a href="/" class="logo-text" aria-label="RJ - Rajeev Jasti, home">RJ</a>
-      </div>
-      <div class="header-actions">
-        <a href="/" class="privacy-back" aria-label="Back to portfolio">
-          <i class="fas fa-arrow-left" aria-hidden="true"></i><span>Back to portfolio</span>
-        </a>
-      </div>
-    </header>
+    <div class="layout">
+      <header id="header">
+        <div class="header-left">
+          <a href="/" class="logo-text" aria-label="RJ - Rajeev Jasti, home">RJ</a>
+        </div>
+        <div class="header-actions">
+          <a href="/" class="privacy-back" aria-label="Back to portfolio">
+            <i class="fas fa-arrow-left" aria-hidden="true"></i><span>Back to portfolio</span>
+          </a>
+        </div>
+      </header>
 
-    <!-- Every claim below is checked against the code it describes; the
+      <!-- Every claim below is checked against the code it describes; the
          source is named in the comment beside it. A change to what the site
          records, stores or shares needs a matching change here - the pre-merge
          checklist in docs/SECURITY.md asks, and tests/backend/unit/
          test_privacy_note.py fails if an event type goes unlisted. -->
-    <main id="main-content" class="privacy-main" tabindex="-1">
-      <article class="privacy">
-        <h1 class="section-title">Privacy note</h1>
+      <main id="main-content" class="privacy-main" tabindex="-1">
+        <article class="privacy">
+          <h1 class="section-title">Privacy note</h1>
 
-        <div class="privacy-card privacy-card--summary">
-          <h2>The short version</h2>
-          <ul>
-            <li>Each visit records your IP address, your browser and what you do on the page, to see how the site is
-              used.</li>
-            <li>There is no advertising, no third-party analytics or tracking, and nothing is ever sold.</li>
-            <li>IP addresses are kept in full and do not expire.</li>
-            <li>Only the site owner, and anyone he has given visitor IP access, see addresses; only the owner sees
-              accounts and contact form messages. Other signed-in people may see totals, never individual visits.</li>
-          </ul>
-        </div>
+          <div class="privacy-card privacy-card--summary">
+            <h2>The short version</h2>
+            <ul>
+              <li>
+                Each visit records your IP address, your browser and what you do on the page, to see how the site is
+                used.
+              </li>
+              <li>There is no advertising, no third-party analytics or tracking, and nothing is ever sold.</li>
+              <li>IP addresses are kept in full and do not expire.</li>
+              <li>
+                Only the site owner, and anyone he has given visitor IP access, see addresses; only the owner sees
+                accounts and contact form messages. Other signed-in people may see totals, never individual visits.
+              </li>
+            </ul>
+          </div>
 
-        <!-- server/models/session.py, server/models/event.py,
+          <!-- server/models/session.py, server/models/event.py,
              server/schemas/event.py (EVENT_TYPES), js/analytics.js -->
-        <div class="privacy-card">
-          <h2 id="visits">What a visit records</h2>
-          <p>Each browser tab that opens the site starts a <strong>session</strong>. It records your IP address, your
-            browser's user-agent string, the kind of device (desktop, mobile or tablet), when the session started, when
-            it was last active and how it ended.</p>
-          <p>While the tab is open, the session records these <strong>events</strong>, each with the time and the
-            section of the page:</p>
-          <dl class="privacy-events">
-            <dt><code>page_view</code></dt>
-            <dd>Which section of the site you opened.</dd>
-            <dt><code>click</code></dt>
-            <dd>The kind of element you clicked (a link or a button), whether it has an id, and, for a link, the site
-              it points to. Never the text you clicked.</dd>
-            <dt><code>scroll_depth</code></dt>
-            <dd>How far down the page you scrolled.</dd>
-            <dt><code>terminal_command</code></dt>
-            <dd>A command typed into the site's terminal, and whether it was recognized.</dd>
-            <dt><code>theme_change</code></dt>
-            <dd>Switching between the light and dark themes.</dd>
-            <dt><code>copy_email</code></dt>
-            <dd>That you copied the contact address, and whether the copy worked.</dd>
-            <dt><code>copy_phone</code></dt>
-            <dd>That you copied the contact phone number, and whether the copy worked.</dd>
-            <dt><code>contact_prompt</code></dt>
-            <dd>Which suggested topic you loaded into the contact form.</dd>
-            <dt><code>contact_submission</code></dt>
-            <dd>That the contact form was sent or failed, and by which route. Not the message itself, which is kept
-              separately, as set out <a href="#contact-form">below</a>.</dd>
-            <dt><code>ai_llm_telemetry</code></dt>
-            <dd>For each reply from the AI chat: the model, how many tokens it used, and how long it took. Not the
-              words of the conversation.</dd>
-            <dt><code>client_error</code></dt>
-            <dd>The type and message of a script error on the page, so it can be fixed.</dd>
-          </dl>
-          <p>Visit records are never linked to an account, even when you are signed in. You can watch your own session
-            record itself, live, in the <a href="/#activity">Activity</a> section.</p>
-        </div>
+          <div class="privacy-card">
+            <h2 id="visits">What a visit records</h2>
+            <p>
+              Each browser tab that opens the site starts a <strong>session</strong>. It records your IP address, your
+              browser's user-agent string, the kind of device (desktop, mobile or tablet), when the session started,
+              when it was last active and how it ended.
+            </p>
+            <p>
+              While the tab is open, the session records these <strong>events</strong>, each with the time and the
+              section of the page:
+            </p>
+            <dl class="privacy-events">
+              <dt><code>page_view</code></dt>
+              <dd>Which section of the site you opened.</dd>
+              <dt><code>click</code></dt>
+              <dd>
+                The kind of element you clicked (a link or a button), whether it has an id, and, for a link, the site it
+                points to. Never the text you clicked.
+              </dd>
+              <dt><code>scroll_depth</code></dt>
+              <dd>How far down the page you scrolled.</dd>
+              <dt><code>terminal_command</code></dt>
+              <dd>A command typed into the site's terminal, and whether it was recognized.</dd>
+              <dt><code>theme_change</code></dt>
+              <dd>Switching between the light and dark themes.</dd>
+              <dt><code>copy_email</code></dt>
+              <dd>That you copied the contact address, and whether the copy worked.</dd>
+              <dt><code>copy_phone</code></dt>
+              <dd>That you copied the contact phone number, and whether the copy worked.</dd>
+              <dt><code>contact_prompt</code></dt>
+              <dd>Which suggested topic you loaded into the contact form.</dd>
+              <dt><code>contact_submission</code></dt>
+              <dd>
+                That the contact form was sent or failed, and by which route. Not the message itself, which is kept
+                separately, as set out <a href="#contact-form">below</a>.
+              </dd>
+              <dt><code>ai_llm_telemetry</code></dt>
+              <dd>
+                For each reply from the AI chat: the model, how many tokens it used, and how long it took. Not the words
+                of the conversation.
+              </dd>
+              <dt><code>client_error</code></dt>
+              <dd>The type and message of a script error on the page, so it can be fixed.</dd>
+            </dl>
+            <p>
+              Visit records are never linked to an account, even when you are signed in. You can watch your own session
+              record itself, live, in the <a href="/#activity">Activity</a> section.
+            </p>
+          </div>
 
-        <!-- server/auth/session_token.py (session_cookie_name),
+          <!-- server/auth/session_token.py (session_cookie_name),
              server/controllers/session_controller.py (HttpOnly, SameSite=Strict,
              24 h), js/auth.js, js/analytics.js, js/theme*.js, js/chat.js,
              js/navigation.js, js/terminal/history.js -->
-        <div class="privacy-card">
-          <h2 id="browser">What your browser keeps</h2>
-          <ul>
-            <li>One cookie per session, <code>rj_session_token_&lt;session id&gt;</code>, which proves the session is
-              yours. Each tab starts its own session, so each has its own cookie. It is
-              <code>HttpOnly</code> and <code>SameSite=Strict</code>, and it lasts 24 hours from the tab's last
-              activity.</li>
-            <li>For the open tab only (<code>sessionStorage</code>): the session's id and token.</li>
-            <li>On this device (<code>localStorage</code>): your theme and color choices, UI navigation and shortcut
-              preferences (<code>rj-mobile-hint-seen</code>, <code>rj-shortcut-keys</code>), events waiting to be sent,
-              your terminal history, chats you started here, the Dev Tools' own settings, and, when you sign in, your
-              sign-in tokens. Chats that belong to an account are removed from the browser when you sign out.</li>
-          </ul>
-        </div>
+          <div class="privacy-card">
+            <h2 id="browser">What your browser keeps</h2>
+            <ul>
+              <li>
+                One cookie per session, <code>rj_session_token_&lt;session id&gt;</code>, which proves the session is
+                yours. Each tab starts its own session, so each has its own cookie. It is <code>HttpOnly</code> and
+                <code>SameSite=Strict</code>, and it lasts 24 hours from the tab's last activity.
+              </li>
+              <li>For the open tab only (<code>sessionStorage</code>): the session's id and token.</li>
+              <li>
+                On this device (<code>localStorage</code>): your theme and color choices, UI navigation and shortcut
+                preferences (<code>rj-mobile-hint-seen</code>, <code>rj-shortcut-keys</code>), events waiting to be
+                sent, your terminal history, chats you started here, the Dev Tools' own settings, and, when you sign in,
+                your sign-in tokens. Chats that belong to an account are removed from the browser when you sign out.
+              </li>
+            </ul>
+          </div>
 
-        <!-- server/models/contact_message.py, server/routes/contact_routes.py,
+          <!-- server/models/contact_message.py, server/routes/contact_routes.py,
              server/routes/admin_contact_routes.py (require_admin),
              server/services/contact_service.py, CONTACT_RETENTION_DAYS -->
-        <div class="privacy-card">
-          <h2 id="contact-form">If you use the contact form</h2>
-          <p>When you send the contact form, your name, your email address and your message are stored on this site's
-            server as well as emailed to me, so a message is not lost if the email goes astray. Only the
-            site owner can read these messages; nobody he grants access to can. No IP address is stored with a message, and it is
-            not stored with your visit record or with an account.</p>
-          <p>The stored copy is deleted 365 days after it was sent, or sooner if the owner deletes it. The copy
-            emailed to me stays in my mailbox.</p>
-        </div>
+          <div class="privacy-card">
+            <h2 id="contact-form">If you use the contact form</h2>
+            <p>
+              When you send the contact form, your name, your email address and your message are stored on this site's
+              server as well as emailed to me, so a message is not lost if the email goes astray. Only the site owner
+              can read these messages; nobody he grants access to can. No IP address is stored with a message, and it is
+              not stored with your visit record or with an account.
+            </p>
+            <p>
+              The stored copy is deleted 365 days after it was sent, or sooner if the owner deletes it. The copy emailed
+              to me stays in my mailbox.
+            </p>
+          </div>
 
-        <!-- server/models/user.py, token.py, password_history.py,
+          <!-- server/models/user.py, token.py, password_history.py,
              audit_event.py, ai_conversation.py; server/routes/chat_routes.py -->
-        <div class="privacy-card">
-          <h2 id="accounts">If you create an account</h2>
-          <p>An account stores your email address and an optional display name. Your password is kept only as a hash,
-            along with earlier hashes so an old password cannot be reused. It also stores:</p>
-          <ul>
-            <li>each sign-in: the time, the IP address, the browser and the method used;</li>
-            <li>each device signed in: its IP address, browser and device type;</li>
-            <li>your two-factor secret, if you turn two-factor sign-in on;</li>
-            <li>the conversations you have with the AI chat while signed in, so you can return to them.</li>
-          </ul>
-        </div>
+          <div class="privacy-card">
+            <h2 id="accounts">If you create an account</h2>
+            <p>
+              An account stores your email address and an optional display name. Your password is kept only as a hash,
+              along with earlier hashes so an old password cannot be reused. It also stores:
+            </p>
+            <ul>
+              <li>each sign-in: the time, the IP address, the browser and the method used;</li>
+              <li>each device signed in: its IP address, browser and device type;</li>
+              <li>your two-factor secret, if you turn two-factor sign-in on;</li>
+              <li>the conversations you have with the AI chat while signed in, so you can return to them.</li>
+            </ul>
+          </div>
 
-        <!-- server/routes/hunter_routes.py (require_permission(Permission.HUNTER)), server/models/hunter/,
+          <!-- server/routes/hunter_routes.py (require_permission(Permission.HUNTER)), server/models/hunter/,
              server/services/hunter/ (vault_crypto.py, vault.py, answers.py,
              mail_sync.py, mail_rules.py, mail_connect.py, alerts.py, retention.py,
              tailor.py, fetch.py, discovery.py, executors.py, broker.py,
              portal_gate.py, followups.py, export.py, ai_keys.py, job_search_api.py),
              server/services/bedrock_service.py, server/hunter_worker/ -->
-        <div class="privacy-card">
-          <h2 id="hunter">If you use Hunter</h2>
-          <p>Hunter is a job-search tool open only to the site owner and the people he gives Hunter access. It collects
-            nothing from visitors. For the people who use it, it keeps what they give it to apply for jobs:</p>
-          <ul>
-            <li>their profile, resumes and saved searches, the answers they save for application forms, and each
-              application with the exact resume and answers sent and every change of status;</li>
-            <li>passwords for job-site accounts they choose to save, or that Hunter creates for them if they turn on
-              Workday automation, encrypted with keys held in AWS KMS and shown back only after they re-enter their
-              own password;</li>
-            <li>answers to sensitive questions, such as ethnicity, veteran status or disability, encrypted the same way
-              and kept only when they choose to answer rather than decline;</li>
-            <li>Amazon Bedrock API keys they choose to save, with the name, AWS region and model they give each one,
-              encrypted the same way, never shown back, and deleted when they delete the key. Like every encrypted
-              value here, the site owner can technically decrypt one;</li>
-            <li>if they turn on automatic submission or Workday automation, the time they accepted its terms, because
-              that consent lapses after 30 days unless they confirm it again;</li>
-            <li>if they connect a mailbox through Google or Microsoft, read-only access to it and never its password;
-              through another mail provider, an app password they create for Hunter, encrypted the same way and used
-              only to read the inbox. Disconnecting deletes it. Mail about nothing they applied
-              for is not kept. For mail that is, Hunter keeps the sender's address, a redacted subject and a short
-              redacted excerpt, and erases the excerpt after 30 days. A job-alert email from a known job site is
-              read only for the job links in it, which are added to the user's list; Hunter keeps its sender's address
-              and a redacted subject but no excerpt. Verification codes and
-              links are encrypted and erased once used, or after 15 minutes. Microsoft gives Hunter no way to end a
-              grant, so disconnecting a Microsoft mailbox deletes the token Hunter kept and the user removes Hunter
-              from the apps allowed on their Microsoft account.</li>
-          </ul>
-          <p>To do its work, Hunter sends <strong>Amazon Bedrock</strong> each resume once, to read its structure; then,
-            without contact details, the resume and job description it is tailoring; and occasionally a job-related
-            email its own rules could not sort. Sensitive answers are never sent. If a user makes one of their own
-            Bedrock API keys active, everything Hunter sends to Bedrock for them goes instead to Bedrock in their own
-            AWS account, in the region and to the model they chose for that key, which may be outside the United
-            States. It fetches job descriptions from the job site a link points to,
-            checks the public job boards on <strong>Greenhouse</strong>, <strong>Lever</strong> and
-            <strong>Ashby</strong> that a user's saved searches name, sending nothing about the user, and reads a
-            connected mailbox through <strong>Google</strong>, <strong>Microsoft</strong> or the mail provider its user
-            chose. If this site has its paid job search turned on and a user switches it on for a saved search,
-            Hunter sends that search's roles and first location, at most once a day, to <strong>JSearch</strong>, a
-            job search sold through <strong>RapidAPI</strong>, with nothing else about the user.</p>
-          <p>When this site's browser worker is running, and unless a user has chosen Copilot mode or paused Hunter,
-            Hunter submits an approved application itself: a browser run by this site's server opens the employer's
-            own form and fills it in. In the automatic modes Hunter does the approving too, after the user has
-            accepted the terms of automatic submission. It works only on forms hosted by Greenhouse, Lever and Ashby
-            and, if the user also allows each one, on Workday, iCIMS, SAP SuccessFactors, Oracle Taleo and Oracle
-            Recruiting Cloud sites, and it never solves a CAPTCHA. That employer's site
-            receives what its form asks for: the contact details in the profile, the resume sent for that job and the
-            user's saved answers. A sensitive question gets the saved answer only if the user chose to answer it,
-            otherwise a decline. Hunter keeps no screenshot of the form. On Workday, iCIMS, SuccessFactors and Taleo
-            it creates an account in the user's name, from the profile's contact details and a password it generates
-            for that site, never the user's own, and reads any verification email the site sends to the connected
-            mailbox; on Oracle Recruiting Cloud it signs in with the one-time code the site emails there. If the user
-            also turns on status checks for one of these accounts, or for a MyGreenhouse account they add, Hunter
-            signs in to it on a regular schedule and reads the status of the applications listed there, to suggest
-            status changes.</p>
-          <p>Hunter never sends mail. It drafts follow-up emails for the user to send from their own mail app. A user
-            can download their applications as a CSV or Excel file: companies, titles, links, statuses, dates, scores,
-            how each was applied and any reason they gave for skipping a job, with no answers, passwords, resume text
-            or mail. Each download is logged and limited per hour.</p>
-          <!-- server/services/hunter/contacts.py, outreach.py, prep.py, briefs.py, fetch.py (Wikipedia),
+          <div class="privacy-card">
+            <h2 id="hunter">If you use Hunter</h2>
+            <p>
+              Hunter is a job-search tool open only to the site owner and the people he gives Hunter access. It collects
+              nothing from visitors. For the people who use it, it keeps what they give it to apply for jobs:
+            </p>
+            <ul>
+              <li>
+                their profile, resumes and saved searches, the answers they save for application forms, and each
+                application with the exact resume and answers sent and every change of status;
+              </li>
+              <li>
+                passwords for job-site accounts they choose to save, or that Hunter creates for them if they turn on
+                Workday automation, encrypted with keys held in AWS KMS and shown back only after they re-enter their
+                own password;
+              </li>
+              <li>
+                answers to sensitive questions, such as ethnicity, veteran status or disability, encrypted the same way
+                and kept only when they choose to answer rather than decline;
+              </li>
+              <li>
+                Amazon Bedrock API keys they choose to save, with the name, AWS region and model they give each one,
+                encrypted the same way, never shown back, and deleted when they delete the key. Like every encrypted
+                value here, the site owner can technically decrypt one;
+              </li>
+              <li>
+                if they turn on automatic submission or Workday automation, the time they accepted its terms, because
+                that consent lapses after 30 days unless they confirm it again;
+              </li>
+              <li>
+                if they connect a mailbox through Google or Microsoft, read-only access to it and never its password;
+                through another mail provider, an app password they create for Hunter, encrypted the same way and used
+                only to read the inbox. Disconnecting deletes it. Mail about nothing they applied for is not kept. For
+                mail that is, Hunter keeps the sender's address, a redacted subject and a short redacted excerpt, and
+                erases the excerpt after 30 days. A job-alert email from a known job site is read only for the job links
+                in it, which are added to the user's list; Hunter keeps its sender's address and a redacted subject but
+                no excerpt. Verification codes and links are encrypted and erased once used, or after 15 minutes.
+                Microsoft gives Hunter no way to end a grant, so disconnecting a Microsoft mailbox deletes the token
+                Hunter kept and the user removes Hunter from the apps allowed on their Microsoft account.
+              </li>
+            </ul>
+            <p>
+              To do its work, Hunter sends <strong>Amazon Bedrock</strong> each resume once, to read its structure;
+              then, without contact details, the resume and job description it is tailoring; and occasionally a
+              job-related email its own rules could not sort. Sensitive answers are never sent. If a user makes one of
+              their own Bedrock API keys active, everything Hunter sends to Bedrock for them goes instead to Bedrock in
+              their own AWS account, in the region and to the model they chose for that key, which may be outside the
+              United States. It fetches job descriptions from the job site a link points to, checks the public job
+              boards on <strong>Greenhouse</strong>, <strong>Lever</strong> and <strong>Ashby</strong> that a user's
+              saved searches name, sending nothing about the user, and reads a connected mailbox through
+              <strong>Google</strong>, <strong>Microsoft</strong> or the mail provider its user chose. If this site has
+              its paid job search turned on and a user switches it on for a saved search, Hunter sends that search's
+              roles and first location, at most once a day, to <strong>JSearch</strong>, a job search sold through
+              <strong>RapidAPI</strong>, with nothing else about the user.
+            </p>
+            <p>
+              When this site's browser worker is running, and unless a user has chosen Copilot mode or paused Hunter,
+              Hunter submits an approved application itself: a browser run by this site's server opens the employer's
+              own form and fills it in. In the automatic modes Hunter does the approving too, after the user has
+              accepted the terms of automatic submission. It works only on forms hosted by Greenhouse, Lever and Ashby
+              and, if the user also allows each one, on Workday, iCIMS, SAP SuccessFactors, Oracle Taleo and Oracle
+              Recruiting Cloud sites, and it never solves a CAPTCHA. That employer's site receives what its form asks
+              for: the contact details in the profile, the resume sent for that job and the user's saved answers. A
+              sensitive question gets the saved answer only if the user chose to answer it, otherwise a decline. Hunter
+              keeps no screenshot of the form. On Workday, iCIMS, SuccessFactors and Taleo it creates an account in the
+              user's name, from the profile's contact details and a password it generates for that site, never the
+              user's own, and reads any verification email the site sends to the connected mailbox; on Oracle Recruiting
+              Cloud it signs in with the one-time code the site emails there. If the user also turns on status checks
+              for one of these accounts, or for a MyGreenhouse account they add, Hunter signs in to it on a regular
+              schedule and reads the status of the applications listed there, to suggest status changes.
+            </p>
+            <p>
+              Hunter never sends mail. It drafts follow-up emails for the user to send from their own mail app. A user
+              can download their applications as a CSV or Excel file: companies, titles, links, statuses, dates, scores,
+              how each was applied and any reason they gave for skipping a job, with no answers, passwords, resume text
+              or mail. Each download is logged and limited per hour.
+            </p>
+            <!-- server/services/hunter/contacts.py, outreach.py, prep.py, briefs.py, fetch.py (Wikipedia),
                translate.py, linkedin_text.py, sponsors.py; extension/hunter/ -->
-          <p>A user can keep a list of their own contacts, typed in or imported from a file they exported
-            themselves (LinkedIn's connections export included): names, email addresses, companies, titles, links
-            to LinkedIn profiles and notes. These are other people's details, supplied by the user. Hunter keeps
-            them for that user only, never sends them to Bedrock or anyone else, never opens the LinkedIn links,
-            and only drafts emails for the user to send from their own mail app.</p>
-          <p>For interview practice Hunter sends Bedrock the job description, the titles and skills from the user's
-            resume and the answers the user types, to write practice questions and feedback; it never listens to or
-            joins a real interview. For a company brief it sends the job description, any notes the user pastes and,
-            unless the user turns it off, the public summary of the company from <strong>Wikipedia</strong>, which
-            Hunter fetches without sending anything about the user. To translate a resume or a text, or to write a
-            LinkedIn headline and About section, it sends Bedrock that text, or the resume without its contact
-            details; Hunter never posts to or reads LinkedIn. H-1B sponsorship figures come from public U.S.
-            government files the site owner loads, and looking one up sends nothing anywhere.</p>
-          <p>The optional browser extension sends nothing on its own: a click opens Hunter in a new tab with the
-            address and title of the page the user was on, and the extension reads nothing on that page.</p>
-          <p>The site owner runs the server and its encryption keys, so he can technically read what Hunter stores, and
-            Hunter says so before anything is saved. Hunter's records belong to the account and are deleted with
-            it.</p>
-        </div>
+            <p>
+              A user can keep a list of their own contacts, typed in or imported from a file they exported themselves
+              (LinkedIn's connections export included): names, email addresses, companies, titles, links to LinkedIn
+              profiles and notes. These are other people's details, supplied by the user. Hunter keeps them for that
+              user only, never sends them to Bedrock or anyone else, never opens the LinkedIn links, and only drafts
+              emails for the user to send from their own mail app.
+            </p>
+            <p>
+              For interview practice Hunter sends Bedrock the job description, the titles and skills from the user's
+              resume and the answers the user types, to write practice questions and feedback; it never listens to or
+              joins a real interview. For a company brief it sends the job description, any notes the user pastes and,
+              unless the user turns it off, the public summary of the company from <strong>Wikipedia</strong>, which
+              Hunter fetches without sending anything about the user. To translate a resume or a text, or to write a
+              LinkedIn headline and About section, it sends Bedrock that text, or the resume without its contact
+              details; Hunter never posts to or reads LinkedIn. H-1B sponsorship figures come from public U.S.
+              government files the site owner loads, and looking one up sends nothing anywhere.
+            </p>
+            <p>
+              The optional browser extension sends nothing on its own: a click opens Hunter in a new tab with the
+              address and title of the page the user was on, and the extension reads nothing on that page.
+            </p>
+            <p>
+              The site owner runs the server and its encryption keys, so he can technically read what Hunter stores, and
+              Hunter says so before anything is saved. Hunter's records belong to the account and are deleted with it.
+            </p>
+          </div>
 
-        <!-- server/services/bedrock_service.py, hibp_service.py (range API,
+          <!-- server/services/bedrock_service.py, hibp_service.py (range API,
              first 5 characters), geoip_service.py (GeoJS, asked from the
              Visitors tab only; analytics_routes.py `locations` counts what is stored),
              notification_service.py (SMTP), js/form.js (FormSubmit fallback) -->
-        <div class="privacy-card">
-          <h2 id="third-parties">Who else receives anything</h2>
-          <ul>
-            <li><strong>Amazon Bedrock</strong> receives the messages you send the AI chat, to write the reply.</li>
-            <li><strong>Have I Been Pwned</strong> is asked whether a new password has appeared in a breach. It
-              receives only the first five characters of the password's SHA-1 hash, never the password.</li>
-            <li><strong>FormSubmit</strong> relays a contact message only when this site's own server cannot be
-              reached or cannot send the email. Otherwise the site's server emails your message straight to me.</li>
-            <li><strong>GeoJS</strong> is sent a visitor's IP address, from this site's server, when the owner, or
-              someone he has given visitor IP access, sees that address on the admin page, to look up its approximate city, region and country. Once
-              a location is stored with the address it is not sent again. Private and proxy addresses are never
-              sent. The stored city is also counted, without the address, in the App activity tab's totals.</li>
-          </ul>
-          <p>That is the whole list for visitors and account holders; Hunter's own is in the section above. Fonts, icons
-            and scripts are served by this site itself, and no other service is contacted while you browse.</p>
-        </div>
+          <div class="privacy-card">
+            <h2 id="third-parties">Who else receives anything</h2>
+            <ul>
+              <li><strong>Amazon Bedrock</strong> receives the messages you send the AI chat, to write the reply.</li>
+              <li>
+                <strong>Have I Been Pwned</strong> is asked whether a new password has appeared in a breach. It receives
+                only the first five characters of the password's SHA-1 hash, never the password.
+              </li>
+              <li>
+                <strong>FormSubmit</strong> relays a contact message only when this site's own server cannot be reached
+                or cannot send the email. Otherwise the site's server emails your message straight to me.
+              </li>
+              <li>
+                <strong>GeoJS</strong> is sent a visitor's IP address, from this site's server, when the owner, or
+                someone he has given visitor IP access, sees that address on the admin page, to look up its approximate
+                city, region and country. Once a location is stored with the address it is not sent again. Private and
+                proxy addresses are never sent. The stored city is also counted, without the address, in the App
+                activity tab's totals.
+              </li>
+            </ul>
+            <p>
+              That is the whole list for visitors and account holders; Hunter's own is in the section above. Fonts,
+              icons and scripts are served by this site itself, and no other service is contacted while you browse.
+            </p>
+          </div>
 
-        <!-- server/auth/dependencies.py (require_admin, require_permission,
+          <!-- server/auth/dependencies.py (require_admin, require_permission,
              get_current_user), server/routes/admin_routes.py, analytics_routes.py
              (router, app_router) -->
-        <div class="privacy-card">
-          <h2 id="access">Who can see it</h2>
-          <ul>
-            <li><strong>The site owner</strong> can see everything described here, including each IP address with
-              its visits, the list of accounts and the messages sent through the contact form.</li>
-            <li><strong>People the owner makes superusers</strong> see only the areas he grants each of them, one by
-              one: the visit totals and AI usage, the report of errors visitors hit, each IP address with its visits
-              and approximate location (only those given visitor IP access), Hunter for their own job search, or
-              Quant's research tools. None of them can see the list of accounts or contact form messages.</li>
-            <li><strong>Anyone who visits</strong>, signed in or not, can see totals only, on the Activity page's App
-              activity tab: how many sessions and events, which sections, which devices, and how much the AI chat was
-              used, plus roughly how many visitors and visits came from each city, region or country over any period
-              of a week or longer. A place is shown with counts, never with an address, though a place with a single
-              visitor is still listed, and visits made while signed in are left out of those counts. Nobody but the
-              owner and people he has given visitor IP access can see IP addresses, and nobody but the owner can see accounts.</li>
-          </ul>
-        </div>
+          <div class="privacy-card">
+            <h2 id="access">Who can see it</h2>
+            <ul>
+              <li>
+                <strong>The site owner</strong> can see everything described here, including each IP address with its
+                visits, the list of accounts and the messages sent through the contact form.
+              </li>
+              <li>
+                <strong>People the owner makes superusers</strong> see only the areas he grants each of them, one by
+                one: the visit totals and AI usage, the report of errors visitors hit, each IP address with its visits
+                and approximate location (only those given visitor IP access), Hunter for their own job search, or
+                Quant's research tools. None of them can see the list of accounts or contact form messages.
+              </li>
+              <li>
+                <strong>Anyone who visits</strong>, signed in or not, can see totals only, on the Activity page's App
+                activity tab: how many sessions and events, which sections, which devices, and how much the AI chat was
+                used, plus roughly how many visitors and visits came from each city, region or country over any period
+                of a week or longer. A place is shown with counts, never with an address, though a place with a single
+                visitor is still listed, and visits made while signed in are left out of those counts. Nobody but the
+                owner and people he has given visitor IP access can see IP addresses, and nobody but the owner can see
+                accounts.
+              </li>
+            </ul>
+          </div>
 
-        <!-- server/services/auth_service.py (ACCOUNT_REACTIVATION_WINDOW,
+          <!-- server/services/auth_service.py (ACCOUNT_REACTIVATION_WINDOW,
              purge_deleted_accounts, ON DELETE CASCADE foreign keys),
              server/services/hunter/lifecycle.py (on_account_inactive) -->
-        <div class="privacy-card">
-          <h2 id="retention">How long it is kept</h2>
-          <p>IP addresses are stored in full, and visit records do not expire.</p>
-          <p>Contact form messages are deleted 365 days after they were sent, or sooner if the owner deletes
-            them.</p>
-          <p>If you delete your account, you have 30 days to change your mind: signing in again restores it. After
-            that the account is deleted, together with its sign-in history, devices, password history, saved
-            conversations and any Hunter records. Deleting the account also stops Hunter at once, takes anything it
-            had scheduled off the schedule and disconnects its mailbox. Visit records were never linked to the account, so they are not affected.</p>
-        </div>
+          <div class="privacy-card">
+            <h2 id="retention">How long it is kept</h2>
+            <p>IP addresses are stored in full, and visit records do not expire.</p>
+            <p>Contact form messages are deleted 365 days after they were sent, or sooner if the owner deletes them.</p>
+            <p>
+              If you delete your account, you have 30 days to change your mind: signing in again restores it. After that
+              the account is deleted, together with its sign-in history, devices, password history, saved conversations
+              and any Hunter records. Deleting the account also stops Hunter at once, takes anything it had scheduled
+              off the schedule and disconnects its mailbox. Visit records were never linked to the account, so they are
+              not affected.
+            </p>
+          </div>
 
-        <div class="privacy-card">
-          <h2 id="contact">Questions, or a request to delete</h2>
-          <p>Use the <a href="/#contact">contact form</a> or email
-            <a href="mailto:inboxtorj@gmail.com">inboxtorj@gmail.com</a>.</p>
-        </div>
-      </article>
-    </main>
-  </div>
-</body>
-
+          <div class="privacy-card">
+            <h2 id="contact">Questions, or a request to delete</h2>
+            <p>
+              Use the <a href="/#contact">contact form</a> or email
+              <a href="mailto:inboxtorj@gmail.com">inboxtorj@gmail.com</a>.
+            </p>
+          </div>
+        </article>
+      </main>
+    </div>
+  </body>
 </html>

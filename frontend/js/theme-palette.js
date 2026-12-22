@@ -6,14 +6,21 @@
 // only when the palette toggle is first used.
 
 function hexToHsl(hex) {
-  hex = hex.replace(/^#/, '');
-  if (hex.length === 3) hex = hex.split('').map(x => x + x).join('');
+  hex = hex.replace(/^#/, "");
+  if (hex.length === 3)
+    hex = hex
+      .split("")
+      .map((x) => x + x)
+      .join("");
   let r = parseInt(hex.substring(0, 2), 16) / 255;
   let g = parseInt(hex.substring(2, 4), 16) / 255;
   let b = parseInt(hex.substring(4, 6), 16) / 255;
 
-  let max = Math.max(r, g, b), min = Math.min(r, g, b);
-  let h, s, l = (max + min) / 2;
+  let max = Math.max(r, g, b),
+    min = Math.min(r, g, b);
+  let h,
+    s,
+    l = (max + min) / 2;
 
   if (max === min) {
     h = s = 0; // achromatic
@@ -21,9 +28,15 @@ function hexToHsl(hex) {
     let d = max - min;
     s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
     switch (max) {
-      case r: h = (g - b) / d + (g < b ? 6 : 0); break;
-      case g: h = (b - r) / d + 2; break;
-      case b: h = (r - g) / d + 4; break;
+      case r:
+        h = (g - b) / d + (g < b ? 6 : 0);
+        break;
+      case g:
+        h = (b - r) / d + 2;
+        break;
+      case b:
+        h = (r - g) / d + 4;
+        break;
     }
     h /= 6;
   }
@@ -31,7 +44,7 @@ function hexToHsl(hex) {
 }
 
 function getLuminance(r, g, b) {
-  let [rL, gL, bL] = [r, g, b].map(c => {
+  let [rL, gL, bL] = [r, g, b].map((c) => {
     c = c / 255;
     return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
   });
@@ -39,13 +52,13 @@ function getLuminance(r, g, b) {
 }
 
 function hexToRgb(hex) {
-  hex = hex.replace(/^#/, '');
-  if (hex.length === 3) hex = hex.split('').map(x => x + x).join('');
-  return [
-    parseInt(hex.substring(0, 2), 16),
-    parseInt(hex.substring(2, 4), 16),
-    parseInt(hex.substring(4, 6), 16)
-  ];
+  hex = hex.replace(/^#/, "");
+  if (hex.length === 3)
+    hex = hex
+      .split("")
+      .map((x) => x + x)
+      .join("");
+  return [parseInt(hex.substring(0, 2), 16), parseInt(hex.substring(2, 4), 16), parseInt(hex.substring(4, 6), 16)];
 }
 
 export function getContrast(hex1, hex2) {
@@ -63,7 +76,9 @@ function hslToHex(h, s, l) {
   const channel = (n) => {
     const k = (n + h / 30) % 12;
     const value = lig - a * Math.max(-1, Math.min(k - 3, 9 - k, 1));
-    return Math.round(255 * value).toString(16).padStart(2, '0');
+    return Math.round(255 * value)
+      .toString(16)
+      .padStart(2, "0");
   };
   return `#${channel(0)}${channel(8)}${channel(4)}`.toUpperCase();
 }
@@ -72,9 +87,9 @@ function hslToHex(h, s, l) {
 // / --data-fill tokens in styles.css, which are what the page paints when no
 // custom palette is stored; the picker reports these, so the two have to agree.
 export const DEFAULT_COLORS = {
-  primary: '#D88D31',
-  secondary: '#36C987',
-  accent: '#9442D7'
+  primary: "#D88D31",
+  secondary: "#36C987",
+  accent: "#9442D7",
 };
 
 // ── Randomiser ──
@@ -83,10 +98,10 @@ export const DEFAULT_COLORS = {
 // between a shuffle worth pressing twice and one that mostly produces noise.
 // Each entry is a set of offsets in degrees from one random base hue.
 const SHUFFLE_HARMONIES = [
-  [0, 28, -28],    // analogous - three neighbours, the calmest result
-  [0, 120, 240],   // triad - evenly spaced, the most energetic
-  [0, 150, 210],   // split complementary - a base against two near-opposites
-  [0, 35, 180]     // accented analogous - a close pair plus one opposite
+  [0, 28, -28], // analogous - three neighbours, the calmest result
+  [0, 120, 240], // triad - evenly spaced, the most energetic
+  [0, 150, 210], // split complementary - a base against two near-opposites
+  [0, 35, 180], // accented analogous - a close pair plus one opposite
 ];
 
 // Saturation and lightness are deliberately NOT random across their full
@@ -131,8 +146,8 @@ export function randomPalette(currentPrimaryHex) {
     hslToHex(
       (base + offset + 360) % 360,
       randomInt(SHUFFLE_SATURATION[0], SHUFFLE_SATURATION[1]),
-      randomInt(SHUFFLE_LIGHTNESS[0], SHUFFLE_LIGHTNESS[1])
-    )
+      randomInt(SHUFFLE_LIGHTNESS[0], SHUFFLE_LIGHTNESS[1]),
+    ),
   );
 
   return { primary, secondary, accent };
@@ -140,12 +155,12 @@ export function randomPalette(currentPrimaryHex) {
 
 export function generateVariants(primaryHex, isDark) {
   const [h, s, l] = hexToHsl(primaryHex);
-  
+
   // Decide best text color against this fill
-  const contrastWithWhite = getContrast(primaryHex, '#ffffff');
-  const contrastWithBlack = getContrast(primaryHex, '#000000');
-  const onColor = contrastWithWhite > contrastWithBlack ? '#ffffff' : '#000000';
-  
+  const contrastWithWhite = getContrast(primaryHex, "#ffffff");
+  const contrastWithBlack = getContrast(primaryHex, "#000000");
+  const onColor = contrastWithWhite > contrastWithBlack ? "#ffffff" : "#000000";
+
   let fillL = l;
   // Use a gentler lightness boost in dark mode to retain color vibrancy and avoid making text/button backgrounds pale.
   let textL = isDark ? Math.min(l + 5, 80) : Math.max(l - 15, 10);
@@ -154,9 +169,9 @@ export function generateVariants(primaryHex, isDark) {
   // The hover is darker than the fill, so its best ink can be the other one -
   // judged against the hover itself, the way onColor is against the fill.
   const hoverHex = hslToHex(h, s, hoverL);
-  const onHoverColor = getContrast(hoverHex, '#ffffff') > getContrast(hoverHex, '#000000') ? '#ffffff' : '#000000';
+  const onHoverColor = getContrast(hoverHex, "#ffffff") > getContrast(hoverHex, "#000000") ? "#ffffff" : "#000000";
   const textHex = hslToHex(h, s, textL);
-  
+
   return {
     fill: `hsl(${h}, ${s}%, ${fillL}%)`,
     text: `hsl(${h}, ${s}%, ${textL}%)`,
@@ -165,7 +180,7 @@ export function generateVariants(primaryHex, isDark) {
     soft: `hsla(${h}, ${s}%, ${fillL}%, 0.15)`,
     mild: `hsla(${h}, ${s}%, ${fillL}%, 0.58)`,
     on: onColor,
-    onHover: onHoverColor
+    onHover: onHoverColor,
   };
 }
 
@@ -185,32 +200,30 @@ export function getDerivedPalette(rawPrimary, rawSecondary, rawAccent) {
     const primary = generateVariants(rawPrimary, isDark);
     const secondary = generateVariants(rawSecondary, isDark);
     const accent = generateVariants(rawAccent, isDark);
-    
+
     const [ph, ps] = hexToHsl(rawPrimary);
     const [sh, ss] = hexToHsl(rawSecondary);
-    
+
     const bgGradient = isDark
       ? `radial-gradient(ellipse at 20% 40%, hsl(${ph}, 25%, 7%) 0%, #0a0e14 50%, hsl(${sh}, 25%, 8%) 100%)`
       : `radial-gradient(ellipse at top left, #ffffff, hsl(${ph}, ${Math.min(ps, 55)}%, 95%) 35%, hsl(${sh}, ${Math.min(ss, 50)}%, 96%) 70%, #fdfdfd)`;
-    
-    const skillBg = isDark
-      ? `hsl(${ph}, 20%, 14%, 0.72)`
-      : `hsl(${ph}, 40%, 97%, 0.85)`;
+
+    const skillBg = isDark ? `hsl(${ph}, 20%, 14%, 0.72)` : `hsl(${ph}, 40%, 97%, 0.85)`;
 
     return {
-      '--accent-fill': primary.fill,
-      '--accent-text': primary.text,
-      '--accent-hover': primary.hover,
-      '--accent-soft': primary.soft,
-      '--accent-mild': primary.mild,
-      '--on-accent': primary.on,
-      '--on-accent-hover': primary.onHover,
-      '--secondary-fill': secondary.fill,
-      '--secondary-text': secondary.text,
-      '--data-fill': accent.fill,
-      '--data-text': accent.text,
-      '--bg-gradient': bgGradient,
-      '--skill-bg': skillBg,
+      "--accent-fill": primary.fill,
+      "--accent-text": primary.text,
+      "--accent-hover": primary.hover,
+      "--accent-soft": primary.soft,
+      "--accent-mild": primary.mild,
+      "--on-accent": primary.on,
+      "--on-accent-hover": primary.onHover,
+      "--secondary-fill": secondary.fill,
+      "--secondary-text": secondary.text,
+      "--data-fill": accent.fill,
+      "--data-text": accent.text,
+      "--bg-gradient": bgGradient,
+      "--skill-bg": skillBg,
     };
   };
 
@@ -218,7 +231,7 @@ export function getDerivedPalette(rawPrimary, rawSecondary, rawAccent) {
     version: 1,
     raw: { primary: rawPrimary, secondary: rawSecondary, accent: rawAccent },
     light: buildMode(false),
-    dark: buildMode(true)
+    dark: buildMode(true),
   };
 }
 
@@ -254,7 +267,7 @@ export function readSavedPalette() {
   // out the whole DOMContentLoaded sequence. readThemeLibrary below already
   // had it the right way round.
   try {
-    const saved = localStorage.getItem('rj_theme_palette');
+    const saved = localStorage.getItem("rj_theme_palette");
     if (!saved) return null;
     return JSON.parse(saved);
   } catch (e) {
@@ -266,12 +279,12 @@ export function readSavedPalette() {
 // The admin's default palette and light/dark mode, cached by site-theme.js
 // after `GET /api/theme`. It sits under the visitor's own choices and over the
 // shipped colours: a visitor's `theme` and `rj_theme_palette` always win.
-export const SITE_THEME_KEY = 'rj_theme_default';
+export const SITE_THEME_KEY = "rj_theme_default";
 const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
 
 /** The one colour shape the site default accepts, on the server and here. */
 export function isHexColor(value) {
-  return typeof value === 'string' && HEX_COLOR.test(value);
+  return typeof value === "string" && HEX_COLOR.test(value);
 }
 
 /**
@@ -283,10 +296,10 @@ export function isHexColor(value) {
  */
 export function readSiteDefault() {
   try {
-    const cached = JSON.parse(localStorage.getItem(SITE_THEME_KEY) || 'null');
+    const cached = JSON.parse(localStorage.getItem(SITE_THEME_KEY) || "null");
     const raw = cached?.raw;
     if (!raw || ![raw.primary, raw.secondary, raw.accent].every(isHexColor)) return null;
-    const mode = cached.mode === 'light' || cached.mode === 'dark' ? cached.mode : null;
+    const mode = cached.mode === "light" || cached.mode === "dark" ? cached.mode : null;
     return { mode, raw, palette: getDerivedPalette(raw.primary, raw.secondary, raw.accent) };
   } catch (e) {
     return null;
@@ -315,14 +328,14 @@ export function readActivePalette() {
  * value read at install time, and it only reaches the surfaces JS cannot touch
  * anyway (the launch splash, the task switcher).
  */
-export function syncThemeColorMeta(isDark = document.body.classList.contains('dark-theme')) {
+export function syncThemeColorMeta(isDark = document.body.classList.contains("dark-theme")) {
   const meta = document.querySelector('meta[name="theme-color"]');
   if (!meta) return;
   // Read off <body>, not the root element: the dark variants are declared on
   // `body.dark-theme` and the customizer sets its inline properties there too,
   // so the root still resolves to the LIGHT accent on a dark page.
-  const accentColor = getComputedStyle(document.body).getPropertyValue('--accent-fill').trim();
-  meta.setAttribute('content', accentColor || (isDark ? '#0a0a0b' : '#D88D31'));
+  const accentColor = getComputedStyle(document.body).getPropertyValue("--accent-fill").trim();
+  meta.setAttribute("content", accentColor || (isDark ? "#0a0a0b" : "#D88D31"));
 }
 
 let activeContrastUpdater = null;
@@ -335,8 +348,8 @@ export function setActiveContrastUpdater(update) {
 function prefersHighContrast() {
   try {
     return Boolean(
-      typeof window !== 'undefined'
-      && window.matchMedia?.('(prefers-contrast: more), (prefers-contrast: high)')?.matches
+      typeof window !== "undefined" &&
+      window.matchMedia?.("(prefers-contrast: more), (prefers-contrast: high)")?.matches,
     );
   } catch (e) {
     return false;
@@ -344,26 +357,34 @@ function prefersHighContrast() {
 }
 
 function cssColorToHex(value, fallback) {
-  const raw = String(value || '').trim();
+  const raw = String(value || "").trim();
   if (/^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(raw)) {
     const clean = raw.slice(1);
-    const expanded = clean.length === 3 ? clean.split('').map(c => c + c).join('') : clean;
+    const expanded =
+      clean.length === 3
+        ? clean
+            .split("")
+            .map((c) => c + c)
+            .join("")
+        : clean;
     return `#${expanded.toUpperCase()}`;
   }
   const rgbMatch = raw.match(/^rgba?\(\s*(\d{1,3})\s*[,\s]\s*(\d{1,3})\s*[,\s]\s*(\d{1,3})/i);
   if (rgbMatch) {
-    const toHex = (n) => Math.max(0, Math.min(255, Number(n))).toString(16).padStart(2, '0');
+    const toHex = (n) =>
+      Math.max(0, Math.min(255, Number(n)))
+        .toString(16)
+        .padStart(2, "0");
     return `#${toHex(rgbMatch[1])}${toHex(rgbMatch[2])}${toHex(rgbMatch[3])}`.toUpperCase();
   }
   return fallback;
 }
 
 export function resolveBackgroundHex(isDark) {
-  const fallback = isDark ? '#0a0e14' : '#f8fafb';
+  const fallback = isDark ? "#0a0e14" : "#f8fafb";
   try {
-    const bgValue = typeof getComputedStyle === 'function'
-      ? getComputedStyle(document.body).getPropertyValue('--bg')
-      : '';
+    const bgValue =
+      typeof getComputedStyle === "function" ? getComputedStyle(document.body).getPropertyValue("--bg") : "";
     return cssColorToHex(bgValue, fallback);
   } catch (e) {
     return fallback;
@@ -371,15 +392,25 @@ export function resolveBackgroundHex(isDark) {
 }
 
 const ALLOWED_PALETTE_KEYS = new Set([
-  '--accent-fill', '--accent-text', '--accent-hover', '--accent-mild', '--accent-soft',
-  '--bg-gradient', '--data-fill', '--data-text', '--on-accent', '--on-accent-hover',
-  '--secondary-fill', '--secondary-text', '--skill-bg',
+  "--accent-fill",
+  "--accent-text",
+  "--accent-hover",
+  "--accent-mild",
+  "--accent-soft",
+  "--bg-gradient",
+  "--data-fill",
+  "--data-text",
+  "--on-accent",
+  "--on-accent-hover",
+  "--secondary-fill",
+  "--secondary-text",
+  "--skill-bg",
 ]);
 const SAFE_PALETTE_VALUE = /^[#a-zA-Z0-9%(),.\s-]+$/;
 
 function isSafePaletteValue(value) {
-  if (typeof value !== 'string' || !SAFE_PALETTE_VALUE.test(value)) return false;
-  return !value.replace(/\b(?:hsla?|radial-gradient)\(/g, '').includes('(');
+  if (typeof value !== "string" || !SAFE_PALETTE_VALUE.test(value)) return false;
+  return !value.replace(/\b(?:hsla?|radial-gradient)\(/g, "").includes("(");
 }
 
 export function applyPaletteVariables(palette, isDark) {
@@ -388,13 +419,13 @@ export function applyPaletteVariables(palette, isDark) {
   if (!modeColors) return;
 
   const highContrast = prefersHighContrast();
-  document.body.style.removeProperty('--text');
+  document.body.style.removeProperty("--text");
   if (highContrast) {
-    document.body.style.removeProperty('--accent-text');
+    document.body.style.removeProperty("--accent-text");
   }
   for (const [key, value] of Object.entries(modeColors)) {
     if (!ALLOWED_PALETTE_KEYS.has(key) || !isSafePaletteValue(value)) continue;
-    if (highContrast && key === '--accent-text') continue;
+    if (highContrast && key === "--accent-text") continue;
     document.body.style.setProperty(key, value);
   }
 
@@ -403,13 +434,26 @@ export function applyPaletteVariables(palette, isDark) {
 
 export function clearCustomPalette() {
   const vars = [
-    '--accent-fill', '--accent-text', '--accent-hover', '--accent-soft', '--accent-mild', '--on-accent',
-    '--on-accent-hover',
-    '--secondary-fill', '--secondary-text',
-    '--data-fill', '--data-text', '--text',
-    '--bg', '--surface', '--card-bg', '--skill-bg', '--border', '--bg-gradient'
+    "--accent-fill",
+    "--accent-text",
+    "--accent-hover",
+    "--accent-soft",
+    "--accent-mild",
+    "--on-accent",
+    "--on-accent-hover",
+    "--secondary-fill",
+    "--secondary-text",
+    "--data-fill",
+    "--data-text",
+    "--text",
+    "--bg",
+    "--surface",
+    "--card-bg",
+    "--skill-bg",
+    "--border",
+    "--bg-gradient",
   ];
-  vars.forEach(v => document.body.style.removeProperty(v));
+  vars.forEach((v) => document.body.style.removeProperty(v));
   syncThemeColorMeta();
 }
 
@@ -448,15 +492,13 @@ export function reapplyCustomTheme(isDark) {
  * @returns {{primary: string, secondary: string, accent: string}} the roll.
  */
 export function applyRandomTheme() {
-  const current = unsavedRawPalette?.primary
-    || readActivePalette()?.raw?.primary
-    || DEFAULT_COLORS.primary;
+  const current = unsavedRawPalette?.primary || readActivePalette()?.raw?.primary || DEFAULT_COLORS.primary;
 
   const rolled = randomPalette(current);
   unsavedRawPalette = rolled;
   applyPaletteVariables(
     getDerivedPalette(rolled.primary, rolled.secondary, rolled.accent),
-    document.body.classList.contains('dark-theme')
+    document.body.classList.contains("dark-theme"),
   );
   return rolled;
 }
@@ -467,7 +509,7 @@ export function applyRandomTheme() {
 // gating this behind a login would hide it from everyone who actually uses the
 // page. The cost is honest and worth stating - these live in ONE browser, and
 // clearing site data takes them with it.
-const THEME_LIBRARY_KEY = 'rj_theme_library';
+const THEME_LIBRARY_KEY = "rj_theme_library";
 
 // Twelve is a row of chips that still wraps to something readable inside a
 // 276px panel, not a storage limit; localStorage would hold thousands.
@@ -482,15 +524,20 @@ export const THEME_NAME_MAX = 24;
 export function readThemeLibrary() {
   let parsed;
   try {
-    parsed = JSON.parse(localStorage.getItem(THEME_LIBRARY_KEY) || '[]');
+    parsed = JSON.parse(localStorage.getItem(THEME_LIBRARY_KEY) || "[]");
   } catch (e) {
     return [];
   }
   if (!Array.isArray(parsed)) return [];
 
   return parsed
-    .filter((entry) => entry && typeof entry.name === 'string' && entry.raw
-      && ['primary', 'secondary', 'accent'].every((k) => /^#[0-9a-fA-F]{6}$/.test(entry.raw[k] || '')))
+    .filter(
+      (entry) =>
+        entry &&
+        typeof entry.name === "string" &&
+        entry.raw &&
+        ["primary", "secondary", "accent"].every((k) => /^#[0-9a-fA-F]{6}$/.test(entry.raw[k] || "")),
+    )
     .slice(0, THEME_LIBRARY_LIMIT);
 }
 
@@ -522,19 +569,25 @@ function writeThemeLibrary(entries) {
 let themeIdSequence = 0;
 
 export function saveTheme(name, raw) {
-  const trimmed = String(name || '').trim().slice(0, THEME_NAME_MAX);
-  if (!trimmed) return { ok: false, reason: 'empty' };
+  const trimmed = String(name || "")
+    .trim()
+    .slice(0, THEME_NAME_MAX);
+  if (!trimmed) return { ok: false, reason: "empty" };
 
   const entries = readThemeLibrary();
   const at = entries.findIndex((entry) => entry.name.toLowerCase() === trimmed.toLowerCase());
-  if (at === -1 && entries.length >= THEME_LIBRARY_LIMIT) return { ok: false, reason: 'full' };
+  if (at === -1 && entries.length >= THEME_LIBRARY_LIMIT) return { ok: false, reason: "full" };
 
-  const entry = { id: `t${Date.now().toString(36)}${(++themeIdSequence).toString(36)}`, name: trimmed, raw: { ...raw } };
+  const entry = {
+    id: `t${Date.now().toString(36)}${(++themeIdSequence).toString(36)}`,
+    name: trimmed,
+    raw: { ...raw },
+  };
   if (at === -1) entries.push(entry);
   else entries[at] = { ...entry, id: entries[at].id };
   const stored = at === -1 ? entry : entries[at];
 
-  if (!writeThemeLibrary(entries)) return { ok: false, reason: 'storage' };
+  if (!writeThemeLibrary(entries)) return { ok: false, reason: "storage" };
   return { ok: true, entries, replaced: at !== -1, id: stored.id };
 }
 
@@ -561,12 +614,11 @@ let watchingContrast = false;
 export function watchContrastPreference() {
   if (watchingContrast) return;
   try {
-    const contrastQuery = typeof window !== 'undefined'
-      ? window.matchMedia?.('(prefers-contrast: more), (prefers-contrast: high)')
-      : null;
+    const contrastQuery =
+      typeof window !== "undefined" ? window.matchMedia?.("(prefers-contrast: more), (prefers-contrast: high)") : null;
     if (!contrastQuery?.addEventListener) return;
-    contrastQuery.addEventListener('change', () => {
-      reapplyCustomTheme(document.body.classList.contains('dark-theme'));
+    contrastQuery.addEventListener("change", () => {
+      reapplyCustomTheme(document.body.classList.contains("dark-theme"));
     });
     watchingContrast = true;
   } catch {
@@ -575,17 +627,17 @@ export function watchContrastPreference() {
 }
 
 export function initHomeThemeShuffle() {
-  const button = document.getElementById('home-theme-shuffle');
-  const status = document.getElementById('home-theme-status');
+  const button = document.getElementById("home-theme-shuffle");
+  const status = document.getElementById("home-theme-status");
   if (!button) return;
 
-  button.addEventListener('click', () => {
+  button.addEventListener("click", () => {
     const rolled = applyRandomTheme();
     if (status) {
       status.textContent =
-        `Theme randomized. Primary ${rolled.primary}, secondary ${rolled.secondary}, `
-        + `highlight ${rolled.accent}. Open the palette panel and press Apply to keep it, `
-        + 'or reload the page to restore the saved theme.';
+        `Theme randomized. Primary ${rolled.primary}, secondary ${rolled.secondary}, ` +
+        `highlight ${rolled.accent}. Open the palette panel and press Apply to keep it, ` +
+        "or reload the page to restore the saved theme.";
     }
   });
 }

@@ -1,11 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {
-  getLiveClock,
-  epochToDetails,
-  parseDateInput,
-  formatRelativeTime,
-} from "../js/crypto/time-workbench.js";
+import { getLiveClock, epochToDetails, parseDateInput, formatRelativeTime } from "../js/crypto/time-workbench.js";
 
 test("getLiveClock: returns active clock data with valid ISO string", () => {
   const clock = getLiveClock();

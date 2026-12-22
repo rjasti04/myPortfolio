@@ -3,12 +3,7 @@ import { Search } from "lucide-react";
 import { Card, CardContent, CardHeader } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/States";
 import { GlossaryHint } from "@/components/ui/Tooltip";
-import {
-  B2_SECTIONS,
-  formatMetricValue,
-  getDiagValue,
-  isFiniteNumber,
-} from "@/lib/analytics";
+import { B2_SECTIONS, formatMetricValue, getDiagValue, isFiniteNumber } from "@/lib/analytics";
 import { fmtNum, fmtPct, fmtSignedPct, humanize } from "@/lib/format";
 import { lookupGlossary } from "@/lib/glossary";
 
@@ -20,11 +15,7 @@ interface SubperiodRow {
   max_dd?: number | null;
 }
 
-export function B2DiagnosticsView({
-  diagnostics,
-}: {
-  diagnostics: Record<string, unknown> | null | undefined;
-}) {
+export function B2DiagnosticsView({ diagnostics }: { diagnostics: Record<string, unknown> | null | undefined }) {
   const [filter, setFilter] = useState("");
   const q = filter.trim().toLowerCase();
 
@@ -34,9 +25,7 @@ export function B2DiagnosticsView({
       ...sec,
       fields: sec.fields.filter(
         (f) =>
-          f.label.toLowerCase().includes(q) ||
-          f.path.toLowerCase().includes(q) ||
-          sec.title.toLowerCase().includes(q)
+          f.label.toLowerCase().includes(q) || f.path.toLowerCase().includes(q) || sec.title.toLowerCase().includes(q),
       ),
     })).filter((sec) => sec.fields.length > 0);
   }, [q]);
@@ -50,24 +39,12 @@ export function B2DiagnosticsView({
     );
   }
 
-  const subperiods = getDiagValue(diagnostics, "stability.subperiods") as
-    | Record<string, SubperiodRow>
-    | undefined;
-  const factorBetas = getDiagValue(diagnostics, "benchmark.factor.betas") as
-    | Record<string, number | null>
-    | undefined;
-  const factorBetaT = getDiagValue(diagnostics, "benchmark.factor.beta_t") as
-    | Record<string, number | null>
-    | undefined;
-  const icDecay = getDiagValue(diagnostics, "signal.ic_decay") as
-    | Record<string, number | null>
-    | undefined;
-  const quintileReturns = getDiagValue(diagnostics, "signal.quintile_returns") as
-    | Array<number | null>
-    | undefined;
-  const byAssetClass = getDiagValue(diagnostics, "signal.by_asset_class") as
-    | Record<string, number | null>
-    | undefined;
+  const subperiods = getDiagValue(diagnostics, "stability.subperiods") as Record<string, SubperiodRow> | undefined;
+  const factorBetas = getDiagValue(diagnostics, "benchmark.factor.betas") as Record<string, number | null> | undefined;
+  const factorBetaT = getDiagValue(diagnostics, "benchmark.factor.beta_t") as Record<string, number | null> | undefined;
+  const icDecay = getDiagValue(diagnostics, "signal.ic_decay") as Record<string, number | null> | undefined;
+  const quintileReturns = getDiagValue(diagnostics, "signal.quintile_returns") as Array<number | null> | undefined;
+  const byAssetClass = getDiagValue(diagnostics, "signal.by_asset_class") as Record<string, number | null> | undefined;
 
   return (
     <div className="space-y-4">
@@ -90,11 +67,7 @@ export function B2DiagnosticsView({
       <div className="grid gap-4 lg:grid-cols-2">
         {filteredSections.map((section) => (
           <Card key={section.id}>
-            <CardHeader
-              title={section.title}
-              description={section.description}
-              meta={section.fields.length}
-            />
+            <CardHeader title={section.title} description={section.description} meta={section.fields.length} />
             <CardContent>
               <dl className="grid grid-cols-2 gap-x-4 gap-y-2.5 text-xs">
                 {section.fields.map((field) => {
@@ -134,12 +107,24 @@ export function B2DiagnosticsView({
                 <caption className="sr-only">Regime subperiod performance</caption>
                 <thead>
                   <tr className="border-b border-[var(--q-border-default)] text-[11px] uppercase tracking-[0.04em] text-[var(--q-text-muted)]">
-                    <th scope="col" className="px-3 py-2">Regime</th>
-                    <th scope="col" className="px-3 py-2 text-right">Sessions</th>
-                    <th scope="col" className="px-3 py-2 text-right">CAGR</th>
-                    <th scope="col" className="px-3 py-2 text-right">Volatility</th>
-                    <th scope="col" className="px-3 py-2 text-right">Sharpe</th>
-                    <th scope="col" className="px-3 py-2 text-right">Max DD</th>
+                    <th scope="col" className="px-3 py-2">
+                      Regime
+                    </th>
+                    <th scope="col" className="px-3 py-2 text-right">
+                      Sessions
+                    </th>
+                    <th scope="col" className="px-3 py-2 text-right">
+                      CAGR
+                    </th>
+                    <th scope="col" className="px-3 py-2 text-right">
+                      Volatility
+                    </th>
+                    <th scope="col" className="px-3 py-2 text-right">
+                      Sharpe
+                    </th>
+                    <th scope="col" className="px-3 py-2 text-right">
+                      Max DD
+                    </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--q-border-subtle)]">
@@ -148,9 +133,7 @@ export function B2DiagnosticsView({
                       <th scope="row" className="px-3 py-2 font-medium text-[var(--q-text-primary)]">
                         {humanize(periodKey)}
                       </th>
-                      <td className="q-num px-3 py-2 text-right text-[var(--q-text-secondary)]">
-                        {fmtNum(row?.n, 0)}
-                      </td>
+                      <td className="q-num px-3 py-2 text-right text-[var(--q-text-secondary)]">{fmtNum(row?.n, 0)}</td>
                       <td className="q-num px-3 py-2 text-right text-[var(--q-text-primary)]">
                         {fmtSignedPct(row?.cagr, 2)}
                       </td>
@@ -182,9 +165,15 @@ export function B2DiagnosticsView({
                 <caption className="sr-only">Factor betas</caption>
                 <thead>
                   <tr className="border-b border-[var(--q-border-default)] text-[11px] uppercase tracking-[0.04em] text-[var(--q-text-muted)]">
-                    <th scope="col" className="px-3 py-1.5">Factor</th>
-                    <th scope="col" className="px-3 py-1.5 text-right">Beta</th>
-                    <th scope="col" className="px-3 py-1.5 text-right">NW t-stat</th>
+                    <th scope="col" className="px-3 py-1.5">
+                      Factor
+                    </th>
+                    <th scope="col" className="px-3 py-1.5 text-right">
+                      Beta
+                    </th>
+                    <th scope="col" className="px-3 py-1.5 text-right">
+                      NW t-stat
+                    </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--q-border-subtle)]">
@@ -193,9 +182,7 @@ export function B2DiagnosticsView({
                       <th scope="row" className="px-3 py-1.5 font-medium text-[var(--q-text-primary)]">
                         {name.toUpperCase()}
                       </th>
-                      <td className="q-num px-3 py-1.5 text-right text-[var(--q-text-primary)]">
-                        {fmtNum(val, 3)}
-                      </td>
+                      <td className="q-num px-3 py-1.5 text-right text-[var(--q-text-primary)]">{fmtNum(val, 3)}</td>
                       <td className="q-num px-3 py-1.5 text-right text-[var(--q-text-secondary)]">
                         {fmtNum(factorBetaT?.[name], 2)}
                       </td>
@@ -207,38 +194,50 @@ export function B2DiagnosticsView({
           </Card>
         )}
 
-        {byAssetClass && Object.keys(byAssetClass).length > 0 && (!q || "asset class attribution contribution".includes(q)) && (
-          <Card>
-            <CardHeader title="Return Attribution by Asset Class" description="Cumulative gross contribution split by asset class." />
-            <CardContent>
-              <table className="w-full border-collapse text-left text-xs">
-                <caption className="sr-only">Return by asset class</caption>
-                <thead>
-                  <tr className="border-b border-[var(--q-border-default)] text-[11px] uppercase tracking-[0.04em] text-[var(--q-text-muted)]">
-                    <th scope="col" className="px-3 py-1.5">Asset class</th>
-                    <th scope="col" className="px-3 py-1.5 text-right">Contribution</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--q-border-subtle)]">
-                  {Object.entries(byAssetClass).map(([cls, val]) => (
-                    <tr key={cls}>
-                      <th scope="row" className="px-3 py-1.5 font-medium text-[var(--q-text-primary)]">
-                        {humanize(cls)}
+        {byAssetClass &&
+          Object.keys(byAssetClass).length > 0 &&
+          (!q || "asset class attribution contribution".includes(q)) && (
+            <Card>
+              <CardHeader
+                title="Return Attribution by Asset Class"
+                description="Cumulative gross contribution split by asset class."
+              />
+              <CardContent>
+                <table className="w-full border-collapse text-left text-xs">
+                  <caption className="sr-only">Return by asset class</caption>
+                  <thead>
+                    <tr className="border-b border-[var(--q-border-default)] text-[11px] uppercase tracking-[0.04em] text-[var(--q-text-muted)]">
+                      <th scope="col" className="px-3 py-1.5">
+                        Asset class
                       </th>
-                      <td className="q-num px-3 py-1.5 text-right text-[var(--q-text-primary)]">
-                        {fmtSignedPct(val, 2)}
-                      </td>
+                      <th scope="col" className="px-3 py-1.5 text-right">
+                        Contribution
+                      </th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </CardContent>
-          </Card>
-        )}
+                  </thead>
+                  <tbody className="divide-y divide-[var(--q-border-subtle)]">
+                    {Object.entries(byAssetClass).map(([cls, val]) => (
+                      <tr key={cls}>
+                        <th scope="row" className="px-3 py-1.5 font-medium text-[var(--q-text-primary)]">
+                          {humanize(cls)}
+                        </th>
+                        <td className="q-num px-3 py-1.5 text-right text-[var(--q-text-primary)]">
+                          {fmtSignedPct(val, 2)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </CardContent>
+            </Card>
+          )}
 
         {icDecay && Object.keys(icDecay).length > 0 && (!q || "ic decay horizon signal".includes(q)) && (
           <Card>
-            <CardHeader title="Signal IC Decay (1–12 Months)" description="Mean Spearman rank IC across forward holding horizons." />
+            <CardHeader
+              title="Signal IC Decay (1–12 Months)"
+              description="Mean Spearman rank IC across forward holding horizons."
+            />
             <CardContent>
               <dl className="grid grid-cols-3 gap-2 text-xs sm:grid-cols-4">
                 {Object.entries(icDecay).map(([h, val]) => (
@@ -257,26 +256,29 @@ export function B2DiagnosticsView({
           </Card>
         )}
 
-        {Array.isArray(quintileReturns) && quintileReturns.length > 0 && (!q || "quintile q1 q5 spread".includes(q)) && (
-          <Card>
-            <CardHeader title="Signal Quintile Returns (Q1 → Q5)" description="Mean forward 1-month return across signal quintiles." />
-            <CardContent>
-              <dl className="grid grid-cols-5 gap-2 text-xs">
-                {quintileReturns.map((val, idx) => (
-                  <div
-                    key={idx}
-                    className="rounded-[var(--q-radius-sm)] border border-[var(--q-border-subtle)] bg-[var(--q-bg-inset)] px-2 py-2 text-center"
-                  >
-                    <dt className="text-[11px] text-[var(--q-text-muted)]">Q{idx + 1}</dt>
-                    <dd className="q-num mt-0.5 font-medium text-[var(--q-text-primary)]">
-                      {fmtSignedPct(val, 2)}
-                    </dd>
-                  </div>
-                ))}
-              </dl>
-            </CardContent>
-          </Card>
-        )}
+        {Array.isArray(quintileReturns) &&
+          quintileReturns.length > 0 &&
+          (!q || "quintile q1 q5 spread".includes(q)) && (
+            <Card>
+              <CardHeader
+                title="Signal Quintile Returns (Q1 → Q5)"
+                description="Mean forward 1-month return across signal quintiles."
+              />
+              <CardContent>
+                <dl className="grid grid-cols-5 gap-2 text-xs">
+                  {quintileReturns.map((val, idx) => (
+                    <div
+                      key={idx}
+                      className="rounded-[var(--q-radius-sm)] border border-[var(--q-border-subtle)] bg-[var(--q-bg-inset)] px-2 py-2 text-center"
+                    >
+                      <dt className="text-[11px] text-[var(--q-text-muted)]">Q{idx + 1}</dt>
+                      <dd className="q-num mt-0.5 font-medium text-[var(--q-text-primary)]">{fmtSignedPct(val, 2)}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </CardContent>
+            </Card>
+          )}
       </div>
     </div>
   );
