@@ -254,16 +254,17 @@ them; `apps/portfolio`'s `typecheck` and `lint` cover these files.
 | :--- | :--- |
 | `tests/unit/navigation.test.tsx` (Vitest, jsdom, as the rest of `tests/unit/`) | Which section a fragment shows, its title and address, focus, the slide between sections, the menu, swipes, shortcuts and their overlay |
 | `tests/unit/theme/` | The pre-paint script, derived and random colours, saved themes, the site default, light and dark, and the palette panel |
-| `tests/unit/sections/` | One file per section: the app filter and its address, experience groups, the skills carousel, the figures that count up, the hero's name and portrait, the résumé dialog |
+| `tests/unit/sections/` | One file per section: the app filter and its address, experience groups, the skills carousel, the figures that count up, the hero's name and portrait, the résumé dialog, and the contact form: what it refuses, both ways it is sent, its openers and its copy buttons |
 | `tests/unit/effects.test.ts` | Reveals, ripple, spring hover and tilt, and that each stays still for a visitor who asks for less motion |
 | `tests/unit/analytics/` | A visit's beginning, heartbeat, replacement and end; what it records; its event queue, with retries, the size limit of a closing page, and no event sent twice or for another visit |
 | `tests/unit/errors.test.tsx`, `updates.test.tsx`, `pull-to-refresh.test.tsx` | Error reports, and that one broken part leaves the rest; the offer of a newer build; each gesture that must not reload the page |
+| `tests/unit/terminal.test.tsx` | Every command and what it answers, history, completion, each key; the palette: order, keys, focus, where a result leads, and that it finds the same text as the live one |
 | `tests/unit/toasts.test.tsx`, `private.test.ts`, `boundaries.test.ts` | Notifications; what is recorded of an address, and that no unit test reaches the network; what `check:boundaries` refuses |
 | `tests/built/parity.test.ts` | The built page against `frontend/index.html`: every element, attribute, text and link, the head and the structured data. Each allowed difference is listed with its reason, and a listed difference that is gone fails |
 | `tests/built/csp.test.ts` | The live policy without the loopback API; inline scripts byte-identical and matching their hashes |
 | `tests/built/bundle.test.ts` | Every referenced file exists; the chat persona is in no script |
 | `tests/built/service-worker.test.ts` | The built `sw.js`: its file list, the order of cache and network, updates, expiry, no address with a query stored, and `/api/` and `/quant` left alone |
-| `e2e/` (Playwright, desktop and phone) | Each section opened directly and reloaded with no console error or missing file, axe, back and forward, moving by header and keyboard, the shortcuts overlay, a chosen theme before the app's code, the palette panel's layout, the carousel, app filter, experience groups, résumé preview and reveals in a real layout, hydration that keeps the prerendered markup, the page without JavaScript, a recorded visit, pull to refresh, the page without a network, and the move to a newer build |
+| `e2e/` (Playwright, desktop and phone) | Each section opened directly and reloaded with no console error or missing file, axe, back and forward, moving by header and keyboard, the shortcuts overlay, a chosen theme before the app's code, the palette panel's layout, the carousel, app filter, experience groups, résumé preview and reveals in a real layout, the contact form's errors, both ways it is sent and its copy buttons, the terminal and the command palette, hydration that keeps the prerendered markup, the page without JavaScript, a recorded visit, pull to refresh, the page without a network, and the move to a newer build |
 
 Browser tests refuse every request outside the preview server: with no local API
 the site falls back to production. `e2e/support.ts` does that, and answers for the

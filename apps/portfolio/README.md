@@ -80,6 +80,23 @@ The live page is the reference for behaviour. These are corrections:
 - **What is recorded of an address** has no query string and no token of a mailed
   link. The live page can record such a token, for one when the link is opened in a
   tab that already shows the site.
+- **The events a closing page sends** count towards the 64 KiB the browser allows such
+  requests together, until they are answered. The live page does not count them, so
+  one the visitor comes back to can ask for more, and is refused.
+- **The contact form** names what is missing next to each field when Send is pressed,
+  and focuses the first. The live page has that too, but the browser's own check
+  stops the form before it can show.
+- **The contact form's hidden `_next` field** is not there. The live page adds it for
+  browsers that run its script but have no `fetch`, and none of those can run this app.
+- **The command palette** puts the command that is named before those that only
+  mention the word. On the live page "ai" and Enter runs `help`. The page behind it is
+  out of reach while it is open.
+- **Ctrl+C in the terminal's prompt** copies what is selected there. The live one
+  drops the line.
+- **`stats` in the terminal** prints the final numbers. The live one reads them off
+  the page, and gets unfinished ones while they count up.
 
-One difference is no correction: when a section's code throws, React takes the section
-away, and a line in its place asks to reload. The live page keeps the text.
+Two differences are no corrections. When a section's code throws, React takes the section
+away, and a line in its place asks to reload. The live page keeps the text. And on
+`localhost`, the contact form waits until it is known whether a local API answers, where
+the live page sends to `localhost:8000` even if that check is still running.

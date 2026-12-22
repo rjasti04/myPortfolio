@@ -112,11 +112,22 @@ port. `frontend/` is not changed: the owner is told about each.
 | R15 | Reveals start with the page's own script, before the first section is seen | They start after it shows, so what is already on screen stays instead of fading in again |
 | R16 | A part whose file cannot load for want of a network is asked for again when the visitor next uses it | Asked for again as soon as there is a network |
 | R13 | A recorded event or error report can hold the token of a mailed link: in the page's own address when the link is opened in a tab that already shows the site, or in the query string of the page before it or of a script's address | Recorded without those tokens and query strings |
+| R13 | What a closing page sends does not count towards the 64 KiB a browser lets such requests have together. A page the visitor comes back to can then ask for more, and is refused | Counts until it is answered |
+| R14 | The browser's own check stops an incomplete form before the script sees it, so the form's own errors and "Fix the highlighted fields" never show on Send | They show, and the first wrong field is focused |
+| R14 | The script adds a hidden `_next` field, for browsers that run it but have no `fetch` | Not there: such a browser cannot run the app, and submits the plain form |
+| R15 | The command palette sorts a command that only mentions the word before the one named so: "ai" and Enter runs `help`, whose summary says "available" | The named one comes first |
+| R15 | The page behind the palette can still be reached by a screen reader, though the palette says it is modal | It is inert, as behind every dialog |
+| R15 | Ctrl+C in the prompt drops the line even where part of it is selected to be copied | Copies the selection |
+| R15 | `stats` prints the numbers as they stand on the page, so while they count up it prints unfinished ones | Prints the final numbers |
 
 One difference comes with React. On the live page a section whose code throws keeps
 its text and loses only that feature. React takes the section away, so the port shows
 a line in its place that asks to reload. The rest of the page goes on in both, and
 both report the error.
+
+One shows only in development. On `localhost` the port's contact form first waits for
+the check whether a local API answers. The live page sends to `localhost:8000` even
+while that check is running.
 
 ## 5. Security & Rate Limiting Review
 - [x] Rate limits: unchanged.

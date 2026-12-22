@@ -33,7 +33,8 @@ the spec.
 | Navigation (menu, swipe, shortcuts, titles, announcer, transitions), toasts, offline banner, theme and palette | Done |
 | Reveals, stats, hero, carousel, app filter, experience groups, résumé dialog, ripple, tilt, spring hover | Done |
 | Pull to refresh, analytics, error reporting, service worker | Done |
-| Contact, terminal, account | To do |
+| Contact form, terminal, command palette | Done. `ask` waits for the chat |
+| Account | To do |
 | Chat | To do |
 | Activity | To do |
 
