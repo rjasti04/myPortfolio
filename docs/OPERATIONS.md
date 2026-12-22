@@ -302,8 +302,9 @@ branch resolved Pillow and dnspython releases with known advisories.
 1. `pip install --require-hashes -r server/requirements-dev.txt` (a superset of
    the runtime lock resolved in one pass, so CI can never test against a
    different version of a shared package than production installs)
-2. `pip-audit -r server/requirements.txt --require-hashes --disable-pip` —
-   **blocking**
+2. `pip-audit -r server/requirements.txt --require-hashes --disable-pip
+   --ignore-vuln CVE-2026-137940` — **blocking**; the one ignored advisory is
+   explained in [SECURITY.md](SECURITY.md#supply-chain)
 3. `ruff check server tests`
 4. **Install Chromium for the `browser` tests** (10 min).
    `python -m playwright install --with-deps chromium` (Playwright is already

@@ -776,7 +776,11 @@ runs untrusted pull request code with no secrets.
   passes; what remains below that level is a moderate `glob` chain under
   ESLint 8, which only an ESLint 10 upgrade clears.
 - **`pip-audit`** checks the production lock, blocking, in `backend-check` and
-  the weekly audit.
+  the weekly audit. One advisory is ignored, by ID: `CVE-2026-137940`, a crash
+  in Pillow's `ImageMath` division with no fixed release as of 2026-12-22.
+  Nothing here calls `ImageMath`, neither do `fpdf2` and `qrcode`, and the
+  server opens no image files. Remove `--ignore-vuln` from both workflows when
+  a fixed Pillow is pinned.
 - **Actions are pinned to commit SHAs**, with the release in a comment and
   Dependabot moving them, and every workflow's token is `contents: read`,
   except PR Autopilot's, whose jobs are granted only what each needs
