@@ -234,6 +234,7 @@
       "apps/portfolio/playwright.config.ts",
       "apps/portfolio/public/**",
       "apps/portfolio/scripts/**",
+      "apps/portfolio/service-worker/**",
       "apps/portfolio/tests/**",
       "apps/portfolio/vite.config.ts",
       "apps/portfolio/vitest.config.ts",

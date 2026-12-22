@@ -1,6 +1,7 @@
 import { StrictMode } from "react";
 import { createRoot, hydrateRoot } from "react-dom/client";
 import { App } from "./app/App";
+import { watchForErrors } from "./app/errors";
 import { startRouter } from "./app/route";
 
 const root = document.getElementById("root");
@@ -12,6 +13,7 @@ const page = (
   </StrictMode>
 );
 
+watchForErrors();
 startRouter();
 // The dev server's page is not prerendered.
 if (root.firstElementChild) hydrateRoot(root, page);

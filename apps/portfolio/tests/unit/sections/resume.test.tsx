@@ -99,6 +99,8 @@ describe("the résumé preview", () => {
     expect(status).toHaveTextContent("The resume preview could not be loaded.");
     expect(status?.querySelector("i")).toHaveClass("fa-triangle-exclamation");
     expect(status?.querySelector("a")).toHaveAttribute("href", RESUME_PDF);
+    fireEvent.load(frame() as HTMLElement);
+    expect(status).toBeInTheDocument();
   });
 
   it("keeps the plain link on a touch screen", () => {

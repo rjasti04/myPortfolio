@@ -1,8 +1,13 @@
+import { useRef } from "react";
+import { PullToRefresh } from "@/app/PullToRefresh";
 import { Icon } from "@/components/Icon";
 import { VoiceBar, VoiceIcon } from "@/components/VoiceBar";
 import { CHAT_SUGGESTIONS } from "@/content/prompts";
+import { useIsHydrated } from "@/lib/hydrated";
 
 export default function AiSection() {
+  const scroller = useRef<HTMLDivElement>(null);
+  const isHydrated = useIsHydrated();
   return (
     <>
       <h1 className="sr-only">Ask my AI</h1>
@@ -84,7 +89,7 @@ export default function AiSection() {
               </span>
             </div>
           </div>
-          <div className="ai-content-area">
+          <div className="ai-content-area" ref={scroller}>
             <div className="ai-empty-view">
               <span className="ai-hero-icon" aria-hidden="true">
                 <Icon name="robot" />
@@ -143,6 +148,7 @@ export default function AiSection() {
             <p className="ai-quota" id="ai-quota" hidden />
             <p className="ai-disclaimer">AI can make mistakes. Check important info.</p>
           </div>
+          {isHydrated && <PullToRefresh scroller={scroller} />}
         </div>
       </div>
       <noscript>

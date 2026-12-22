@@ -1,27 +1,29 @@
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { Deferred } from "@/components/Deferred";
 import { Icon } from "@/components/Icon";
 import { SectionLink } from "@/components/SectionLink";
 import { SECTIONS } from "@/content/sections";
 import { lockScroll, unlockScroll } from "@/lib/layers";
+import { lazyPart } from "@/lib/lazy-part";
 import { onMediaChange, useMedia } from "@/lib/media";
 import { closePanel, togglePanel, useOpenPanel, usePanelDismissal } from "./panels";
 import { useView } from "./route";
 
 const COMPACT_AFTER_PX = 32;
 
-const ThemeCustomizer = lazy(() => import("@/features/theme/ThemeCustomizer"));
-const ThemeToggle = lazy(() => import("@/features/theme/ThemeToggle"));
+const ThemeCustomizer = lazyPart(() => import("@/features/theme/ThemeCustomizer"));
+const ThemeToggle = lazyPart(() => import("@/features/theme/ThemeToggle"));
 
 /** Each is one element for good, so a route change cannot disturb it while its code loads. */
 const customizer = (
-  <Suspense fallback={null}>
+  <Deferred name="themeCustomizer">
     <ThemeCustomizer />
-  </Suspense>
+  </Deferred>
 );
 const themeToggle = (
-  <Suspense fallback={null}>
+  <Deferred name="theme">
     <ThemeToggle />
-  </Suspense>
+  </Deferred>
 );
 
 export function Header() {

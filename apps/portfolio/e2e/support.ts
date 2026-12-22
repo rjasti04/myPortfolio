@@ -3,6 +3,8 @@ import { test as base, expect, type Page, type Route } from "@playwright/test";
 /** The page's own policy stops its look for an API on this machine, so it settles on production's. */
 export const API = "https://rjasti.com/api";
 const LOCAL_API = "http://localhost:8000/health";
+/** What the browser says because of how these tests run. */
+const EXPECTED = [LOCAL_API, "Local API health check", "Service Worker registration blocked by Playwright"];
 
 /**
  * Every page here is cut off from the network: a test run must not send
@@ -17,14 +19,19 @@ export const test = base.extend<{ problems: string[] }>({
       (route) => route.abort(),
     );
     await context.route(`${API}/theme`, (route) => answer(route, { theme: null }));
+    await context.route(`${API}/sessions`, (route) =>
+      answer(route, { session_id: "11111111-1111-4111-8111-111111111111", session_token: "token" }, 201),
+    );
+    await context.route(`${API}/sessions/*/*`, (route) => answer(route, {}));
+    await context.route(`${API}/events/bulk`, (route) => answer(route, { inserted: 1, rejected: [] }));
     await provide(context);
   },
   /** What the browser complained about: errors, warnings, failed files. */
   problems: async ({ page }, provide) => {
     const problems: string[] = [];
     page.on("console", (message) => {
-      const isLocalApi = message.text().includes(LOCAL_API) || message.text().startsWith("Local API health check");
-      if (["error", "warning"].includes(message.type()) && !isLocalApi) problems.push(message.text());
+      const isExpected = EXPECTED.some((text) => message.text().includes(text));
+      if (["error", "warning"].includes(message.type()) && !isExpected) problems.push(message.text());
     });
     page.on("pageerror", (error) => problems.push(error.message));
     page.on("requestfailed", (request) => {

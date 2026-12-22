@@ -1,14 +1,18 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { Icon } from "@/components/Icon";
+import { startAnalytics } from "@/features/analytics/tracker";
 import { useIsHydrated } from "@/lib/hydrated";
 import { matches, useMedia } from "@/lib/media";
 import { readStorage, writeStorage } from "@/lib/storage";
 import { onHorizontalSwipe } from "@/lib/swipe";
+import { reportProblem } from "./errors";
 import { startPointerEffects } from "./pointer-effects";
+import { PullToRefresh } from "./PullToRefresh";
 import { startReveals } from "./reveals";
 import { navigateBy, useView } from "./route";
 import { startShortcuts } from "./shortcuts";
 import { showToast } from "./toasts";
+import { startServiceWorker, UpdateBanner } from "./UpdateBanner";
 
 /** A download fires no event a page can see, so the click is what gets an answer. */
 function announceDownloads(): () => void {
@@ -21,14 +25,34 @@ function announceDownloads(): () => void {
   return () => document.removeEventListener("click", onClick);
 }
 
+type Stop = (() => void) | undefined;
+
+const FEATURES: Record<string, () => Stop> = {
+  analytics: startAnalytics,
+  shortcuts: startShortcuts,
+  reveals: startReveals,
+  pointerEffects: startPointerEffects,
+  downloads: announceDownloads,
+  serviceWorker: startServiceWorker,
+};
+
+/** One that cannot start is reported, and costs the page nothing else. */
+function startFeatures(): () => void {
+  const stops = Object.entries(FEATURES).map(([name, start]): Stop => {
+    try {
+      return start();
+    } catch (error) {
+      reportProblem(error, "init", name);
+    }
+  });
+  return () => stops.forEach((stop) => stop?.());
+}
+
 /** What the page can be read without: gestures, shortcuts and the controls that float over it. */
 export default function AfterLoad() {
   const isPhone = useMedia("phone");
   const isHydrated = useIsHydrated();
-  useEffect(startShortcuts, []);
-  useEffect(startReveals, []);
-  useEffect(startPointerEffects, []);
-  useEffect(announceDownloads, []);
+  useEffect(startFeatures, []);
   useEffect(() => (isPhone ? onHorizontalSwipe(navigateBy) : undefined), [isPhone]);
   // None of this is in the prerendered page: without JavaScript it would do nothing.
   if (!isHydrated) return null;
@@ -37,6 +61,8 @@ export default function AfterLoad() {
       <NavigationTip />
       <OfflineBanner />
       <ScrollToTop />
+      <PullToRefresh />
+      <UpdateBanner />
     </>
   );
 }

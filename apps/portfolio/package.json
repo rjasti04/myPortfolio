@@ -10,7 +10,7 @@
     "dev": "vite",
     "build": "vite build && vite build --ssr src/entry-server.tsx --outDir dist-ssr && node scripts/finish-build.mjs",
     "preview": "vite preview --port 4174 --strictPort",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc --noEmit --project service-worker",
     "lint": "cd ../.. && eslint --config apps/portfolio/eslint.config.js apps/portfolio shared",
     "test": "vitest run --project unit",
     "test:watch": "vitest --project unit",

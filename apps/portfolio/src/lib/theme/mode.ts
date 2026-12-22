@@ -1,6 +1,7 @@
 import { onMediaChange } from "@/lib/media";
 import { writeStorage } from "@/lib/storage";
 import { createStore } from "@/lib/store";
+import { trackEvent } from "@/lib/track";
 import { MODE_KEY, paintMode, readMode } from "./paint";
 import { paintPalette, SITE_DEFAULT_KEY, type ThemeMode } from "./palette";
 import { loadSiteDefault } from "./site-default";
@@ -16,6 +17,7 @@ function show(next: ThemeMode): void {
 
 export function toggleTheme(): ThemeMode {
   const next = mode.get() === "dark" ? "light" : "dark";
+  trackEvent("theme_change", { theme: next });
   writeStorage(MODE_KEY, next);
   show(next);
   return next;

@@ -1,30 +1,31 @@
-import { type ComponentType, lazy, type ReactNode, Suspense } from "react";
+import type { ComponentType } from "react";
+import { Deferred } from "@/components/Deferred";
 import { Section } from "@/components/Section";
 import type { SectionId } from "@/content/sections";
-import { HomeSection } from "@/sections/home/HomeSection";
+import { lazyPart } from "@/lib/lazy-part";
 import { Header } from "./Header";
 import { RouteAnnouncer } from "./RouteAnnouncer";
 
-const AfterLoad = lazy(() => import("./AfterLoad"));
-const ChatWidget = lazy(() => import("@/features/chat/ChatWidget"));
-const KeyboardOverlay = lazy(() => import("./KeyboardOverlay"));
-const ResumeDialog = lazy(() => import("./ResumeDialog"));
-const Toasts = lazy(() => import("./Toasts"));
+const AfterLoad = lazyPart(() => import("./AfterLoad"));
+const ChatWidget = lazyPart(() => import("@/features/chat/ChatWidget"));
+const KeyboardOverlay = lazyPart(() => import("./KeyboardOverlay"));
+const ResumeDialog = lazyPart(() => import("./ResumeDialog"));
+const Toasts = lazyPart(() => import("./Toasts"));
 
 /** Reading order with JavaScript off. The navigation puts AI before Contact. */
 const VIEWS: [SectionId, ComponentType][] = [
-  ["home", HomeSection],
-  ["about", lazy(() => import("@/sections/about/AboutSection"))],
-  ["resume", lazy(() => import("@/sections/experience/ExperienceSection"))],
-  ["hobbies", lazy(() => import("@/sections/hobbies/HobbiesSection"))],
-  ["apps", lazy(() => import("@/sections/apps/AppsSection"))],
-  ["activity", lazy(() => import("@/sections/activity/ActivitySection"))],
-  ["contact", lazy(() => import("@/sections/contact/ContactSection"))],
-  ["ai", lazy(() => import("@/sections/ai/AiSection"))],
+  ["home", lazyPart(() => import("@/sections/home/HomeSection"))],
+  ["about", lazyPart(() => import("@/sections/about/AboutSection"))],
+  ["resume", lazyPart(() => import("@/sections/experience/ExperienceSection"))],
+  ["hobbies", lazyPart(() => import("@/sections/hobbies/HobbiesSection"))],
+  ["apps", lazyPart(() => import("@/sections/apps/AppsSection"))],
+  ["activity", lazyPart(() => import("@/sections/activity/ActivitySection"))],
+  ["contact", lazyPart(() => import("@/sections/contact/ContactSection"))],
+  ["ai", lazyPart(() => import("@/sections/ai/AiSection"))],
 ];
 
-/** A part whose code loads after the page shows. Its markup is prerendered, so nothing is missing meanwhile. */
-const Deferred = ({ children }: { children: ReactNode }) => <Suspense fallback={null}>{children}</Suspense>;
+/** What is left of a section that broke. Everything else on the page still works. */
+const BROKEN = <p role="alert">Something went wrong here. Reload the page to try again.</p>;
 
 /**
  * Dialogs and toasts stay outside `.layout`: it is a stacking context, and
@@ -38,12 +39,12 @@ export function App() {
     <>
       <div className="site-backdrop" aria-hidden="true" />
       <div className="toast-container js-only" id="toast-container" aria-live="polite" aria-atomic="false">
-        <Deferred>
+        <Deferred name="toasts">
           <Toasts />
         </Deferred>
       </div>
       <RouteAnnouncer />
-      <Deferred>
+      <Deferred name="resumePdf">
         <ResumeDialog />
       </Deferred>
       <div className="layout">
@@ -51,20 +52,20 @@ export function App() {
         <main id="main-content">
           {VIEWS.map(([id, View]) => (
             <Section key={id} id={id}>
-              <Deferred>
+              <Deferred name={id} onError={BROKEN}>
                 <View />
               </Deferred>
             </Section>
           ))}
         </main>
-        <Deferred>
+        <Deferred name="chat">
           <ChatWidget />
         </Deferred>
       </div>
-      <Deferred>
+      <Deferred name="shortcuts">
         <KeyboardOverlay />
       </Deferred>
-      <Deferred>
+      <Deferred name="afterLoad">
         <AfterLoad />
       </Deferred>
     </>

@@ -5,7 +5,7 @@ import { Header } from "@/app/Header";
 import { closePanel } from "@/app/panels";
 import Toasts from "@/app/Toasts";
 import { tryColors } from "@/lib/theme/palette";
-import { HomeSection } from "@/sections/home/HomeSection";
+import HomeSection from "@/sections/home/HomeSection";
 
 /** The parts of the page that change its theme, and what they are tested with. */
 

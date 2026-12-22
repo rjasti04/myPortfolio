@@ -1,18 +1,22 @@
-/** localStorage throws where a visitor has blocked site data. These treat it as empty instead. */
+/** Browser storage throws where a visitor has blocked site data. These treat it as empty instead. */
 
-export function readStorage(key: string): string | null {
+type Area = "local" | "session";
+
+const storage = (area: Area) => (area === "local" ? window.localStorage : window.sessionStorage);
+
+export function readStorage(key: string, area: Area = "local"): string | null {
   try {
-    return window.localStorage.getItem(key);
+    return storage(area).getItem(key);
   } catch {
     return null;
   }
 }
 
-/** False when nothing was stored. */
-export function writeStorage(key: string, value: string | null): boolean {
+/** Null removes the key. False when nothing was stored. */
+export function writeStorage(key: string, value: string | null, area: Area = "local"): boolean {
   try {
-    if (value === null) window.localStorage.removeItem(key);
-    else window.localStorage.setItem(key, value);
+    if (value === null) storage(area).removeItem(key);
+    else storage(area).setItem(key, value);
     return true;
   } catch {
     return false;

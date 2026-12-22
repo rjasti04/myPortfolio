@@ -82,7 +82,7 @@ function Preview() {
   useEffect(() => {
     const timer = window.setTimeout(() => setState((now) => (now === "loading" ? "slow" : now)), SLOW_MS);
     // React has no `onError` for a frame.
-    const onError = () => setState("error");
+    const onError = () => setState((now) => (now === "ready" ? now : "error"));
     const element = frame.current;
     element?.addEventListener("error", onError);
     return () => {
@@ -114,7 +114,7 @@ function Preview() {
         className="pdf-modal-iframe"
         title="Resume of Rajeev Jasti"
         src={RESUME_PDF}
-        onLoad={() => setState("ready")}
+        onLoad={() => setState((now) => (now === "error" ? now : "ready"))}
       />
     </>
   );

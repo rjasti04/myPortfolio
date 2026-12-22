@@ -1,29 +1,23 @@
-import { lazy, Suspense, useState } from "react";
+import { useState } from "react";
 import { Disciplines } from "@/components/Disciplines";
 import { Icon } from "@/components/Icon";
 import { SectionLink } from "@/components/SectionLink";
 import { GITHUB_URL, LINKEDIN_URL, RESUME_FILENAME, RESUME_PDF } from "@/content/profile";
+import { shuffleColors } from "@/lib/theme/shuffle";
+import HeroName from "./HeroName";
+import Portrait from "./Portrait";
 
-// Prerendered, so the first paint waits for neither. Their code can come after it.
-const HeroName = lazy(() => import("./HeroName"));
-const Portrait = lazy(() => import("./Portrait"));
-
-/** Stateless, like App: rendering it again before those two have loaded would drop their markup. */
-export function HomeSection() {
+export default function HomeSection() {
   return (
     <>
       <div className="home-hero">
         <div className="home-hero-ambient" aria-hidden="true" />
         <div className="home-hero-beam" aria-hidden="true" />
         <div className="home-hero-shimmer" aria-hidden="true" />
-        <Suspense fallback={null}>
-          <Portrait />
-        </Suspense>
+        <Portrait />
         <div className="home-intro">
           <p className="home-greeting">Hello, I'm</p>
-          <Suspense fallback={null}>
-            <HeroName />
-          </Suspense>
+          <HeroName />
           <p className="home-role">Principal Data Engineer</p>
           <Disciplines className="home-kicker" />
           <div className="home-actions">
@@ -57,8 +51,7 @@ export function HomeSection() {
 function HomeIcons() {
   const [status, setStatus] = useState("");
 
-  async function shuffle() {
-    const { shuffleColors } = await import("@/lib/theme/shuffle");
+  function shuffle() {
     const { primary, secondary, accent } = shuffleColors();
     setStatus(
       `Theme randomized. Primary ${primary}, secondary ${secondary}, highlight ${accent}. ` +
@@ -90,7 +83,7 @@ function HomeIcons() {
           id="home-theme-shuffle"
           title="Randomize colors"
           aria-label="Randomize colors"
-          onClick={() => void shuffle()}
+          onClick={shuffle}
         >
           <Icon name="wand-magic-sparkles" />
         </button>

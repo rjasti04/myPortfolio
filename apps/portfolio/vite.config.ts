@@ -56,6 +56,8 @@ export default defineConfig(({ isSsrBuild }) => ({
     target: "es2022",
     modulePreload: { polyfill: false },
     copyPublicDir: !isSsrBuild,
+    // For scripts/finish-build.mjs, which removes it.
+    manifest: !isSsrBuild,
     // Every asset stays a file: `font-src 'self'` refuses a data: URI.
     assetsInlineLimit: 0,
     rollupOptions: {

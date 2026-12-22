@@ -108,13 +108,16 @@ SECURITY_SENSITIVE = (
     "shared/api-client/",
     "shared/auth/",
     # The React Portfolio: its build writes and checks the page's policy, its boundary
-    # check keeps the apps apart, and it serves the live page's response headers. The
-    # tests that hold the policy, the chat persona and the test browser's network count too
+    # check keeps the apps apart, and it serves the live page's response headers. Its
+    # service worker sees every request on the origin. The tests that hold the policy, the
+    # chat persona and the network that tests may reach count too
     "apps/portfolio/e2e/support.ts",
     "apps/portfolio/playwright.config.ts",
     "apps/portfolio/public/.htaccess",
     "apps/portfolio/scripts/",
+    "apps/portfolio/service-worker/",
     "apps/portfolio/tests/built/",
+    "apps/portfolio/tests/unit/setup.ts",
     "apps/portfolio/vite.config.ts",
     "apps/portfolio/vitest.config.ts",
     # The SPA's session code, response headers and cross-origin allowlist
