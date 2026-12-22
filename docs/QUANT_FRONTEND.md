@@ -58,7 +58,7 @@ quant/
 │   ├── lib/                     # analytics.ts, portfolio-limits.ts, params-schema.ts, format.ts, glossary.ts, theme.tsx, csp-style-singleton.ts
 │   ├── pages/                   # LoginPage.tsx + lazy LoginScreenView.tsx & lazy route pages
 │   ├── styles/                  # tokens.css (--q-*), global.css
-│   └── test/                    # 13 Vitest + vitest-axe suites (83 tests)
+│   └── test/                    # 13 Vitest + vitest-axe suites (91 tests)
 └── e2e/                         # 5 Playwright Chromium E2E specs (11 tests)
 ```
 
@@ -188,7 +188,7 @@ quant/
 
 ## Local Development, Build & Quality Gates
 
-Automated coverage spans **13 Vitest unit/accessibility files (83 tests)** and
+Automated coverage spans **13 Vitest unit/accessibility files (91 tests)** and
 **5 Playwright Chromium E2E spec files (11 tests)**.
 
 ```bash

@@ -237,7 +237,7 @@ CI by the **`Quant Frontend Lint, Tests & E2E`** job (`quant-frontend-check` in
 root frontend audit does). All four PRs (PR 1–PR 4) are complete and
 `.github/workflows/deploy.yml` stages `quant/dist/` into `release/dist/quant/`.
 
-**Vitest + `vitest-axe` (`quant/src/test/*.test.{ts,tsx}`)** — 13 files, 75
+**Vitest + `vitest-axe` (`quant/src/test/*.test.{ts,tsx}`)** — 13 files, 91
 tests (22 `vitest-axe` suites) running in jsdom with `@testing-library/react`:
 
 | File | Covers |

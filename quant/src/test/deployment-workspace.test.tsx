@@ -1,5 +1,5 @@
 import { render, screen, waitFor } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "@/App";
 import { AUTH_TOKEN_KEY } from "@/api/auth";
@@ -16,6 +16,251 @@ import {
   makePresets,
   makeResearchUser,
 } from "./fixtures";
+
+/** The draft once its hypothesis is locked, its limits are saved and nothing blocks it. */
+const PREREGISTERED: Partial<DeploymentOut> = {
+  current_version: { ...makeDeploymentOut().current_version, version: 1 },
+  limits: makeDeploymentOut().limits,
+  latest_backtest: makeDeploymentOut().latest_backtest,
+  readiness: { shadow: [], activate: [] },
+};
+
+type WorkspaceStep = "config" | "prereg" | "research" | "limits" | "lifecycle";
+
+/** Opens a blocked draft on `step`, over an API that moves the draft forward as each step is saved. */
+function openDraft(step: WorkspaceStep, overrides: Partial<DeploymentOut> = {}) {
+  window.localStorage.setItem(AUTH_TOKEN_KEY, makeJwt("admin-1"));
+
+  let currentDep: DeploymentOut = makeDeploymentOut({
+    stage: "draft",
+    status: "draft",
+    limits: null,
+    latest_backtest: null,
+    holdout: null,
+    current_version: {
+      ...makeDeploymentOut().current_version,
+      version: 1,
+      preregistration: null,
+      preregistered_at: null,
+    },
+    readiness: {
+      shadow: ["preregistration_missing", "backtest_missing"],
+      activate: ["preregistration_missing", "backtest_missing", "limits_missing"],
+    },
+    ...overrides,
+  });
+  window.history.replaceState({}, "", `/deployments/${currentDep.id}?step=${step}`);
+
+  const calls = { patchBodies: [] as unknown[], limitsAttempts: 0, activateAttempts: 0 };
+
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const url = String(input);
+    if (url.endsWith("/auth/me")) return jsonResponse(makeAdminUser());
+    if (url.endsWith("/quant/overview")) return jsonResponse(makeOverview());
+    if (url.endsWith("/quant/catalog")) return jsonResponse(makeCatalog());
+    if (url.endsWith("/quant/presets")) return jsonResponse(makePresets());
+    if (url.endsWith("/quant/limits")) return jsonResponse(makeGlobalLimits());
+    if (url.endsWith("/quant/step-up")) return jsonResponse({ granted: true });
+
+    if (url.endsWith(`/quant/deployments/${currentDep.id}`) && (!init?.method || init.method === "GET")) {
+      return jsonResponse(currentDep);
+    }
+    if (url.endsWith(`/quant/deployments/${currentDep.id}`) && init?.method === "PATCH") {
+      const body = JSON.parse(String(init.body ?? "{}")) as Record<string, unknown>;
+      calls.patchBodies.push(body);
+      if (typeof body.name === "string") {
+        currentDep = { ...currentDep, name: body.name };
+      }
+      return jsonResponse(currentDep);
+    }
+    if (url.endsWith(`/quant/deployments/${currentDep.id}/limits`) && init?.method === "PUT") {
+      calls.limitsAttempts += 1;
+      if (calls.limitsAttempts === 1) return jsonResponse({ detail: "step_up_required" }, 403);
+      const body = JSON.parse(String(init.body ?? "{}")) as NonNullable<DeploymentOut["limits"]>;
+      currentDep = {
+        ...currentDep,
+        limits: { ...body, updated_at: "2026-12-19T16:00:00Z" },
+        readiness: {
+          ...currentDep.readiness,
+          activate: currentDep.readiness.activate.filter((c) => c !== "limits_missing"),
+        },
+      };
+      return jsonResponse(currentDep);
+    }
+    if (url.endsWith(`/quant/deployments/${currentDep.id}/preregistration`) && init?.method === "PUT") {
+      const body = JSON.parse(String(init.body ?? "{}")) as Record<string, unknown>;
+      currentDep = {
+        ...currentDep,
+        current_version: {
+          ...currentDep.current_version,
+          preregistration: body,
+          preregistered_at: "2026-12-19T16:05:00Z",
+        },
+        latest_backtest: makeDeploymentOut().latest_backtest,
+        readiness: { shadow: [], activate: [] },
+      };
+      return jsonResponse(currentDep);
+    }
+    if (url.endsWith("/quant/backtests") && init?.method === "POST") {
+      return jsonResponse(
+        {
+          jobs: [
+            {
+              id: "job-bt-1",
+              kind: "backtest",
+              status: "queued",
+              priority: 1,
+              progress: 0,
+              deployment_id: currentDep.id,
+              error: null,
+              result: null,
+              created_at: "2026-12-19T16:06:00Z",
+              started_at: null,
+              finished_at: null,
+            },
+          ],
+        },
+        202,
+      );
+    }
+    if (url.includes("/holdout") && init?.method === "POST") {
+      return jsonResponse(
+        {
+          id: "job-ho-1",
+          kind: "backtest",
+          status: "queued",
+          priority: 1,
+          progress: 0,
+          deployment_id: currentDep.id,
+          error: null,
+          result: null,
+          created_at: "2026-12-19T16:07:00Z",
+          started_at: null,
+          finished_at: null,
+        },
+        202,
+      );
+    }
+    if (url.endsWith(`/quant/deployments/${currentDep.id}/activate`) && init?.method === "POST") {
+      calls.activateAttempts += 1;
+      if (calls.activateAttempts === 1) return jsonResponse({ detail: "step_up_required" }, 403);
+      currentDep = { ...currentDep, stage: "paper", status: "paper", mode: "paper" };
+      return jsonResponse(currentDep);
+    }
+    return jsonResponse({}, 404);
+  });
+
+  render(<App basename="/" />);
+  return calls;
+}
+
+/** Opens a draft with a derived universe, a rejected backtest and holdouts already spent on it. */
+function openRejectedDraft(step: WorkspaceStep) {
+  window.localStorage.setItem(AUTH_TOKEN_KEY, makeJwt("admin-1"));
+
+  const calls = { activatePayloads: [] as unknown[], preregPayloads: [] as unknown[] };
+
+  let dep: DeploymentOut = makeDeploymentOut({
+    id: "dep-ux-suite",
+    name: "Rejected Derived Trend",
+    stage: "draft",
+    status: "draft",
+    active_version: null,
+    universe_kind: "custom",
+    universe_preset: "core_etf_5",
+    activation_override_required: true,
+    family_holdout: {
+      used_at: "2026-12-10T10:00:00Z",
+      deployment_id: "sibling-dep-1",
+      deployment_name: "Sibling Trend v1",
+      version: 1,
+      own: false,
+      count: 1,
+    },
+    source_holdout: {
+      preset: "core_etf_5",
+      used_at: "2026-12-08T10:00:00Z",
+      deployment_id: "source-dep-1",
+      deployment_name: "Original Core Trend",
+      version: 1,
+      own: false,
+      count: 1,
+    },
+    current_version: {
+      ...makeDeploymentOut().current_version,
+      version: 1,
+      params: { lookback_days: 63, vol_target: 0.1, weighting: "inv_vol", crash_guard: false },
+      changed_from_default: ["lookback_days"],
+      universe_provenance: {
+        preset: "core_etf_5",
+        preset_created: "2026-01-01",
+        dropped: [{ ticker: "DBC", code: "insufficient_history" }],
+        reference_as_of: "2026-12-18",
+      },
+      preregistration: null,
+      preregistered_at: null,
+    },
+    latest_backtest: {
+      ...makeDeploymentOut().latest_backtest!,
+      verdict: "rejected",
+      verdict_state: "judged",
+    },
+    readiness: {
+      shadow: ["preregistration_missing"],
+      activate: [],
+    },
+  });
+  window.history.replaceState({}, "", `/deployments/${dep.id}?step=${step}`);
+
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const url = String(input);
+    if (url.endsWith("/auth/me")) return jsonResponse(makeAdminUser());
+    if (url.endsWith("/quant/overview")) return jsonResponse(makeOverview());
+    if (url.endsWith("/quant/catalog")) return jsonResponse(makeCatalog());
+    if (url.endsWith("/quant/presets")) return jsonResponse(makePresets());
+    if (url.endsWith("/quant/limits")) return jsonResponse(makeGlobalLimits());
+    if (url.endsWith("/quant/step-up")) return jsonResponse({ granted: true });
+    if (url.endsWith(`/quant/deployments/${dep.id}`)) return jsonResponse(dep);
+    if (url.endsWith(`/quant/deployments/${dep.id}/preregistration`) && init?.method === "PUT") {
+      const body = JSON.parse(String(init.body ?? "{}"));
+      calls.preregPayloads.push(body);
+      dep = {
+        ...dep,
+        current_version: {
+          ...dep.current_version,
+          preregistration: body,
+          preregistered_at: "2026-12-20T12:00:00Z",
+        },
+        readiness: { shadow: [], activate: [] },
+      };
+      return jsonResponse(dep);
+    }
+    if (url.endsWith(`/quant/deployments/${dep.id}/activate`) && init?.method === "POST") {
+      calls.activatePayloads.push(JSON.parse(String(init.body ?? "{}")));
+      dep = {
+        ...dep,
+        stage: "paper",
+        status: "paper",
+        mode: "paper",
+        activation_label: "rejected",
+        activation_reason: "Intentional small-allocation paper test of derived basket.",
+      };
+      return jsonResponse(dep);
+    }
+    return jsonResponse({}, 404);
+  });
+
+  render(<App basename="/" />);
+  return calls;
+}
+
+/** Answers the Step-Up dialog with the owner's password and a 6-digit `code`. */
+async function confirmStepUp(user: UserEvent, code: string) {
+  expect(await screen.findByRole("heading", { name: "Confirm it is you" })).toBeInTheDocument();
+  await user.type(screen.getByLabelText("Password"), "owner-pw");
+  await user.type(screen.getByLabelText("6-digit authenticator code"), code);
+  await user.click(screen.getByRole("button", { name: "Confirm" }));
+}
 
 describe("Quant Deployments Table & Workspace Lifecycle Rail (R15)", () => {
   beforeEach(() => {
@@ -78,131 +323,9 @@ describe("Quant Deployments Table & Workspace Lifecycle Rail (R15)", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "Paper Trend Core" })).toBeInTheDocument();
   });
 
-  it("supports in-place PATCH rename/versioning, Step-Up limits, write-once Pre-registration, backtest & holdout queuing, and readiness-gated Lifecycle actions", async () => {
+  it("renames a deployment in place via PATCH and lists its readiness blockers", async () => {
     const user = userEvent.setup();
-    window.localStorage.setItem(AUTH_TOKEN_KEY, makeJwt("admin-1"));
-
-    let currentDep: DeploymentOut = makeDeploymentOut({
-      stage: "draft",
-      status: "draft",
-      limits: null,
-      latest_backtest: null,
-      holdout: null,
-      current_version: {
-        ...makeDeploymentOut().current_version,
-        version: 1,
-        preregistration: null,
-        preregistered_at: null,
-      },
-      readiness: {
-        shadow: ["preregistration_missing", "backtest_missing"],
-        activate: ["preregistration_missing", "backtest_missing", "limits_missing"],
-      },
-    });
-    window.history.replaceState({}, "", `/deployments/${currentDep.id}`);
-
-    const patchBodies: unknown[] = [];
-    let limitsAttempts = 0;
-    let activateAttempts = 0;
-
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
-      const url = String(input);
-      if (url.endsWith("/auth/me")) return jsonResponse(makeAdminUser());
-      if (url.endsWith("/quant/overview")) return jsonResponse(makeOverview());
-      if (url.endsWith("/quant/catalog")) return jsonResponse(makeCatalog());
-      if (url.endsWith("/quant/presets")) return jsonResponse(makePresets());
-      if (url.endsWith("/quant/limits")) return jsonResponse(makeGlobalLimits());
-      if (url.endsWith("/quant/step-up")) return jsonResponse({ granted: true });
-
-      if (url.endsWith(`/quant/deployments/${currentDep.id}`) && (!init?.method || init.method === "GET")) {
-        return jsonResponse(currentDep);
-      }
-      if (url.endsWith(`/quant/deployments/${currentDep.id}`) && init?.method === "PATCH") {
-        const body = JSON.parse(String(init.body ?? "{}")) as Record<string, unknown>;
-        patchBodies.push(body);
-        if (typeof body.name === "string") {
-          currentDep = { ...currentDep, name: body.name };
-        }
-        return jsonResponse(currentDep);
-      }
-      if (url.endsWith(`/quant/deployments/${currentDep.id}/limits`) && init?.method === "PUT") {
-        limitsAttempts += 1;
-        if (limitsAttempts === 1) return jsonResponse({ detail: "step_up_required" }, 403);
-        const body = JSON.parse(String(init.body ?? "{}")) as NonNullable<DeploymentOut["limits"]>;
-        currentDep = {
-          ...currentDep,
-          limits: { ...body, updated_at: "2026-12-19T16:00:00Z" },
-          readiness: {
-            ...currentDep.readiness,
-            activate: currentDep.readiness.activate.filter((c) => c !== "limits_missing"),
-          },
-        };
-        return jsonResponse(currentDep);
-      }
-      if (url.endsWith(`/quant/deployments/${currentDep.id}/preregistration`) && init?.method === "PUT") {
-        const body = JSON.parse(String(init.body ?? "{}")) as Record<string, unknown>;
-        currentDep = {
-          ...currentDep,
-          current_version: {
-            ...currentDep.current_version,
-            preregistration: body,
-            preregistered_at: "2026-12-19T16:05:00Z",
-          },
-          latest_backtest: makeDeploymentOut().latest_backtest,
-          readiness: { shadow: [], activate: [] },
-        };
-        return jsonResponse(currentDep);
-      }
-      if (url.endsWith("/quant/backtests") && init?.method === "POST") {
-        return jsonResponse(
-          {
-            jobs: [
-              {
-                id: "job-bt-1",
-                kind: "backtest",
-                status: "queued",
-                priority: 1,
-                progress: 0,
-                deployment_id: currentDep.id,
-                error: null,
-                result: null,
-                created_at: "2026-12-19T16:06:00Z",
-                started_at: null,
-                finished_at: null,
-              },
-            ],
-          },
-          202,
-        );
-      }
-      if (url.includes("/holdout") && init?.method === "POST") {
-        return jsonResponse(
-          {
-            id: "job-ho-1",
-            kind: "backtest",
-            status: "queued",
-            priority: 1,
-            progress: 0,
-            deployment_id: currentDep.id,
-            error: null,
-            result: null,
-            created_at: "2026-12-19T16:07:00Z",
-            started_at: null,
-            finished_at: null,
-          },
-          202,
-        );
-      }
-      if (url.endsWith(`/quant/deployments/${currentDep.id}/activate`) && init?.method === "POST") {
-        activateAttempts += 1;
-        if (activateAttempts === 1) return jsonResponse({ detail: "step_up_required" }, 403);
-        currentDep = { ...currentDep, stage: "paper", status: "paper", mode: "paper" };
-        return jsonResponse(currentDep);
-      }
-      return jsonResponse({}, 404);
-    });
-
-    render(<App basename="/" />);
+    const calls = openDraft("config");
 
     expect(await screen.findByRole("heading", { level: 1, name: "Multi-Asset Trend Core" })).toBeInTheDocument();
     // Persistent Readiness blockers rendered as human sentences
@@ -210,22 +333,24 @@ describe("Quant Deployments Table & Workspace Lifecycle Rail (R15)", () => {
       screen.getAllByText(/Pre-register the hypothesis and gates for the current version first/i).length,
     ).toBeGreaterThan(0);
 
-    // 1. In-place rename via PATCH
     const nameInput = screen.getByLabelText("Deployment name");
     await user.clear(nameInput);
     await user.type(nameInput, "Trend Core Renamed");
     await user.click(screen.getByRole("button", { name: "Save changes" }));
     expect(await screen.findByRole("heading", { level: 1, name: "Trend Core Renamed" })).toBeInTheDocument();
-    expect(patchBodies).toEqual([{ name: "Trend Core Renamed" }]);
+    expect(calls.patchBodies).toEqual([{ name: "Trend Core Renamed" }]);
 
-    // 2. Check Lifecycle step while blocked -> Activate & Shadow must be disabled (A11)
+    // Blocked: Activate and Shadow must be disabled (A11)
     await user.click(screen.getByRole("button", { name: /Lifecycle & Activation/i }));
     expect(screen.getByRole("button", { name: "Start in shadow" })).toBeDisabled();
     expect(screen.getByRole("button", { name: /Activate on paper/i })).toBeDisabled();
+  });
 
-    // 3. Limits & Risk with client check + Step-Up grant
-    await user.click(screen.getByRole("button", { name: /Limits & Risk/i }));
-    await user.type(screen.getByLabelText("Allocated capital ($)"), "25000");
+  it("checks dollar limits in the form, then saves them through a Step-Up grant", async () => {
+    const user = userEvent.setup();
+    const calls = openDraft("limits");
+
+    await user.type(await screen.findByLabelText("Allocated capital ($)"), "25000");
     await user.type(screen.getByLabelText("Max per order ($)"), "15000");
     await user.type(screen.getByLabelText("Max traded per day ($)"), "10000");
     await user.type(screen.getByLabelText("Max per position ($)"), "10000");
@@ -236,16 +361,16 @@ describe("Quant Deployments Table & Workspace Lifecycle Rail (R15)", () => {
     await user.type(screen.getByLabelText("Max per order ($)"), "5000");
     await user.click(screen.getByRole("button", { name: "Save dollar limits" }));
 
-    expect(await screen.findByRole("heading", { name: "Confirm it is you" })).toBeInTheDocument();
-    await user.type(screen.getByLabelText("Password"), "owner-pw");
-    await user.type(screen.getByLabelText("6-digit authenticator code"), "123456");
-    await user.click(screen.getByRole("button", { name: "Confirm" }));
-    await waitFor(() => expect(limitsAttempts).toBe(2));
+    await confirmStepUp(user, "123456");
+    await waitFor(() => expect(calls.limitsAttempts).toBe(2));
+  });
 
-    // 4. Write-once Pre-registration with ConfirmDialog
-    await user.click(screen.getByRole("button", { name: /Pre-Registration/i }));
+  it("locks Pre-registration after a write-once confirmation, which unlocks activation", async () => {
+    const user = userEvent.setup();
+    openDraft("prereg");
+
     await user.type(
-      screen.getByLabelText("Hypothesis"),
+      await screen.findByLabelText("Hypothesis"),
       "Time-series momentum across diversified ETFs persists due to slow institutional capital flows.",
     );
     await user.type(screen.getByLabelText("Max drawdown limit (required)"), "0.2");
@@ -254,28 +379,35 @@ describe("Quant Deployments Table & Workspace Lifecycle Rail (R15)", () => {
     await user.click(screen.getByRole("button", { name: "Pre-register" }));
     expect(await screen.findByText(/Pre-registration locked \(write-once\)/i)).toBeInTheDocument();
 
-    // 5. Research tab: Queue single backtest + Run one-time holdout into JobTracker
-    await user.click(screen.getByRole("button", { name: /Backtest & Holdout/i }));
-    await user.click(screen.getByRole("button", { name: /Run backtest/i }));
+    await user.click(screen.getByRole("button", { name: /Lifecycle & Activation/i }));
+    const activateBtn = screen.getByRole("button", { name: /Activate on paper/i });
+    expect(activateBtn).toBeEnabled();
+  });
+
+  it("queues a single backtest and the one-time holdout into the job tracker", async () => {
+    const user = userEvent.setup();
+    openDraft("research", PREREGISTERED);
+
+    await user.click(await screen.findByRole("button", { name: /Run backtest/i }));
     expect(await screen.findByText(/Backtest queued/i)).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Run one-time holdout" }));
     expect(await screen.findByRole("dialog", { name: /Run one-time holdout/i })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Run holdout once" }));
     expect(await screen.findByText(/One-time holdout queued/i)).toBeInTheDocument();
+  });
 
-    // 6. Lifecycle tab: Activate on paper now unlocked -> triggers Step-Up -> Paper stage
-    await user.click(screen.getByRole("button", { name: /Lifecycle & Activation/i }));
-    const activateBtn = screen.getByRole("button", { name: /Activate on paper/i });
+  it("activates a ready deployment on paper through a Step-Up grant", async () => {
+    const user = userEvent.setup();
+    const calls = openDraft("lifecycle", { ...PREREGISTERED, name: "Trend Core Renamed" });
+
+    const activateBtn = await screen.findByRole("button", { name: /Activate on paper/i });
     expect(activateBtn).toBeEnabled();
     await user.click(activateBtn);
 
-    expect(await screen.findByRole("heading", { name: "Confirm it is you" })).toBeInTheDocument();
-    await user.type(screen.getByLabelText("Password"), "owner-pw");
-    await user.type(screen.getByLabelText("6-digit authenticator code"), "654321");
-    await user.click(screen.getByRole("button", { name: "Confirm" }));
+    await confirmStepUp(user, "654321");
 
-    await waitFor(() => expect(activateAttempts).toBe(2));
+    await waitFor(() => expect(calls.activateAttempts).toBe(2));
     expect(await screen.findByText(/Trend Core Renamed is active on paper/i)).toBeInTheDocument();
   });
 
@@ -447,104 +579,10 @@ describe("Quant Deployments Table & Workspace Lifecycle Rail (R15)", () => {
     expect(document.body.textContent).not.toContain("[object Object]");
   });
 
-  it("enforces R5 B2 metric chip picker, R9 dirty-step warning & draft stop scoping, R11 provenance, R12 rejected override_reason + holdout notices, and R15 parameter reset & limit auto-fill", async () => {
+  it("shows universe provenance (R11), resets a parameter (R15) and warns before leaving a dirty step (R9)", async () => {
     const user = userEvent.setup();
-    window.localStorage.setItem(AUTH_TOKEN_KEY, makeJwt("admin-1"));
+    openRejectedDraft("config");
 
-    const activatePayloads: unknown[] = [];
-    const preregPayloads: unknown[] = [];
-
-    let dep: DeploymentOut = makeDeploymentOut({
-      id: "dep-ux-suite",
-      name: "Rejected Derived Trend",
-      stage: "draft",
-      status: "draft",
-      active_version: null,
-      universe_kind: "custom",
-      universe_preset: "core_etf_5",
-      activation_override_required: true,
-      family_holdout: {
-        used_at: "2026-12-10T10:00:00Z",
-        deployment_id: "sibling-dep-1",
-        deployment_name: "Sibling Trend v1",
-        version: 1,
-        own: false,
-        count: 1,
-      },
-      source_holdout: {
-        preset: "core_etf_5",
-        used_at: "2026-12-08T10:00:00Z",
-        deployment_id: "source-dep-1",
-        deployment_name: "Original Core Trend",
-        version: 1,
-        own: false,
-        count: 1,
-      },
-      current_version: {
-        ...makeDeploymentOut().current_version,
-        version: 1,
-        params: { lookback_days: 63, vol_target: 0.1, weighting: "inv_vol", crash_guard: false },
-        changed_from_default: ["lookback_days"],
-        universe_provenance: {
-          preset: "core_etf_5",
-          preset_created: "2026-01-01",
-          dropped: [{ ticker: "DBC", code: "insufficient_history" }],
-          reference_as_of: "2026-12-18",
-        },
-        preregistration: null,
-        preregistered_at: null,
-      },
-      latest_backtest: {
-        ...makeDeploymentOut().latest_backtest!,
-        verdict: "rejected",
-        verdict_state: "judged",
-      },
-      readiness: {
-        shadow: ["preregistration_missing"],
-        activate: [],
-      },
-    });
-    window.history.replaceState({}, "", `/deployments/${dep.id}`);
-
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
-      const url = String(input);
-      if (url.endsWith("/auth/me")) return jsonResponse(makeAdminUser());
-      if (url.endsWith("/quant/overview")) return jsonResponse(makeOverview());
-      if (url.endsWith("/quant/catalog")) return jsonResponse(makeCatalog());
-      if (url.endsWith("/quant/presets")) return jsonResponse(makePresets());
-      if (url.endsWith("/quant/limits")) return jsonResponse(makeGlobalLimits());
-      if (url.endsWith("/quant/step-up")) return jsonResponse({ granted: true });
-      if (url.endsWith(`/quant/deployments/${dep.id}`)) return jsonResponse(dep);
-      if (url.endsWith(`/quant/deployments/${dep.id}/preregistration`) && init?.method === "PUT") {
-        const body = JSON.parse(String(init.body ?? "{}"));
-        preregPayloads.push(body);
-        dep = {
-          ...dep,
-          current_version: {
-            ...dep.current_version,
-            preregistration: body,
-            preregistered_at: "2026-12-20T12:00:00Z",
-          },
-          readiness: { shadow: [], activate: [] },
-        };
-        return jsonResponse(dep);
-      }
-      if (url.endsWith(`/quant/deployments/${dep.id}/activate`) && init?.method === "POST") {
-        activatePayloads.push(JSON.parse(String(init.body ?? "{}")));
-        dep = {
-          ...dep,
-          stage: "paper",
-          status: "paper",
-          mode: "paper",
-          activation_label: "rejected",
-          activation_reason: "Intentional small-allocation paper test of derived basket.",
-        };
-        return jsonResponse(dep);
-      }
-      return jsonResponse({}, 404);
-    });
-
-    render(<App basename="/" />);
     expect(await screen.findByRole("heading", { level: 1, name: "Rejected Derived Trend" })).toBeInTheDocument();
 
     // R11: Derived universe_provenance banner renders on Configuration step
@@ -558,9 +596,15 @@ describe("Quant Deployments Table & Workspace Lifecycle Rail (R15)", () => {
     await user.click(screen.getByRole("button", { name: "Pre-register" }));
     expect(await screen.findByRole("dialog", { name: "Discard unsaved edits?" })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Discard & switch" }));
+    expect(await screen.findByLabelText("Hypothesis")).toBeInTheDocument();
+  });
+
+  it("pre-registers the metrics chosen in the B2 chip picker (R5)", async () => {
+    const user = userEvent.setup();
+    const calls = openRejectedDraft("prereg");
 
     // R5: PreregistrationView defaults to return_risk.sharpe and drawdown.max_dd (not return_risk.max_drawdown)
-    expect(screen.getByText("drawdown.max_dd")).toBeInTheDocument();
+    expect(await screen.findByText("drawdown.max_dd")).toBeInTheDocument();
     expect(screen.queryByText("return_risk.max_drawdown")).not.toBeInTheDocument();
 
     // Search and add a B2 metric chip ("ulcer" -> drawdown.ulcer)
@@ -575,17 +619,22 @@ describe("Quant Deployments Table & Workspace Lifecycle Rail (R15)", () => {
     await user.type(screen.getByLabelText("Max drawdown limit (required)"), "0.2");
     await user.click(screen.getByRole("button", { name: /Pre-register v1/i }));
     await user.click(screen.getByRole("button", { name: /^Pre-register$/ }));
-    expect(preregPayloads[0]).toMatchObject({
+    expect(calls.preregPayloads[0]).toMatchObject({
       metrics: ["return_risk.sharpe", "drawdown.max_dd", "drawdown.ulcer"],
     });
+  });
 
-    // R12: Backtest & Holdout step renders family_holdout and source_holdout notices
-    await user.click(screen.getByRole("button", { name: /Backtest & Holdout/i }));
+  it("renders the family and source holdout notices (R12)", async () => {
+    openRejectedDraft("research");
+
     expect(await screen.findByText("Trial-family holdout already spent")).toBeInTheDocument();
     expect(screen.getByText(/Source preset \(core_etf_5\) holdout note/i)).toBeInTheDocument();
+  });
 
-    // R15: Limits & Risk shows Auto-fill caps from capital and Trend stop-loss guidance
-    await user.click(screen.getByRole("button", { name: /Limits & Risk/i }));
+  it("auto-fills the caps from capital (R15) and discards a dirty limits edit (R9)", async () => {
+    const user = userEvent.setup();
+    openRejectedDraft("limits");
+
     expect(await screen.findByText(/Trend template exit guidance/i)).toBeInTheDocument();
     const allocInput = screen.getByLabelText("Allocated capital ($)");
     await user.clear(allocInput);
@@ -595,7 +644,14 @@ describe("Quant Deployments Table & Workspace Lifecycle Rail (R15)", () => {
     // Discard dirty limits edit when moving to Lifecycle & Activation
     await user.click(screen.getByRole("button", { name: /Lifecycle & Activation/i }));
     await user.click(await screen.findByRole("button", { name: "Discard & switch" }));
+    expect(await screen.findByRole("button", { name: /Activate on paper/i })).toBeInTheDocument();
+  });
 
+  it("hides Stop on a draft (R9) and requires an override_reason to activate a rejected backtest (R12)", async () => {
+    const user = userEvent.setup();
+    const calls = openRejectedDraft("lifecycle");
+
+    expect(await screen.findByRole("button", { name: /Activate on paper/i })).toBeInTheDocument();
     // R9: Draft deployment hides Stop and liquidate / Liquidate now buttons
     expect(screen.queryByRole("button", { name: /Stop and liquidate/i })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Liquidate now/i })).not.toBeInTheDocument();
@@ -609,7 +665,7 @@ describe("Quant Deployments Table & Workspace Lifecycle Rail (R15)", () => {
       "Intentional small-allocation paper test of derived basket.",
     );
     await user.click(screen.getByRole("button", { name: /Activate on paper/i }));
-    expect(activatePayloads[0]).toEqual({
+    expect(calls.activatePayloads[0]).toEqual({
       override_reason: "Intentional small-allocation paper test of derived basket.",
     });
     expect(await screen.findByText(/Activated with rejected-verdict override/i)).toBeInTheDocument();
