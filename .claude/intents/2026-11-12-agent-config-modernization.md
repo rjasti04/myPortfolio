@@ -1,6 +1,6 @@
 # Intent: Agent Configuration Modernization (Claude Code + Antigravity)
 
-**Status**: Active (`2026-11-12`) - phase 1 of 5 delivered; phase 2 in progress (`2026-12-22`, pull request 1 of 5 below); phases 3-5 not started
+**Status**: Active (`2026-11-12`) - phase 1 of 5 delivered; phase 2 in progress (`2026-12-22`, pull request 1 of 5 below merged, 2 in progress); phases 3-5 not started
 
 ## Goal
 
