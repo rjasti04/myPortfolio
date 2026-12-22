@@ -233,7 +233,7 @@ def js_string(value: str) -> str:
 
 
 def build_skill_groups(data: dict) -> str:
-    lines = ["const SKILL_GROUPS = ["]
+    lines = ["// prettier-ignore", "const SKILL_GROUPS = ["]
     for label, body in data["skillGroups"]:
         lines.append(f"  [{js_string(label)}, {js_string(body)}],")
     lines.append("];")
@@ -246,7 +246,7 @@ def build_skill_tags(data: dict) -> str:
     Wrapping the joined text instead would split inside a quoted string as soon
     as a tag contained a space ("Amazon Bedrock"), which is a syntax error.
     """
-    lines = ["const SKILL_TAGS = ["]
+    lines = ["// prettier-ignore", "const SKILL_TAGS = ["]
     current = "  "
     for tag in data["skillTags"]:
         item = js_string(tag) + ","

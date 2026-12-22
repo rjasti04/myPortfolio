@@ -565,8 +565,8 @@ npm run build         # Build the optimised site into dist/ (what the deploy shi
 npm run lint          # JavaScript + CSS linters
 npm run lint:js       # ESLint over frontend/*.js, frontend/js/**/*.js, extension/hunter/*.js, frontend/tests/ and scripts/ (*.mjs, tests/)
 npm run lint:css      # Stylelint over frontend/**/*.css
-npm run format        # Prettier write
-npm run format:check  # Prettier check
+npm run format        # Prettier write over **/*.{html,css,js,mjs,ts,tsx,json,yml,yaml} (Markdown excluded; printWidth 120 in .prettierrc.json; skips .prettierignore)
+npm run format:check  # Prettier check over the same globs and ignores
 npm test              # Node test runner over frontend/tests/ and scripts/tests/
 npm run audit         # npm audit --audit-level=high
 npm run check:csp     # Verify index.html inline scripts match their CSP sha256 hashes

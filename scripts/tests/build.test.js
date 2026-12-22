@@ -315,7 +315,7 @@ describe("build: caching contract", () => {
       const sw = readFileSync(join(DIST, "sw.js"), "utf8");
       const { precache } = readSw();
       assert.ok(!precache.some((u) => u.includes("quant")), "sw.js must not precache any quant URL");
-      assert.match(sw, /url\.pathname === '\/quant' \|\| url\.pathname\.startsWith\('\/quant\/'\)/);
+      assert.match(sw, /url\.pathname === (["'])\/quant\1 \|\| url\.pathname\.startsWith\((["'])\/quant\/\2\)/);
       assert.doesNotMatch(readFileSync(join(DIST, "sitemap.xml"), "utf8"), /quant/);
     });
   });
@@ -419,6 +419,45 @@ describe("build: caching contract", () => {
         } finally {
           writeFileSync(source, original);
         }
+      });
+    }
+
+    // The build finds both constants by their source text. Double quotes, which
+    // Prettier writes, used to stop CACHE_NAME matching without failing the
+    // build: the worker would ship under the name in its source, and no deploy
+    // would purge the caches of the one before it. These edits do not change
+    // what the worker does, so sw-update.test.js can read the file meanwhile.
+    const withSw = (edit, check) => {
+      const source = join(ROOT, "frontend", "sw.js");
+      const original = readFileSync(source, "utf8");
+      const edited = edit(original);
+      assert.notStrictEqual(edited, original, "the edit to sw.js did not apply");
+      try {
+        writeFileSync(source, edited);
+        check();
+      } finally {
+        writeFileSync(source, original);
+      }
+    };
+
+    it("is content-hashed whichever quotes sw.js uses", () => {
+      const swapQuotes = (text) =>
+        text.replace(/(const CACHE_NAME = )(["'])([^"']*)\2/, (_, head, quote, name) => {
+          const other = quote === '"' ? "'" : '"';
+          return `${head}${other}${name}${other}`;
+        });
+      withSw(swapQuotes, () => {
+        build();
+        assert.match(readSw().cacheName, /^rj-portfolio-[a-z0-9]{8}$/);
+      });
+    });
+
+    for (const name of ["CACHE_NAME", "PRECACHE_URLS"]) {
+      it(`fails the build when ${name} cannot be rewritten`, () => {
+        withSw(
+          (text) => text.replace(`const ${name} =`, `let ${name} =`),
+          () => assert.throws(build, new RegExp(`sw\\.js: ${name} was not rewritten`)),
+        );
       });
     }
   });

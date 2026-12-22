@@ -53,8 +53,8 @@ shell only — the two entries, everything they reach through **static** imports
 the stylesheets and the two classic scripts.
 
 The build **throws** if `index.html` had no asset reference rewritten, or if
-`sw.js` had neither substitution applied — a silent no-op there would ship a
-broken deploy.
+`sw.js` had either `CACHE_NAME` or `PRECACHE_URLS` left unrewritten — a silent
+no-op there would ship a broken deploy.
 
 `dist/` is gitignored and rebuilt in CI on every run.
 

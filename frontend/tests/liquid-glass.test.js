@@ -395,7 +395,7 @@ test("A10: token hygiene - radii are tokens, and no dead var() fallback is left"
 
 test("A11: reduced motion flattens every spring and the icon nudges", () => {
   const motion = RULES.filter((r) => /prefers-reduced-motion: reduce/.test(r.at));
-  const controls = motion.find((r) => r.selectors.some((s) => s.startsWith(":where(.item")));
+  const controls = motion.find((r) => r.selectors.some((s) => s.replace(/\s+/g, "").startsWith(":where(.item")));
   assert.ok(controls, "no reduced-motion rule for the glass controls");
   const list = controls.selectors.join(", ");
   for (const part of [".item", ".stat-card", ".skill-group", ".hobby-card", ".app-tile", ".header-icon-btn", "#nav-menu a", ".home-btn", ".home-social", ".btn", ".chat-toggle-btn", ".scroll-to-top", ".terminal-chip", ".contact-prompt", ".theme-save-confirm", ".theme-save-cancel"]) {

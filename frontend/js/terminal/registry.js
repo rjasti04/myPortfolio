@@ -36,6 +36,7 @@ const FORTUNES = [
 ];
 
 /* GENERATED:skill-groups */
+// prettier-ignore
 const SKILL_GROUPS = [
   ["AI & Agentic Engineering:", "Amazon Bedrock, Claude Code & CLI, Multi-Agent Orchestration, Task Complexity Orchestration, Verification Loops, Intent & Spec Planning, Agent Skills, Plugins & Extensions, Hooks"],
   ["Cloud & Serverless:", "Amazon Redshift, Amazon Bedrock, S3, AWS Glue, Lambda, Athena, DynamoDB, EKS, ECS, RDS, CloudWatch"],
@@ -47,6 +48,7 @@ const SKILL_GROUPS = [
 /* /GENERATED:skill-groups */
 
 /* GENERATED:skill-tags */
+// prettier-ignore
 const SKILL_TAGS = [
   "AWS", "Amazon Bedrock", "Amazon Redshift", "FastAPI", "Python", "PySpark",
   "PostgreSQL", "SQL Server", "Supabase", "Looker", "Matillion",
