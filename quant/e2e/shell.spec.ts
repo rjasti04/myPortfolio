@@ -313,22 +313,60 @@ test("adapts cleanly across desktop (1440px), laptop (1280px), tablet (768px), a
   await expect(headerBrand).toBeVisible();
   await expect(page.getByRole("navigation", { name: "Quant navigation" })).toBeVisible();
 
-  // R3: Expand-on-hover mode overlays without reflowing <main>
-  const mainBeforeHover = await page.locator("#quant-main-content").boundingBox();
+  // R3: Expanding the in-flow sidebar moves and resizes <main> without overlap.
+  const sidebar = page.locator("aside[data-sidebar-mode]");
+  const main = page.locator("#quant-main-content");
+  const expectNoHorizontalOverflow = async () => {
+    const { scrollWidth, clientWidth } = await page.evaluate(() => ({
+      scrollWidth: document.documentElement.scrollWidth,
+      clientWidth: document.documentElement.clientWidth,
+    }));
+    expect(scrollWidth).toBeLessThanOrEqual(clientWidth);
+  };
+  const expectMainAfterSidebar = async () => {
+    const sidebarBox = await sidebar.boundingBox();
+    const mainBox = await main.boundingBox();
+    expect(sidebarBox).not.toBeNull();
+    expect(mainBox).not.toBeNull();
+    expect(mainBox!.x).toBeGreaterThanOrEqual(sidebarBox!.x + sidebarBox!.width - 1);
+    await expectNoHorizontalOverflow();
+  };
+
+  await expect.poll(async () => (await sidebar.boundingBox())?.width).toBe(56);
+  const mainBeforeHover = await main.boundingBox();
   await page.getByRole("navigation", { name: "Quant navigation" }).hover();
-  const mainDuringHover = await page.locator("#quant-main-content").boundingBox();
-  expect(mainDuringHover?.x).toBe(mainBeforeHover?.x);
-  expect(mainDuringHover?.width).toBe(mainBeforeHover?.width);
+  await expect.poll(async () => (await sidebar.boundingBox())?.width).toBe(240);
+  await expectMainAfterSidebar();
+  expect((await main.boundingBox())?.x).toBeGreaterThan(mainBeforeHover!.x);
+
+  await page.locator("header").hover();
+  await expect.poll(async () => (await sidebar.boundingBox())?.width).toBe(56);
+  await expectMainAfterSidebar();
+  expect((await main.boundingBox())?.x).toBe(mainBeforeHover?.x);
+
+  // Tablet landscape 1024px — desktop sidebar still expands without covering content.
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await expect.poll(async () => (await sidebar.boundingBox())?.width).toBe(56);
+  await page.getByRole("navigation", { name: "Quant navigation" }).hover();
+  await expect.poll(async () => (await sidebar.boundingBox())?.width).toBe(240);
+  await expectMainAfterSidebar();
+  await page.locator("header").hover();
+  await expect.poll(async () => (await sidebar.boundingBox())?.width).toBe(56);
+  await expectMainAfterSidebar();
 
   // Laptop 1280px — switch between Expanded, Collapsed, and Expand on hover + verify reload persistence
   await page.setViewportSize({ width: 1280, height: 800 });
   await expect(page.getByRole("navigation", { name: "Quant navigation" })).toBeVisible();
   await page.getByRole("button", { name: "Sidebar control" }).click();
   await page.getByRole("menuitemradio", { name: "Expanded" }).click();
+  await expect.poll(async () => (await sidebar.boundingBox())?.width).toBe(240);
+  await expectMainAfterSidebar();
   await expect(headerBrand).toBeVisible();
 
   await page.getByRole("button", { name: "Sidebar control" }).click();
   await page.getByRole("menuitemradio", { name: "Collapsed" }).click();
+  await expect.poll(async () => (await sidebar.boundingBox())?.width).toBe(56);
+  await expectMainAfterSidebar();
   await expect(headerBrand).toBeVisible();
 
   await page.reload();
@@ -336,11 +374,13 @@ test("adapts cleanly across desktop (1440px), laptop (1280px), tablet (768px), a
   const storedMode = await page.evaluate(() => window.localStorage.getItem("quant_sidebar_mode"));
   expect(storedMode).toBe("collapsed");
 
-  // Tablet 768px — mobile drawer trigger shown, sidebar hidden until opened
+  // Tablet portrait 768px — mobile drawer trigger shown, sidebar hidden until opened.
   await page.setViewportSize({ width: 768, height: 1024 });
   await expect(page.getByRole("button", { name: "Open navigation menu" })).toBeVisible();
+  await expectNoHorizontalOverflow();
   await page.getByRole("button", { name: "Open navigation menu" }).click();
   await expect(page.getByRole("dialog", { name: "Quant" })).toBeVisible();
+  await expectNoHorizontalOverflow();
   await page.getByRole("link", { name: "Deployments" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Deployments" })).toBeVisible();
 
