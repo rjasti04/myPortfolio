@@ -104,6 +104,9 @@ SECURITY_SENSITIVE = (
     "quant/src/api/auth.ts",
     "quant/src/auth/",
     "quant/vite.config.ts",
+    # Every app's session code, and the client that addresses and reads its requests (ADR-039)
+    "shared/api-client/",
+    "shared/auth/",
     # The SPA's session code, response headers and cross-origin allowlist
     "frontend/.htaccess",
     "frontend/js/auth.js",
@@ -142,7 +145,7 @@ PLAN_DIRS = (".claude/intents/", ".claude/specs/")
 
 CODE_SUFFIXES = {".py", ".js", ".mjs", ".cjs", ".sh", ".ts", ".tsx", ".jsx"}
 VENDORED = ("frontend/vendor/",)
-TEST_DIRS = ("tests/", "frontend/tests/", "scripts/tests/", "quant/src/test/", "quant/e2e/")
+TEST_DIRS = ("tests/", "frontend/tests/", "scripts/tests/", "quant/src/test/", "quant/e2e/", "shared/tests/")
 TEST_SUFFIXES = (".test.js", ".test.ts", ".test.tsx", ".spec.ts", ".spec.tsx")
 
 # A page's own policy. The page counts as sensitive only as far as this tag: most

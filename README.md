@@ -146,6 +146,7 @@ Instrument Explorer, and Alerts, deployed into `dist/quant/` with legacy
 │   ├── tests/                   # Node test runner + jsdom suites (112 `*.test.js` files, incl. `uiux-flows.test.js`)
 │   ├── worldcup.html            # Standalone side project, served at /worldcup (2026 World Cup bracket predictor, retired)
 │   └── ucl.html                 # Standalone side project, served at /ucl (2026/27 Champions League bracket predictor)
+├── shared/                      # Framework-free TypeScript for the four-app migration (ADR-039): API address, session contract, wire types; not used in production yet
 ├── quant/                       # Independent Quant UI (ADR-038, PRs 1–4 complete; `base: '/quant/'`, staged into `dist/quant/`)
 │   ├── index.html / public/     # Strict CSP, `noindex, nofollow`, `.htaccess`, `quant-prepaint.js`
 │   ├── src/                     # `--q-*` dark/light tokens, UI primitives, lazy ECharts suite, typed `quant.py` client, Web-Lock JWT SSO + Password/2FA Login, Step-Up TOTP, Job Tracker, `Cmd+K` palette, `AppShell`, all 11 Desk/Research/Paper/Risk/Data/Alerts pages, 13 Vitest/`vitest-axe` suites

@@ -224,6 +224,27 @@ run against a real build.
 
 ---
 
+## Shared module tests
+
+`shared/tests/` covers the TypeScript in `shared/` (ADR-039) with Node's own test
+runner, which strips the types, so nothing has to be installed:
+
+```bash
+node --test shared/tests/*.test.ts
+```
+
+| File | Covers |
+| :--- | :--- |
+| `session.test.ts` | Refresh rotation: one refresh for concurrent 401s and for two tabs under the lock, adopting another tab's pair, and signing out only on a 401 or 403 |
+| `account.test.ts` | The `/auth/*` calls: what each sends, what stores tokens, what logout ends |
+| `shared.test.ts` | API address, error text, token claims, permissions, timing; that the keys and lock match `frontend/` and `quant/`, the permissions match the server, and `shared/` imports nothing outside itself |
+
+`browser.ts` stands in for `localStorage`, `window` and `fetch`. CI runs the
+suite in the `Frontend Lint & Tests` job. Node strips types without checking
+them; type-checking arrives with the first app that compiles these files.
+
+---
+
 ## Quant frontend tests
 
 `quant/` ([ADR-038](ADR.md)) owns an independent test and gate suite driven in

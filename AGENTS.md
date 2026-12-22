@@ -45,7 +45,7 @@ standing decision. Each is a recorded choice, not an oversight:
 
 | Not a goal | Why | Where it is decided |
 | :--- | :--- | :--- |
-| A frontend framework or component model in `frontend/` | The vanilla ES-module tier is deliberate for Portfolio, Admin, Hunter and Dev Tools, and the long single initialisers in `chat.js` / `auth-ui.js` are its accepted cost. Quant (`quant/`) is the one scoped carve-out using React + TypeScript + Vite | ADR-001, ADR-038 |
+| A frontend framework or component model in `frontend/` | `frontend/` stays vanilla ES modules, and the long single initialisers in `chat.js` / `auth-ui.js` are its accepted cost. React replacements are built beside it, and a page leaves `frontend/` only when the owner approves its cutover. Quant (`quant/`) is already React | ADR-001, ADR-038, ADR-039 |
 | Any third-party **asset** origin in the SPA | Self-hosted fonts, vendored DOMPurify and marked; `script-src` is `'self'` plus three pinned inline hashes, `object-src 'none'`, and the service worker's cross-origin allowlist is empty. The contact form's POST to `formsubmit.co` is the one sanctioned runtime egress | ADR-016 |
 | Authenticating `POST /chat`, `POST /chat/summarize`, `POST /sessions` or `GET /theme` | All four are deliberately anonymous. For the chat routes and sessions the guard is the per-IP chat rate limit, the free-message cap and the stream and concurrency caps, not a login — adding auth breaks the visitor-facing demo. `GET /theme` is read-only, non-sensitive config every visitor needs (ADR-033) | `docs/SECURITY.md` "Known limitations" |
 | Horizontal scaling of the API as it stands | Rate limiting is in-memory and single-instance; shared-store rate limiting is *proposed*, not built | ADR-012 (Proposed) |
@@ -75,7 +75,7 @@ or delete them as dead code.
 
 ## Navigating This Repo Without Burning Context
 
-Ten path-scoped rules files carry domain details, so they load only when you
+Eleven path-scoped rules files carry domain details, so they load only when you
 touch the code or docs they describe:
 
 - `.claude/rules/navigation.md` — the files never to read end-to-end, the
@@ -91,6 +91,7 @@ touch the code or docs they describe:
 - `.claude/rules/design-system.md` — styling rules for `frontend/` CSS and markup.
 - `.claude/rules/frontend-js-ui.md` — component helpers and sanitising for UI built in `frontend/js/`.
 - `.claude/rules/quant-frontend.md` — the separate design system, CSP and RBAC rules for `quant/`.
+- `.claude/rules/apps-migration.md` — the four-app migration: what may go in `shared/` and `apps/`.
 - `.claude/rules/orchestration.md` — COMPLEX-work detail: the agent roster, the
   verification fix loop, gatekeeping, and intent/spec file rules.
 
@@ -216,6 +217,7 @@ report format. A clean review is not a PASS, and this table is not a verdict.
         (ESLint + Stylelint). CI also fails on `npm run format:check` (Prettier, `quant/`,
         `scripts/`, YAML and JSON included); `npm run format` fixes it. After a UI change
         run `python3 scripts/check_ui_standards.py` too.
+    *   *Shared modules (`shared/`):* `node --test shared/tests/*.test.ts`. No install needed.
     *   *Quant frontend:* `npm --prefix quant run typecheck`, `npm --prefix quant run lint`
         and `npm --prefix quant test`. Run the tests on their own. After a dependency
         or build change add `run build`, `run check:budget` and `run check:boundaries`.

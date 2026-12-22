@@ -216,6 +216,11 @@ jobs:
       - name: Run Frontend Tests (JSDOM)
         run: npm test
 
+      # shared/ (ADR-039) has no dependencies: Node strips the types and runs it.
+      # One test compares the session keys and lock name with frontend/ and quant/.
+      - name: Run Shared Module Tests
+        run: node --test shared/tests/*.test.ts
+
       # index.html pins its inline scripts by sha256 in the CSP. Editing one -
       # even reindenting it - invalidates the hash and the browser then refuses
       # to run it silently. One of them is the theme bootstrap, so the only

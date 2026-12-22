@@ -8,13 +8,16 @@ The audit, target and plan for turning the site into four React applications
 **Production still serves `frontend/`.** Nothing here changes what a visitor
 gets until the owner approves a cutover (see [Cutover](#cutover)).
 
-## Status
+## Implementation plan
+
+The ordered steps, their files and the checks that close them are in section 7 of
+the spec.
 
 | Phase | Delivers | State |
 | :--- | :--- | :--- |
 | 1 Audit | This document | Done |
-| 2 Foundation | `apps/portfolio/`, `shared/`, CI job, guard rails | In progress |
-| 3 Portfolio | The SPA, then the Dev Tools and `/privacy`, in React | In progress |
+| 2 Foundation | `apps/portfolio/`, `shared/`, CI job, guard rails | `shared/` done, with tests in CI; `apps/portfolio/` not started |
+| 3 Portfolio | The SPA, then the Dev Tools and `/privacy`, in React | Not started |
 | 4 Hunter | Feature-parity redesign in `apps/hunter/` | Not started |
 | 5 Admin | Feature-parity redesign in `apps/admin/` | Not started |
 | 6 Integration | Cutover, `quant/` → `apps/quant/`, removal of replaced files | Not started; needs approval |
@@ -54,8 +57,8 @@ the document and toggled by `.active`.
 | Area | Features | Source |
 | :--- | :--- | :--- |
 | Shell | Hash routing with per-section title, canonical and `og:url`; deep state such as `#activity/ip`; View Transitions; number-key shortcuts and `?` overlay; swipe between sections; pull to refresh; offline banner; route announcer; scroll to top | `navigation.js`, `app-logic.js`, `swipe-handler.js`, `main.js` |
-| Theme | Light, dark and system; palette customiser with presets, contrast check, undo and share; site default from `GET /theme`; pre-paint bootstrap | `theme.js`, `theme-customizer.js`, `theme-palette.js`, `site-theme.js` |
-| Home | Kinetic name, portrait, theme shuffle, two starters | `hero-title.js`, `home-portrait.js` |
+| Theme | Light and dark, following the system until the visitor chooses; palette customiser with presets, saved themes, randomise, contrast check and undo; site default from `GET /theme`; pre-paint bootstrap | `theme.js`, `theme-customizer.js`, `theme-palette.js`, `site-theme.js` |
+| Home | Kinetic name, portrait that turns, About and Resume routes with the PDF download, icon row with Contact, AI, profiles and theme shuffle | `hero-title.js`, `home-portrait.js` |
 | About | Stat counters; the command prompt with history, completion, a palette and generated search index | `animations.js`, `terminal/*`, `search-index.js` |
 | Resume | Experience generated from `content/resume.json`, role grouping, skills carousel, PDF dialog | `experience-groups.js`, `skills-carousel.js`, `resume-pdf.js` |
 | Hobbies, Apps | Cards; app filter | `apps-filter.js` |
@@ -63,8 +66,8 @@ the document and toggled by `.active`.
 | Chat | Two surfaces (widget and `#ai`) on one state; streaming with stop; up to 50 local conversations merged with server history and across tabs; summaries; edit, regenerate, copy, feedback; voice input; usage totals; free-message cap; sanitised Markdown with highlighted code | `chat.js`, `syntax-highlighter.js` |
 | Contact | First-party `POST /contact`, FormSubmit fallback, honeypot, prompts, counter | `form.js` |
 | Account | Register, verify, log in, 2FA with QR and recovery codes, magic link, reset, sessions, username, delete account | `auth.js`, `auth-ui.js` |
-| Platform | Session analytics and event queue, client-error reports, PWA install, service worker with an update banner | `analytics.js`, `error-handler.js`, `sw.js` |
-| Dev Tools | Arcade (5 games), Cron and Regex, Crypto and Encode, JSON/YAML/JSONPath, Diff and Patch | `arcade/`, `cron/`, `crypto/`, `json/`, `diff/` |
+| Platform | Session analytics and event queue, client-error reports, installable manifest, service worker with an update banner | `analytics.js`, `error-handler.js`, `sw.js` |
+| Dev Tools | Arcade (6 games), Cron and Regex, Crypto and Encode, JSON/YAML/JSONPath, Diff and Patch | `arcade/`, `cron/`, `crypto/`, `json/`, `diff/` |
 | Static | `/privacy`; `/ucl` and `/worldcup`, which are single-file exceptions by decision and are carried over byte for byte | — |
 
 ### Quant
@@ -111,14 +114,14 @@ router takes `require_hunter` except the two OAuth callbacks.
 | `auth.js`, `analytics.js`, `modal.js`, `utils.js`, theme modules | ✓ | ✓ | ✓ | | Copied into `shared/` or the app, not moved |
 | `admin-overview.js`, `admin-ui.js` | App activity tab | ✓ | UI helpers | | The new Portfolio carries its own version |
 | `rj_access_token`, `rj_refresh_token`, Web Lock `rj-auth-refresh` | ✓ | ✓ | ✓ | ✓ | A frozen contract: every app must use the same keys and lock |
-| `rj-theme` and palette keys | ✓ | ✓ | ✓ | own keys | Frozen for the three |
+| `theme`, `rj_theme_palette`, `rj_theme_default`, `rj_theme_library` | ✓ | ✓ | ✓ | `quant_theme` | Frozen for the three |
 | Service worker, scope `/` | ✓ | cached | cached | bypassed | New app paths need the same bypass as `/quant` |
 | `manifest.json` | ✓ | | share target | | `/hunter.html` must keep answering |
 | FastAPI contract | ✓ | ✓ | ✓ | ✓ | No endpoint changes in this migration |
 
 ## Risks
 
-| # | Risk | Severity | Handling |
+| # | Risk | Severity | Planned handling |
 | ---: | :--- | :--- | :--- |
 | 1 | A merge deploys an unfinished app | High | New apps are built and tested in CI but are not in the release until cutover |
 | 2 | Losing a behaviour nobody listed | High | Port module by module, tests with each; `frontend/` stays until the owner approves its removal |
@@ -142,7 +145,7 @@ shared/          framework-free TypeScript, no React, no CSS
   api-client/    API address, JSON requests, error messages
   auth/          token storage, refresh with the shared lock, session events
   types/         wire types used by more than one app
-  utils/         formatting, clipboard, storage
+  utils/         clipboard, timing
 frontend/        live until cutover, then removed page by page
 server/  tests/  scripts/  docs/
 ```

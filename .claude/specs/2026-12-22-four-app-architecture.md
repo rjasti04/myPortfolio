@@ -50,7 +50,7 @@
 shared/api-client   base address, JSON request, readable errors
 shared/auth         token store, claims, refresh with the lock, auth events
 shared/types        wire types
-shared/utils        storage, clipboard, formatting
+shared/utils        clipboard, timing
 apps/portfolio/
   index.html        head, CSP, pinned inline scripts, <div id="root">
   public/           static files, including .htaccess
@@ -117,15 +117,20 @@ None.
 
 ## 7. Delivery Plan
 
+Each step is its own commit, verified against the requirements in its "Closes"
+column. A requirement marked "part" stays open until a later step closes it. The
+work is complete only when step 10 passes on all of them.
+
 | Step | Files | Owner | Closes |
 | :--- | :--- | :--- | :--- |
 | 1 | `docs/MIGRATION.md`, `docs/ADR.md`, intent, spec | orchestrator | R1 |
-| 2 | `apps/portfolio` scaffold, `shared/` | orchestrator | R3, R4, R10 |
+| 2a | `shared/` with its tests, CI step, risk paths, autopilot policy, rules and docs | orchestrator | R10; R19 part (`shared/`), R22 part (`shared/`) |
+| 2b | `apps/portfolio` scaffold | orchestrator | R3, R4 |
 | 3 | Shell, static sections, router, theme, build scripts | orchestrator | R5–R9, R15–R17 |
 | 4 | Contact, terminal, account | orchestrator | R11, R14, R15 |
 | 5 | Chat | orchestrator | R12 |
 | 6 | Activity | orchestrator | R13 |
 | 7 | E2E and visual comparison | orchestrator | R20, R21 |
-| 8 | `ci.yml`, autopilot policy, Dependabot, hooks | orchestrator | R18, R19 |
+| 8 | `ci.yml`, autopilot policy, Dependabot, hooks, for the app | orchestrator | R18, R19 |
 | 9 | `AGENTS.md`, `.claude/rules/`, docs, README | orchestrator / `docs-implementer` / `readme-implementer` | R22 |
 | 10 | — | `security-reviewer`, `performance-reviewer`, then `verifier` | all |

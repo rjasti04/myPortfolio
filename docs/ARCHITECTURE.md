@@ -239,6 +239,15 @@ See [`QUANT_FRONTEND.md`](QUANT_FRONTEND.md) and
 | `e2e/` | 5 Playwright Chromium end-to-end specs against `vite preview` |
 | `scripts/` | `check-budget.mjs` (`<= 120 KiB` gzip initial JS, `<= 25 KiB` gzip CSS, lazy ECharts) and `check-boundaries.mjs` (cross-product import, token, legacy-file, unsafe-sink, CSP, and ADR-016 egress checks) |
 
+### `shared/` — code the applications must agree on (ADR-039)
+
+Framework-free TypeScript with no dependencies: `api-client/` (the API address,
+readable errors), `auth/` (token storage, refresh under the `rj-auth-refresh`
+lock, the `/auth/*` calls, permissions), `types/` and `utils/`. It is the first
+piece of the [four-application migration](MIGRATION.md). No page in production
+imports it yet: `frontend/` and `quant/` keep their own clients, and
+`shared/tests/` checks that all three use the same keys and lock name.
+
 ### `server/` — the API tier
 
 Layered: **routes → controllers/services → models → database**. Routers hold no
