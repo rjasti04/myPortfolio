@@ -18,7 +18,7 @@
 | R5 | The prerendered page has the live page's structure: same elements, ids, classes, ARIA, text and links | `tests/built/parity.test.ts` compares it with `frontend/index.html`; every allowed difference is listed with its reason |
 | R6 | Title, description, Open Graph, Twitter, canonical, icons, manifest and JSON-LD match the live page | Same test, head part |
 | R7 | The CSP is the live policy and the three inline scripts are byte-identical | Same test recomputes the hashes on the built page |
-| R8 | Hash routes, titles, canonical, announcer, shortcuts, swipe, back and forward and direct loads behave as today | `navigation` tests; E2E deep link and reload for all eight sections |
+| R8 | Hash routes, titles, canonical, announcer, shortcuts, swipe, back and forward and direct loads behave as today, except for the corrections in section 4 | `navigation` tests; E2E deep link and reload for all eight sections |
 | R9 | Theme, palette, site default and the pre-paint bootstrap behave as today with the same storage keys | `theme` tests; E2E reload in dark |
 | R10 | Token keys, the `rj-auth-refresh` lock, refresh rotation and rejection rules match `frontend/js/auth.js` | `shared/auth` tests, including two concurrent refreshes and a network failure that keeps the session |
 | R11 | Every account flow works: register, verify, resend, log in, 2FA, recovery codes, magic link with confirmation, forgot and reset, username, password, sessions, delete, log out | `account` tests, one per flow |
@@ -90,6 +90,20 @@ None.
 - **On demand**: account dialog, chat, activity, customiser, command palette.
 
 ---
+
+### Corrections to the live behaviour
+
+Found while porting. The live page has these as bugs, so the port does the right
+thing instead of repeating them. Any other difference in behaviour is a bug in the
+port. `frontend/` is not changed: the owner is told about each.
+
+| Requirement | Live page | Port |
+| :--- | :--- | :--- |
+| R8 | Back to `/` keeps the section that was open | Shows Home |
+| R8 | The desktop navigation is `aria-hidden` after the first move between sections | Stays readable |
+| R9 | The palette's hex field expands the first three digits typed, and then has no room for the rest. Left empty, it stays empty | Takes six digits, and shows the colour again when left |
+| R9 | The theme button moves on from the stored mode. Where that is not the one on screen (changed in another tab, or storage is blocked) a press does nothing | Always switches what is on screen |
+| R9 | With storage blocked, colours that were applied are lost at the next change between light and dark | They last until the page is closed |
 
 ## 5. Security & Rate Limiting Review
 - [x] Rate limits: unchanged.

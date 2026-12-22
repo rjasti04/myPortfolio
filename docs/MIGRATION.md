@@ -17,7 +17,7 @@ the spec.
 | :--- | :--- | :--- |
 | 1 Audit | This document | Done |
 | 2 Foundation | `apps/portfolio/`, `shared/`, CI job, guard rails | Done: `shared/` with tests, the `apps/portfolio/` package, its CI job and guard rails |
-| 3 Portfolio | The SPA, then the Dev Tools and `/privacy`, in React | In progress: the whole page is prerendered from React and matches the live markup; most behaviour is still to be ported (below) |
+| 3 Portfolio | The SPA, then the Dev Tools and `/privacy`, in React | In progress: the whole page is prerendered from React and matches the live markup; behaviour is being ported slice by slice (below) |
 | 4 Hunter | Feature-parity redesign in `apps/hunter/` | Not started |
 | 5 Admin | Feature-parity redesign in `apps/admin/` | Not started |
 | 6 Integration | Cutover, `quant/` → `apps/quant/`, removal of replaced files | Not started; needs approval |
@@ -30,7 +30,8 @@ the spec.
 | Slice | State |
 | :--- | :--- |
 | Page, metadata, structured data, policy, section switching, lazy loading | Done |
-| Navigation details, theme, palette, reveals, carousel, filters, dialogs, service worker | To do |
+| Navigation (menu, swipe, shortcuts, titles, announcer, transitions), toasts, offline banner, theme and palette | Done |
+| Reveals, stats, hero, carousel, filters, résumé dialog, pull to refresh, analytics, error reporting, service worker | To do |
 | Contact, terminal, account | To do |
 | Chat | To do |
 | Activity | To do |
