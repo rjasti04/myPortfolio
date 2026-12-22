@@ -418,9 +418,15 @@ jobs:
       # checked it before, so a vulnerable pin could ship with every gate green.
       # Blocking: it reads PyPI, which the install step above has just needed,
       # so it adds no availability dependency of its own.
+      #
+      # One advisory is ignored, by ID. CVE-2026-137940 (GHSA-rr9w-vmjp-9cg9):
+      # Pillow's ImageMath division can crash the process. Pillow 13.0.0 is the
+      # latest release and no fix is listed. Nothing here, in fpdf2 or in qrcode
+      # calls ImageMath, and the server opens no image files. Once a release
+      # fixes it, bump Pillow and remove the flag here and in weekly-audit.yml.
       - name: Audit Python Dependencies
         timeout-minutes: 3
-        run: pip-audit -r server/requirements.txt --require-hashes --disable-pip --progress-spinner off
+        run: pip-audit -r server/requirements.txt --require-hashes --disable-pip --progress-spinner off --ignore-vuln CVE-2026-137940
 
       # The backend had no linting while the frontend had two linters. F821
       # alone would have caught the five auth routes that shipped calling

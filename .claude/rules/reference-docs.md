@@ -14,7 +14,7 @@ in order ("add or change an API endpoint" -> `API.md` -> `BACKEND.md` ->
 `SECURITY.md#checklist-for-changes`). The table below is for budgeting the read
 once you know which doc you want.
 
-**These docs are also too big to read whole.** Together they are ~444,500
+**These docs are also too big to read whole.** Together they are ~445,000
 tokens, and every one is cleanly sectioned. Get the heading map first, then
 pull only the section you need:
 
@@ -36,7 +36,7 @@ whole doc only when you genuinely need all of it.
 | `docs/FRONTEND.md` | ~19,500 | touching `index.html`, the CSS, the service worker, the fonts, or the build | `grep -n '^#\{2,3\} '` (23 headings) |
 | `docs/DESIGN.md` | ~6,000 | adding a colour, a size, a duration or an easing to the stylesheet - it is the token contract, not the plumbing | `grep -n '^#\{2,3\} '` (13 headings) |
 | `docs/CONFIGURATION.md` | ~14,500 | adding or interpreting an environment variable | `grep -n '^## '` (19 headings), or just grep the variable name |
-| `docs/SECURITY.md` | ~40,500 | touching auth, session tokens, rate limits, the CSP, or any user-controlled output - it ends with a pre-merge checklist | `grep -n '^## '` (22 headings) |
+| `docs/SECURITY.md` | ~41,000 | touching auth, session tokens, rate limits, the CSP, or any user-controlled output - it ends with a pre-merge checklist | `grep -n '^## '` (22 headings) |
 | `docs/OPERATIONS.md` | ~38,000 | changing CI/CD, diagnosing a deploy, or running a manual procedure | `grep -n '^#\{2,3\} '` (67 headings) |
 | `docs/TESTING.md` | ~70,500 | writing tests, or checking whether something is actually covered | `grep -n '^#\{2,3\} '` (21 headings) |
 | `docs/QUANT.md` | ~11,500 | configuring a Quant deployment or explaining what a strategy template does | `grep -n '^#\{2,3\} '` (18 headings) |
