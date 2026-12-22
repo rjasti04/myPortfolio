@@ -1,15 +1,16 @@
 # Design System Inventory
 
-What the frontend actually implements: every design token and where it is
-used, the component patterns built on them, the accessibility patterns, and
-the places where the implementation is duplicated, inconsistent or broken.
-It is a **measurement**, pinned to commit `48871ad` (2026-10-01). Nothing in
-it changes behaviour; the tokens it proposes sit in Part 2 of
+What the frontend actually implements: every design token and where it is used,
+the component patterns built on them, the accessibility patterns, and the
+places where the implementation is duplicated, inconsistent or broken. It is a
+**measurement**: its counts are those of commit `48871ad` (2026-10-01), except
+[the token table](#where-tokens-are-declared), recounted on 2026-12-22. Nothing
+in it changes behaviour; the tokens it proposes sit in Part 2 of
 `frontend/styles/tokens.css` and nothing references them yet.
 
 | Question | Answer lives in | Wins on conflict |
 | :--- | :--- | :--- |
-| What value does the page paint? | `frontend/styles.css` (token region `styles.css:1-790`) | always |
+| What value does the page paint? | `frontend/styles.css` (region `DESIGN TOKENS & THEMES`) | always |
 | What are the rules for adding or changing a token? | [`DESIGN.md`](DESIGN.md) (ADR-024, ADR-025) | for rules |
 | Where is a token used, what is duplicated, what is broken? | this file | for measurements |
 | The whole vocabulary in one place, plus proposals | `frontend/styles/tokens.css` (reference only, never loaded) | never - it is a snapshot |
@@ -22,15 +23,17 @@ predictors, `ucl.html` and `worldcup.html`, are out of scope by ADR-016 and
 appear only where the apps share code with them.
 
 **How it was checked.** Every count comes from a declaration-level PostCSS walk
-of the stylesheets (definitions in [Method](#method)). Every `file:line` was
-re-read against the source. Nothing was checked in a browser: the findings
-table marks which conclusions follow from the source alone (**V**) and which
-depend on a device or runtime (**P**).
+of the stylesheets (definitions in [Method](#method)). Every name it cites was
+looked up in the source again on 2026-12-22. Nothing was checked in a browser:
+the findings table marks which conclusions follow from the source alone (**V**)
+and which depend on a device or runtime (**P**).
 
-**Citations.** `file:line` paths are relative to `frontend/` unless they start
-with `docs/`, `scripts/` or `.claude/`. The selector is written next to the
-line number so a citation that drifts can be found again with `grep`. Line
-numbers are those of `48871ad`.
+**Citations.** A citation names what to search for - a selector, a token, an
+at-rule, a function or an `id` - and never a line number, because those go
+stale with the next edit above them. A CSS name with no file beside it is in
+`styles.css`; anything else names its file, relative to `frontend/` unless it
+starts with `docs/`, `scripts/` or `.claude/`. In a finding marked **done**, the
+Evidence column quotes the source as it was when the finding was made.
 
 **Reading it.** Too long to read whole. Map it first:
 `grep -n '^#\{2,3\} ' docs/design-system.md`, then read one section; list one
@@ -42,67 +45,64 @@ area's findings with `grep -n '^| A11Y-' docs/design-system.md`.
 
 ### Where tokens are declared
 
-Eleven rule blocks in `styles.css` hold 266 declarations: 264 custom
-properties with 184 distinct names, plus `color-scheme` twice. Part 1 of
+Twelve rule blocks in `styles.css` hold 262 declarations: 260 custom
+properties with 181 distinct names, plus `color-scheme` twice. Part 1 of
 `tokens.css` mirrors them in this order.
 
-| # | Context | Selector | Lines | Tokens | Role |
-| ---: | :--- | :--- | :--- | ---: | :--- |
-| 1 | - | `:root` | `styles.css:2-439` | 157 + `color-scheme` | Light theme and every scale |
-| 2 | `@media (width <=640px)` | `:root` | `styles.css:500-504` | 1 | 48px touch target |
-| 3 | - | `body.dark-theme` | `styles.css:506-625` | 55 + `color-scheme` | Dark colour, wash, sheen, elevation |
-| 4 | - | `body` | `styles.css:640-828` | 26 | Accent-derived aliases, legacy shadow aliases, glow, hero frame |
-| 5 | `@media (width <=1150px)` | `:root` | `styles.css:7331-7358` | 8 | Compact header, page padding, rail |
-| 6 | `@media (width <=640px)` | `:root` | `styles.css:7763-7766` | 1 | Phone `--header-height: 52px` (after block 5, TOK-3 resolved) |
-| 7 | `@media (prefers-reduced-motion: reduce)` | `:root` | `styles.css:7947-7954` | 6 | Motion rungs to `0ms` |
-| 8 | `@media (pointer: coarse)` | `:root` | `styles.css:8063-8065` | 1 | `--scroll-to-top-size` |
-| 9 | `@media (prefers-contrast: more), (prefers-contrast: high)` | `:root` | `styles.css:8113-8117` | 3 | Darker ink and borders |
-| 10 | same | `body.dark-theme` | `styles.css:8119-8124` | 4 | Lighter ink and borders |
-| 11 | `@media (width <=900px)` | `:root` | `styles.css:8565-8571` | 1 | Heavier `--backdrop-scrim` |
-| 12 | same | `body.dark-theme` | `styles.css:8573-8579` | 1 | Heavier `--backdrop-scrim` |
+| # | Context | Selector | Tokens | Role |
+| ---: | :--- | :--- | ---: | :--- |
+| 1 | - | `:root` | 152 + `color-scheme` | Light theme and every scale |
+| 2 | `@media (width <=640px)` | `:root` | 1 | 48px touch target |
+| 3 | - | `body.dark-theme` | 54 + `color-scheme` | Dark colour, wash, sheen, elevation |
+| 4 | - | `body` | 28 | Accent-derived aliases, legacy shadow aliases, glow, hero frame |
+| 5 | `@media (width <=1150px)` | `:root` | 8 | Compact header, page padding, rail |
+| 6 | `@media (width <=640px)` | `:root` | 1 | Phone `--header-height: 52px` (after block 5, TOK-3 resolved) |
+| 7 | `@media (prefers-reduced-motion: reduce)` | `:root` | 6 | Motion rungs to `0ms` |
+| 8 | `@media (pointer: coarse)` | `:root` | 1 | `--scroll-to-top-size` |
+| 9 | `@media (prefers-contrast: more), (prefers-contrast: high)` | `:root` | 3 | Darker ink and borders |
+| 10 | same | `body.dark-theme` | 4 | Lighter ink and borders |
+| 11 | `@media (width <=900px)` | `:root` | 1 | Heavier `--backdrop-scrim` |
+| 12 | same | `body.dark-theme` | 1 | Heavier `--backdrop-scrim` |
 
 **Order decides two outcomes.** Block 6 comes after block 5, so phones get
-`--header-height: 52px` (`styles.css:7764`) rather than the tablet `56px`
-(finding TOK-3 resolved 2026-10-28). Block 8 comes after block 5, so on a touch
-phone `--scroll-to-top-size` is the touch target, not 46px.
+`--header-height: 52px` rather than the tablet `56px` (finding TOK-3 resolved
+2026-10-28). Block 8 comes after block 5, so on a touch phone
+`--scroll-to-top-size` is the touch target, not 46px.
 
 **Where a token is declared decides what it can see.** A `var()` inside a
 custom property is resolved on the element that declares it. Tokens built from
 accent or elevation tokens that `body.dark-theme` or the theme customiser
 redefines (`--accent`, `--backdrop-tint`, `--shadow-sm`, `--shadow-md`,
 `--shadow-xl`, `--glass-light-shadow`, `--glass-dark-shadow`) are declared on
-`body` (`styles.css:674-690`) so they track both (findings TOK-1 and TOK-2
-resolved 2026-10-28).
+`body` so they track both (findings TOK-1 and TOK-2 resolved 2026-10-28).
 
 ### Who writes and reads tokens at runtime
 
 | Actor | What it touches |
 | :--- | :--- |
-| `getDerivedPalette` `js/theme-palette.js:183` | **Writes** 13 tokens onto `body.style` for a custom palette: `--accent-fill`, `--accent-text`, `--accent-hover`, `--accent-soft`, `--accent-mild`, `--on-accent`, `--on-accent-hover`, `--secondary-fill`, `--secondary-text`, `--data-fill`, `--data-text`, `--bg-gradient`, `--skill-bg` |
-| `clearCustomPalette` `js/theme-palette.js:404` | **Removes** 18: the 13 above plus `--text`, `--bg`, `--surface`, `--card-bg`, `--border`, which an older palette format wrote |
-| `motionMs(name, fallbackMs)` `js/config.js:34` | Reads `--motion-*` from the root element, cached for the life of the page; one caller, `motionMs("base", 180)` in `js/animations.js:17` |
-| `js/navigation.js:838` | Reads `--mobile-bottom-nav` (set to `0`, so nothing is built; at `1` it builds `.mobile-bottom-nav` and pairs it with the dismissible `.mobile-wayfinding-hint` stored under `rj-mobile-hint-seen`) |
-| `setProperty` in JS | Nine component properties are only ever set at runtime: `--chip-a`, `--chip-b`, `--chip-c`, `--color-popover-top` (`js/theme-customizer.js:551`, `:845-847`), `--stagger-delay` (`js/hero-title.js:64`), `--i`, `--h` (`js/chat.js:166-167`), `--ptr-travel`, `--ptr-progress` (`js/swipe-handler.js:331-332`) |
+| `applyPaletteVariables` in `js/theme-palette.js` | **Writes** 13 tokens onto `body.style` for a custom palette, with the values `getDerivedPalette` returns: `--accent-fill`, `--accent-text`, `--accent-hover`, `--accent-soft`, `--accent-mild`, `--on-accent`, `--on-accent-hover`, `--secondary-fill`, `--secondary-text`, `--data-fill`, `--data-text`, `--bg-gradient`, `--skill-bg` |
+| `clearCustomPalette` in `js/theme-palette.js` | **Removes** 18: the 13 above plus `--text`, `--bg`, `--surface`, `--card-bg`, `--border`, which an older palette format wrote |
+| `motionMs(name, fallbackMs)` in `js/config.js` | Reads `--motion-*` from the root element, cached for the life of the page; one calling module, `motionMs("base", 180)` in `js/animations.js` |
+| `bottomNavEnabled` in `js/navigation.js` | Reads `--mobile-bottom-nav` (set to `0`, so nothing is built; at `1` it builds `.mobile-bottom-nav` and pairs it with the dismissible `.mobile-wayfinding-hint` stored under `rj-mobile-hint-seen`) |
+| `setProperty` in JS | Nine component properties are only ever set at runtime: `--chip-a`, `--chip-b`, `--chip-c`, `--color-popover-top` (`paintChip` and `positionColorPopover` in `js/theme-customizer.js`), `--stagger-delay` (`initHeroTitle` in `js/hero-title.js`), `--i`, `--h` (`buildWave` in `js/chat.js`), `--ptr-travel`, `--ptr-progress` (`setPull` in `js/swipe-handler.js`) |
 
 ### Two theme switches
 
 | Pages | Dark when | Set by | No-JS default |
 | :--- | :--- | :--- | :--- |
-| SPA, `/admin`, `/privacy` | `body.dark-theme` | the CSP-pinned inline bootstrap and `js/theme.js` | light (`color-scheme: light`, `styles.css:13`) |
-| crypto, json, diff, cron | `[data-theme="dark"]` on `<html>` | `js/app-shared/theme-prepaint.js:32` | dark (the HTML ships `data-theme="dark"`) |
-| arcade | always | - (`color-scheme: dark`, `arcade.css:64`) | dark |
+| SPA, `/admin`, `/privacy` | `body.dark-theme` | the CSP-pinned inline bootstrap and `js/theme.js` | light (`color-scheme: light` on `:root`) |
+| crypto, json, diff, cron | `[data-theme="dark"]` on `<html>` | `js/app-shared/theme-prepaint.js` | dark (the HTML ships `data-theme="dark"`) |
+| arcade | always | - (`color-scheme: dark` in `arcade.css`) | dark |
 
 All pages share the `localStorage` key `theme`. With no saved choice, both the
-SPA and the apps query `(prefers-color-scheme: dark)` (`js/app-shared/theme-prepaint.js:30`),
+SPA and the apps query `(prefers-color-scheme: dark)` (`js/app-shared/theme-prepaint.js`),
 so a visitor who has expressed no preference sees a light page on both (**fixed
 2026-11-12**, `APP-7`).
 
 ### Dead, alias and component-scoped tokens
 
-- **Dead (no consumer in CSS, JS or HTML), 11:** `--accent-hue`, `--accent-sat`,
-  `--fam-tap-soft`, `--fam-pref-soft`, `--fam-reach-soft`, `--fam-sys-soft`,
-  `--text-5xl`, `--text-h2`, `--color-accent`, `--text-primary`,
-  `--border-color`.
+- **Dead (no consumer in CSS, JS or HTML), 2:** `--accent-hue` and
+  `--accent-sat`. Nine more that `48871ad` declared have been deleted (TOK-4).
 - **Reached only through other tokens:** `--shadow-ring` and `--shadow-ambient`
   (inside `--elev-1` to `--elev-4`); `--data-text` has no direct CSS use - it
   reaches the page through `--badge-ink` in `admin.css` and through the
@@ -112,12 +112,12 @@ so a visitor who has expressed no preference sees a light page on both (**fixed
   15 - 55 in all), `--shadow-sm`/`-md`/`-xl` (5 uses), `--line-height-body`
   (3), `--primary-strong` (1), `--text-muted` (4, plus 2 in JS).
 - **Component-scoped (component API, not tokens):** 52 declarations of 25
-  names - `header.scrolled` `--header-height` (`styles.css:1152`),
-  `--reveal-delay` (`styles.css:2332-2352`), `--card-pad-block` and
-  `--card-pad-inline` on `#resume .item` (`styles.css:4609`), `--ai-*` on
-  `#ai` (`styles.css:11212`), `--bottom-nav-*` on `.mobile-bottom-nav`
-  (`styles.css:13572`), `--auth-hang` (`auth-modal.css:5`), `--admin-*` and
-  `--badge-ink` (`admin.css:24-30`, `admin.css:1288`).
+  names - `--header-height` on `header.scrolled`, `--reveal-delay` on
+  `.reveal:nth-child(1)` and its siblings, `--card-pad-block` and
+  `--card-pad-inline` on `#resume .item`, `--ai-*` on `#ai`, `--bottom-nav-*`
+  on `.mobile-bottom-nav`, `--auth-hang` on `.auth-modal-overlay` in
+  `auth-modal.css`, `--admin-*` on `.admin-main` and `--badge-ink` on
+  `.admin-badge`, both in `admin.css`.
 
 ---
 
@@ -136,25 +136,25 @@ there.
 
 | Token | Light | Dark | High-contrast override | Uses | First use |
 | :--- | :--- | :--- | :--- | ---: | :--- |
-| `--accent-fill` | `#d88d31` | `hsl(33, 68%, 55%)` | - | 79 | `.skip-link` `styles.css:868` |
-| `--accent-text` | `hsl(33, 68%, 30%)` | `hsl(33, 68%, 65%)` | `hsl(33, 68%, 22%)` / `hsl(33, 100%, 76%)` | 108 | `.hamburger-btn` `styles.css:1214` |
-| `--accent-hover` | `hsl(33, 68%, 37.6%)` | `hsl(33, 68%, 45%)` | - | 15 | `.home-btn:hover` `styles.css:3741` |
-| `--accent-soft` / `--accent-mild` | alpha 0.15 / 0.58 | 0.20 / 0.58 | - | 79 / 35 | `.skeleton` `styles.css:834` |
-| `--secondary-fill` / `--secondary-text` | `#36c987` / `hsl(153, 58%, 28%)` | fill unchanged / `hsl(153, 58%, 55%)` | - | 11 / 5 | `styles.css:4394` |
-| `--data-fill` / `--data-text` | `#9442d7` / `hsl(273, 65%, 42%)` | fill unchanged / `hsl(273, 65%, 75%)` | - | 3 / 0 | `styles.css:5781` |
-| `--on-accent` / `--on-accent-hover` | `#14100a` / `#fff` | `#14100a` / `var(--on-accent)` | - | 40 / 10 | `.skip-link` `styles.css:869` |
-| `--bg` | `#f8fafb` | `#0a0e14` | - | 19 | `body` `styles.css:959` |
-| `--text` | `#0f172a` | `#f0f4f8` | - / `#ffffff` | 101 | `body` `styles.css:958` |
-| `--muted` | `#3f4b5a` | `#cbd5e1` | `#334155` / `#e2e8f0` | 138 | `styles.css:930` |
-| `--border` | `hsl(220, 39%, 11%, 0.13)` | `hsl(210, 20%, 98%, 0.14)` | 0.30 alpha both | 129 | `styles.css:919` |
-| `--control-border` | `#64748b` | `#7a7a83` | - | 13 | `.theme-save-name` `styles.css:1840` |
-| `--surface` / `--surface-soft` / `--card-bg` | white at 0.92 / 0.70 / `var(--surface)` | `hsl(210, 30%, 12%)` at 0.90 / 0.68 | - | 14 / 8 / 19 | `styles.css:1162` |
-| `--skill-bg` | `hsl(33, 40%, 97%, 0.85)` | `hsl(210, 20%, 14%, 0.72)` | - | 20 | `.skeleton` `styles.css:834` |
-| `--color-success` / `-warning` / `-error` | `#047857` / `#b45309` / `#be123c` | `#34d399` / `#fbbf24` / `#fb7185` | - | 25 / 5 / 47 | `styles.css:5227` |
-| `--color-success-fill` / `-warning-fill` / `-error-fill` | `#047857` / `#f59e0b` / `#be123c` | **not redefined** | - | 2 / 5 / 6 | `.noscript-banner` `styles.css:896` |
-| `--on-error` / `--on-warning` | `#fff` / `#0f172a` | not redefined | - | 4 / 2 | `styles.css:897` |
-| `--fam-nav`, `--fam-tap`, `--fam-pref`, `--fam-reach`, `--fam-sys` | amber, teal, violet, lime, slate | lifted | - | 6, 3, 3, 3, 3 | `styles.css:10176` |
-| `--terminal-*` (7), `--code-action*` (2) | fixed terminal palette | `--code-action*` only | - | 1-9 each | `styles.css:2662` |
+| `--accent-fill` | `#d88d31` | `hsl(33, 68%, 55%)` | - | 79 | `.skip-link` |
+| `--accent-text` | `hsl(33, 68%, 30%)` | `hsl(33, 68%, 65%)` | `hsl(33, 68%, 22%)` / `hsl(33, 100%, 76%)` | 108 | `.hamburger-btn` |
+| `--accent-hover` | `hsl(33, 68%, 37.6%)` | `hsl(33, 68%, 45%)` | - | 15 | `.home-btn:hover` |
+| `--accent-soft` / `--accent-mild` | alpha 0.15 / 0.58 | 0.20 / 0.58 | - | 79 / 35 | `.skeleton` |
+| `--secondary-fill` / `--secondary-text` | `#36c987` / `hsl(153, 58%, 28%)` | fill unchanged / `hsl(153, 58%, 55%)` | - | 11 / 5 | `.home-hero-ambient` |
+| `--data-fill` / `--data-text` | `#9442d7` / `hsl(273, 65%, 42%)` | fill unchanged / `hsl(273, 65%, 75%)` | - | 3 / 0 | `.stat-card::before` |
+| `--on-accent` / `--on-accent-hover` | `#14100a` / `#fff` | `#14100a` / `var(--on-accent)` | - | 40 / 10 | `.skip-link` |
+| `--bg` | `#f8fafb` | `#0a0e14` | - | 19 | `body` |
+| `--text` | `#0f172a` | `#f0f4f8` | - / `#ffffff` | 101 | `body` |
+| `--muted` | `#3f4b5a` | `#cbd5e1` | `#334155` / `#e2e8f0` | 138 | `.noscript-message__icon--large` |
+| `--border` | `hsl(220, 39%, 11%, 0.13)` | `hsl(210, 20%, 98%, 0.14)` | 0.30 alpha both | 129 | `.glass-light` |
+| `--control-border` | `#64748b` | `#7a7a83` | - | 13 | `.theme-save-name` |
+| `--surface` / `--surface-soft` / `--card-bg` | white at 0.92 / 0.70 / `var(--surface)` | `hsl(210, 30%, 12%)` at 0.90 / 0.68 | - | 14 / 8 / 19 | `.glass-light` (`--card-bg`) |
+| `--skill-bg` | `hsl(33, 40%, 97%, 0.85)` | `hsl(210, 20%, 14%, 0.72)` | - | 20 | `.skeleton` |
+| `--color-success` / `-warning` / `-error` | `#047857` / `#b45309` / `#be123c` | `#34d399` / `#fbbf24` / `#fb7185` | - | 25 / 5 / 47 | `.color-contrast-status[data-contrast="pass"]` |
+| `--color-success-fill` / `-warning-fill` / `-error-fill` | `#047857` / `#f59e0b` / `#be123c` | **not redefined** | - | 2 / 5 / 6 | `.noscript-banner` |
+| `--on-error` / `--on-warning` | `#fff` / `#0f172a` | not redefined | - | 4 / 2 | `.noscript-banner` |
+| `--fam-nav`, `--fam-tap`, `--fam-pref`, `--fam-reach`, `--fam-sys` | amber, teal, violet, lime, slate | lifted | - | 6, 3, 3, 3, 3 | `.act-tl-seg` |
+| `--terminal-*` (7), `--code-action*` (2) | fixed terminal palette | `--code-action*` only | - | 1-9 each | `.terminal-title` |
 
 **The status pairs have a rule the stylesheet does not state.** The `-fill`
 tokens keep one value in both themes and carry `--on-error` / `--on-warning`
@@ -173,14 +173,14 @@ ordinary declarations. Most are the dark-theme glass chrome written as
 
 | Aspect | Implemented | Where |
 | :--- | :--- | :--- |
-| Body family | `"Plus Jakarta Sans", 'Jakarta Fallback', system-ui, ...` - no token | `body` `styles.css:957`; the metric-matched fallback face `styles.css:947-954` |
+| Body family | `"Plus Jakarta Sans", "Jakarta Fallback", system-ui, ...` - no token | `body`; the metric-matched fallback is the `@font-face` for `"Jakarta Fallback"` |
 | Shipped faces | Jakarta 400/600/700/800 (latin, latin-ext), Sniglet 800 A-Z (arcade wordmark), Font Awesome Free 900 + Brands 400 (subset) | `fonts.css`, generated by `scripts/vendor_fonts.py` |
-| Monospace | 7 stacks, no token; the common one (11 declarations) is `ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", Menlo, monospace` | `pre code.highlighted-code` `styles.css:1561`; variants at `styles.css:9071`, `styles.css:12245` (`'Fira Code'`, not shipped), `styles.css:13444`, `styles.css:2957` (matrix mode) |
-| Size ramp | 11 rungs, Major Second from 16px, plus 7 fluid steps | `styles.css:169-208` |
-| Size usage | 306 of 342 `font-size` declarations use `--text-*`; 18 of the 36 literals are in `auth-modal.css` (`0.75rem`, `0.85rem`, `0.8rem`, `11px`, `14px`) | `.auth-error` `auth-modal.css:159` |
-| Weight | 96 declarations use `--weight-*`; 75 are literals: `700` x39, `600` x28, `800` x5, `500`, `bold`, `900` | `font-weight: 500` `auth-modal.css:414` renders at 400; `900` at `styles.css:9208` selects the Font Awesome solid face and is correct |
-| Line height | 57 use `--leading-*`; literals `1` x15, `1.5` x2, `1.6` x1 | `.home-btn` `styles.css:3699` |
-| Tracking | 42 use `--tracking-*`; literals `0.04em` (= `--tracking-wide`), `0.5px`, `normal` | `.cmd-palette-kind` `styles.css:14004`, `auth-modal.css:154` |
+| Monospace | 5 stacks, no token; the common one (12 declarations) is `ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", Menlo, monospace` | `pre code.highlighted-code`; variants on `.chat-message.bot code`, `.chat-message.bot code:not(pre code)` (`"Fira Code"`, not shipped), `.matrix-mode .terminal-tags span` and `.shortcuts-list kbd` in `app-shared.css` |
+| Size ramp | 11 rungs, Major Second from 16px, plus 7 fluid steps | `--text-*` on `:root` |
+| Size usage | 306 of 342 `font-size` declarations use `--text-*`; 18 of the 36 literals were in `auth-modal.css`, where 12 remain (`0.75rem`, `0.85rem`, `0.8rem`) | `.checklist-item` in `auth-modal.css` |
+| Weight | 96 declarations use `--weight-*`; 75 are literals: `700` x39, `600` x28, `800` x5, `500`, `bold`, `900` | `900` on `.msg-action-btn i` selects the Font Awesome solid face and is correct |
+| Line height | 57 use `--leading-*`; literals `1` x15, `1.5` x2, `1.6` x1 | `.home-btn` |
+| Tracking | 42 use `--tracking-*`; literals `0.04em` (= `--tracking-wide`), `0.5px`, `normal` | `.cmd-palette-kind`, `.auth-submit-btn` in `auth-modal.css` |
 
 ### Spacing
 
@@ -202,7 +202,7 @@ remain, by value:
 | 2px | 15 | yes (`--space-3xs`) | - |
 | 24px | 13 | yes (`--space-xl`) | RESPONSIVE 4 |
 | 22px / 40px | 9 / 9 | no | CONTACT & FORMS, AI PAGE |
-| 15px | 5 | no | CHAT WIDGET (`.chat-widget` `styles.css:8853`) |
+| 15px | 5 | no | CHAT WIDGET (`.chat-widget`) |
 
 `auth-modal.css` spaces in `rem` (`0.5rem`, `1rem`, `1.5rem`, ...) rather than
 on the ramp. Layout spacing has its own tokens: `--page-pad-block-start`,
@@ -228,11 +228,9 @@ x10, `12px` x6, `6px` x6, `10px` x4, then 14, 16, 18 and 20px twice each.
 | Sheen and wash | `--sheen-edge`, `--sheen-wash` (+ `-strong`), `--wash-raise`, `--wash-sink` | 2, 3, 26, 11 | Sign flips between themes by design |
 
 Of 97 `box-shadow` declarations, 56 use a token, 17 are `none` and 24 are
-literal. The literal ones that repeat: the floating-menu shadow, written
-twice per theme (`.header-dropdown-container` `styles.css:1478` and `#nav-menu`
-`styles.css:7182`; dark `styles.css:1488`, `styles.css:7199`), and two card
-hovers that drift from each other (`.stat-card:hover` `styles.css:5803`,
-`.skill-group:hover` `styles.css:6147`).
+literal. The literal ones that repeated are tokens now (ELV-1): the floating
+menus (`.header-dropdown-container` and `#nav-menu`) take `--elev-4`, and the
+two tile hovers (`.stat-card:hover`, `.skill-group:hover`) take `--elev-3`.
 
 ### Motion
 
@@ -248,39 +246,39 @@ hovers that drift from each other (`.stat-card:hover` `styles.css:5803`,
 
 148 of 157 transition declarations use a `--motion-*` rung. The literals:
 the three signature durations DESIGN.md names (`0.35s`, `0.45s`, `760ms`),
-`0.2s` twice in `auth-modal.css:316`, and 15 literal easings in six
-declarations - `ease` in `.code-copy-btn` `styles.css:1630`, `.msg-actions`
-`styles.css:9125`, `.msg-action-btn` `styles.css:9198`, `.copy-tooltip`
-`styles.css:9278`; `ease-out` in `.hero-char.is-hovered` `styles.css:2497`
-and `.hero-char.is-recovering` `styles.css:2503`. Ambient loops (a 10s
+and 15 literal easings in six declarations - `ease` in `.code-copy-btn`,
+`.msg-actions`, `.msg-action-btn` and `.copy-tooltip`; `ease-out` in
+`.hero-char.is-hovered` and `.hero-char.is-recovering`. Ambient loops (a 10s
 scanline, a 2.4s pulse, 1-1.5s spinners and shimmers) are literal by design.
 
 **Keyframes - 28 in the SPA stylesheets.** By job:
 
 | Job | Keyframes |
 | :--- | :--- |
-| Fade and rise in | `section-enter` `styles.css:8748`, `ai-turn-in` `styles.css:12080`, `messageFade` `styles.css:12093`, `slide-fade-in` `auth-modal.css:107`, `slideInUp` `styles.css:9396`, `actArrive` `styles.css:10801`, `slide-up` `styles.css:2296`, `backdrop-fade-in` `styles.css:1071` |
-| Loading sweep | `skeleton-loading` `styles.css:843`, `app-media-loading` `styles.css:8375`, `auth-session-shimmer` `auth-modal.css:805`, `admin-shimmer` `admin.css:1396` |
-| Rotation | `customizer-shuffle-spin` `styles.css:2021`, `ptr-spin` `styles.css:13325`, `admin-spin` `admin.css:131` |
-| Pulse and beat | `actBeat` `styles.css:9724`, `admin-pulse` `admin.css:494`, `voice-wave-pulse` `styles.css:12832`, `thinking-bounce` `styles.css:12960`, `blink` `styles.css:12887` |
-| Signature effects | `kinetic-optical-rollup` `styles.css:2506`, `hero-char-failsafe` `styles.css:2472`, `gradient-shift` `styles.css:2386`, `scanline` `styles.css:2935`, `sheen-sweep` `styles.css:5914`, `btn-shine` `styles.css:6025`, `act-chain-flow` `styles.css:10000`, `ripple-animation` `styles.css:13495` |
+| Fade and rise in | `section-enter`, `ai-turn-in`, `messageFade`, `slide-fade-in` in `auth-modal.css`, `slideInUp`, `actArrive`, `slide-up`, `backdrop-fade-in` |
+| Loading sweep | `skeleton-loading`, `app-media-loading`, `auth-session-shimmer` in `auth-modal.css`, `admin-shimmer` in `admin.css` |
+| Rotation | `customizer-shuffle-spin`, `ptr-spin`, `admin-spin` in `admin.css` |
+| Pulse and beat | `actBeat`, `admin-pulse` in `admin.css`, `voice-wave-pulse`, `thinking-bounce`, `blink` |
+| Signature effects | `kinetic-optical-rollup`, `hero-char-failsafe`, `gradient-shift`, `scanline`, `sheen-sweep`, `btn-shine`, `act-chain-flow`, `ripple-animation` |
 
 Byte-identical bodies: `ai-turn-in` = `messageFade` = `slide-fade-in`;
 `app-media-loading` = `auth-session-shimmer`; `ptr-spin` = `admin-spin`.
 Names mix kebab-case and camelCase (`actBeat`, `actArrive`, `slideInUp`,
 `messageFade`). The app stylesheets define no keyframes.
 
-**Reduced motion.** `styles.css:7585-7623` zeroes the motion rungs and caps
-every animation and transition at `0.001ms`; `--motion-shimmer` is not zeroed,
-which the cap makes harmless. `auth-modal.css:815` and `admin.css:1406` add
-targeted rules; `arcade.css:1171` and `cron.css:795` are the apps' only ones.
-In JS, 9 modules import `prefersReducedMotion` from `js/config.js:6`; six query
-it themselves (`js/activity.js:1337` among them).
+**Reduced motion.** `@media (prefers-reduced-motion: reduce)` in the
+ACCESSIBILITY & PRINT PREFERENCES region zeroes the motion rungs and caps every
+animation and transition at `0.001ms`; `--motion-shimmer` is not zeroed, which
+the cap makes harmless. `auth-modal.css` and `admin.css` add targeted rules;
+for the apps, `app-shared.css` carries one blanket rule and `arcade.css` and
+`cron.css` targeted ones. In JS, 15 modules import `prefersReducedMotion` from
+`js/config.js`; six query it themselves (`initActivity` in `js/activity.js`
+among them).
 
 ### Breakpoints
 
 `styles.css` writes all 72 media queries in range syntax. The documented tiers
-(the comment above the dark theme, `styles.css:454-461`) and how often each is
+(the `Breakpoint tiers` comment above the dark theme) and how often each is
 used:
 
 | Tier | Purpose | Queries naming it |
@@ -292,56 +290,54 @@ used:
 | 1150 | header and nav switch to desktop | 9 |
 | 1280 | wide desktop | 3 |
 
-Off the tiers: 900 and 901 for the hero frame (`@media (width <=900px)`
-`styles.css:3195`, `(width >=901px)` `styles.css:3958`, and `(width >=900px)`
-`styles.css:10048`, which overlaps `<=900px` at exactly 900px), then 350, 375,
-380, 400, 411, 430, 560 and 600 for small-phone tweaks (`styles.css:13226`,
-`7497`, `4247`, `11120`, `4312`, `4221`, `4234`, `4215`). `admin.css` adds 860
-and 1100 plus `orientation: portrait`.
+Off the tiers: 900 and 901 for the hero frame (`@media (width <=900px)` and
+`@media (width >=901px)`), then 350, 375, 380, 400, 411, 430, 560 and 600 for
+small-phone tweaks. `admin.css` adds 860 and 1100 plus `orientation: portrait`.
 
-JS restates tiers in `matchMedia` or `innerWidth` checks: `js/config.js:8`
-(1150), `js/config.js:12` (768), `js/skills-carousel.js:4` (640),
-`js/terminal/index.js:15` (768), `js/chat.js:370` (768) and
-`js/diff/diff-ui.js:27` (640, tested with `<`). The app pages use
-`max-width`/`min-width` syntax and their own widths: 430, 480, 620, 640, 860,
-900, 960, 1023, 1080.
+JS restates tiers in `matchMedia` or `innerWidth` checks: `compactViewport`
+(1150), `mobileDevice` (768) and `adminSheetViewport` (1024) in `js/config.js`,
+`MOBILE_QUERY` in `js/skills-carousel.js` (640), `COMPACT_QUERY` in
+`js/terminal/index.js` (768), `MOBILE_BREAKPOINT` in `js/chat.js` (768) and
+`SPLIT_MIN_WIDTH` in `js/diff/diff-ui.js` (640, tested with `<`). The app pages
+use `max-width`/`min-width` syntax and their own widths: 430, 480, 620, 640,
+860, 900, 960, 1023, 1080.
 
 ### Layering
 
-There is no z-index scale, and there are two stacking scopes. `.layout`
-(`styles.css:1094`) is `position: relative; z-index: 1`, so everything inside
-it - header, menus, chat widget - stacks only against its siblings and paints
-below every body-level layer, whatever its own number.
+There is no z-index scale, and there are two stacking scopes. `.layout` is
+`position: relative; z-index: 1`, so everything inside it - header, menus, chat
+widget - stacks only against its siblings and paints below every body-level
+layer, whatever its own number.
 
-| Scope | Value | Element | Where |
+| Scope | Value | Element | File |
 | :--- | ---: | :--- | :--- |
-| body | 100000 | `.skip-link` | `styles.css:871` |
-| body | 99999 | `.noscript-banner` | `styles.css:895` |
-| body | 10001 | `.update-banner` (and confetti, inline, `js/confetti.js:28`) | `styles.css:9334` |
-| body | 10000 | `.auth-modal-overlay`, `.keyboard-overlay`, `.offline-banner` | `auth-modal.css:11`, `styles.css:13389`, `styles.css:13812` |
-| body | 9998 | `.noise-overlay` | `styles.css:8220` |
-| body | 3000 | `.toast-container` | `styles.css:6525` |
-| body | 2100 | `.confirm-modal` | `styles.css:6659` |
-| body | 2000 | `.pdf-modal` | `styles.css:6733` |
-| body | 1200 | `.cmd-palette` | `styles.css:13861` |
-| body | 999 / 900 | `.scroll-to-top` / `.ptr-indicator--viewport` | `styles.css:13543`, `styles.css:13286` |
-| `.layout` | 9999 | `.chat-widget` | `styles.css:8849` |
-| `.layout` | 1350 | `.custom-color-popover` | `styles.css:2128` |
-| `.layout` | 1300 | `header` while a menu is open, `.header-dropdown-menu`, `#nav-menu`, `.nav-user-dropdown` | `styles.css:993`, `styles.css:1447`, `styles.css:7181`, `auth-modal.css:288` |
-| `.layout` | 1200 | `.layout::after` scrim | `styles.css:1014` |
-| `.layout` | 1100 / 1000 | `.hamburger-btn` / `header` | `styles.css:1218`, `styles.css:1133` |
+| body | 100000 | `.skip-link` | `styles.css` |
+| body | 99999 | `.noscript-banner` | `styles.css` |
+| body | 12000 | `.toast-container` | `styles.css` |
+| body | 11000 | `.confirm-modal` | `styles.css` |
+| body | 10001 | `.update-banner` (and confetti, inline, `js/confetti.js`) | `styles.css` |
+| body | 10000 | `.auth-modal-overlay` | `auth-modal.css` |
+| body | 10000 | `.keyboard-overlay`, `.offline-banner` | `styles.css` |
+| body | 2000 | `.pdf-modal` | `styles.css` |
+| body | 1200 | `.cmd-palette` | `styles.css` |
+| body | 999 / 900 | `.scroll-to-top` / `.ptr-indicator.ptr-indicator--viewport` | `styles.css` |
+| `.layout` | 9999 | `.chat-widget` | `styles.css` |
+| `.layout` | 1350 | `.custom-color-popover` | `styles.css` |
+| `.layout` | 1300 | `header` while a menu is open, `.header-dropdown-menu`, `#nav-menu` | `styles.css` |
+| `.layout` | 1300 | `.nav-user-dropdown` | `auth-modal.css` |
+| `.layout` | 1200 | `.layout::after` scrim | `styles.css` |
+| `.layout` | 1100 / 1000 | `.hamburger-btn` / `header` | `styles.css` |
 
-The body-level order has two inversions: the confirm dialog and the toasts
-sit under the auth modal that opens them (findings Z-1, Z-2).
+The confirm dialog and the toasts sit above the auth modal that opens them
+(findings Z-1 and Z-2, resolved 2026-11-19). `.noise-overlay` has no layer any
+more: it is `display: none`.
 
 ### Scrims
 
-Seven overlay washes, seven alphas: `.ai-sidebar-scrim` 0.45
-(`styles.css:11351`), `.cmd-palette-backdrop` 0.55 slate (`styles.css:13884`),
-the `.layout::after` scrim 0.6 (`styles.css:1011`, 0.78 dark at
-`styles.css:1022`), `.keyboard-overlay` 0.6 (`styles.css:13386`),
-`.auth-modal-overlay` 0.65 (`auth-modal.css:9`), `.confirm-modal` 0.7
-(`styles.css:6664`), `.pdf-modal` 0.85 (`styles.css:6731`). Blur is
+Seven overlay washes, seven alphas: `.ai-sidebar-scrim` 0.45,
+`.cmd-palette-backdrop` 0.55 slate, the `.layout::after` scrim 0.6 (0.78
+dark), `.keyboard-overlay` 0.6, `.auth-modal-overlay` 0.65 (in
+`auth-modal.css`), `.confirm-modal` 0.7, `.pdf-modal` 0.85. Blur is
 `--blur-sm` everywhere except the auth overlay's `--blur-lg`.
 
 ---
@@ -355,32 +351,32 @@ Patterns, not a component model: ADR-001 keeps the frontend vanilla, so a
 
 | Family | Selector | Shape and tokens | States |
 | :--- | :--- | :--- | :--- |
-| Primary | `.btn` `styles.css:5849` | `--accent-fill` on `--on-accent`, `--radius-md`, padding `--space-lg` 36px, `--glow-md` | hover `.btn:hover` `styles.css:5928` lifts and swaps to `--accent-hover`/`--on-accent-hover`; focus via the shared list at `styles.css:1491`; no base `:disabled` |
-| Outline | `.btn.btn-outline` `styles.css:5957` | transparent, `--accent-text`, 2px `--accent-fill` border | used by customiser Reset (`index.html:655`), confirm Cancel (`js/confirm-dialog.js:49`), chat retry (`js/chat.js:2257`) |
-| Hero pills | `.hero-buttons .btn` `styles.css:5973` | `--radius-full`; outline variant uses `--control-accent-border` | `btn-shine` sheen |
-| Landing controls | `.home-btn` `styles.css:3680`, `.home-social` `styles.css:3796` | 44px floor, 2px `--control-accent-border`, `--radius-full` / circle | focus 3px `--focus-ring` +3px (`styles.css:3774`, `styles.css:3822`) |
-| Contact submit | `.contact-submit-btn` `styles.css:5494` | gradient `--accent-fill` to `--secondary-fill` - overridden, see BTN-2 | disabled at 0.72 opacity, `cursor: progress` |
-| Auth | `.auth-submit-btn` `auth-modal.css:148`, `.auth-btn-warning` `auth-modal.css:705`, `.auth-btn-danger` `auth-modal.css:711` | `-fill` tokens with `--on-warning`/`--on-error` ink | "disabled" is `[aria-disabled]` at 0.6 |
-| Destructive confirm | `.confirm-modal-confirm.is-destructive` `styles.css:6714` | `--color-error-fill` on `--on-error` | `filter: brightness(0.92)` on hover |
-| Header icons | `.header-icon-btn` `styles.css:8615` | 44px circle (`--header-action-size`), `--accent-text` | `scale(1.08)` on hover |
-| Floating | `.chat-toggle-btn` `styles.css:8856`, `.scroll-to-top` `styles.css:13519` | accent-to-secondary gradient discs | - |
-| Composer | `.chat-send-btn` `styles.css:9416`, `.ai-send-btn` `styles.css:12615` | 44px token discs | - |
-| Close | `.dropdown-panel-close` `styles.css:1364` and eight other recipes | 32-44px, circle or square | rotate 90deg on hover |
-| Pills and chips | `.app-filter-chip` (shared base `styles.css:4418`), `.contact-prompt` `styles.css:5302`, `.preset-btn` `styles.css:1901` | `--radius-full`, `--min-touch-target` | pressed styles differ (see A11Y-7) |
+| Primary | `.btn` | `--accent-fill` on `--on-accent`, `--radius-md`, padding `--space-lg` 36px, `--glow-md` | hover `.btn:hover:not(:disabled):not([aria-disabled="true"])` lifts and swaps to `--accent-hover`/`--on-accent-hover`; focus via the shared list that starts at `#nav-menu a:focus-visible`; `.btn:disabled` drops the shadow and the lift |
+| Outline | `.btn.btn-outline` | transparent, `--accent-text`, 2px `--control-accent-border` | used by customiser Reset (`#theme-customizer-reset` in `index.html`), confirm Cancel (`.confirm-modal-cancel` in `js/confirm-dialog.js`), chat retry (`.retry-btn` in `js/chat.js`) |
+| Hero pills | `.hero-buttons .btn` | `--radius-full`; outline variant uses `--control-accent-border` | `btn-shine` sheen |
+| Landing controls | `.home-btn`, `.home-social` | 44px floor, 2px `--control-accent-border`, `--radius-full` / circle | focus 3px `--focus-ring` +3px (`.home-btn:focus-visible`, `.home-social:focus-visible`) |
+| Contact submit | `.btn.contact-submit-btn` | gradient `--accent-fill` to `--secondary-fill` | disabled at 0.72 opacity, `cursor: progress` |
+| Auth | `.auth-submit-btn` in `auth-modal.css`, `.auth-btn-warning` in `auth-modal.css`, `.auth-btn-danger` in `auth-modal.css` | `-fill` tokens with `--on-warning`/`--on-error` ink | "disabled" is `[aria-disabled]` at 0.6 |
+| Destructive confirm | `.confirm-modal-confirm.is-destructive` | `--color-error-fill` on `--on-error` | `filter: brightness(0.92)` on hover |
+| Header icons | `.header-icon-btn` | 44px circle (`--header-action-size`), `--accent-text` | `scale(1.08)` on hover |
+| Floating | `.chat-toggle-btn`, `.scroll-to-top` | accent-to-secondary gradient discs | - |
+| Composer | `.chat-send-btn`, `.ai-send-btn` | 44px token discs | - |
+| Close | `.dropdown-panel-close` and eight other recipes | 32-44px, circle or square | rotate 90deg on hover |
+| Pills and chips | `.app-filter-chip` (shared base with `.act-fam` and `.exp-toggle-all`), `.contact-prompt`, `.preset-btn` | `--radius-full`, `--min-touch-target` | pressed styles differ (see A11Y-7) |
 
 ### Cards and surfaces
 
 | Surface | Selector | Ground | Radius | Elevation |
 | :--- | :--- | :--- | :--- | :--- |
-| Card primitive | `.item` `styles.css:4441` | `--card-bg`, `--border` | `--radius` | `--elev-1`; hover shifts the edge and steps to `--elev-2`, no lift |
-| Résumé card | `#resume .item` `styles.css:4608` | same | same | `--elev-2`, hover `--elev-3` |
-| Contact card | `.contact-section` `styles.css:5034` | same | same | `--shadow-md` (TOK-1) |
-| Glass panels | `.glass-light` `styles.css:813`, `.glass-dark` `styles.css:822` | `--glass-*` | `--radius`, `--radius-md` | glass shadows (TOK-1) |
-| Stat and skill tiles | `.stat-card` `styles.css:5751`, `.skill-group` `styles.css:6113` | `.glass-light` (`--card-bg`, edge `--border`); the light hover layers `--sheen-wash` over the fill | `--radius` | `--elev-1`, hover `--elev-3` |
-| Activity | `.act-card, .act-bar` `styles.css:9534` | `--card-bg` | `--radius-lg` - the one content card not on `--radius` | - |
-| Floating panels | `.chat-dialog` `styles.css:8895`, `.ai-container` `styles.css:11306` | `--card-bg` + `--glass-filter`; the chat dialog adds `--glass-sheen` and `--glass-rim`. Since 2026-10-03 `.ai-container` takes no blur ([DESIGN.md](DESIGN.md#liquid-glass)) | - | `--elev-3` |
-| Landing frame | `.home-hero` `styles.css:4042` | `--hero-frame-*` | `--radius-2xl` | `--hero-frame-glow` |
-| Admin and privacy | `.admin-card` `admin.css:604`, `.privacy-card` `privacy.css:50` | `--card-bg`; no blur since 2026-10-03 ([DESIGN.md](DESIGN.md#liquid-glass)) | - | `--elev-1` |
+| Card primitive | `.item` | `--card-bg`, `--border` | `--radius` | `--elev-1`; hover shifts the edge and steps to `--elev-2`, no lift |
+| Résumé card | `#resume .item` | same | same | `--elev-2`, hover `--elev-3` |
+| Contact card | `.contact-section` | same | same | `--shadow-md` (TOK-1) |
+| Glass panels | `.glass-light`, `.glass-dark` | `--glass-*` | `--radius`, `--radius-md` | glass shadows (TOK-1) |
+| Stat and skill tiles | `.stat-card`, `.skill-group` | `.glass-light` (`--card-bg`, edge `--border`); the light hover layers `--sheen-wash` over the fill | `--radius` | `--elev-1`, hover `--elev-3` |
+| Activity | `.act-card, .act-bar` | `--card-bg` | `--radius-lg` - the one content card not on `--radius` | - |
+| Floating panels | `.chat-dialog`, `.ai-container` | `--card-bg` + `--glass-filter`; the chat dialog adds `--glass-sheen` and `--glass-rim`. Since 2026-10-03 `.ai-container` takes no blur ([DESIGN.md](DESIGN.md#liquid-glass)) | - | `--elev-3` |
+| Landing frame | `.home-hero` | `--hero-frame-*` | `--radius-2xl` | `--hero-frame-glow` |
+| Admin and privacy | `.admin-card` in `admin.css`, `.privacy-card` in `privacy.css` | `--card-bg`; no blur since 2026-10-03 ([DESIGN.md](DESIGN.md#liquid-glass)) | - | `--elev-1` |
 
 ### Forms
 
@@ -388,26 +384,26 @@ There is no `<select>`, checkbox, radio or `<fieldset>` in `index.html`.
 
 | Control | Selector | Notes |
 | :--- | :--- | :--- |
-| Contact fields | `.form-group input` `styles.css:5620`; floating label `.floating-label-group .form-label` `styles.css:5564` | `--control-border`, `--bg`, 8px radius literal; `[aria-invalid]` turns `--color-error` (`styles.css:5646`) |
-| Validation icons | `.input-wrapper input:not(:placeholder-shown):valid` `styles.css:5651`, `:invalid` `styles.css:5659` | data-URI SVGs with the light-theme colours hard-coded (`%23047857`, `%23be123c`) in both themes; 3.53:1 and 3.08:1 on the dark ground |
-| Contact message | `.form-group textarea` `styles.css:8779` | lives in the SECTION ROUTER region; overrides `.contact-form textarea` (`styles.css:5475`) |
-| Messages | `.form-error-message` `styles.css:5680`, `.form-status` `styles.css:5694`, `.form-counter` `styles.css:5373` | the counter's limit state uses `--color-warning` (`styles.css:5381`) |
-| Auth fields | `.auth-form .floating-label-group input` `auth-modal.css:345` | own floating-label logic (`auth-modal.css:374`); focus is a 1px `box-shadow` ring with `outline: none` (`auth-modal.css:368`) |
-| Chat composer | `.chat-input` `styles.css:9302` | focus 3px `--focus-ring` +2px (`styles.css:9321`) |
-| AI composer | `.ai-input-form` `styles.css:12523` | `:focus-within` adds `--glow-ring` (`styles.css:12540`); its textarea sets `outline: none` (`styles.css:12556`) |
-| Touch font floor | `@media (pointer: coarse)` `styles.css:7633-7645` | `max(16px, 1rem)` on text inputs, textarea, select - beaten twice (FRM-1) |
+| Contact fields | `.form-group input`; floating label `.floating-label-group .form-label` | `--control-border`, `--bg`, 8px radius literal; `--color-error` on `.form-group input[aria-invalid="true"]` |
+| Validation icons | `.input-wrapper input:not(:placeholder-shown):is(:user-valid, .user-valid-fallback)` and its `:user-invalid` twin | data-URI SVGs with hard-coded colours, one set per theme (`%23047857`, `%23be123c`; dark `%2334d399`, `%23fb7185`) |
+| Contact message | `.form-group textarea` | lives in the SECTION ROUTER region; overrides `.contact-form textarea` |
+| Messages | `.form-error-message`, `.form-status`, `.form-counter` | the counter's limit state, `.form-counter[data-state="limit"]`, uses `--color-warning` |
+| Auth fields | `.auth-form .floating-label-group input` in `auth-modal.css` | own floating-label logic (`.auth-form .floating-label-group .form-label`); focus is a 1px `box-shadow` ring over a transparent outline (A11Y-3) |
+| Chat composer | `.chat-input` | focus 3px `--focus-ring` +2px (`.chat-input:focus-visible`) |
+| AI composer | `.ai-input-form` | `.ai-input-form:focus-within` adds `--glow-ring`; its textarea, `.ai-textarea`, sets `outline: none` |
+| Touch font floor | `@media (pointer: coarse)` | `max(16px, 1rem)` on text inputs, textarea, select |
 
 ### Navigation
 
 | Part | Selector | Notes |
 | :--- | :--- | :--- |
-| Header | `header` `styles.css:1099` | pill (`999px` literal), `--glass-fill` under `--glass-filter`; `.scrolled` switches to `--glass-dense` and `--elev-3` (`styles.css:1149`) |
-| Desktop links | `#nav-menu a` `styles.css:1273` | active is `.active` plus `aria-current="page"`, painted `--accent-soft`/`--accent-text` (`styles.css:1306`) |
-| Mobile sheet (<=1150px) | `#nav-menu` `styles.css:7160` | fixed sheet at z 1300, `--glass-dense` (the dark-theme literal copy is gone, 2026-10-02) |
-| Dropdowns | `.header-dropdown-container` `styles.css:1467`, `.nav-user-dropdown` `auth-modal.css:267`, `.session-dropdown-menu` `styles.css:11666` | three implementations (NAV-1) |
-| Command palette | `.cmd-palette` `styles.css:13858` | Ctrl/Cmd+K, always dark, 14px radius |
-| Skip link | `.skip-link` `styles.css:864` | z 100000; on `index.html`, `admin.html`, `privacy.html` only |
-| Mobile bottom nav | `.mobile-bottom-nav` `styles.css:14739` | switched off (`--mobile-bottom-nav: 0`, `--mobile-bottom-nav-height: 0px` at `width <= 1150px`); when on, icon-only links (`aria-label`/`title`, no text label), paired with dismissible `.mobile-wayfinding-hint` |
+| Header | `header` | pill (`999px` literal), `--glass-fill` under `--glass-filter`; `header.scrolled` switches to `--glass-dense` and `--elev-3` |
+| Desktop links | `#nav-menu a` | active is `.active` plus `aria-current="page"`, painted `--accent-soft`/`--accent-text` (`#nav-menu a.active`) |
+| Mobile sheet (<=1150px) | `#nav-menu` | fixed sheet at z 1300, `--glass-dense` (the dark-theme literal copy is gone, 2026-10-02) |
+| Dropdowns | `.header-dropdown-container`, `.nav-user-dropdown` in `auth-modal.css`, `.session-dropdown-menu` | three implementations (NAV-1) |
+| Command palette | `.cmd-palette` | Ctrl/Cmd+K, always dark, 14px radius |
+| Skip link | `.skip-link` | z 100000; on `index.html`, `admin.html`, `privacy.html` only |
+| Mobile bottom nav | `.mobile-bottom-nav` | switched off (`--mobile-bottom-nav: 0`, `--mobile-bottom-nav-height: 0px` at `width <= 1150px`); when on, icon-only links (`aria-label`/`title`, no text label), paired with dismissible `.mobile-wayfinding-hint` |
 
 ### Modals, dialogs and overlays
 
@@ -415,35 +411,35 @@ All dialogs are `div`s with a role; there is no `<dialog>` element.
 
 | Surface | Markup | Focus management | Layer |
 | :--- | :--- | :--- | ---: |
-| Auth modal | `.auth-modal-overlay` `index.html:2172` | `js/modal.js` - trap, Escape, restore, background `inert` | 10000 |
-| PDF viewer | `.pdf-modal` `index.html:430` | `js/modal.js` | 2000 |
-| Confirm dialog | `.confirm-modal`, built by `js/confirm-dialog.js` | `js/modal.js` | 2100 |
-| Chat window | `.chat-dialog` `index.html:2110` | its own trap in `js/chat.js` | inside `.layout` |
+| Auth modal | `.auth-modal-overlay` in `index.html` | `js/modal.js` - trap, Escape, restore, background `inert` | 10000 |
+| PDF viewer | `.pdf-modal` in `index.html` | `js/modal.js` | 2000 |
+| Confirm dialog | `.confirm-modal`, built by `js/confirm-dialog.js` | `js/modal.js` | 11000 |
+| Chat window | `.chat-dialog` in `index.html` | `pushLayer` in `js/modal.js`, called from `js/chat.js` | inside `.layout` |
 | Command palette | `.cmd-palette` | Tab blocked, Escape, restore (`js/terminal/palette.js`) | 1200 |
-| Shortcuts overlay | `.keyboard-overlay` `index.html:2613` | **none** - no role, focus never moves in (MOD-1) | 10000 |
-| Colour popover | `.custom-color-popover` `index.html:636` | `aria-modal="false"` | inside `.layout` |
+| Shortcuts overlay | `.keyboard-overlay` in `index.html` | `pushLayer` in `js/modal.js`, called from `js/navigation.js` | 10000 |
+| Colour popover | `.custom-color-popover` in `index.html` | `aria-modal="false"` | inside `.layout` |
 
 ### Alerts, toasts and status
 
 | Pattern | Selector | Notes |
 | :--- | :--- | :--- |
-| Toast | `.toast` `styles.css:6532`, `showToast(message, type)` `js/utils.js:47` | success, error and info variants, no warning; 12px radius and literal shadow; error is `role="alert"` inside an `aria-live` container (`index.html:417`) |
-| Banners | `.noscript-banner` `styles.css:890`, `.offline-banner` `styles.css:13808`, `.update-banner` `styles.css:9330` | the first two pair `-fill` tokens with their `--on-*` ink correctly |
-| Inline status | `.form-status` `styles.css:5694`, `.auth-warning-box` `auth-modal.css:721`, `.chat-error-boundary` `styles.css:13335` | |
-| Copy feedback | `.contact-copy-btn[data-copied]` `styles.css:5226`, `.copy-tooltip` `styles.css:9264`, `.code-copy-btn.copied` `styles.css:1643` | three mechanisms: attribute, tooltip, class |
-| Status dots | `.act-live-dot` `styles.css:9702`; terminal `.dot-red` `styles.css:2645` | the terminal dots use the `-fill` tokens |
+| Toast | `.toast`, `showToast(message, type)` in `js/utils.js` | success, error and info variants, no warning; 12px radius and literal shadow; error is `role="alert"` inside an `aria-live` container (`#toast-container` in `index.html`) |
+| Banners | `.noscript-banner`, `.offline-banner`, `.update-banner` | the first two pair `-fill` tokens with their `--on-*` ink correctly |
+| Inline status | `.form-status`, `.auth-warning-box` in `auth-modal.css`, `.chat-error-boundary` | |
+| Copy feedback | `.contact-copy-btn[data-copied="true"]`, `.copy-tooltip`, `.code-copy-btn.copied` | three mechanisms: attribute, tooltip, class |
+| Status dots | `.act-live-dot`; terminal `.dot-red` | the terminal dots use the `-fill` tokens |
 
 ### Loading states
 
 | Pattern | Selector | Notes |
 | :--- | :--- | :--- |
-| Skeleton | `.skeleton` `styles.css:833` | its only SPA consumer is restyled by `styles.css:10379-10383` |
-| Media placeholder | `.app-tile-media::before` `styles.css:8365` | `app-media-loading`, `--motion-shimmer` |
-| Session list | `auth-modal.css:776` | `auth-session-shimmer` |
-| Pull to refresh | `.ptr-indicator` `styles.css:13260`, `.ptr-spinner` `styles.css:13304` | `ptr-spin` |
-| Typing and thinking | `.typing-indicator` `styles.css:12899`, `.thinking-dots span` `styles.css:12944`, `.streaming::after` `styles.css:12879` | `thinking-bounce`, `blink` |
-| Spinner icons | `fa-spin` set by `js/form.js:10`, `js/auth-ui.js:531`, `js/chat.js:1525`, `js/activity.js:388`, `js/resume-pdf.js:94` | **no CSS rule exists** (LDG-1) |
-| Busy | `aria-busy` styled only on `.act-stats` (`styles.css:10368`) | pending opacities vary: 0.35, 0.45, 0.6, 0.65, 0.72 |
+| Skeleton | `.skeleton` | its only SPA consumer is restyled by `.act-ev-skeleton .skeleton-text` |
+| Media placeholder | `.app-tile-media::before` | `app-media-loading`, `--motion-shimmer` |
+| Session list | `.auth-session-skeleton` in `auth-modal.css` | `auth-session-shimmer` |
+| Pull to refresh | `.ptr-indicator`, `.ptr-spinner` | `ptr-spin` |
+| Typing and thinking | `.typing-indicator`, `.thinking-dots span`, `.streaming::after` | `thinking-bounce`, `blink` |
+| Spinner icons | `fa-spin` set by `js/form.js`, `js/auth-ui.js`, `js/chat.js`, `js/activity.js`, `js/resume-pdf.js` | `.fa-spin` reuses `ptr-spin` (LDG-1) |
+| Busy | `aria-busy` styled only on `.act-stats[aria-busy="true"] .act-stat-value` | pending opacities vary: 0.35, 0.45, 0.6, 0.65, 0.72 |
 
 ---
 
@@ -454,46 +450,50 @@ All dialogs are `div`s with a role; there is no `<dialog>` element.
 
 | Recipe | Rules | Example |
 | :--- | ---: | :--- |
-| `3px solid var(--focus-ring)`, offset 3px | 12 | `.home-btn:focus-visible` `styles.css:3774` |
-| `3px solid var(--focus-ring)`, offset 2px | 8 | `.chat-input:focus-visible` `styles.css:9321` |
-| `3px solid var(--focus-ring)`, offset -3px | 4 | `.toast-close:focus-visible` `styles.css:6615` |
-| `2px solid var(--focus-ring)`, various offsets | 9 | `.nav-user-profile:focus-visible` `auth-modal.css:249` |
-| `3px solid var(--on-accent)`, offset -3px | 1 | `.skip-link:focus` `styles.css:881` |
-| `2px solid var(--accent)`, offset 6px | 1 | `.home-portrait-flip:focus-visible` `styles.css:3416` |
-| `outline: none` | 8 | programmatic targets such as `section:focus` `styles.css:8719`, or replaced by a `box-shadow` or a `::after` ring |
+| `3px solid var(--focus-ring)`, offset 3px | 12 | `.home-btn:focus-visible` |
+| `3px solid var(--focus-ring)`, offset 2px | 8 | `.chat-input:focus-visible` |
+| `3px solid var(--focus-ring)`, offset -3px | 4 | `.toast-close:focus-visible` |
+| `2px solid var(--focus-ring)`, various offsets | 9 | `.nav-user-profile:focus-visible` in `auth-modal.css` |
+| `3px solid var(--on-accent)`, offset -3px | 1 | `.skip-link:focus` |
+| `2px solid var(--accent)`, offset 6px | 1 | `.home-portrait-flip:focus-visible` |
+| `outline: none` | 8 | programmatic targets such as `section:focus`, or replaced by a `box-shadow` or a `::after` ring |
 
-`--focus-ring` is `var(--accent-text)` on `body` (`styles.css:609`). Under
-`prefers-contrast`, the header and button group widen to a 4px `currentColor`
-outline (`styles.css:1520`).
+`--focus-ring` is `var(--accent-text)` on `body`. Under `prefers-contrast`, the
+header and button group (the list that starts at `#nav-menu a:focus-visible`)
+widen to a 4px `currentColor` outline.
 
-**Screen-reader utilities.** `.sr-only` `styles.css:1034` is the full recipe
-(`clip`, `clip-path`, `white-space`, `border`). The apps define their own:
-`.visually-hidden` `arcade.css:148`, `.sr-only, .visually-hidden`
-`crypto.css:121`, `.sr-only` `diff.css:151`, `.sr-only` `json.css:126` - all
-with the shorter `clip-path` body. Live regions: `#route-announcer`
-(`index.html:424`), the toast container (`index.html:417`), the terminal log,
-and the chat and AI message lists.
+**Screen-reader utilities.** `.sr-only` is the full recipe (`clip`,
+`clip-path`, `white-space`, `border`). The apps define their own:
+`.visually-hidden` in `arcade.css`, `.sr-only, .visually-hidden` in
+`crypto.css`, `.sr-only` in `diff.css`, `.sr-only` in `json.css` - all with the
+shorter `clip-path` body. Live regions: `#route-announcer` and
+`#toast-container` in `index.html`, the terminal log, and the chat and AI
+message lists.
 
 **Focus management.** `js/modal.js` (`openModal`, `closeModal`) traps focus,
 handles Escape, restores focus and makes everything outside the dialog `inert`
-for the auth, PDF and confirm dialogs. The chat window, command palette, nav
-menu, header dropdowns, the app `?` sheet and the arcade overlays each carry
-their own trap; the SPA's `?` overlay has none (MOD-1).
+for the auth, PDF and confirm dialogs. The chat window and the SPA's `?` overlay
+join the same stack through `pushLayer` and `removeLayer`. The command palette,
+nav menu, header dropdowns, the app `?` sheet and the arcade overlays each carry
+their own trap.
 
 **Contrast and forced colours.** `prefers-contrast` appears in CSS in
-`styles.css` (`styles.css:1520`, `styles.css:7716`), written `(more), (high)`,
-and in JS in `js/theme-bootstrap.js` and `js/theme-customizer.js`, which omit
-or remove inline `--accent-text` when high contrast matches so CSS's darker
-high-contrast ink wins (`A11Y-6`, **fixed 2026-11-12**). `forced-colors` appears
-only at `styles.css:7684-7713` and covers the three gradient-text rules.
+`styles.css` (HEADER & NAVIGATION and ACCESSIBILITY regions), written `(more),
+(high)`, and in JS in `js/theme-bootstrap.js` and `js/theme-palette.js`, which
+omit or remove inline `--accent-text` when high contrast matches so CSS's
+darker high-contrast ink wins (`A11Y-6`, **fixed 2026-11-12**). `@media
+(forced-colors: active)` appears three times in `styles.css`: for the gradient
+text (`.home-role`, `.section-title`, `.contact-title`, `.stat-number`), the
+résumé pill (`.home-resume`) and `.shortcut-switch:focus-visible`. `admin.css`
+and `hunter.css` have their own.
 
 **Touch.** `--min-touch-target` (44px, 48px at `width <=640px`) has 64 uses in
 the SPA stylesheets; the app stylesheets do not have the token and write 44px.
 
 **State classes.** "Open" is spelled `.is-open`, `.show`, `.show-menu`,
 `.active`, `.visible`, `.is-visible` and `.toast-show`; "hidden" is `.hidden`
-(`display: none !important`, `styles.css:802`), `.is-hidden`, `[hidden]`
-(`styles.css:809`) or an inline `style.display`.
+(`display: none !important`), `.is-hidden`, `[hidden]` or an inline
+`style.display`.
 
 ---
 
@@ -508,28 +508,28 @@ with different values. arcade has a third, dark-only one.
 | `--radius-sm` | 8px | 6px | Corners shrink |
 | `--radius-md` | 12px | 10px (off the SPA scale) | Corners shrink |
 | `--radius-full` | 999px | 9999px | None visible |
-| `--shadow-sm`, `--shadow-md` | `var(--elev-2)` | Tailwind literals; only cron has dark values (`cron.css:138-140`) | Different shadow, no dark adaptation |
+| `--shadow-sm`, `--shadow-md` | `var(--elev-2)` | Tailwind literals; only cron has dark values (`[data-theme="dark"]` in `cron.css`) | Different shadow, no dark adaptation |
 | `--bg` | `#f8fafb` / `#0a0e14` | `#f8fafc` / `#090d16` (diff `#0b0f1a`) | Near-identical |
 | `--surface` | translucent white at 0.92 | opaque `#fff` | Glass becomes solid |
 | `--border` | `hsl(220, 39%, 11%, 0.13)` | `#e2e8f0` | Different edge |
 | `--color-success` | `#047857` / `#34d399` | `#10b981` / `#34d399` | White ink fails on it (APP-1) |
 | `--color-warning` / `--color-error` | `#b45309` / `#be123c` | `#f59e0b` or `#d97706` / `#b91c1c` | Different reds and ambers |
 | `--primary` | not defined | one per app: blue (cron), sky (crypto), amber (diff), violet (json) | - |
-| `--font-sans` / `--font-mono` | not tokens | tokens, without `'Jakarta Fallback'` | Layout shift on font swap |
+| `--font-sans` / `--font-mono` | not tokens | tokens, without `"Jakarta Fallback"` | Layout shift on font swap |
 | `--header-h` | not defined (`--header-height`) | 57px, 121px when the header goes two-tier | - |
 
 **Chrome contract.** `app-chrome.css` paints the shared header and footer for
-crypto, json and diff from seven `--chrome-*` tokens each app aliases
-(`crypto.css:48-54`, `json.css:52-58`, `diff.css:69-75`), and also reads 15
-other app tokens (`--primary-soft`, `--radius-md`, `--shadow-sm`, ...).
-`--chrome-max-width` (`app-chrome.css:40`) is never set by an app.
+crypto, json and diff from seven `--chrome-*` tokens each app aliases on its
+`:root`, and also reads 15 other app tokens (`--primary-soft`, `--radius-md`,
+`--shadow-sm`, ...). `--chrome-max-width` in `app-chrome.css` is never set by
+an app.
 
-**Copies.** `json.css:851-932` and `diff.css:681-762` are byte-identical to
-`app-chrome.css:332-413`, and needed: each app re-declares
-`.header-container` after `app-chrome.css` loads, so the media rule has to
-be restated to win. The `.btn`, `.btn-sm` and `.card` recipes repeat across
-crypto, json and cron; `.dir-btn` and `.btn-sm` share names but differ in
-design between crypto, json and diff.
+**Copies.** The `@media (max-width: 1280px)` blocks of `json.css` and
+`diff.css` repeat the one in `app-chrome.css` almost whole, and are needed:
+each app re-declares `.header-container` after `app-chrome.css` loads, so the
+media rule has to be restated to win. The `.btn`, `.btn-sm` and `.card` recipes
+repeat across crypto, json and cron; `.dir-btn` and `.btn-sm` share names but
+differ in design between crypto, json and diff.
 
 **Motion.** No keyframes. Transitions are literal (`0.15s`, `0.16s`, `0.18s`,
 `0.2s`) with `ease`, and 16 are `transition: all`. `cron.css` already carried a
@@ -545,62 +545,62 @@ blanket `@media (prefers-reduced-motion: reduce)` guard shared across `/cron`,
 visible inconsistency or a rule that defeats what its author intended; Low =
 duplication, drift or dead code with no visible effect. **Conf:** V = provable
 from the source (selectors, specificity, source order, computed contrast); P =
-depends on the device or runtime. The **Direction** column is a suggestion -
-nothing here is implemented.
+depends on the device or runtime. The **Direction** column is a suggestion;
+where someone has acted on it since, it says **done** and when.
 
 | ID | Sev | Conf | Area | Finding | Evidence | Impact | Direction |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| Z-1 | High | V | Layering | The confirm dialog opened from the account modal paints under it | `confirmAction` `js/auth-ui.js:889` and `js/auth-ui.js:924`; `.confirm-modal` z 2100 `styles.css:6659`, appended to `document.body` `js/confirm-dialog.js:58`; `.auth-modal-overlay` z 10000 `auth-modal.css:11` | Revoking a session shows an account modal that no longer responds (`js/modal.js` made it `inert`) while the question sits behind it; Escape cancels | Put the confirm layer above the auth modal (`--z-confirm` above `--z-auth-modal`) - **done 2026-11-19** (verified): `.confirm-modal` z 11000 `styles.css:7314` sits above `.auth-modal-overlay` z 10000 `auth-modal.css:12` |
-| Z-2 | Med | V | Layering | "Session revoked." toast renders under the auth overlay | `showToast` `js/auth-ui.js:902`; `.toast-container` z 3000 `styles.css:6525` | The success message is blurred behind the scrim | Raise the toast layer above modals - **done 2026-11-19** (verified): `.toast-container` z 12000 `styles.css:7175`, above the confirm and auth layers |
-| BTN-1 | High | V | Buttons | Two auth buttons carry a second `class` attribute, which the HTML parser drops | `id="revoke-others-btn"` `index.html:2568`; `id="delete-account-submit-btn"` `index.html:2603` | "Delete account" and "Log out all other devices" render as primary accent buttons instead of danger/warning | Merge the class lists - **done 2026-11-19** (verified): one merged `class` on each, `index.html:2683` and `index.html:2718` |
-| COL-1 | High | V | Colour | White ink on the theme-flipping status text tokens fails in dark | `.theme-chip-remove:hover` `styles.css:1820` (2.69:1); `.toast.toast-success .toast-icon` `styles.css:6631` (1.92:1) and `.toast.toast-error .toast-icon` `styles.css:6636` (2.69:1); `.btn-revoke-session:hover:not(:disabled)` `auth-modal.css:837` (2.69:1); `.update-refresh-btn` `styles.css:9381` (`--accent-text` on white, 2.03:1) | Text and icons below AA in the dark theme | Backgrounds use the `-fill` tokens with `--on-*` ink - **done 2026-10-28**: all four plus `.update-refresh-btn` (`--on-accent` ground with `--accent-fill` ink) and `.code-copy-btn` use `-fill` + `--on-*` tokens |
-| APP-1 | High | V | Apps | White text on the apps' `--color-success` (#10b981) is 2.54:1 (1.92:1 dark) | `.action-btn.copied` `app-chrome.css:230`, `.btn-sm.copied` `crypto.css:705`, `.btn-sm.copied` `json.css:459`, `.path-chip.copied` `json.css:648`, `.action-btn.copied` `cron.css:356` | Every "Copied" confirmation fails AA | Dark ink, or a darker success fill as the SPA uses - **done 2026-10-21**: `var(--on-success, #0f172a)` ink |
-| TOK-1 | Med | V | Tokens | Six `:root` aliases keep their light value in the dark theme | `--accent` `styles.css:35`; `--shadow-sm`, `--shadow-md`, `--shadow-xl` `styles.css:269-271`; `--glass-light-shadow` `styles.css:285`; `--glass-dark-shadow` `styles.css:291` | `.contact-section` `styles.css:5039`, `.keyboard-overlay-content` `styles.css:13413`, `.terminal-panel` `styles.css:2614`, `.cmd-palette-box` `styles.css:13899` and `.custom-color-popover` `styles.css:2137` lose their dark elevation; `--accent` ignores the dark accent and the customiser | Redeclare on `body.dark-theme`, or move to `body` - **done 2026-10-28**: moved onto `body` in `styles.css` and `tokens.css` |
-| BTN-2 | Med | V | Buttons | `.btn` overrides the variants declared before it | `.btn` `styles.css:5849` comes after `.contact-submit-btn` `styles.css:5494` at equal specificity; `.btn:hover` `styles.css:5928` (0,2,0) beats `.contact-submit-btn:disabled` `styles.css:5523` and `.auth-btn-danger` `auth-modal.css:711` | The contact button never shows its gradient; while "Sending..." it still lifts on hover; the 2FA-disable danger button (`index.html:2553`) turns amber on hover | Order variants after the base, or scope `.btn:hover` to `:not(:disabled)` - **done 2026-10-21** for the contact button: its rules carry `.btn.contact-submit-btn`, and it drops `data-spring-hover`, whose inline transform outlived `:disabled` |
-| BTN-3 | Med | V | Buttons | The outline button's edge is `--accent-fill`, 2.45:1 on the light ground | `.btn.btn-outline` `styles.css:5957-5960`; the measurement is the comment at `styles.css:611-620` | Customiser Reset, confirm Cancel and chat retry fall below the 3:1 boundary contrast SC 1.4.11 asks for | Use `--control-accent-border`, as `.hero-buttons .btn.btn-outline` `styles.css:6011` does - **done 2026-10-21** |
-| LDG-1 | Med | V | Loading | `fa-spin` has no CSS rule anywhere | `fa-spin` in `js/form.js:10`, `js/auth-ui.js:531` (and 10 more), `js/chat.js:1525`, `js/activity.js:388`, `js/resume-pdf.js:94`; `scripts/vendor_fonts.py:160` treats `spin` as a style class, so the subset in `fonts.css` has no rule for it | Every "loading" spinner is a static icon | Add the rotation (with a reduced-motion guard) or drop the class - **done 2026-10-21**: `.fa-spin` reuses `ptr-spin` |
-| CRD-1 | Med | V | Cards | The résumé card jumps 4px on hover | `.item:hover` `styles.css:4471-4474` sets `transform: translateY(-4px)`; `#resume .item:hover` `styles.css:4650` does not reset it; `#resume .item` transitions only `border-color` and `box-shadow` (`styles.css:4618-4620`) | Instant jump; the comment at `styles.css:4600-4603` says the lift is reset | Add `transform: none` to `#resume .item:hover` - **done 2026-10-21**: no `.item` card lifts any more |
-| FRM-1 | Med | P | Forms | The 16px touch font floor is beaten twice | `@media (pointer: coarse)` `styles.css:7633-7645`; `.form-group textarea` `styles.css:8779` (higher specificity); `.act-search input` `styles.css:10421` (equal specificity, later) | The contact message box and the activity search stay at 14.2px on touch devices, so iOS Safari zooms on focus | Raise the floor's specificity, or set the size in those rules - **done 2026-10-21**: `html`-prefixed floor for both fields |
-| A11Y-1 | Med | V | A11y | `aria-busy` is written as an empty string | `form.toggleAttribute("aria-busy", isSubmitting)` `js/form.js:102` | `aria-busy=""` is not `true`, so the form is never announced busy | `setAttribute("aria-busy", String(isSubmitting))` - **done 2026-11-19** (verified): `setAttribute("aria-busy", "true")` / `removeAttribute` `js/form.js:103-105` |
-| A11Y-2 | Med | V | A11y | Two inputs remove the outline and draw nothing instead | `.terminal-input` `styles.css:2876` (`outline: none`, `box-shadow: none !important`); `.cmd-palette-input` `styles.css:13928` | No visible focus indicator beyond the caret (SC 2.4.7) | Use the shared ring - **done 2026-11-19** (verified): both draw the shared `--focus-ring` outline on `:focus-visible`, `styles.css:3037` and `styles.css:15023` |
-| A11Y-3 | Med | V | A11y | Three focus indicators are `box-shadow` only, and forced-colors mode removes box shadows | `.act-search input:focus-visible` `styles.css:10439`; `.ai-input-form:focus-within` `styles.css:12540` with `outline: none` at `styles.css:12556`; `.auth-form .floating-label-group input:focus` `auth-modal.css:368` | No focus indicator in Windows High Contrast | Add a transparent outline that forced colors can paint - **done 2026-10-28**: `outline: 2px solid transparent` on all three |
-| MOD-1 | Med | V | Modals | The keyboard-shortcuts overlay is not a dialog | `.keyboard-overlay` `index.html:2613` has no `role="dialog"`; `js/navigation.js:563-596` toggles a class; `isModalOpen()` `js/navigation.js:15` checks only the PDF and auth modals | Focus stays behind an overlay that covers the page | Route it through `js/modal.js` - **done 2026-11-19** (verified): `role="dialog" aria-modal="true"` `index.html:2750`, opened through `js/modal.js` layers (`pushLayer`/`removeLayer`, focus trap) in `js/navigation.js` |
-| APP-2 | Med | V | Apps | crypto, json, diff and app-chrome ignore reduced motion | no `prefers-reduced-motion` query in `crypto.css`, `json.css`, `diff.css`, `app-chrome.css`; 16 `transition: all` across the app stylesheets (`.action-btn` `app-chrome.css:193`) | Hover lifts and slides run regardless | One blanket rule per app, as `styles.css:7585` does - **done 2026-11-12**: consolidated blanket `@media (prefers-reduced-motion: reduce)` rule added in `app-shared.css` (loaded by every app alongside `cron.css`'s targeted override) |
-| APP-3 | Med | V | Apps | Same token names, different values | the table under [App vocabularies](#app-vocabularies); `--radius-md: 10px` `cron.css:67` | Copying a rule between the SPA and an app silently changes its look | Prefix app tokens, or move both onto one scale |
-| TOK-2 | Low | V | Tokens | The light `--backdrop-tint` ignores a custom palette | `--backdrop-tint` `styles.css:87` resolves `--accent-text` on `:root` | The backdrop keeps the default amber cast in the light theme | Declare it on `body` - **done 2026-10-28** |
-| TOK-3 | Low | V | Tokens | `--header-height: 52px` never applies | `styles.css:466` is overridden by `--header-height: 56px` `styles.css:6969` | Dead declaration; phones get 56px | Delete one, decide which height phones get - **done 2026-10-28**: moved into `@media (width <=640px)` after the `<=1150px` block |
-| TOK-4 | Low | V | Tokens | 11 tokens have no consumer | `--accent-hue` `styles.css:25`, `--accent-sat` `styles.css:26`, four `--fam-*-soft` `styles.css:149-152`, `--text-5xl`, `--text-h2`, `--color-accent`, `--text-primary`, `--border-color` | Noise; `--accent-sat` is described in DESIGN.md as load-bearing | Delete, or use |
-| TOK-5 | Low | V | Tokens | `var()` fallbacks contradict their tokens | `var(--radius-md, 14px)` `styles.css:828` (token 12px); `var(--glass-dark-bg, rgba(15, 23, 42, 0.7))` `styles.css:823` (token 0.86 - its comment says 0.7 failed contrast); `blur(var(--blur-sm, 4px))` `styles.css:13885` (token 8px) | None while the tokens exist; misleading to read | Drop the fallbacks - **partly done 2026-10-02**: `.glass-light` and `.glass-dark` have none, and `auth-modal.css` dropped all 23 of its own. The one left there, `--header-action-size`, is declared only under a media query, so its fallback is live |
-| Z-3 | Low | V | Layering | No layer scale | 13 body-level values from 900 to 100000; `canvas.style.zIndex = '10001'` `js/confetti.js:28` | New overlays guess a number | Adopt the Part 2 `--z-*` tokens |
-| TYP-1 | Low | V | Type | 75 literal font weights beside 96 token uses | `font-weight: 700` `styles.css:872`; `font-weight: 500` `auth-modal.css:414` renders at 400 | Drift | Rename onto `--weight-*` |
-| TYP-2 | Low | V | Type | `auth-modal.css` sizes text off the ramp | `0.85rem` `auth-modal.css:159`, `11px` `auth-modal.css:398`, `14px` `auth-modal.css:313` | 18 sizes the ramp does not have | Move onto `--text-*` |
-| TYP-3 | Low | V | Type | Seven monospace stacks and no token | `font-family` at `styles.css:1561`, `styles.css:9071`, `styles.css:12245` (`'Fira Code'` is not shipped, so it renders only where installed), `styles.css:13444`, `app-shared.css:151` | Code renders in different faces in different panels | Adopt `--font-mono` |
+| Z-1 | High | V | Layering | The confirm dialog opened from the account modal paints under it | `confirmAction` in `js/auth-ui.js`, twice; `.confirm-modal` z 2100, appended to `document.body` in `js/confirm-dialog.js`; `.auth-modal-overlay` z 10000 in `auth-modal.css` | Revoking a session shows an account modal that no longer responds (`js/modal.js` made it `inert`) while the question sits behind it; Escape cancels | Put the confirm layer above the auth modal (`--z-confirm` above `--z-auth-modal`) - **done 2026-11-19** (verified): `.confirm-modal` z 11000 sits above `.auth-modal-overlay` z 10000 |
+| Z-2 | Med | V | Layering | "Session revoked." toast renders under the auth overlay | `showToast` in `js/auth-ui.js`; `.toast-container` z 3000 | The success message is blurred behind the scrim | Raise the toast layer above modals - **done 2026-11-19** (verified): `.toast-container` z 12000, above the confirm and auth layers |
+| BTN-1 | High | V | Buttons | Two auth buttons carry a second `class` attribute, which the HTML parser drops | `#revoke-others-btn` and `#delete-account-submit-btn` in `index.html` | "Delete account" and "Log out all other devices" render as primary accent buttons instead of danger/warning | Merge the class lists - **done 2026-11-19** (verified): one merged `class` on each |
+| COL-1 | High | V | Colour | White ink on the theme-flipping status text tokens fails in dark | `.theme-chip-remove:hover` (2.69:1); `.toast.toast-success .toast-icon` (1.92:1) and `.toast.toast-error .toast-icon` (2.69:1); `.btn-revoke-session:hover:not(:disabled)` in `auth-modal.css` (2.69:1); `.update-refresh-btn` (`--accent-text` on white, 2.03:1) | Text and icons below AA in the dark theme | Backgrounds use the `-fill` tokens with `--on-*` ink - **done 2026-10-28**: all four plus `.update-refresh-btn` (`--on-accent` ground with `--accent-fill` ink) and `.code-copy-btn` use `-fill` + `--on-*` tokens |
+| APP-1 | High | V | Apps | White text on the apps' `--color-success` (#10b981) is 2.54:1 (1.92:1 dark) | `.action-btn.copied` in `app-chrome.css`, `.btn-sm.copied` in `crypto.css`, `.btn-sm.copied` in `json.css`, `.path-chip.copied` in `json.css`, `.action-btn.copied` in `cron.css` | Every "Copied" confirmation fails AA | Dark ink, or a darker success fill as the SPA uses - **done 2026-10-21**: `var(--on-success, #0f172a)` ink |
+| TOK-1 | Med | V | Tokens | Six `:root` aliases keep their light value in the dark theme | `--accent`, `--shadow-sm`, `--shadow-md`, `--shadow-xl`, `--glass-light-shadow` and `--glass-dark-shadow` on `:root` | `.contact-section`, `.keyboard-overlay-content`, `.terminal-panel`, `.cmd-palette-box` and `.custom-color-popover` lose their dark elevation; `--accent` ignores the dark accent and the customiser | Redeclare on `body.dark-theme`, or move to `body` - **done 2026-10-28**: moved onto `body` in `styles.css` and `tokens.css` |
+| BTN-2 | Med | V | Buttons | `.btn` overrides the variants declared before it | `.btn` comes after `.contact-submit-btn` at equal specificity; `.btn:hover` (0,2,0) beats `.contact-submit-btn:disabled` and `.auth-btn-danger` in `auth-modal.css` | The contact button never shows its gradient; while "Sending..." it still lifts on hover; the 2FA-disable danger button (`#2fa-disable-submit-btn` in `index.html`) turns amber on hover | Order variants after the base, or scope `.btn:hover` to `:not(:disabled)` - **done 2026-10-21** for the contact button: its rules carry `.btn.contact-submit-btn`, and it drops `data-spring-hover`, whose inline transform outlived `:disabled` |
+| BTN-3 | Med | V | Buttons | The outline button's edge is `--accent-fill`, 2.45:1 on the light ground | `.btn.btn-outline`; the measurement is the comment above `--control-accent-border` | Customiser Reset, confirm Cancel and chat retry fall below the 3:1 boundary contrast SC 1.4.11 asks for | Use `--control-accent-border`, as `.hero-buttons .btn.btn-outline` does - **done 2026-10-21** |
+| LDG-1 | Med | V | Loading | `fa-spin` has no CSS rule anywhere | `fa-spin` in `js/form.js`, `js/auth-ui.js` (11 places), `js/chat.js`, `js/activity.js`, `js/resume-pdf.js`; `scripts/vendor_fonts.py` treats `spin` as a style class, so the subset in `fonts.css` has no rule for it | Every "loading" spinner is a static icon | Add the rotation (with a reduced-motion guard) or drop the class - **done 2026-10-21**: `.fa-spin` reuses `ptr-spin` |
+| CRD-1 | Med | V | Cards | The résumé card jumps 4px on hover | `.item:hover` sets `transform: translateY(-4px)`; `#resume .item:hover` does not reset it; `#resume .item` transitions only `border-color` and `box-shadow` | Instant jump; the comment above `#resume .item` says the lift is reset | Add `transform: none` to `#resume .item:hover` - **done 2026-10-21**: no `.item` card lifts any more |
+| FRM-1 | Med | P | Forms | The 16px touch font floor is beaten twice | `@media (pointer: coarse)`; `.form-group textarea` (higher specificity); `.act-search input` (equal specificity, later) | The contact message box and the activity search stay at 14.2px on touch devices, so iOS Safari zooms on focus | Raise the floor's specificity, or set the size in those rules - **done 2026-10-21**: `html`-prefixed floor for both fields |
+| A11Y-1 | Med | V | A11y | `aria-busy` is written as an empty string | `form.toggleAttribute("aria-busy", isSubmitting)` in `js/form.js` | `aria-busy=""` is not `true`, so the form is never announced busy | `setAttribute("aria-busy", String(isSubmitting))` - **done 2026-11-19** (verified): `setAttribute("aria-busy", "true")` / `removeAttribute` in `setSubmitState`, `js/form.js` |
+| A11Y-2 | Med | V | A11y | Two inputs remove the outline and draw nothing instead | `.terminal-input` (`outline: none`, `box-shadow: none !important`); `.cmd-palette-input` | No visible focus indicator beyond the caret (SC 2.4.7) | Use the shared ring - **done 2026-11-19** (verified): both draw the shared `--focus-ring` outline on `:focus-visible` |
+| A11Y-3 | Med | V | A11y | Three focus indicators are `box-shadow` only, and forced-colors mode removes box shadows | `.act-search input:focus-visible`; `.ai-input-form:focus-within` with `outline: none` on `.ai-textarea`; `.auth-form .floating-label-group input:focus` in `auth-modal.css` | No focus indicator in Windows High Contrast | Add a transparent outline that forced colors can paint - **done 2026-10-28**: `outline: 2px solid transparent` on all three |
+| MOD-1 | Med | V | Modals | The keyboard-shortcuts overlay is not a dialog | `.keyboard-overlay` in `index.html` has no `role="dialog"`; `js/navigation.js` toggles a class; its `isModalOpen()` checks only the PDF and auth modals | Focus stays behind an overlay that covers the page | Route it through `js/modal.js` - **done 2026-11-19** (verified): `role="dialog" aria-modal="true"` on `#keyboard-overlay`, opened through `js/modal.js` layers (`pushLayer`/`removeLayer`, focus trap) in `js/navigation.js` |
+| APP-2 | Med | V | Apps | crypto, json, diff and app-chrome ignore reduced motion | no `prefers-reduced-motion` query in `crypto.css`, `json.css`, `diff.css`, `app-chrome.css`; 16 `transition: all` across the app stylesheets (`.action-btn` in `app-chrome.css`) | Hover lifts and slides run regardless | One blanket rule per app, as `styles.css` does - **done 2026-11-12**: consolidated blanket `@media (prefers-reduced-motion: reduce)` rule added in `app-shared.css` (loaded by every app alongside `cron.css`'s targeted override) |
+| APP-3 | Med | V | Apps | Same token names, different values | the table under [App vocabularies](#app-vocabularies); `--radius-md: 10px` in `cron.css` | Copying a rule between the SPA and an app silently changes its look | Prefix app tokens, or move both onto one scale |
+| TOK-2 | Low | V | Tokens | The light `--backdrop-tint` ignores a custom palette | `--backdrop-tint` resolves `--accent-text` on `:root` | The backdrop keeps the default amber cast in the light theme | Declare it on `body` - **done 2026-10-28** |
+| TOK-3 | Low | V | Tokens | `--header-height: 52px` never applies | `@media (width <=640px)` came before `@media (width <=1150px)`, whose `--header-height: 56px` won | Dead declaration; phones get 56px | Delete one, decide which height phones get - **done 2026-10-28**: moved into `@media (width <=640px)` after the `<=1150px` block |
+| TOK-4 | Low | V | Tokens | 11 tokens have no consumer | `--accent-hue`, `--accent-sat`, four `--fam-*-soft`, `--text-5xl`, `--text-h2`, `--color-accent`, `--text-primary`, `--border-color` | Noise; `--accent-sat` is described in DESIGN.md as load-bearing | Delete, or use - **partly done**: only `--accent-hue` and `--accent-sat` are left |
+| TOK-5 | Low | V | Tokens | `var()` fallbacks contradict their tokens | `var(--radius-md, 14px)` (token 12px) and `var(--glass-dark-bg, rgba(15, 23, 42, 0.7))` (token 0.86 - its comment says 0.7 failed contrast) on `.glass-dark`; `blur(var(--blur-sm, 4px))` on `.cmd-palette-backdrop` (token 8px) | None while the tokens exist; misleading to read | Drop the fallbacks - **done**: `.glass-light` and `.glass-dark` (2026-10-02) and `.cmd-palette-backdrop` have none, and `auth-modal.css` dropped all 23 of its own. The one left there, `--header-action-size`, is declared only under a media query, so its fallback is live |
+| Z-3 | Low | V | Layering | No layer scale | 13 body-level values from 900 to 100000; `canvas.style.zIndex = "10001"` in `js/confetti.js` | New overlays guess a number | Adopt the Part 2 `--z-*` tokens |
+| TYP-1 | Low | V | Type | 75 literal font weights beside 96 token uses | `font-weight: 700` on `.skip-link`; `font-weight: 600` on `.auth-tab` in `auth-modal.css` | Drift | Rename onto `--weight-*` |
+| TYP-2 | Low | V | Type | `auth-modal.css` sizes text off the ramp | `0.85rem` on `.back-to-login-btn`, `0.75rem` on `.checklist-item`, `0.78rem` on `.field-feedback` | 12 literal sizes left of 18, most off the ramp | Move onto `--text-*` |
+| TYP-3 | Low | V | Type | Five monospace stacks and no token | `font-family` on `pre code.highlighted-code`, `.chat-message.bot code`, `.chat-message.bot code:not(pre code)` (`"Fira Code"` is not shipped, so it renders only where installed), `.matrix-mode .terminal-tags span`, `.shortcuts-list kbd` in `app-shared.css` | Code renders in different faces in different panels | Adopt `--font-mono` |
 | SPC-1 | Low | V | Spacing | 490 spacing declarations use no rung; 200 of them are on-ramp values written as literals | `12px` x48, `8px` x42, `6px` x30 (see [Spacing](#spacing)) | Drift | Rename; it moves no pixels |
-| RAD-1 | Low | V | Radius | `999px` written 13 times beside `--radius-full`; 21 circles as `50%` | `header` `styles.css:1107`, `.password-strength-meter` `auth-modal.css:472` | Drift | `--radius-full`, `--radius-circle` |
-| ELV-1 | Low | V | Elevation | Literal shadows that repeat or drift; seven literal 180% saturations against `--glass-saturate: 160%` | `.header-dropdown-container` `styles.css:1478` = `#nav-menu` `styles.css:7182`; `.stat-card:hover` `styles.css:5803` vs `.skill-group:hover` `styles.css:6147`; `header` `styles.css:1129` | Two glass saturations | `--elev-popover`; one saturation - **done 2026-10-02**: one `--glass-saturate`, both menus on `--elev-4`, both tile hovers on `--elev-3` |
-| MOT-1 | Low | V | Motion | 15 literal easings in six transitions; `0.2s` in the auth modal | `.code-copy-btn` `styles.css:1630`, `.msg-action-btn` `styles.css:9198`, `auth-modal.css:316` | ADR-025 says every easing is a token | `--ease-standard`, `--motion-base` |
-| MOT-2 | Low | V | Motion | Duplicate keyframes and mixed naming | `ai-turn-in` `styles.css:12080` = `messageFade` `styles.css:12093` = `slide-fade-in` `auth-modal.css:107`; `ptr-spin` `styles.css:13325` = `admin-spin` `admin.css:131`; four loading sweeps | Three names for one animation | Keep one per job |
-| MOT-3 | Low | V | Motion | Two entrance animations never move | `slide-up` `styles.css:2296` has only a `to` frame and `.chat-message` `styles.css:9047` has no start state; `.chat-dialog.hidden` `styles.css:8917` sets opacity and scale, but `.hidden` is `display: none !important` (`styles.css:802`) | Dead motion. The chat case is known: [`docs/review/uiux.md`](review/uiux.md) finding 11 fixed its focus bug and left the animation off | Delete, or animate from a real start state - **partly done 2026-10-28**: `.chat-dialog:not(.hidden)` animates with `slide-fade-in` |
-| MOT-4 | Low | V | Motion | `motionMs` caches forever and has one caller; six modules read reduced motion directly | `const motionCache` `js/config.js:25`; `prefersReducedMotion` `js/config.js:6`; `matchMedia` `js/activity.js:1337` | A reduced-motion change mid-session is missed by cached durations | Clear the cache on change; import from `config.js` |
-| BP-1 | Low | V | Breakpoints | Ten widths off the tiers, and an overlap at 900px | `@media (width >=900px)` `styles.css:10048` and `(width <=900px)` `styles.css:3195` both match at 900px | Edge cases at exact widths | Snap to tiers |
-| BP-2 | Low | V | Breakpoints | JS restates tiers, once off by one | `SPLIT_MIN_WIDTH = 640` `js/diff/diff-ui.js:27` tested with `<` (`js/diff/diff-ui.js:165`) against `@media (max-width: 640px)` `diff.css:776` | At exactly 640px diff keeps the split view while CSS styles the narrow one | Read tiers from one place |
-| NAV-1 | Low | V | Navigation | Three dropdown implementations | `.header-dropdown-container` `styles.css:1467`, `.nav-user-dropdown` `auth-modal.css:267`, `.session-dropdown-menu` `styles.css:11666` | Different radius, blur, shadow and motion for the same job | One menu surface - **partly done 2026-10-02**: the first two share the dense Liquid Glass fill, filter, rim and `--elev-4`; radius, motion and `.session-dropdown-menu` remain |
+| RAD-1 | Low | V | Radius | `999px` written 13 times beside `--radius-full`; 21 circles as `50%` | `header`, `.password-strength-meter` in `auth-modal.css` | Drift | `--radius-full`, `--radius-circle` |
+| ELV-1 | Low | V | Elevation | Literal shadows that repeat or drift; seven literal 180% saturations against `--glass-saturate: 160%` | `.header-dropdown-container` = `#nav-menu`; `.stat-card:hover` vs `.skill-group:hover`; `header` | Two glass saturations | `--elev-popover`; one saturation - **done 2026-10-02**: one `--glass-saturate`, both menus on `--elev-4`, both tile hovers on `--elev-3` |
+| MOT-1 | Low | V | Motion | 15 literal easings in six transitions | `.code-copy-btn`, `.msg-action-btn`, `.copy-tooltip` | ADR-025 says every easing is a token | `--ease-standard` |
+| MOT-2 | Low | V | Motion | Duplicate keyframes and mixed naming | `ai-turn-in` = `messageFade` = `slide-fade-in` in `auth-modal.css`; `ptr-spin` = `admin-spin` in `admin.css`; four loading sweeps | Three names for one animation | Keep one per job |
+| MOT-3 | Low | V | Motion | Two entrance animations never move | `slide-up` has only a `to` frame and `.chat-message` has no start state; `.chat-dialog.hidden` sets opacity and scale, but `.hidden` is `display: none !important` | Dead motion. The chat case is known: [`docs/review/uiux.md`](review/uiux.md) finding 11 fixed its focus bug and left the animation off | Delete, or animate from a real start state - **partly done 2026-10-28**: `.chat-dialog:not(.hidden)` animates with `slide-fade-in` |
+| MOT-4 | Low | V | Motion | `motionMs` caches forever and has one caller; six modules read reduced motion directly | `const motionCache` in `js/config.js`; `prefersReducedMotion` in `js/config.js`; `matchMedia` in `initActivity`, `js/activity.js` | A reduced-motion change mid-session is missed by cached durations | Clear the cache on change; import from `config.js` |
+| BP-1 | Low | V | Breakpoints | Ten widths off the tiers, and an overlap at 900px | `(width >=900px)` and `@media (width <=900px)` both match at 900px | Edge cases at exact widths | Snap to tiers - **partly done**: the overlapping query is now `@media (width >=901px)`; the widths off the tiers remain |
+| BP-2 | Low | V | Breakpoints | JS restates tiers, once off by one | `SPLIT_MIN_WIDTH = 640` in `js/diff/diff-ui.js`, tested with `<` in `effectiveView`, against `@media (max-width: 640px)` in `diff.css` | At exactly 640px diff keeps the split view while CSS styles the narrow one | Read tiers from one place |
+| NAV-1 | Low | V | Navigation | Three dropdown implementations | `.header-dropdown-container`, `.nav-user-dropdown` in `auth-modal.css`, `.session-dropdown-menu` | Different radius, blur, shadow and motion for the same job | One menu surface - **partly done 2026-10-02**: the first two share the dense Liquid Glass fill, filter, rim and `--elev-4`; radius, motion and `.session-dropdown-menu` remain |
 | MOD-2 | Low | V | Modals | Seven scrim alphas | see [Scrims](#scrims) | Overlays feel unrelated | Adopt `--scrim` |
-| ALR-1 | Low | V | Alerts | Two toast systems in scope, and toast details off-token | `showToast` `js/utils.js:47` and `showToast` `js/cron/cron-main.js:47`; `.toast.toast-error::before` gradient to literal `#dc2626` `styles.css:6575`; icon ink `white` `styles.css:6633` | Toasts look and behave differently per page | One helper; tokens |
-| LDG-2 | Low | V | Loading | Busy and pending states are styled ad hoc | `aria-busy` styled only on `.act-stats` `styles.css:10368`; `.skeleton` `styles.css:833` restyled by `styles.css:10379` | Inconsistent waiting states | A shared pending style |
-| A11Y-4 | Low | V | A11y | 18 focus recipes across the stylesheets | the table under [Accessibility patterns](#accessibility-patterns); apps use `2px solid var(--primary)` (`app-chrome.css:202`) | Rings differ between neighbouring controls | `--focus-outline` |
-| A11Y-5 | Low | V | A11y | Five visually-hidden definitions, two bodies, two class names | `.sr-only` `styles.css:1034` vs `.sr-only` `diff.css:151` | Maintenance | One utility |
-| A11Y-6 | Low | P | A11y | A saved custom palette defeats the high-contrast `--accent-text` | the customiser writes `--accent-text` inline on `body` (`js/theme-customizer.js:280`), which beats `styles.css:7718` and `styles.css:7724` | `prefers-contrast` users with a palette lose the darker accent ink | Skip the inline write under `prefers-contrast` - **done 2026-11-12**: `theme-customizer.js` and `theme-bootstrap.js` query `(prefers-contrast: more), (prefers-contrast: high)` and omit/remove inline `--accent-text` while keeping `--accent-fill` |
-| A11Y-7 | Low | V | A11y | ARIA widget roles without their keyboard model | `dropdown.setAttribute('role', 'menu')` `js/chat.js:830` (added by `docs/review/uiux.md`), no arrow keys; `dot.setAttribute("role", "tab")` `js/skills-carousel.js:45`, no roving tabindex | Screen readers announce a menu or tabs that do not behave like one | Arrow keys, or plain buttons - **partly done 2026-11-12**: `.session-dropdown-menu` in `js/chat.js` adds `ArrowDown`/`ArrowUp`/`Home`/`End`/`Escape` roving focus; `.skills-carousel-dot` tabs in `js/skills-carousel.js` remain open |
-| A11Y-8 | Low | V | A11y | Seven spellings of "open", four of "hidden" | `.hidden` `styles.css:802`, `[hidden]` `styles.css:809` | Maintenance | One convention |
-| BTN-4 | Low | V | Buttons | Duplicated button rules | nine close-button recipes (`.dropdown-panel-close` `styles.css:1364`, `.pdf-modal-close` `styles.css:6820`); `.code-copy-btn` `styles.css:1613` and `styles.css:13465`; `.hamburger-btn` declared at `styles.css:1210`, `7078`, `7090`, `7505`, `8827` | Hard to tell which rule wins | One rule per component |
-| CRD-2 | Low | V | Cards | `.terminal-panel` repeats `.glass-dark` on the same element | `.terminal-panel` `styles.css:2602`, `.glass-dark` `styles.css:822`, both on `index.html:944` | Duplicate | Drop one - **done 2026-10-02**: `.terminal-panel` keeps its layout and takes its surface from `.glass-dark` |
-| FRM-2 | Low | V | Forms | Floating labels implemented twice; contact rules split across regions | `.floating-label-group` `styles.css:5564` vs `auth-modal.css:374` (floats to `--text-2xs` vs `11px`); `.form-label` `styles.css:8766` in SECTION ROUTER | Maintenance | One pattern |
-| APP-4 | Low | V | Apps | Chrome rules copied byte for byte | `json.css:851-932` and `diff.css:681-762` = `app-chrome.css:332-413` | Three copies to keep in step | Stop re-declaring `.header-container` in the apps |
-| APP-5 | Low | V | Apps | Tokens referenced but never defined | `var(--accent-soft-border, var(--border))` `cron.css:455`; `var(--diff-insert-bg, ...)` `json.css:1118`, `var(--diff-delete-bg, ...)` `json.css:1123` (diff names them `--diff-ins-bg`, `--diff-del-bg`) | The light-only fallback always paints | Define, or use the existing names - **done 2026-11-12**: `--accent-soft-border` defined in `cron.css` (and scoped on `#panel-regex`), `--diff-insert-bg` and `--diff-delete-bg` defined for light/dark in `json.css`, and `--on-success` defined across `cron.css`, `crypto.css`, `diff.css`, and `json.css` |
-| APP-6 | Low | V | Apps | Dead chrome overrides | `--header-h: 88px` `app-chrome.css:329` loses to each app's later `--header-h: 57px` (`crypto.css:34`); `--chrome-max-width` `app-chrome.css:40` is never set by an app | None (each app restates it) | Delete |
-| APP-7 | Low | V | Apps | Different no-preference defaults | `prefers-color-scheme: light` `js/app-shared/theme-prepaint.js:30` vs the SPA's dark query (`js/config.js:7`) | Light SPA, dark apps for the same visitor | Pick one - **done 2026-11-12**: `theme-prepaint.js` now queries `(prefers-color-scheme: dark)` so no-preference resolves to `"light"` matching the SPA |
-| APP-8 | Low | V | Apps | Light-palette colours in the dark theme | `.badge-sha256` `crypto.css:787`; `.jwt-notice` `crypto.css:1396` | Pale washes on a dark ground | Tokenise with dark values |
+| ALR-1 | Low | V | Alerts | Two toast systems in scope, and toast details off-token | `showToast` in `js/utils.js` and `showToast` in `js/cron/cron-main.js`; `.toast.toast-error::before` gradient to literal `#dc2626`; icon ink `#fff` on `.toast.toast-success .toast-icon` | Toasts look and behave differently per page | One helper; tokens |
+| LDG-2 | Low | V | Loading | Busy and pending states are styled ad hoc | `aria-busy` styled only on `.act-stats[aria-busy="true"] .act-stat-value`; `.skeleton` restyled by `.act-ev-skeleton .skeleton-text` | Inconsistent waiting states | A shared pending style |
+| A11Y-4 | Low | V | A11y | 18 focus recipes across the stylesheets | the table under [Accessibility patterns](#accessibility-patterns); apps use `2px solid var(--primary)` (`.action-btn:focus-visible` in `app-chrome.css`) | Rings differ between neighbouring controls | `--focus-outline` |
+| A11Y-5 | Low | V | A11y | Five visually-hidden definitions, two bodies, two class names | `.sr-only` in `styles.css` vs `.sr-only` in `diff.css` | Maintenance | One utility |
+| A11Y-6 | Low | P | A11y | A saved custom palette defeats the high-contrast `--accent-text` | the customiser writes `--accent-text` inline on `body` (`js/theme-customizer.js`), which beats `:root` and `body.dark-theme` under `@media (prefers-contrast: more), (prefers-contrast: high)` | `prefers-contrast` users with a palette lose the darker accent ink | Skip the inline write under `prefers-contrast` - **done 2026-11-12**: `theme-customizer.js` and `theme-bootstrap.js` query `(prefers-contrast: more), (prefers-contrast: high)` and omit/remove inline `--accent-text` while keeping `--accent-fill` |
+| A11Y-7 | Low | V | A11y | ARIA widget roles without their keyboard model | `dropdown.setAttribute("role", "menu")` in `js/chat.js` (added by `docs/review/uiux.md`), no arrow keys; `dot.setAttribute("role", "tab")` in `js/skills-carousel.js`, no roving tabindex | Screen readers announce a menu or tabs that do not behave like one | Arrow keys, or plain buttons - **partly done 2026-11-12**: `.session-dropdown-menu` in `js/chat.js` adds `ArrowDown`/`ArrowUp`/`Home`/`End`/`Escape` roving focus; `.skills-carousel-dot` tabs in `js/skills-carousel.js` remain open |
+| A11Y-8 | Low | V | A11y | Seven spellings of "open", four of "hidden" | `.hidden`, `[hidden]` | Maintenance | One convention |
+| BTN-4 | Low | V | Buttons | Duplicated button rules | nine close-button recipes (`.dropdown-panel-close`, `.pdf-modal-close`); `.hamburger-btn` in five rules | Hard to tell which rule wins | One rule per component |
+| CRD-2 | Low | V | Cards | `.terminal-panel` repeats `.glass-dark` on the same element | `.terminal-panel` and `.glass-dark`, both on the terminal `<aside>` in `index.html` | Duplicate | Drop one - **done 2026-10-02**: `.terminal-panel` keeps its layout and takes its surface from `.glass-dark` |
+| FRM-2 | Low | V | Forms | Floating labels implemented twice; contact rules split across regions | `.floating-label-group .form-label` vs `.auth-form .floating-label-group .form-label` in `auth-modal.css`; `.form-label` in SECTION ROUTER | Maintenance | One pattern |
+| APP-4 | Low | V | Apps | Chrome rules copied almost whole | the `@media (max-width: 1280px)` blocks of `json.css`, `diff.css` and `app-chrome.css` | Three copies to keep in step | Stop re-declaring `.header-container` in the apps |
+| APP-5 | Low | V | Apps | Tokens referenced but never defined | `var(--accent-soft-border, var(--border))` in `cron.css`; `var(--diff-insert-bg, ...)` and `var(--diff-delete-bg, ...)` in `json.css` (diff names them `--diff-ins-bg`, `--diff-del-bg`) | The light-only fallback always paints | Define, or use the existing names - **done 2026-11-12**: `--accent-soft-border` defined in `cron.css` (and scoped on `#panel-regex`), `--diff-insert-bg` and `--diff-delete-bg` defined for light/dark in `json.css`, and `--on-success` defined across `cron.css`, `crypto.css`, `diff.css`, and `json.css` |
+| APP-6 | Low | V | Apps | Dead chrome overrides | `--header-h: 121px` in `app-chrome.css` is restated by each app after its own `--header-h: 57px` (`crypto.css`); `--chrome-max-width` in `app-chrome.css` is never set by an app | None (each app restates it) | Delete |
+| APP-7 | Low | V | Apps | Different no-preference defaults | `prefers-color-scheme: light` in `js/app-shared/theme-prepaint.js` vs the SPA's dark query (`prefersDarkScheme` in `js/config.js`) | Light SPA, dark apps for the same visitor | Pick one - **done 2026-11-12**: `theme-prepaint.js` now queries `(prefers-color-scheme: dark)` so no-preference resolves to `"light"` matching the SPA |
+| APP-8 | Low | V | Apps | Light-palette colours in the dark theme | `.badge-sha256` in `crypto.css`; `.jwt-notice` in `crypto.css` | Pale washes on a dark ground | Tokenise with dark values |
 
 ---
 
@@ -611,19 +611,19 @@ it. Each row is a sentence in a doc that the code no longer matches.
 
 | Doc | Says | Measured |
 | :--- | :--- | :--- |
-| `docs/DESIGN.md:19` | the customiser "Writes 18 colour tokens onto `body.style`" | It writes 13 and clears 18 (`getDerivedPalette` `js/theme-palette.js:183`, `clearCustomPalette` `js/theme-palette.js:404`) |
-| `docs/DESIGN.md:69-70` | 10, 14, 18 and 22px "live in the hero, activity and chat regions" | 10px appears in 14 regions, most in the AI PAGE (18); 20px (19 uses) is off the ramp with no recorded reason |
-| `docs/DESIGN.md:45-46` | eleven rungs "plus six fluid `clamp()` steps" | Seven, counting `--text-fluid-section` (`styles.css:208`) |
-| `docs/DESIGN.md:54-55` | the text aliases "are why 71 call sites moved onto the scale" (the comment at `styles.css:211` says 71 declarations "still reference" them) | 55 references today; the shadow aliases' "11 declarations" (`styles.css:268`) are 5 |
-| `docs/DESIGN.md:128` | "Any JS animating alongside CSS goes through" `motionMs` | One caller, `js/animations.js:17` |
-| `docs/DESIGN.md:190-192` | controls are sized from the token under `(pointer: coarse)` "rather than at a width breakpoint" | The 48px value is set at a width breakpoint (`styles.css:464-468`) and most of the 64 uses apply at every width |
-| `docs/DESIGN.md:207` | "Ten JS modules gate on the same query through `config.js`" | 9 import it from `js/config.js:6`; 6 query it themselves |
-| `docs/DESIGN.md:222-223` | budgets of "300 KiB of JS and 240 KiB of CSS" | `BUDGETS_KIB = { js: 424, css: 324 }` `scripts/build.mjs:263`. Fixed 2026-10-27: DESIGN.md now states the live figures |
-| `docs/FRONTEND.md:217-221` | `styles.css` "~8,850 lines", `auth-modal.css` "~615", `fonts.css` "~410"; "24 `#region` blocks" | 15,163, 989 and 454 lines; 27 regions. Fixed 2026-11-12: `FRONTEND.md` now states the live figures |
-| `docs/FRONTEND.md:609-610` | the chrome rules name "**only**" the seven `--chrome-*` tokens | `app-chrome.css` also reads 15 other app tokens |
-| `docs/FRONTEND.md:634-635` | "`/diff` widens it to 1480px" (`--chrome-max-width`) | No app sets it; `diff.css` hard-codes `max-width: 1480px` |
-| `docs/FRONTEND.md:994` | "Focus trapping and focus restoration for every dialog (`js/modal.js`)" | `js/modal.js` serves three dialogs; the `?` overlay has none |
-| `styles.css:12768-12769` | the focus list is "in the ACCESSIBILITY region" | It is in HEADER & NAVIGATION (`styles.css:1491`) |
+| `docs/DESIGN.md`, Where it lives | the customiser "Writes 18 colour tokens onto `body.style`" | It writes 13 and clears 18 (`applyPaletteVariables` and `clearCustomPalette` in `js/theme-palette.js`) |
+| `docs/DESIGN.md`, Spacing | 10, 14, 18 and 22px "live in the hero, activity and chat regions" | 10px appears in 14 regions, most in the AI PAGE (18); 20px (19 uses) is off the ramp with no recorded reason |
+| `docs/DESIGN.md`, Type | eleven rungs "plus six fluid `clamp()` steps" | Seven, counting `--text-fluid-section` |
+| `docs/DESIGN.md`, Type | the text aliases "are why 71 call sites moved onto the scale" | 56 references on 2026-12-22 |
+| `docs/DESIGN.md`, Motion | "Any JS animating alongside CSS goes through" `motionMs` | One caller, `js/animations.js` |
+| `docs/DESIGN.md`, Accessibility obligations | controls are sized from the token under `(pointer: coarse)` "rather than at a width breakpoint" | The 48px value is set at a width breakpoint (`@media (width <=640px)`) and most of the 64 uses apply at every width |
+| `docs/DESIGN.md`, Accessibility obligations | "Ten JS modules gate on the same query through `config.js`" | 15 import it from `js/config.js`; 6 query it themselves |
+| `docs/DESIGN.md`, Enforced by | budgets of "300 KiB of JS and 240 KiB of CSS" | `BUDGETS_KIB` in `scripts/build.mjs` had moved on. Fixed 2026-10-27: DESIGN.md now states the live figures |
+| `docs/FRONTEND.md`, Styling | `styles.css` "~8,850 lines", `auth-modal.css` "~615", `fonts.css` "~410"; "24 `#region` blocks" | 15,163, 989 and 454 lines; 27 regions. Fixed 2026-11-12: `FRONTEND.md` now states the live figures |
+| `docs/FRONTEND.md`, App chrome | the chrome rules name "**only**" the seven `--chrome-*` tokens | `app-chrome.css` also reads 15 other app tokens |
+| `docs/FRONTEND.md`, App chrome | "`/diff` widens it to 1480px" (`--chrome-max-width`) | No app sets it; `diff.css` hard-codes `max-width: 1480px` |
+| `docs/FRONTEND.md`, Accessibility | "Focus trapping and focus restoration for every dialog (`js/modal.js`)" | True since 2026-11-19: the `?` overlay and the chat window use its layer stack too (MOD-1) |
+| the comment above `.voice-btn:focus-visible` | the focus list is "in the ACCESSIBILITY region" | It is in HEADER & NAVIGATION |
 
 The token examples in `.claude/skills/frontend-module/SKILL.md` named
 `--color-accent`, `--bg-primary` and `--text-primary`; this change corrects
@@ -639,15 +639,15 @@ it would replace, so adopting one is a rename. None is referenced yet.
 
 | Token | Value | Replaces | Sites |
 | :--- | :--- | :--- | :--- |
-| `--font-sans` | the body stack | the `font-family` of `body` `styles.css:957` | 1 declaration, inherited by 29 `font-family: inherit` rules; the apps already use the name |
-| `--font-mono` | `ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", Menlo, monospace` | 11 identical declarations (letter case aside) | `pre code.highlighted-code` `styles.css:1561`, `.terminal-panel` `styles.css:2603`, `.act-ev-pre` `styles.css:10787`, `.cmd-palette` `styles.css:13866`; equal to `--admin-mono` `admin.css:24`. Converging the other five stacks is a visible change |
-| `--leading-none` | `1` | 15 `line-height: 1` | `.home-btn` `styles.css:3699`, `.header-icon-btn` `styles.css:8631`, `.admin-trend-y` `admin.css:666` |
-| `--radius-circle` | `50%` | 21 circles | `.home-social` `styles.css:3802`, `.header-icon-btn` `styles.css:8626`, `.nav-user-profile` `auth-modal.css:238` |
-| `--focus-ring-width` / `--focus-ring-offset` / `--focus-ring-offset-inset` | `3px` / `3px` / `-3px` | the majority recipe (12 rules) and the inset one (4) | `.home-btn:focus-visible` `styles.css:3774`, `.toast-close:focus-visible` `styles.css:6615`; the 8 rules at +2px are drift |
+| `--font-sans` | the body stack | the `font-family` of `body` | 1 declaration, inherited by 29 `font-family: inherit` rules; the apps already use the name |
+| `--font-mono` | `ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", Menlo, monospace` | 12 identical declarations (letter case aside) | `pre code.highlighted-code`, `.terminal-panel`, `.act-ev-pre`, `.cmd-palette`; equal to `--admin-mono` in `admin.css`. Converging the other four stacks is a visible change |
+| `--leading-none` | `1` | 15 `line-height: 1` | `.home-btn`, `.header-icon-btn`, `.admin-trend-y` in `admin.css` |
+| `--radius-circle` | `50%` | 21 circles | `.home-social`, `.header-icon-btn`, `.nav-user-profile` in `auth-modal.css` |
+| `--focus-ring-width` / `--focus-ring-offset` / `--focus-ring-offset-inset` | `3px` / `3px` / `-3px` | the majority recipe (12 rules) and the inset one (4) | `.home-btn:focus-visible`, `.toast-close:focus-visible`; the 8 rules at +2px are drift |
 | `--focus-outline` (on `body`) | `var(--focus-ring-width) solid var(--focus-ring)` | 24 outlines | must be on `body`, where `--focus-ring` lives |
-| `--elev-popover` | light `0 20px 50px rgba(0, 0, 0, 0.16), 0 0 0 1px var(--border)`; dark `0 24px 60px rgba(0, 0, 0, 0.52), ...` | the menu shadow pair | `.header-dropdown-container` `styles.css:1478`, `#nav-menu` `styles.css:7182` |
-| `--scrim` | `hsl(0, 0%, 0%, 0.6)`; dark 0.78 | the shared modal scrim | `styles.css:1011`, `.keyboard-overlay` `styles.css:13386`; dark `styles.css:1022`. The other five alphas would move |
-| `--z-*` (13) | today's values: 900, 999, 1200, 2000, 2100, 3000, 9998, 10000 x3, 10001, 99999, 100000 | body-level `z-index` | see [Layering](#layering). Named by role, so the Z-1 and Z-2 inversions stay visible until someone fixes them |
+| `--elev-popover` | light `0 20px 50px rgba(0, 0, 0, 0.16), 0 0 0 1px var(--border)`; dark `0 24px 60px rgba(0, 0, 0, 0.52), ...` | the menu shadow pair, which has moved to `--elev-4` since (ELV-1) | none left |
+| `--scrim` | `hsl(0, 0%, 0%, 0.6)`; dark 0.78 | the shared modal scrim | `body.nav-open .layout::after`, `.keyboard-overlay`; dark `body.dark-theme.nav-open .layout::after`. The other five alphas would move |
+| `--z-*` (13) | the values at `48871ad`: 900, 999, 1200, 2000, 2100, 3000, 9998, 10000 x3, 10001, 99999, 100000 | body-level `z-index` | see [Layering](#layering) for today's. Three proposals are out of date: the confirm dialog moved to 11000 and the toasts to 12000 (Z-1, Z-2), and the noise overlay lost its layer |
 
 Considered and not proposed: tokens for `ease`/`ease-out` (they belong on
 `--ease-standard`), spacing rungs for 10/14/18/20/22px (DESIGN.md keeps
