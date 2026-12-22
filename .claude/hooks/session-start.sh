@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SessionStart hook: make the three test suites runnable from the first turn.
+# SessionStart hook: make every test suite runnable from the first turn.
 #
 # Every Claude Code on the web session is a fresh clone with no node_modules and
 # no installed backend packages. AGENTS.md 6 used to carry this as a rule an
@@ -45,6 +45,14 @@ if [ -x "$QUANT_LSP" ]; then
 elif [ -f quant/package-lock.json ]; then
     note "session-start: installing Quant's npm dependencies..."
     npm --prefix quant ci --no-audit --no-fund >&2 || note "session-start: Quant's npm ci failed; run it by hand before judging a Quant failure."
+fi
+
+# The React Portfolio (ADR-039), the same way.
+if [ -d apps/portfolio/node_modules ]; then
+    note "session-start: apps/portfolio/node_modules present, skipping npm ci."
+elif [ -f apps/portfolio/package-lock.json ]; then
+    note "session-start: installing the Portfolio app's npm dependencies..."
+    npm --prefix apps/portfolio ci --no-audit --no-fund >&2 || note "session-start: the Portfolio app's npm ci failed; run it by hand before judging one of its failures."
 fi
 
 # The typescript-lsp plugin starts `typescript-language-server` from PATH. Linked,

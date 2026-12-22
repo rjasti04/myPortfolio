@@ -389,6 +389,127 @@ jobs:
           cat "$RUNNER_TEMP/quant-shipped-audit.json"
           exit "$status"
 
+  # ─── 1c. PORTFOLIO APP QUALITY GATE (ADR-039) ─────────────────────────
+  # The React Portfolio (`apps/portfolio/`), not deployed yet. It is checked when
+  # it, shared/, the résumé or the live page it has to match changes. The compare
+  # job only ever says "false" when Git finds no difference: any error, a push to
+  # main or a missing answer runs the checks. A skipped job counts as passed for a
+  # required check, so the name below always reports.
+  portfolio-changes:
+    name: Detect Portfolio Changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: portfolio-changes-${{ github.ref }}
+      cancel-in-progress: true
+    outputs:
+      needed: ${{ steps.compare.outputs.needed }}
+    steps:
+      # A pull request's checkout is its merge commit, and that commit's first
+      # parent is the base branch: two commits are all the comparison needs. A
+      # checkout with one parent is something else, and runs the checks.
+      - name: Checkout Code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 2
+
+      - name: Compare With the Base Branch
+        id: compare
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          needed=true
+          if [ "$EVENT" = pull_request ] && git rev-parse --verify --quiet HEAD^2 && git diff --quiet HEAD^1 HEAD -- \
+            apps/portfolio shared content frontend ':!frontend/js' ':!frontend/tests' .github/workflows/ci.yml; then
+            needed=false
+          fi
+          echo "needed=$needed" | tee -a "$GITHUB_OUTPUT"
+
+  portfolio-frontend-check:
+    name: Portfolio App Lint, Tests & E2E
+    needs: portfolio-changes
+    if: ${{ !cancelled() && needs.portfolio-changes.outputs.needed != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    concurrency:
+      group: portfolio-frontend-check-${{ github.ref }}
+      cancel-in-progress: true
+    defaults:
+      run:
+        working-directory: apps/portfolio
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: "npm"
+          cache-dependency-path: apps/portfolio/package-lock.json
+
+      - name: Install Portfolio Dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Typecheck Portfolio TypeScript
+        run: npm run typecheck
+
+      - name: Lint Portfolio App
+        run: npm run lint
+
+      - name: Run Portfolio Unit Tests (Vitest)
+        run: npm test
+
+      - name: Build Portfolio Production Page
+        run: npm run build
+
+      # The built page against frontend/index.html: markup, metadata, security
+      # policy and the hashes of its inline scripts.
+      - name: Compare Built Page With the Live One
+        run: npm run test:dist
+
+      - name: Enforce Portfolio First-Load Budget
+        run: npm run check:budget
+
+      - name: Enforce App Boundaries
+        run: npm run check:boundaries
+
+      - name: Cache Portfolio Playwright Browsers
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: portfolio-playwright-${{ runner.os }}-${{ hashFiles('apps/portfolio/package-lock.json') }}
+
+      - name: Install Chromium for Portfolio E2E
+        timeout-minutes: 10
+        run: npx playwright install --with-deps chromium
+
+      - name: Run Portfolio Playwright E2E Suite
+        run: npm run test:e2e
+
+      # Blocking, over the packages that ship. An unreachable advisory endpoint
+      # is a warning, as in the frontend job.
+      - name: Audit Portfolio Shipped npm Packages
+        timeout-minutes: 3
+        env:
+          npm_config_fetch_timeout: "60000"
+          npm_config_fetch_retries: "1"
+        run: |
+          set +e
+          npm audit --omit=dev --audit-level=high --json > "$RUNNER_TEMP/portfolio-shipped-audit.json"
+          status=$?
+          set -e
+          if [ "$status" -eq 0 ]; then
+            echo "Portfolio shipped packages: no high or critical advisories."
+            exit 0
+          fi
+          if node -e "process.exit(JSON.parse(require('fs').readFileSync(process.argv[1], 'utf8')).error ? 0 : 1)" "$RUNNER_TEMP/portfolio-shipped-audit.json"; then
+            echo "::warning::npm's advisory endpoint could not be reached; the Portfolio shipped-package audit did not run."
+            exit 0
+          fi
+          cat "$RUNNER_TEMP/portfolio-shipped-audit.json"
+          exit "$status"
+
   # ─── 2. BACKEND QUALITY GATE ──────────────────────────────────────────
   backend-check:
     name: Backend Lint & Pytest (py${{ matrix.python-version }})

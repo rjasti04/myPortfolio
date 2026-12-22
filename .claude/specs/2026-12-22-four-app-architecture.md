@@ -15,7 +15,7 @@
 | R2 | Production output is unchanged | `git diff origin/main -- frontend server quant scripts/build.mjs .github/workflows/deploy.yml` is empty |
 | R3 | `apps/portfolio` installs, type-checks, lints, tests and builds on its own | Its npm scripts pass with no root `node_modules` in the import graph |
 | R4 | `shared/` is framework-free, and no app imports another or `frontend/` | `check-boundaries` fails on a React import in `shared/` and on a cross-app import |
-| R5 | The prerendered page has the live page's structure: same elements, ids, classes, ARIA, text and links | `tests/parity.test.ts` compares it with `frontend/index.html`; every allowed difference is listed with its reason |
+| R5 | The prerendered page has the live page's structure: same elements, ids, classes, ARIA, text and links | `tests/built/parity.test.ts` compares it with `frontend/index.html`; every allowed difference is listed with its reason |
 | R6 | Title, description, Open Graph, Twitter, canonical, icons, manifest and JSON-LD match the live page | Same test, head part |
 | R7 | The CSP is the live policy and the three inline scripts are byte-identical | Same test recomputes the hashes on the built page |
 | R8 | Hash routes, titles, canonical, announcer, shortcuts, swipe, back and forward and direct loads behave as today | `navigation` tests; E2E deep link and reload for all eight sections |
@@ -30,7 +30,7 @@
 | R17 | Size stays bounded | `check-budget` fails above the recorded limits |
 | R18 | CI builds and tests the app only when it, `shared/` or its reference page changes, and required checks still report | `ci.yml` job; `tests/tooling` pass; actionlint |
 | R19 | Guard rails know the new paths | Risk paths, lockfile guard, autopilot policy and Dependabot list them; tooling tests |
-| R20 | E2E passes on desktop and phone with no console error, broken asset or serious axe finding | `npm run e2e` |
+| R20 | E2E passes on desktop and phone with no console error, broken asset or serious axe finding | `npm run test:e2e` |
 | R21 | Each section looks the same as the live page | Pixel comparison of both builds, both themes, two widths, reported with numbers |
 | R22 | Documentation matches | `check_docs.py`, `check_agent_config.py`, `docs-reviewer` or verifier read |
 
@@ -60,7 +60,7 @@ apps/portfolio/
   src/sections/     one folder per section
   src/features/     account, chat, activity, terminal, contact
   src/lib/          app-only TypeScript
-  src/styles/       copies of styles.css, auth-modal.css, admin.css, fonts.css
+  (styles, fonts and images are read from frontend/ through the @site alias until cutover)
 ```
 
 `#root` is `display: contents`, so `body` and `main > section` rules keep
@@ -108,7 +108,7 @@ None.
 | R3, R9–R15 | Vitest, `tsc`, ESLint | `npm --prefix apps/portfolio run typecheck && npm --prefix apps/portfolio run lint && npm --prefix apps/portfolio test` |
 | R4 | Boundaries | `npm --prefix apps/portfolio run check:boundaries` |
 | R5–R7, R16 | Built-page tests | `npm --prefix apps/portfolio run build && npm --prefix apps/portfolio run test:dist` |
-| R8, R20 | Playwright | `npm --prefix apps/portfolio run e2e` |
+| R8, R20 | Playwright | `npm --prefix apps/portfolio run test:e2e` |
 | R17 | Budget | `npm --prefix apps/portfolio run check:budget` |
 | R18, R19 | Tooling tests | `PYTHONPATH=. pytest tests/tooling` |
 | R21 | Pixel comparison | `node apps/portfolio/scripts/visual-parity.mjs` |

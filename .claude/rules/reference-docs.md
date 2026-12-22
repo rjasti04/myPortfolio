@@ -17,7 +17,7 @@ in order ("add or change an API endpoint" -> `API.md` -> `BACKEND.md` ->
 `SECURITY.md#checklist-for-changes`). The table below is for budgeting the read
 once you know which doc you want.
 
-**These docs are also too big to read whole.** Together they are ~455,000
+**These docs are also too big to read whole.** Together they are ~455,500
 tokens, and every one is cleanly sectioned. Get the heading map first, then
 pull only the section you need:
 
@@ -31,7 +31,7 @@ whole doc only when you genuinely need all of it.
 
 | Doc | ~Tokens | Read it before... | Jump to a section with |
 | :--- | ---: | :--- | :--- |
-| `docs/ARCHITECTURE.md` | ~13,000 | you need the repo map, the request lifecycle, or how the tiers interact | `grep -n '^#\{2,3\} '` (22 headings) |
+| `docs/ARCHITECTURE.md` | ~13,000 | you need the repo map, the request lifecycle, or how the tiers interact | `grep -n '^#\{2,3\} '` (23 headings) |
 | `docs/API.md` | ~42,500 | adding or modifying a FastAPI route, or calling one from the client | `grep -n '^### ' docs/API.md` (56 endpoint sections) |
 | `docs/BACKEND.md` | ~42,000 | changing anything under `server/` - it is the package-by-package reference | `grep -n '^#\{2,3\} '` (46 headings) |
 | `docs/DATABASE.md` | ~24,000 | changing a model, an index, or writing a migration | `grep -n '^#\{2,3\} '` (28 headings) |
@@ -40,13 +40,13 @@ whole doc only when you genuinely need all of it.
 | `docs/DESIGN.md` | ~6,000 | adding a colour, a size, a duration or an easing to the stylesheet - it is the token contract, not the plumbing | `grep -n '^#\{2,3\} '` (13 headings) |
 | `docs/CONFIGURATION.md` | ~14,500 | adding or interpreting an environment variable | `grep -n '^## '` (19 headings), or just grep the variable name |
 | `docs/SECURITY.md` | ~43,000 | touching auth, session tokens, rate limits, the CSP, or any user-controlled output - it ends with a pre-merge checklist | `grep -n '^## '` (23 headings) |
-| `docs/OPERATIONS.md` | ~38,500 | changing CI/CD, diagnosing a deploy, or running a manual procedure | `grep -n '^#\{2,3\} '` (68 headings) |
-| `docs/TESTING.md` | ~73,500 | writing tests, or checking whether something is actually covered | `grep -n '^#\{2,3\} '` (22 headings) |
+| `docs/OPERATIONS.md` | ~38,500 | changing CI/CD, diagnosing a deploy, or running a manual procedure | `grep -n '^#\{2,3\} '` (69 headings) |
+| `docs/TESTING.md` | ~74,000 | writing tests, or checking whether something is actually covered | `grep -n '^#\{2,3\} '` (23 headings) |
 | `docs/QUANT.md` | ~11,500 | configuring a Quant deployment or explaining what a strategy template does | `grep -n '^#\{2,3\} '` (18 headings) |
 | `docs/QUANT_DESIGN.md` | ~2,500 | styling or designing UI/charts in `quant/` (`--q-*` tokens, Radix primitives, ECharts, WCAG 2.2 AA) | `grep -n '^#\{2,3\} '` (6 headings) |
 | `docs/QUANT_FRONTEND.md` | ~3,500 | changing `quant/` routes, auth/step-up, wire adapters, CSP, bundle budgets, or `dist/quant/` cutover | `grep -n '^#\{2,3\} '` (6 headings) |
 | `docs/AUTOPILOT.md` | ~6,500 | setting up, operating or recovering PR Autopilot, or changing its policy or workflows | `grep -n '^#\{2,3\} '` (13 headings) |
-| `docs/MIGRATION.md` | ~3,000 | touching `apps/` or `shared/`, or planning what the four-app migration does next (ADR-039) | `grep -n '^#\{2,3\} '` (12 headings) |
+| `docs/MIGRATION.md` | ~3,000 | touching `apps/` or `shared/`, or planning what the four-app migration does next (ADR-039) | `grep -n '^#\{2,3\} '` (13 headings) |
 | `docs/ADR.md` | ~27,000 | you want to know why a decision was made and whether it still holds | Read the status table at the top (lines 1-58) first, then `sed -n` the one ADR you need |
 | `docs/ECC.md` | ~3,000 | you are adding, upgrading or removing a vendored Everything Claude Code skill, or want to know why the rest of ECC was refused | `grep -n '^## '` (6 headings) |
 | `docs/COMMANDS.md` | ~2,500 | you need local development commands for running services, seeding data, or migrations | Small enough to read whole |

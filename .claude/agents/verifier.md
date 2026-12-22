@@ -119,7 +119,18 @@ npm --prefix quant run check:budget
 npm --prefix quant run check:boundaries
 npm --prefix quant run test:e2e   # after the build, when a page or a flow changed
 
-# 5. Hash, Documentation & Generated-Copy Drift Checks (if docs, CSS, HTML, JS modules or content/ modified)
+# 5. React Portfolio (if anything under apps/portfolio/, shared/ or content/, or frontend/'s page, styles or images, modified)
+node --test shared/tests/*.test.ts
+npm --prefix apps/portfolio run typecheck
+npm --prefix apps/portfolio run lint
+npm --prefix apps/portfolio test
+npm --prefix apps/portfolio run build
+npm --prefix apps/portfolio run test:dist   # after the build
+npm --prefix apps/portfolio run check:budget
+npm --prefix apps/portfolio run check:boundaries
+npm --prefix apps/portfolio run test:e2e   # after the build
+
+# 6. Hash, Documentation & Generated-Copy Drift Checks (if docs, CSS, HTML, JS modules or content/ modified)
 python3 scripts/check_csp_hashes.py
 python3 scripts/check_docs.py --show-tokens
 python3 scripts/generate_resume.py --check

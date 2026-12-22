@@ -217,7 +217,7 @@ report format. A clean review is not a PASS, and this table is not a verdict.
         (ESLint + Stylelint). CI also fails on `npm run format:check` (Prettier, `quant/`,
         `scripts/`, YAML and JSON included); `npm run format` fixes it. After a UI change
         run `python3 scripts/check_ui_standards.py` too.
-    *   *Shared modules (`shared/`):* `node --test shared/tests/*.test.ts`. No install needed.
+    *   *`shared/` and `apps/`:* the gates in `.claude/rules/apps-migration.md`.
     *   *Quant frontend:* `npm --prefix quant run typecheck`, `npm --prefix quant run lint`
         and `npm --prefix quant test`. Run the tests on their own. After a dependency
         or build change add `run build`, `run check:budget` and `run check:boundaries`.

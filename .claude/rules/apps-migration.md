@@ -26,4 +26,15 @@ requirements are `.claude/specs/2026-12-22-four-app-architecture.md`.
   names and wording, and port the test with it. The live version is the reference;
   a difference in behaviour is a bug unless the spec names it.
 
-Gate for `shared/`: `node --test shared/tests/*.test.ts`.
+## Gates
+
+- `shared/`: `node --test shared/tests/*.test.ts`, no install needed.
+- `apps/portfolio/`, and `shared/` too, which it type-checks and lints:
+  `npm --prefix apps/portfolio run <script>` for `typecheck`, `lint`, `test`,
+  `build`, then on the built page `test:dist`, `check:budget`, `check:boundaries`
+  and `test:e2e`. On a cloud session prefix the last with
+  `CHROMIUM_PATH=/opt/pw-browsers/chromium`.
+- A new difference from the live page goes in
+  `apps/portfolio/tests/built/parity.test.ts` with its reason. A test or script that
+  opens a page must refuse requests to other hosts: with no local API both pages call
+  production.
