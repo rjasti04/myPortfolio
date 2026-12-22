@@ -110,6 +110,13 @@ port. `frontend/` is not changed: the owner is told about each.
 | R15 | The résumé preview's "taking longer than usual" note stays over a file that comes late | Goes away with the file |
 | R15 | On a slow load the stylesheet shows the hero's name after 1.5 seconds. The script then blanks it and rolls it in | A name that already shows stays. Otherwise it rolls in as on the live page |
 | R15 | Reveals start with the page's own script, before the first section is seen | They start after it shows, so what is already on screen stays instead of fading in again |
+| R16 | A part whose file cannot load for want of a network is asked for again when the visitor next uses it | Asked for again as soon as there is a network |
+| R13 | A recorded event or error report can hold the token of a mailed link: in the page's own address when the link is opened in a tab that already shows the site, or in the query string of the page before it or of a script's address | Recorded without those tokens and query strings |
+
+One difference comes with React. On the live page a section whose code throws keeps
+its text and loses only that feature. React takes the section away, so the port shows
+a line in its place that asks to reload. The rest of the page goes on in both, and
+both report the error.
 
 ## 5. Security & Rate Limiting Review
 - [x] Rate limits: unchanged.

@@ -36,6 +36,15 @@ change dependencies with npm 11. `npm ci` works with both.
 - **`src/theme-bootstrap.ts`** becomes a plain script that paints the visitor's
   palette before the first paint. It shares its code with the theme panel, so the
   two cannot disagree.
+- **`service-worker/`** becomes `/sw.js`, the address of the live worker, so that it
+  takes over from that one. The build gives it the list of files a first load asks
+  for, and a cache name that changes with any of them.
+- **`src/lib/track.ts`** takes what the owner's statistics record, from any part and
+  at any time. The code that sends it, `src/features/analytics/`, loads after the page
+  shows.
+- **`tests/unit/setup.ts`** keeps every unit test off the network, and
+  `e2e/support.ts` every browser test: where no local API answers, the page asks
+  production.
 - **`tests/built/parity.test.ts`** compares the built page with the live one,
   element by element. A difference is listed there with its reason, or it fails.
 
@@ -66,3 +75,11 @@ The live page is the reference for behaviour. These are corrections:
   file has come.
 - **What is already on screen** when the reveals start stays there. They start later
   than on the live page, and hiding it to fade it back in would be a flash.
+- **A part that could not load without a network** is asked for again as soon as
+  there is one. The live page waits until the visitor uses it.
+- **What is recorded of an address** has no query string and no token of a mailed
+  link. The live page can record such a token, for one when the link is opened in a
+  tab that already shows the site.
+
+One difference is no correction: when a section's code throws, React takes the section
+away, and a line in its place asks to reload. The live page keeps the text.
