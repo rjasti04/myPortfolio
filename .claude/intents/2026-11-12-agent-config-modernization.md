@@ -1,6 +1,6 @@
 # Intent: Agent Configuration Modernization (Claude Code + Antigravity)
 
-**Status**: Active (`2026-11-12`) - phase 1 of 5 delivered; phases 2-5 not started
+**Status**: Active (`2026-11-12`) - phase 1 of 5 delivered; phase 2 in progress (`2026-12-22`, pull request 1 of 5 below); phases 3-5 not started
 
 ## Goal
 
@@ -39,6 +39,19 @@ shippable alone.
 
 Phases 2-5 are recorded here so the pair is updated, not replaced, when each
 starts. Their requirements are added to the spec at that point.
+
+**Delivery of phases 2-5** (approved `2026-12-22`): five pull requests, merged in
+this order. They also cover what the repository gained after the audit: the Quant
+worker and API (ADR-035), PR Autopilot (ADR-036), superuser permissions (ADR-037)
+and the Quant frontend (ADR-038).
+
+| Pull request | Contents | Requirements |
+| :--- | :--- | :--- |
+| 1 | Prettier setup, and fixes for the code that formatting would break | R12-R14 |
+| 2 | The reformat and its CI check, nothing else | R15-R17 |
+| 3 | Instructions, rules, skills manifest, dead stubs, ignore files | R18-R25 |
+| 4 | Hooks, guards, settings | R26-R33 |
+| 5 | New skills, `impact-reviewer`, agent scopes, `REVIEW.md` | R34-R38 |
 
 ## Decisions
 
@@ -82,6 +95,18 @@ starts. Their requirements are added to the spec at that point.
    tools' stubs (`.amazonq/`, `.codex/`) but no longer lists `.claude/`: the rule
    symlinks, the plugin agents' contracts, the mirrored skills' templates and the
    egress allowlist all live there.
+6. **Prettier formats code and config, not Markdown or data.** Prettier pads table
+   cells, `check_docs.py` matches exact table text, and Antigravity truncates
+   `AGENTS.md` when it grows. Formatting the backend fixtures and the question
+   catalog would be about a third of the diff for no benefit. *Rejected*: ignoring `frontend/sw.js`
+   and `frontend/js/terminal/registry.js` because the build and
+   `generate_resume.py` depended on their text - both are mostly hand-written, so
+   the two scripts stop depending on it instead.
+7. **What formatting would break is fixed one pull request before the reformat.**
+   `main` squash-merges, so a fix that shared the reformat's pull request would
+   share its commit, and `git blame` could not skip one and keep the other.
+   *Rejected*: one pull request for phases 2-5, which this intent's "each shippable
+   alone" and "its own pull request" both rule out.
 
 ## Assumptions
 
@@ -124,7 +149,8 @@ starts. Their requirements are added to the spec at that point.
   - `docs/ECC.md`: no fourth vendored skill and no third-party hook.
 - **Explicit Non-Goals**:
   - Codex, Gemini CLI or Amazon Q support beyond what exists (owner decision).
-  - Any change to application runtime code under `frontend/` or `server/`.
+  - Any change to what the application code under `frontend/`, `quant/` or `server/`
+    does. Phase 2 reformats the first two and changes no behaviour.
   - Python formatting (`ruff format`).
   - Giving Claude Code the database MCP server (`.mcp.json`).
   - Scanning git history for credentials; the CI job scans the tree.
@@ -132,7 +158,7 @@ starts. Their requirements are added to the spec at that point.
 ## 3. Impacted Layer Matrix & Quality Gates
 Determine impacted layers and execute matching quality gates:
 
-- [ ] **Frontend**: None (`frontend/` untouched)
+- [x] **Frontend** (phase 2; phase 1 left `frontend/` untouched): `npm run lint` && `npm test`, plus `npm run format:check` and the Quant gates from pull request 2 on
 - [x] **Backend**: `ruff check server tests` && `PYTHONPATH=. pytest` (tooling tests under `tests/tooling/`)
 - [ ] **Database**: None (`server/models/` and `server/alembic/` untouched)
 - [x] **Docs / Hashes**: `python3 scripts/check_agent_config.py` && `python3 scripts/check_docs.py`
@@ -146,6 +172,11 @@ Determine impacted layers and execute matching quality gates:
   switched off by the first person it annoys, so every new refusal has an "allowed"
   counterpart in the tests (searching for a fake key, the `--sql` migration form,
   test fixtures). The secret guard never echoes the value it matched.
+- **Reformat (phase 2)**: the build rewrites two constants in `sw.js` by matching
+  its text. A formatted `sw.js` no longer matched, nothing failed, and the worker
+  would have shipped without a new cache name, leaving returning visitors on the
+  previous deploy's caches. Pull request 1 makes the match independent of quotes
+  and makes each miss fail the build.
 - **CI**: a false positive in the new job would redden pull requests. The baseline
   scan's 18 findings are all fixtures or catalog identifiers and are allowlisted by
   path in `.gitleaks.toml`; the job does not run on the deploy path.

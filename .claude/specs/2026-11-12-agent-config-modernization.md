@@ -2,7 +2,7 @@
 
 **Related Intent**: [`.claude/intents/2026-11-12-agent-config-modernization.md`](../intents/2026-11-12-agent-config-modernization.md)
 **Target Audience**: Work Sample / Owner
-**Status**: Phase 1 specified below. Phases 2-5 add their requirements here when they start.
+**Status**: Phase 1 (R1-R11) delivered. Phase 2 in progress: its setup (R12-R14) is specified below; the reformat (R15-R17) and phases 3-5 add their requirements here when they start.
 
 ---
 
@@ -22,11 +22,22 @@
 | R10 | Every existing gate still passes. | `python3 scripts/check_agent_config.py`, `python3 scripts/check_docs.py`, `python3 scripts/check_csp_hashes.py`, `ruff check server tests`, `PYTHONPATH=. pytest`. |
 | R11 | `README.md` and `docs/` describe the new guards, the CI job and the MCP server, and no longer describe the removed launcher. | `docs-reviewer`-style grep: `run_postgres_mcp` and `supabase-db` appear nowhere outside `.claude/intents/`, `.claude/specs/` and `docs/review/`; `protect-secrets` and `secret-scan` are documented. |
 
+## Requirements & Acceptance Criteria (Phase 2 - Prettier setup, pull request 1)
+
+Formatting changes quotes and line breaks. This pull request fixes the code that
+depends on them and configures Prettier. It reformats nothing.
+
+| ID | Requirement | Deterministic check |
+| :--- | :--- | :--- |
+| R12 | The build writes the service worker's content-hashed `CACHE_NAME` and its precache list whichever quotes `sw.js` uses, and fails, naming the constant, if it cannot rewrite either one. | `scripts/tests/build.test.js`, "CACHE_NAME versioning": one case with the other quote style, one failing case per constant. |
+| R13 | No test or generator depends on unformatted source text. | `npm test` and `npm run check:resume` pass on this tree and on a scratch copy of it after `npm run format`. |
+| R14 | `npm run format` and `npm run format:check` cover HTML, CSS, JavaScript, TypeScript, JSON and YAML across the repository, `quant/` included, at `printWidth` 120, and never touch Markdown. Every `.prettierignore` entry sits under a comment giving its reason. | `npm run format:check` lists every file it would change (330 on this tree, so it exits 1 until the reformat). The list includes `quant/src/main.tsx`, `scripts/build.mjs`, `frontend/sw.js` and `.github/workflows/ci.yml`. It includes no `.md` file and nothing `.prettierignore` names, such as `frontend/index.html`, `frontend/admin.html`, `frontend/hunter.html`, `frontend/js/search-index.js`, `question_catalog.json` and `tests/backend/`. `.prettierrc.json` sets `printWidth` 120, and no other Prettier configuration exists. |
+
 ---
 
 ## 1. Architectural Impact & Component Overview
 - **Impacted Layers**:
-  - [ ] Frontend SPA (`frontend/js/`, `frontend/index.html`, `frontend/styles.css`)
+  - [x] Frontend SPA (`frontend/js/terminal/registry.js` - two generated comments; phase 2)
   - [ ] Backend API (`server/routes/`, `server/services/`)
   - [ ] Database Schema (`server/models/`, `server/alembic/versions/`)
   - [x] CI/CD & Deploy (`.github/workflows/ci.yml` - one new pull-request job)
@@ -49,6 +60,16 @@
 | `.gitleaks.toml` | New. Default rules plus a root-anchored path allowlist for fixtures and catalogs. |
 | `.github/workflows/ci.yml` | New `secret-scan` job, pull requests only, with `--redact` and `--ignore-gitleaks-allow`. |
 | `scripts/check_agent_config.py` | New checks: `check_mcp_servers`, `check_machine_paths`, `check_antigravityignore`, `check_secret_guard`. |
+
+**Components, phase 2 setup**
+
+| Component | Change |
+| :--- | :--- |
+| `.prettierrc.json` | New. `printWidth: 120`; everything else is Prettier's default, which matches the double quotes the code already uses. |
+| `.prettierignore` | Adds Markdown, one generated file, two pages whose header must match the ignored `index.html`, and fixtures and data. |
+| `package.json` | `format` and `format:check` add `mjs`, `ts` and `tsx` and drop `md`. |
+| `scripts/build.mjs` | Rewrites `CACHE_NAME` and `PRECACHE_URLS` one at a time, accepts either quote, and throws when a constant is not found. Before, it threw only when neither was. |
+| `scripts/generate_resume.py` | Writes `// prettier-ignore` above the two arrays it generates inside `registry.js`, so the hand-written rest of the file can be formatted. |
 
 ---
 
@@ -83,6 +104,12 @@ else. No inline marker exempts a line: the first draft honoured `gitleaks:allow`
 and named it in the refusal, which taught an agent to append it and pass the
 guard and the CI scan together (security review, Medium).
 
+**Build contract (phase 2)**
+
+- A constant the build cannot rewrite in `sw.js` stops it with
+  `sw.js: <constant> was not rewritten`. The emitted `dist/sw.js` is unchanged in
+  form: a single-quoted `CACHE_NAME` and a JSON precache list.
+
 ---
 
 ## 3. Database Schema & Migration Plan
@@ -92,7 +119,8 @@ None. No model or revision changes. The migration *commands* gain a confirmation
 ---
 
 ## 4. Frontend Implementation & DOM Contract
-None.
+None. Phase 2's setup adds comments to one module; no markup, style or behaviour
+changes.
 
 ---
 
@@ -128,6 +156,9 @@ None.
 | R9 | `GITLEAKS_BIN=<gitleaks> ACTIONLINT_BIN=<actionlint> PYTHONPATH=. pytest tests/tooling/test_secret_scan_config.py -rs` with no skips. The binaries are not Python dependencies; a read-only agent runs them through this test, because `readonly-bash.py` allows `pytest` and not an arbitrary executable. Without them the four scanner cases skip and the static cases still run. |
 | R10 | The commands below |
 | R11 | `grep -rn 'run_postgres_mcp\|supabase-db' README.md docs/*.md AGENTS.md .agents .claude/agents .claude/skills .claude/rules scripts` returns nothing; `grep -n 'protect-secrets\|secret-scan' README.md docs/*.md` returns hits |
+| R12 | `node --test scripts/tests/build.test.js` ("CACHE_NAME versioning") |
+| R13 | `npm test` and `npm run check:resume`, on this tree and on a formatted scratch copy |
+| R14 | `npm run format:check`, read as the R14 row describes; `.prettierrc.json`; `.prettierignore` |
 
 ```bash
 # Agent configuration, docs and hashes (non-mutating)
@@ -138,6 +169,11 @@ python3 scripts/check_csp_hashes.py
 # Backend and tooling
 ruff check server tests
 PYTHONPATH=. pytest
+
+# Frontend and build (phase 2)
+npm run lint
+npm test
+npm run check:resume
 ```
 
 ---
@@ -158,6 +194,25 @@ PYTHONPATH=. pytest
 
 Steps 7 and 8 run after step 6 and touch disjoint files, so they run in parallel.
 CI and hook changes are the orchestrator's own (`.claude/rules/orchestration.md`).
+
+**Phase 2, pull request 1**
+
+| Step | Files | Owner | Closes |
+| :--- | :--- | :--- | :--- |
+| 1 | This spec and its intent | orchestrator | - |
+| 2 | `scripts/build.mjs`, `scripts/tests/build.test.js` | orchestrator | R12, R13 |
+| 3 | `scripts/generate_resume.py`, `frontend/js/terminal/registry.js` (regenerated), `frontend/tests/liquid-glass.test.js` | orchestrator | R13 |
+| 4 | `.prettierrc.json`, `.prettierignore`, `package.json` | orchestrator | R14 |
+| 5 | `docs/TESTING.md`, `docs/FRONTEND.md`, `docs/OPERATIONS.md`; the line count in `docs/JAVASCRIPT.md` (`check_docs.py --fix`) | `docs-implementer` | R12, R14 |
+| 6 | `README.md` | `readme-implementer` | R14 |
+| 7 | Gates, `verify` | orchestrator | R10, R12-R14 |
+
+Steps 5 and 6 touch disjoint files and run in parallel. No `security-reviewer` step:
+nothing here touches auth, session tokens, rate limits, the CSP, secrets or
+user-controlled output. No `performance-reviewer` step: the shipped code is
+byte-identical to the parent commit's build, and the size budgets run inside
+`npm test`. The main bundle still gets a new hashed name, because its source map
+carries the two comments added to `registry.js`.
 
 ---
 
