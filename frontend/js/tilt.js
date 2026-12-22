@@ -15,7 +15,7 @@ export function initTilt() {
 
   const cards = document.querySelectorAll(".tilt-card");
 
-  cards.forEach(card => {
+  cards.forEach((card) => {
     let rect = null;
     let hovering = false;
     let frame = 0;
@@ -82,16 +82,20 @@ export function initTilt() {
       rect = null;
       card.style.transition = "transform var(--motion-medium) var(--ease-enter)";
       card.style.transform = "";
-      card.addEventListener("transitionend", () => {
-        // BUG FIX ROOT CAUSE: If the user hovers back onto the card before the
-        // transition to empty finishes, the transitionend listener clears the
-        // active card transition, resulting in visual glitches. We guard the
-        // style reset on the hover state - not on `rect`, which is now also
-        // nulled by a scroll while the pointer is still inside.
-        if (!hovering) {
-          card.style.transition = "";
-        }
-      }, { once: true });
+      card.addEventListener(
+        "transitionend",
+        () => {
+          // BUG FIX ROOT CAUSE: If the user hovers back onto the card before the
+          // transition to empty finishes, the transitionend listener clears the
+          // active card transition, resulting in visual glitches. We guard the
+          // style reset on the hover state - not on `rect`, which is now also
+          // nulled by a scroll while the pointer is still inside.
+          if (!hovering) {
+            card.style.transition = "";
+          }
+        },
+        { once: true },
+      );
     });
   });
 }

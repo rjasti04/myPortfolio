@@ -11,41 +11,23 @@ import { PreferencesProvider } from "@/lib/theme";
 import { AccessGate } from "@/pages/LoginPage";
 
 const AppShell = lazy(() => import("@/layout/AppShell").then((m) => ({ default: m.AppShell })));
-const OverviewPage = lazy(() =>
-  import("@/pages/OverviewPage").then((m) => ({ default: m.OverviewPage }))
-);
-const DeploymentsPage = lazy(() =>
-  import("@/pages/DeploymentsPage").then((m) => ({ default: m.DeploymentsPage }))
-);
+const OverviewPage = lazy(() => import("@/pages/OverviewPage").then((m) => ({ default: m.OverviewPage })));
+const DeploymentsPage = lazy(() => import("@/pages/DeploymentsPage").then((m) => ({ default: m.DeploymentsPage })));
 const DeploymentWorkspacePage = lazy(() =>
   import("@/pages/DeploymentWorkspacePage").then((m) => ({
     default: m.DeploymentWorkspacePage,
-  }))
+  })),
 );
 const NewDeploymentPage = lazy(() =>
-  import("@/pages/NewDeploymentPage").then((m) => ({ default: m.NewDeploymentPage }))
+  import("@/pages/NewDeploymentPage").then((m) => ({ default: m.NewDeploymentPage })),
 );
-const BacktestsPage = lazy(() =>
-  import("@/pages/BacktestsPage").then((m) => ({ default: m.BacktestsPage }))
-);
-const ValidationPage = lazy(() =>
-  import("@/pages/ValidationPage").then((m) => ({ default: m.ValidationPage }))
-);
-const ComparePage = lazy(() =>
-  import("@/pages/ComparePage").then((m) => ({ default: m.ComparePage }))
-);
-const PaperPage = lazy(() =>
-  import("@/pages/PaperPage").then((m) => ({ default: m.PaperPage }))
-);
-const RiskPage = lazy(() =>
-  import("@/pages/RiskPage").then((m) => ({ default: m.RiskPage }))
-);
-const DataPage = lazy(() =>
-  import("@/pages/DataPage").then((m) => ({ default: m.DataPage }))
-);
-const AlertsPage = lazy(() =>
-  import("@/pages/AlertsPage").then((m) => ({ default: m.AlertsPage }))
-);
+const BacktestsPage = lazy(() => import("@/pages/BacktestsPage").then((m) => ({ default: m.BacktestsPage })));
+const ValidationPage = lazy(() => import("@/pages/ValidationPage").then((m) => ({ default: m.ValidationPage })));
+const ComparePage = lazy(() => import("@/pages/ComparePage").then((m) => ({ default: m.ComparePage })));
+const PaperPage = lazy(() => import("@/pages/PaperPage").then((m) => ({ default: m.PaperPage })));
+const RiskPage = lazy(() => import("@/pages/RiskPage").then((m) => ({ default: m.RiskPage })));
+const DataPage = lazy(() => import("@/pages/DataPage").then((m) => ({ default: m.DataPage })));
+const AlertsPage = lazy(() => import("@/pages/AlertsPage").then((m) => ({ default: m.AlertsPage })));
 
 export function QuantRoutes() {
   return (

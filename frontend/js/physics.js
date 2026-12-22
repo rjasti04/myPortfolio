@@ -31,7 +31,7 @@ export class Spring {
     return {
       value: isResting ? to : newValue,
       velocity: newVelocity,
-      done: isResting
+      done: isResting,
     };
   }
 }
@@ -57,7 +57,7 @@ export function animateSpring({ from, to, onUpdate, onComplete, config = {} }) {
 
     // Cap dt to avoid explosions on long frame drops
     const cappedDt = Math.min(dt, 0.032);
-    
+
     const result = spring.next(current, to, velocity, cappedDt);
     current = result.value;
     velocity = result.velocity;

@@ -54,16 +54,7 @@ import { createDashboard } from "./hunter-dashboard.js";
    ones (hunter.html marks Resumes `data-group-start="setup"`, and the
    phone select groups them under two <optgroup>s). The ids are the URL
    fragments and never change: Home is still #pipeline, Insights #dashboard. */
-export const TABS = [
-  "pipeline",
-  "dashboard",
-  "resumes",
-  "profile",
-  "answers",
-  "searches",
-  "mail",
-  "vault",
-];
+export const TABS = ["pipeline", "dashboard", "resumes", "profile", "answers", "searches", "mail", "vault"];
 /** The gate: the admin, or a superuser granted Hunter. */
 export const canUseHunter = (user) => holds(user, "hunter");
 
@@ -342,7 +333,7 @@ function renderAccountMenu(user) {
     (event) => {
       if (!dropdown.contains(event.target) && !button.contains(event.target)) close();
     },
-    { signal }
+    { signal },
   );
   logout.addEventListener("click", async () => {
     close();
@@ -579,7 +570,7 @@ function applyRole(user) {
   badgeNode.className = `admin-badge admin-badge--${user.role}`;
   badgeNode.replaceChildren(
     icon(user.role === "admin" ? "crown" : "shield-halved"),
-    el("span", "", user.role === "admin" ? "Admin" : "Superuser")
+    el("span", "", user.role === "admin" ? "Admin" : "Superuser"),
   );
   $("hunter-who").textContent = `Signed in as ${user.username || user.email}`;
   // This page's own link, and Quant's for an account holding it (ADR-037).

@@ -41,11 +41,7 @@ import {
 import { cn } from "@/lib/cn";
 import { fmtNum, humanize } from "@/lib/format";
 import { QUANT_GLOSSARY } from "@/lib/glossary";
-import {
-  buildInitialParamValues,
-  collectChangedParams,
-  validateNumberString,
-} from "@/lib/params-schema";
+import { buildInitialParamValues, collectChangedParams, validateNumberString } from "@/lib/params-schema";
 
 type WizardStepId = "template" | "params" | "universe" | "review";
 const WIZARD_STEPS: ReadonlyArray<{ id: WizardStepId; label: string }> = [
@@ -125,7 +121,7 @@ export function NewDeploymentPage() {
   const presets = useMemo(() => presetsQuery.data?.presets ?? [], [presetsQuery.data?.presets]);
   const selectedTemplate: TemplateOut | null = useMemo(
     () => catalog?.templates.find((t) => t.key === templateKey) ?? null,
-    [catalog?.templates, templateKey]
+    [catalog?.templates, templateKey],
   );
 
   // Preview config_hash and existing duplicates upon entering Step 4 Review (R10).
@@ -345,9 +341,7 @@ export function NewDeploymentPage() {
     void queryClient.invalidateQueries({ queryKey: quantKeys.overview() });
 
     const warningNote =
-      created.warnings.length > 0
-        ? ` Created with ${created.warnings.length} ticker warning(s).`
-        : "";
+      created.warnings.length > 0 ? ` Created with ${created.warnings.length} ticker warning(s).` : "";
     notify({
       title: `${created.name} created as draft`,
       description: `Pre-register your hypothesis next to unlock backtesting.${warningNote}`,
@@ -377,12 +371,10 @@ export function NewDeploymentPage() {
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-semibold tracking-[-0.02em] text-[var(--q-text-primary)]">
-            New Deployment
-          </h1>
+          <h1 className="text-xl font-semibold tracking-[-0.02em] text-[var(--q-text-primary)]">New Deployment</h1>
           <p className="text-xs text-[var(--q-text-secondary)]">
-            Configure template, parameters, and universe, then pre-register, backtest, and set
-            paper limits inside the Deployment Workspace.
+            Configure template, parameters, and universe, then pre-register, backtest, and set paper limits inside the
+            Deployment Workspace.
           </p>
         </div>
         <Button
@@ -422,32 +414,30 @@ export function NewDeploymentPage() {
                     Recommended starter pairings
                   </p>
                   <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-                    {RECOMMENDED_PAIRINGS.filter((rec) =>
-                      catalog.templates.some((t) => t.key === rec.template)
-                    ).map((rec) => {
-                      const active =
-                        templateKey === rec.template &&
-                        universeDraft?.mode === "preset" &&
-                        universeDraft.presetKey === rec.preset;
-                      return (
-                        <button
-                          key={rec.title}
-                          type="button"
-                          onClick={() => selectTemplate(rec.template, rec.preset)}
-                          className={cn(
-                            "rounded-[var(--q-radius-sm)] border p-2.5 text-left text-xs transition-colors cursor-pointer",
-                            active
-                              ? "border-[var(--q-accent)] bg-[var(--q-accent-soft)]"
-                              : "border-[var(--q-border-subtle)] bg-[var(--q-bg-surface)] hover:border-[var(--q-border-strong)]"
-                          )}
-                        >
-                          <p className="font-semibold text-[var(--q-text-primary)]">{rec.title}</p>
-                          <p className="mt-0.5 text-[11px] text-[var(--q-text-secondary)]">
-                            {rec.goal}
-                          </p>
-                        </button>
-                      );
-                    })}
+                    {RECOMMENDED_PAIRINGS.filter((rec) => catalog.templates.some((t) => t.key === rec.template)).map(
+                      (rec) => {
+                        const active =
+                          templateKey === rec.template &&
+                          universeDraft?.mode === "preset" &&
+                          universeDraft.presetKey === rec.preset;
+                        return (
+                          <button
+                            key={rec.title}
+                            type="button"
+                            onClick={() => selectTemplate(rec.template, rec.preset)}
+                            className={cn(
+                              "rounded-[var(--q-radius-sm)] border p-2.5 text-left text-xs transition-colors cursor-pointer",
+                              active
+                                ? "border-[var(--q-accent)] bg-[var(--q-accent-soft)]"
+                                : "border-[var(--q-border-subtle)] bg-[var(--q-bg-surface)] hover:border-[var(--q-border-strong)]",
+                            )}
+                          >
+                            <p className="font-semibold text-[var(--q-text-primary)]">{rec.title}</p>
+                            <p className="mt-0.5 text-[11px] text-[var(--q-text-secondary)]">{rec.goal}</p>
+                          </button>
+                        );
+                      },
+                    )}
                   </div>
                 </div>
               )}
@@ -471,7 +461,7 @@ export function NewDeploymentPage() {
                           "flex cursor-pointer items-start gap-3 rounded-[var(--q-radius-md)] border p-4 transition-colors",
                           selected
                             ? "border-[var(--q-accent)] bg-[var(--q-accent-soft)]"
-                            : "border-[var(--q-border-subtle)] bg-[var(--q-bg-inset)] hover:border-[var(--q-border-strong)]"
+                            : "border-[var(--q-border-subtle)] bg-[var(--q-bg-inset)] hover:border-[var(--q-border-strong)]",
                         )}
                       >
                         <input
@@ -497,28 +487,16 @@ export function NewDeploymentPage() {
 
                           <dl className="space-y-1 text-xs">
                             <div>
-                              <dt className="inline font-medium text-[var(--q-text-muted)]">
-                                Edge:{" "}
-                              </dt>
-                              <dd className="inline text-[var(--q-text-secondary)]">
-                                {tpl.edge_source}
-                              </dd>
+                              <dt className="inline font-medium text-[var(--q-text-muted)]">Edge: </dt>
+                              <dd className="inline text-[var(--q-text-secondary)]">{tpl.edge_source}</dd>
                             </div>
                             <div>
-                              <dt className="inline font-medium text-[var(--q-text-muted)]">
-                                Persists because:{" "}
-                              </dt>
-                              <dd className="inline text-[var(--q-text-secondary)]">
-                                {tpl.persists_because}
-                              </dd>
+                              <dt className="inline font-medium text-[var(--q-text-muted)]">Persists because: </dt>
+                              <dd className="inline text-[var(--q-text-secondary)]">{tpl.persists_because}</dd>
                             </div>
                             <div>
-                              <dt className="inline font-medium text-[var(--q-text-muted)]">
-                                Fails when:{" "}
-                              </dt>
-                              <dd className="inline text-[var(--q-text-secondary)]">
-                                {tpl.fails_when}
-                              </dd>
+                              <dt className="inline font-medium text-[var(--q-text-muted)]">Fails when: </dt>
+                              <dd className="inline text-[var(--q-text-secondary)]">{tpl.fails_when}</dd>
                             </div>
                           </dl>
 
@@ -530,9 +508,7 @@ export function NewDeploymentPage() {
                             <p className="text-[11px] text-[var(--q-text-muted)]">
                               {[
                                 tpl.refuses_cash_like ? "Refuses cash-like funds." : null,
-                                tpl.backtest_only_short
-                                  ? "Short side is backtest-only."
-                                  : null,
+                                tpl.backtest_only_short ? "Short side is backtest-only." : null,
                               ]
                                 .filter(Boolean)
                                 .join(" ")}
@@ -573,9 +549,7 @@ export function NewDeploymentPage() {
                     placeholder={suggestedName || "e.g. Global Multi-Asset Trend v1"}
                     className={cn(
                       "h-9 w-full rounded-[var(--q-radius-sm)] border bg-[var(--q-bg-inset)] px-3 text-sm text-[var(--q-text-primary)]",
-                      nameError
-                        ? "border-[var(--q-negative)]"
-                        : "border-[var(--q-border-default)]"
+                      nameError ? "border-[var(--q-negative)]" : "border-[var(--q-border-default)]",
                     )}
                   />
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -619,9 +593,7 @@ export function NewDeploymentPage() {
                     }}
                     className={cn(
                       "q-num h-9 w-full rounded-[var(--q-radius-sm)] border bg-[var(--q-bg-inset)] px-3 text-sm text-[var(--q-text-primary)]",
-                      trialsError
-                        ? "border-[var(--q-negative)]"
-                        : "border-[var(--q-border-default)]"
+                      trialsError ? "border-[var(--q-negative)]" : "border-[var(--q-border-default)]",
                     )}
                   />
                   <p className="text-[11px] text-[var(--q-text-muted)]">
@@ -633,9 +605,7 @@ export function NewDeploymentPage() {
               <ParamsFormFields
                 template={selectedTemplate}
                 values={paramValues}
-                onChange={(key, value) =>
-                  setParamValues((prev) => ({ ...prev, [key]: value }))
-                }
+                onChange={(key, value) => setParamValues((prev) => ({ ...prev, [key]: value }))}
                 errors={paramErrors}
               />
             </div>
@@ -658,8 +628,8 @@ export function NewDeploymentPage() {
               {preview && preview.duplicates.length > 0 && (
                 <InlineAlert tone="warning" title="This exact configuration already exists">
                   <p>
-                    Config hash <span className="q-num font-medium">{preview.config_hash.slice(0, 12)}</span>{" "}
-                    is already held by:
+                    Config hash <span className="q-num font-medium">{preview.config_hash.slice(0, 12)}</span> is already
+                    held by:
                   </p>
                   <ul className="mt-1 list-disc space-y-0.5 pl-4">
                     {preview.duplicates.map((dup) => (
@@ -691,9 +661,7 @@ export function NewDeploymentPage() {
                         <span>Edit</span>
                       </button>
                     </div>
-                    <dd className="mt-0.5 text-sm font-semibold text-[var(--q-text-primary)]">
-                      {name.trim()}
-                    </dd>
+                    <dd className="mt-0.5 text-sm font-semibold text-[var(--q-text-primary)]">{name.trim()}</dd>
                   </div>
                   <div>
                     <div className="flex items-center justify-between gap-2">
@@ -740,9 +708,7 @@ export function NewDeploymentPage() {
                         <span>Edit</span>
                       </button>
                     </div>
-                    <dd className="q-num mt-0.5 break-words text-[var(--q-text-primary)]">
-                      {universeSummary()}
-                    </dd>
+                    <dd className="q-num mt-0.5 break-words text-[var(--q-text-primary)]">{universeSummary()}</dd>
                   </div>
                 </dl>
 
@@ -750,8 +716,7 @@ export function NewDeploymentPage() {
                   <div className="mt-3 flex items-center gap-2 border-t border-[var(--q-border-subtle)] pt-3">
                     <HindsightBadge />
                     <span className="text-xs text-[var(--q-text-secondary)]">
-                      Custom and derived universes carry a permanent hindsight-selected marker on
-                      this version.
+                      Custom and derived universes carry a permanent hindsight-selected marker on this version.
                     </span>
                   </div>
                 )}
@@ -798,11 +763,7 @@ export function NewDeploymentPage() {
               </Button>
             )}
             {stepIdx === 2 && (
-              <Button
-                variant="primary"
-                loading={submitting}
-                onClick={() => void handleNextFromUniverse()}
-              >
+              <Button variant="primary" loading={submitting} onClick={() => void handleNextFromUniverse()}>
                 <span>Next: Review</span>
                 <ChevronRight className="h-4 w-4" aria-hidden="true" />
               </Button>

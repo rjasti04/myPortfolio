@@ -1,12 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {
-  diffLines,
-  diffSequences,
-  buildHunks,
-  splitLines,
-  lineKey,
-} from "../js/diff/diff-engine.js";
+import { diffLines, diffSequences, buildHunks, splitLines, lineKey } from "../js/diff/diff-engine.js";
 
 /** Flatten a diff back into the two documents it claims to describe. */
 function reconstruct(result) {
@@ -131,10 +125,7 @@ test("diffLines: minimality holds across randomised pairs", () => {
     const table = Array.from({ length: a.length + 1 }, () => new Array(b.length + 1).fill(0));
     for (let i = 1; i <= a.length; i++) {
       for (let j = 1; j <= b.length; j++) {
-        table[i][j] =
-          a[i - 1] === b[j - 1]
-            ? table[i - 1][j - 1] + 1
-            : Math.max(table[i - 1][j], table[i][j - 1]);
+        table[i][j] = a[i - 1] === b[j - 1] ? table[i - 1][j - 1] + 1 : Math.max(table[i - 1][j], table[i][j - 1]);
       }
     }
     return table[a.length][b.length];
@@ -146,8 +137,7 @@ test("diffLines: minimality holds across randomised pairs", () => {
     return seed / 0x7fffffff;
   };
   const alphabet = "abcde";
-  const makeLines = (count) =>
-    Array.from({ length: count }, () => alphabet[Math.floor(random() * alphabet.length)]);
+  const makeLines = (count) => Array.from({ length: count }, () => alphabet[Math.floor(random() * alphabet.length)]);
 
   for (let round = 0; round < 60; round++) {
     const a = makeLines(1 + Math.floor(random() * 12));
@@ -253,11 +243,11 @@ test("buildHunks: context, and merging hunks whose context would overlap", () =>
   for (const hunk of result.hunks) {
     assert.equal(
       hunk.leftCount,
-      hunk.changes.reduce((sum, change) => sum + change.leftLines.length, 0)
+      hunk.changes.reduce((sum, change) => sum + change.leftLines.length, 0),
     );
     assert.equal(
       hunk.rightCount,
-      hunk.changes.reduce((sum, change) => sum + change.rightLines.length, 0)
+      hunk.changes.reduce((sum, change) => sum + change.rightLines.length, 0),
     );
   }
 });

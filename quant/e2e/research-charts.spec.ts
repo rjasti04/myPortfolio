@@ -11,9 +11,7 @@ const MOCK_ADMIN = {
 
 function makeFakeJwt() {
   const header = Buffer.from(JSON.stringify({ alg: "HS256", typ: "JWT" })).toString("base64url");
-  const payload = Buffer.from(JSON.stringify({ sub: "admin-1", exp: 4102444800 })).toString(
-    "base64url"
-  );
+  const payload = Buffer.from(JSON.stringify({ sub: "admin-1", exp: 4102444800 })).toString("base64url");
   return `${header}.${payload}.sig`;
 }
 
@@ -82,9 +80,7 @@ function makeFullRun(id: string, name: string, sharpe: number, navEnd: number) {
       frictionless_nav: [1.0, 1.032, 1.014, 1.065, 1.16, 1.192, 1.225, navEnd + 0.02],
       drawdown: [0.0, 0.0, 0.019, 0.0, 0.0, 0.0, 0.0, 0.0],
     },
-    gate_results: [
-      { name: "dsr_min", value: 0.972, threshold: 0.95, passed: true, applicable: true, note: "Passed" },
-    ],
+    gate_results: [{ name: "dsr_min", value: 0.972, threshold: 0.95, passed: true, applicable: true, note: "Passed" }],
     sensitivity: {
       status: "complete",
       template: "tsmom_multi_asset",
@@ -129,9 +125,24 @@ function makeFullRun(id: string, name: string, sharpe: number, navEnd: number) {
       },
     },
     diagnostics: {
-      return_risk: { cagr: 0.11, vol: 0.095, sharpe, sharpe_lo: sharpe - 0.08, sharpe_se_lo: 0.22, sortino: 1.65, calmar: 0.85 },
+      return_risk: {
+        cagr: 0.11,
+        vol: 0.095,
+        sharpe,
+        sharpe_lo: sharpe - 0.08,
+        sharpe_se_lo: 0.22,
+        sortino: 1.65,
+        calmar: 0.85,
+      },
       drawdown: { max_dd: 0.13, avg_dd: 0.035, longest_underwater_sessions: 120, ulcer: 0.039, cdar95: 0.11 },
-      tail: { var95_daily: 0.009, cvar95_daily: 0.013, var99_daily: 0.015, cvar99_daily: 0.02, skew: -0.1, excess_kurtosis: 1.2 },
+      tail: {
+        var95_daily: 0.009,
+        cvar95_daily: 0.013,
+        var99_daily: 0.015,
+        cvar99_daily: 0.02,
+        skew: -0.1,
+        excess_kurtosis: 1.2,
+      },
       benchmark: {
         equity: { beta: 0.14, correlation: 0.19, up_capture: 0.45, down_capture: -0.12 },
         factor: { alpha: 0.07, alpha_t: 2.8, betas: { mkt: 0.14, mom: 0.3 } },
@@ -178,14 +189,21 @@ test("renders live Canvas ECharts across Validation 5-tab tearsheet and Compare 
   }, makeFakeJwt());
 
   await page.route("**/api/auth/me", (route) =>
-    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(MOCK_ADMIN) })
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(MOCK_ADMIN) }),
   );
   await page.route("**/api/quant/overview", (route) =>
     route.fulfill({
       status: 200,
       contentType: "application/json",
       body: JSON.stringify({
-        controls: { kill_switch_engaged: false, engaged_at: null, engaged_by: null, engaged_reason: null, released_at: null, updated_at: null },
+        controls: {
+          kill_switch_engaged: false,
+          engaged_at: null,
+          engaged_by: null,
+          engaged_reason: null,
+          released_at: null,
+          updated_at: null,
+        },
         paper_trading_enabled: true,
         global_limits: null,
         allocated_total: 0,
@@ -200,7 +218,7 @@ test("renders live Canvas ECharts across Validation 5-tab tearsheet and Compare 
         heartbeat: null,
         latest_snapshot: null,
       }),
-    })
+    }),
   );
   await page.route("**/api/quant/catalog", (route) =>
     route.fulfill({
@@ -219,7 +237,7 @@ test("renders live Canvas ECharts across Validation 5-tab tearsheet and Compare 
         },
         asset_classes: ["equity"],
       }),
-    })
+    }),
   );
   await page.route("**/api/quant/deployments", (route) =>
     route.fulfill({
@@ -245,20 +263,20 @@ test("renders live Canvas ECharts across Validation 5-tab tearsheet and Compare 
           },
         ],
       }),
-    })
+    }),
   );
   await page.route("**/api/quant/backtests?*", (route) =>
     route.fulfill({
       status: 200,
       contentType: "application/json",
       body: JSON.stringify({ runs: [run1, run2] }),
-    })
+    }),
   );
   await page.route("**/api/quant/backtests/run-e2e-1", (route) =>
-    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(run1) })
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(run1) }),
   );
   await page.route("**/api/quant/backtests/run-e2e-2", (route) =>
-    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(run2) })
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(run2) }),
   );
 
   // 1. Backtests history -> open Validation Tearsheet
@@ -291,9 +309,7 @@ test("renders live Canvas ECharts across Validation 5-tab tearsheet and Compare 
   // 3. Robustness & Sensitivity -> Tornado + 2D Heatmap Canvas charts from real nested `sensitivity.plateau`
   await page.getByRole("tab", { name: /Robustness & Sensitivity/i }).click();
   await expect(page.getByText("96%")).toBeVisible();
-  await expect(
-    page.getByText("Sensitivity Tornado (Ratio to Default)", { exact: true })
-  ).toBeVisible();
+  await expect(page.getByText("Sensitivity Tornado (Ratio to Default)", { exact: true })).toBeVisible();
   const sensitivityCharts = page.locator("figure [role=img][aria-labelledby]");
   await expect(sensitivityCharts).toHaveCount(2);
   for (const chart of await sensitivityCharts.all()) {
@@ -309,9 +325,7 @@ test("renders live Canvas ECharts across Validation 5-tab tearsheet and Compare 
 
   // 5. Compare Runs -> normalized overlay Canvas + numeric deltas
   await page.goto("/quant/compare?runs=run-e2e-1,run-e2e-2");
-  await expect(
-    page.getByText("Normalized Equity Comparison (Base = 100)", { exact: true })
-  ).toBeVisible();
+  await expect(page.getByText("Normalized Equity Comparison (Base = 100)", { exact: true })).toBeVisible();
   const compareCharts = page.locator("figure [role=img][aria-labelledby]");
   await expect(compareCharts).toHaveCount(1);
   await expect(compareCharts.first().locator("canvas").first()).toBeVisible();

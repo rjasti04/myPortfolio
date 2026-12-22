@@ -74,9 +74,7 @@ export function initAppSwitcher({ current, doc = document } = {}) {
   trigger.setAttribute("aria-controls", "app-switcher-menu");
   trigger.setAttribute("aria-label", "Portfolio and other apps");
   trigger.title = "Portfolio and other apps";
-  trigger.innerHTML =
-    '<i class="fas fa-bars" aria-hidden="true"></i>' +
-    '<span class="action-label">Apps</span>';
+  trigger.innerHTML = '<i class="fas fa-bars" aria-hidden="true"></i>' + '<span class="action-label">Apps</span>';
 
   // A disclosure of links, not an ARIA menu: role="menu" promises arrow-key
   // navigation and a single Tab stop, and this had neither, so a screen

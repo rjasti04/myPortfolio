@@ -110,8 +110,7 @@ export function initHeroTitle() {
   // This is the fast path only. The hard backstop is `hero-char-failsafe` in
   // the HERO & TERMINAL PANEL region, which reveals the characters from CSS
   // alone if this function throws between tokenising and here.
-  const fontsReady =
-    document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve();
+  const fontsReady = document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve();
   const deadline = new Promise((resolve) => setTimeout(resolve, FONT_WAIT_CEILING_MS));
   Promise.race([fontsReady, deadline]).then(() => {
     setTimeout(startKineticEntrance, 100);

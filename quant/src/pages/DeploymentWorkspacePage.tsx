@@ -73,11 +73,7 @@ import {
   type LifecycleStep,
   type ReadinessActionItem,
 } from "@/components/ui";
-import {
-  extractHoldoutSummaryMetrics,
-  formatMetricValue,
-  HEADLINE_METRICS,
-} from "@/lib/analytics";
+import { extractHoldoutSummaryMetrics, formatMetricValue, HEADLINE_METRICS } from "@/lib/analytics";
 import { fmtDate, fmtNum, fmtPct, humanize } from "@/lib/format";
 import { QUANT_GLOSSARY } from "@/lib/glossary";
 import {
@@ -88,13 +84,7 @@ import {
 } from "@/lib/params-schema";
 
 type WorkspaceStepId = "config" | "prereg" | "research" | "limits" | "lifecycle";
-const VALID_STEPS: ReadonlySet<WorkspaceStepId> = new Set([
-  "config",
-  "prereg",
-  "research",
-  "limits",
-  "lifecycle",
-]);
+const VALID_STEPS: ReadonlySet<WorkspaceStepId> = new Set(["config", "prereg", "research", "limits", "lifecycle"]);
 
 function extractAssetClassOverrides(universe: Record<string, unknown>): Record<string, AssetClass> {
   const raw = universe.asset_classes;
@@ -113,10 +103,7 @@ function formatHeadlineEntries(metrics: Record<string, unknown> | null | undefin
   if (!metrics) return [];
   const headlineRows = HEADLINE_METRICS.filter(
     (m) =>
-      m.key in metrics &&
-      metrics[m.key] !== null &&
-      metrics[m.key] !== undefined &&
-      typeof metrics[m.key] !== "object"
+      m.key in metrics && metrics[m.key] !== null && metrics[m.key] !== undefined && typeof metrics[m.key] !== "object",
   ).map((m) => ({
     key: m.key,
     label: m.label,
@@ -124,10 +111,7 @@ function formatHeadlineEntries(metrics: Record<string, unknown> | null | undefin
   }));
   if (headlineRows.length > 0) return headlineRows.slice(0, 8);
   return Object.entries(metrics)
-    .filter(
-      ([, v]) =>
-        v === null || typeof v === "number" || typeof v === "string" || typeof v === "boolean"
-    )
+    .filter(([, v]) => v === null || typeof v === "number" || typeof v === "string" || typeof v === "boolean")
     .slice(0, 8)
     .map(([k, v]) => ({
       key: k,
@@ -150,9 +134,7 @@ export function HoldoutProvenanceNotices({
         <InlineAlert
           tone={familyHoldout.own ? "info" : "warning"}
           title={
-            familyHoldout.own
-              ? "Out-of-sample holdout consumed by this version"
-              : "Trial-family holdout already spent"
+            familyHoldout.own ? "Out-of-sample holdout consumed by this version" : "Trial-family holdout already spent"
           }
         >
           Holdout used on {fmtDate(familyHoldout.used_at, { time: false })} by{" "}
@@ -170,8 +152,7 @@ export function HoldoutProvenanceNotices({
 
       {sourceHoldout && (
         <InlineAlert tone="info" title={`Source preset (${sourceHoldout.preset}) holdout note`}>
-          {sourceHoldout.preset}&rsquo;s family used its holdout on{" "}
-          {fmtDate(sourceHoldout.used_at, { time: false })} by{" "}
+          {sourceHoldout.preset}&rsquo;s family used its holdout on {fmtDate(sourceHoldout.used_at, { time: false })} by{" "}
           <Link
             to={`/deployments/${encodeURIComponent(sourceHoldout.deployment_id)}`}
             className="font-medium text-[var(--q-accent)] hover:underline"
@@ -208,7 +189,7 @@ function ConfigEditorPanel({
   const [name, setName] = useState(deployment.name);
   const [offlineTrialsText, setOfflineTrialsText] = useState(String(ver.offline_trials));
   const [paramValues, setParamValues] = useState<Record<string, string | boolean>>(() =>
-    buildInitialParamValues(template, ver.params)
+    buildInitialParamValues(template, ver.params),
   );
   const [universeDraft, setUniverseDraft] = useState<UniverseDraftState>(() =>
     buildInitialUniverseDraft(template, presets, {
@@ -216,7 +197,7 @@ function ConfigEditorPanel({
       preset: deployment.universe_preset,
       tickers: ver.tickers,
       assetClasses: extractAssetClassOverrides(ver.universe),
-    })
+    }),
   );
   const [paramErrors, setParamErrors] = useState<Record<string, string>>({});
   const [preview, setPreview] = useState<DeploymentPreviewOut | null>(null);
@@ -234,7 +215,7 @@ function ConfigEditorPanel({
         preset: deployment.universe_preset,
         tickers: deployment.current_version.tickers,
         assetClasses: extractAssetClassOverrides(deployment.current_version.universe),
-      })
+      }),
     );
     setParamErrors({});
     setPreview(null);
@@ -259,8 +240,7 @@ function ConfigEditorPanel({
   const draftPreview = useMemo(() => {
     const nameChanged = name.trim() !== deployment.name;
     const trialsParsed = Number(offlineTrialsText.trim());
-    const trialsChanged =
-      Number.isInteger(trialsParsed) && trialsParsed !== ver.offline_trials;
+    const trialsChanged = Number.isInteger(trialsParsed) && trialsParsed !== ver.offline_trials;
 
     const { changed } = collectChangedParams(template, paramValues);
     const paramsChanged = !sameRecords(changed, currentChangedFromDefaults);
@@ -272,8 +252,10 @@ function ConfigEditorPanel({
       universeDraft.mode !== deployment.universe_kind ||
       (universeDraft.mode === "preset" && universeDraft.presetKey !== deployment.universe_preset) ||
       (universeDraft.mode === "custom" &&
-        (universeDraft.tickersText.trim().toUpperCase().replace(/[\s,;]+/g, " ") !==
-          storedTickers ||
+        (universeDraft.tickersText
+          .trim()
+          .toUpperCase()
+          .replace(/[\s,;]+/g, " ") !== storedTickers ||
           !sameRecords(universeDraft.assetClasses, storedOverrides)));
 
     const createsNewVersion = paramsChanged || universeChanged || trialsChanged;
@@ -319,9 +301,7 @@ function ConfigEditorPanel({
     const previewUniverse =
       universeDraft.mode === "preset" && universeDraft.presetKey
         ? { kind: "preset" as const, preset: universeDraft.presetKey }
-        : universeDraft.mode === "derived" &&
-            universeDraft.presetKey &&
-            universeDraft.derivedDrop.length > 0
+        : universeDraft.mode === "derived" && universeDraft.presetKey && universeDraft.derivedDrop.length > 0
           ? {
               kind: "derived" as const,
               preset: universeDraft.presetKey,
@@ -427,10 +407,10 @@ function ConfigEditorPanel({
     }
 
     setSaving(true);
-    const res = await quantSend<DeploymentOut>(
-      `/deployments/${encodeURIComponent(deployment.id)}`,
-      { method: "PATCH", json: patch }
-    );
+    const res = await quantSend<DeploymentOut>(`/deployments/${encodeURIComponent(deployment.id)}`, {
+      method: "PATCH",
+      json: patch,
+    });
     setSaving(false);
 
     if (!res.ok || !res.data) {
@@ -456,8 +436,7 @@ function ConfigEditorPanel({
   };
 
   const provenance = ver.universe_provenance;
-  const provPreset =
-    provenance && typeof provenance.preset === "string" ? provenance.preset : null;
+  const provPreset = provenance && typeof provenance.preset === "string" ? provenance.preset : null;
   const provDropped =
     provenance && Array.isArray(provenance.dropped)
       ? (provenance.dropped as Array<{ ticker?: string; rule?: string; code?: string }>)
@@ -471,11 +450,7 @@ function ConfigEditorPanel({
           title={`Current stored version (v${ver.version})`}
           description={`Config hash ${ver.config_hash.slice(0, 16)} · Created ${fmtDate(ver.created_at)}`}
           icon={<FileCode2 className="h-4 w-4" />}
-          meta={
-            deployment.active_version
-              ? `Running v${deployment.active_version}`
-              : "Not running"
-          }
+          meta={deployment.active_version ? `Running v${deployment.active_version}` : "Not running"}
         />
         <CardContent className="space-y-3 text-xs">
           <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -490,9 +465,7 @@ function ConfigEditorPanel({
             <div>
               <dt className="text-[var(--q-text-muted)]">Optional rules enabled</dt>
               <dd className="mt-0.5 font-medium text-[var(--q-text-primary)]">
-                {ver.enabled_optional_rules.length > 0
-                  ? ver.enabled_optional_rules.join(", ")
-                  : "None"}
+                {ver.enabled_optional_rules.length > 0 ? ver.enabled_optional_rules.join(", ") : "None"}
               </dd>
             </div>
             <div>
@@ -507,9 +480,7 @@ function ConfigEditorPanel({
             </div>
             <div>
               <dt className="text-[var(--q-text-muted)]">Offline trials</dt>
-              <dd className="q-num mt-0.5 font-medium text-[var(--q-text-primary)]">
-                {fmtNum(ver.offline_trials, 0)}
-              </dd>
+              <dd className="q-num mt-0.5 font-medium text-[var(--q-text-primary)]">{fmtNum(ver.offline_trials, 0)}</dd>
             </div>
           </dl>
 
@@ -523,9 +494,7 @@ function ConfigEditorPanel({
                   Rule-dropped symbols:{" "}
                   <span className="q-num">
                     {provDropped
-                      .map((d) =>
-                        d.ticker ? `${d.ticker} (${humanize(d.rule ?? d.code)})` : null
-                      )
+                      .map((d) => (d.ticker ? `${d.ticker} (${humanize(d.rule ?? d.code)})` : null))
                       .filter(Boolean)
                       .join(", ")}
                   </span>
@@ -537,9 +506,7 @@ function ConfigEditorPanel({
           {ver.tickers.length > 0 && (
             <div className="border-t border-[var(--q-border-subtle)] pt-2.5">
               <p className="text-[11px] text-[var(--q-text-muted)]">Tickers</p>
-              <p className="q-num mt-0.5 break-words text-[var(--q-text-primary)]">
-                {ver.tickers.join(" ")}
-              </p>
+              <p className="q-num mt-0.5 break-words text-[var(--q-text-primary)]">{ver.tickers.join(" ")}</p>
             </div>
           )}
         </CardContent>
@@ -603,9 +570,7 @@ function ConfigEditorPanel({
           <ParamsFormFields
             template={template}
             values={paramValues}
-            onChange={(key, value) =>
-              setParamValues((prev) => ({ ...prev, [key]: value }))
-            }
+            onChange={(key, value) => setParamValues((prev) => ({ ...prev, [key]: value }))}
             errors={paramErrors}
             disabled={isStopped}
           />
@@ -625,9 +590,7 @@ function ConfigEditorPanel({
             <InlineAlert
               tone={draftPreview.createsNewVersion ? "warning" : "info"}
               title={
-                draftPreview.createsNewVersion
-                  ? `Will create version v${ver.version + 1}`
-                  : "In-place rename only"
+                draftPreview.createsNewVersion ? `Will create version v${ver.version + 1}` : "In-place rename only"
               }
             >
               {draftPreview.createsNewVersion
@@ -638,8 +601,7 @@ function ConfigEditorPanel({
 
           {preview && preview.duplicates.length > 0 && !isStopped && (
             <InlineAlert tone="warning" title="Duplicate configuration detected">
-              Hash <span className="q-num font-medium">{preview.config_hash.slice(0, 12)}</span>{" "}
-              already exists on{" "}
+              Hash <span className="q-num font-medium">{preview.config_hash.slice(0, 12)}</span> already exists on{" "}
               {preview.duplicates.map((d) => `${d.name} (v${d.version})`).join(", ")}.
             </InlineAlert>
           )}
@@ -665,9 +627,7 @@ function ConfigEditorPanel({
                 loading={saving}
                 onClick={() => void savePatch()}
               >
-                {draftPreview.createsNewVersion
-                  ? `Save as v${ver.version + 1}`
-                  : "Save changes"}
+                {draftPreview.createsNewVersion ? `Save as v${ver.version + 1}` : "Save changes"}
               </Button>
             </div>
           )}
@@ -690,8 +650,7 @@ export function DeploymentWorkspacePage() {
   const overrideReasonId = useId();
 
   const rawStep = searchParams.get("step") as WorkspaceStepId | null;
-  const activeStep: WorkspaceStepId =
-    rawStep && VALID_STEPS.has(rawStep) ? rawStep : "config";
+  const activeStep: WorkspaceStepId = rawStep && VALID_STEPS.has(rawStep) ? rawStep : "config";
 
   const setActiveStep = (next: WorkspaceStepId) => {
     setSearchParams({ step: next }, { replace: true });
@@ -779,11 +738,7 @@ export function DeploymentWorkspacePage() {
           Back to deployments
         </Link>
         <ErrorState
-          message={
-            depQuery.error instanceof Error
-              ? depQuery.error.message
-              : "Could not load deployment."
-          }
+          message={depQuery.error instanceof Error ? depQuery.error.message : "Could not load deployment."}
           onRetry={() => void depQuery.refetch()}
         />
       </div>
@@ -795,24 +750,20 @@ export function DeploymentWorkspacePage() {
   const presets = presetsQuery.data?.presets ?? [];
   const template = catalog?.templates.find((t) => t.key === dep.template) ?? null;
   const isStopped = dep.stage === "stopped";
-  const canHoldPositions =
-    dep.stage === "paper" || dep.stage === "paused" || dep.active_version !== null;
+  const canHoldPositions = dep.stage === "paper" || dep.stage === "paused" || dep.active_version !== null;
 
   const hasPrereg = Boolean(dep.current_version.preregistration);
   const hasCurrentBacktest = Boolean(
     dep.latest_backtest &&
-      dep.latest_backtest.status === "succeeded" &&
-      dep.latest_backtest.deployment_version_id === dep.current_version.id
+    dep.latest_backtest.status === "succeeded" &&
+    dep.latest_backtest.deployment_version_id === dep.current_version.id,
   );
   const canRunHoldout = !isStopped && !dep.holdout && hasCurrentBacktest;
 
-  const preregDirty =
-    !hasPrereg && catalog ? isPreregDraftDirty(preregDraft, catalog.preregistration) : false;
+  const preregDirty = !hasPrereg && catalog ? isPreregDraftDirty(preregDraft, catalog.preregistration) : false;
 
   const activeDeploymentJobs = jobs.filter(
-    (j) =>
-      j.deploymentId === dep.id &&
-      (j.status === "queued" || j.status === "running")
+    (j) => j.deploymentId === dep.id && (j.status === "queued" || j.status === "running"),
   );
 
   const mapReadinessItem = (code: ReadinessCode): ReadinessActionItem => {
@@ -884,14 +835,7 @@ export function DeploymentWorkspacePage() {
     {
       id: "research",
       label: "Backtest & Holdout",
-      status:
-        activeStep === "research"
-          ? "current"
-          : hasCurrentBacktest
-            ? "done"
-            : !hasPrereg
-              ? "blocked"
-              : "pending",
+      status: activeStep === "research" ? "current" : hasCurrentBacktest ? "done" : !hasPrereg ? "blocked" : "pending",
       detail: activeDeploymentJobs.length > 0 ? "Running" : undefined,
     },
     {
@@ -946,7 +890,7 @@ export function DeploymentWorkspacePage() {
   const runLifecyclePost = async (
     key: string,
     path: string,
-    options: { json?: unknown; stepUp?: boolean; doneTitle: string }
+    options: { json?: unknown; stepUp?: boolean; doneTitle: string },
   ) => {
     setActionBusy(key);
     setActionError(null);
@@ -968,17 +912,13 @@ export function DeploymentWorkspacePage() {
     notify({ title: options.doneTitle, tone: "positive" });
   };
 
-  const needsOverrideReason = Boolean(
-    dep.activation_override_required || dep.latest_backtest?.verdict === "rejected"
-  );
+  const needsOverrideReason = Boolean(dep.activation_override_required || dep.latest_backtest?.verdict === "rejected");
 
   const handleActivateClick = async () => {
     if (needsOverrideReason) {
       const trimmed = overrideReason.trim();
       if (trimmed.length < 20 || trimmed.length > 500) {
-        setActionError(
-          "Write a 20 to 500 character override reason to activate a rejected backtest."
-        );
+        setActionError("Write a 20 to 500 character override reason to activate a rejected backtest.");
         return;
       }
       await runLifecyclePost("activate", "activate", {
@@ -1003,10 +943,9 @@ export function DeploymentWorkspacePage() {
       if (!dep.latest_backtest) return;
       setActionBusy("holdout");
       setActionError(null);
-      const res = await quantSend<JobOut>(
-        `/backtests/${encodeURIComponent(dep.latest_backtest.id)}/holdout`,
-        { method: "POST" }
-      );
+      const res = await quantSend<JobOut>(`/backtests/${encodeURIComponent(dep.latest_backtest.id)}/holdout`, {
+        method: "POST",
+      });
       setActionBusy(null);
       if (!res.ok || !res.data) {
         setActionError(res.message || "Could not queue holdout.");
@@ -1081,24 +1020,17 @@ export function DeploymentWorkspacePage() {
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="space-y-1.5">
             <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-xl font-semibold tracking-[-0.02em] text-[var(--q-text-primary)]">
-                {dep.name}
-              </h1>
+              <h1 className="text-xl font-semibold tracking-[-0.02em] text-[var(--q-text-primary)]">{dep.name}</h1>
               <StageBadge stage={dep.stage} />
-              {dep.activation_label && (
-                <VerdictBadge verdict={dep.activation_label} prefix="At activation" />
-              )}
+              {dep.activation_label && <VerdictBadge verdict={dep.activation_label} prefix="At activation" />}
               {dep.current_version.hindsight_selected && <HindsightBadge />}
             </div>
             <div className="flex flex-wrap items-center gap-1.5">
               <p className="q-num text-xs text-[var(--q-text-secondary)]">
-                {dep.template_label} · {humanize(dep.template)} ({humanize(dep.family)}) ·{" "}
-                {humanize(dep.schedule)} · Mode: {humanize(dep.mode)} · v
-                {dep.current_version.version}
+                {dep.template_label} · {humanize(dep.template)} ({humanize(dep.family)}) · {humanize(dep.schedule)} ·
+                Mode: {humanize(dep.mode)} · v{dep.current_version.version}
                 {dep.active_version ? ` (running v${dep.active_version})` : ""}
-                {dep.ramp
-                  ? ` · Ramp ${fmtPct(dep.ramp.fraction, 0)} since ${dep.ramp.started_on}`
-                  : ""}
+                {dep.ramp ? ` · Ramp ${fmtPct(dep.ramp.fraction, 0)} since ${dep.ramp.started_on}` : ""}
               </p>
               {dep.ramp && <GlossaryHint term="paper sizing ramp" definition={QUANT_GLOSSARY.ramp} />}
             </div>
@@ -1130,17 +1062,13 @@ export function DeploymentWorkspacePage() {
 
         {dep.stopped_at && isStopped && (
           <InlineAlert tone="info" title="Deployment stopped">
-            Stopped {fmtDate(dep.stopped_at)} ({humanize(dep.stop_mode)}). Stopped deployments
-            cannot be restarted.
+            Stopped {fmtDate(dep.stopped_at)} ({humanize(dep.stop_mode)}). Stopped deployments cannot be restarted.
           </InlineAlert>
         )}
       </div>
 
       {/* Persistent Guided Research Lifecycle Rail */}
-      <LifecycleStepper
-        steps={railSteps}
-        onSelect={(stepId) => requestStepChange(stepId as WorkspaceStepId)}
-      />
+      <LifecycleStepper steps={railSteps} onSelect={(stepId) => requestStepChange(stepId as WorkspaceStepId)} />
 
       {/* Persistent Actionable Readiness Summary (R9) */}
       {!isStopped && (
@@ -1187,10 +1115,7 @@ export function DeploymentWorkspacePage() {
 
       {activeStep === "research" && (
         <div className="space-y-4">
-          <HoldoutProvenanceNotices
-            familyHoldout={dep.family_holdout}
-            sourceHoldout={dep.source_holdout}
-          />
+          <HoldoutProvenanceNotices familyHoldout={dep.family_holdout} sourceHoldout={dep.source_holdout} />
 
           {activeDeploymentJobs.length > 0 && (
             <div
@@ -1203,13 +1128,11 @@ export function DeploymentWorkspacePage() {
                 {activeDeploymentJobs
                   .map(
                     (j) =>
-                      `${j.label} (${humanize(j.status)}${typeof j.progress === "number" ? ` · ${Math.round(j.progress * 100)}%` : ""})`
+                      `${j.label} (${humanize(j.status)}${typeof j.progress === "number" ? ` · ${Math.round(j.progress * 100)}%` : ""})`,
                   )
                   .join(" · ")}
               </span>
-              <span className="text-[11px] text-[var(--q-text-secondary)]">
-                Auto-refreshing upon completion
-              </span>
+              <span className="text-[11px] text-[var(--q-text-secondary)]">Auto-refreshing upon completion</span>
             </div>
           )}
 
@@ -1256,13 +1179,7 @@ export function DeploymentWorkspacePage() {
                       verdictNote={dep.latest_backtest.verdict_note}
                       prefix="Verdict"
                     />
-                    <Badge
-                      tone={
-                        dep.latest_backtest.sensitivity_status === "failed"
-                          ? "negative"
-                          : "neutral"
-                      }
-                    >
+                    <Badge tone={dep.latest_backtest.sensitivity_status === "failed" ? "negative" : "neutral"}>
                       Sensitivity: {humanize(dep.latest_backtest.sensitivity_status)}
                     </Badge>
                     <Badge tone="neutral">Status: {humanize(dep.latest_backtest.status)}</Badge>
@@ -1274,9 +1191,7 @@ export function DeploymentWorkspacePage() {
                   </div>
 
                   {dep.latest_backtest.verdict_note && (
-                    <p className="text-xs text-[var(--q-text-secondary)]">
-                      {dep.latest_backtest.verdict_note}
-                    </p>
+                    <p className="text-xs text-[var(--q-text-secondary)]">{dep.latest_backtest.verdict_note}</p>
                   )}
 
                   {backtestEntries.length > 0 && (
@@ -1284,9 +1199,7 @@ export function DeploymentWorkspacePage() {
                       {backtestEntries.map((entry) => (
                         <div key={entry.key}>
                           <dt className="text-[var(--q-text-muted)]">{entry.label}</dt>
-                          <dd className="q-num font-medium text-[var(--q-text-primary)]">
-                            {entry.display}
-                          </dd>
+                          <dd className="q-num font-medium text-[var(--q-text-primary)]">{entry.display}</dd>
                         </div>
                       ))}
                     </dl>
@@ -1295,9 +1208,7 @@ export function DeploymentWorkspacePage() {
                   <Button
                     variant="outline"
                     size="sm"
-                    onClick={() =>
-                      navigate(`/validation/${encodeURIComponent(dep.latest_backtest!.id)}`)
-                    }
+                    onClick={() => navigate(`/validation/${encodeURIComponent(dep.latest_backtest!.id)}`)}
                   >
                     Open validation report →
                   </Button>
@@ -1345,11 +1256,7 @@ export function DeploymentWorkspacePage() {
                   <div className="flex flex-wrap items-center gap-2">
                     <Badge
                       tone={
-                        dep.holdout.passed === true
-                          ? "positive"
-                          : dep.holdout.passed === false
-                            ? "negative"
-                            : "neutral"
+                        dep.holdout.passed === true ? "positive" : dep.holdout.passed === false ? "negative" : "neutral"
                       }
                     >
                       {dep.holdout.passed === true
@@ -1361,18 +1268,14 @@ export function DeploymentWorkspacePage() {
                     <span className="q-num text-[var(--q-text-secondary)]">
                       Window: {dep.holdout.holdout_start} → {dep.holdout.holdout_end}
                     </span>
-                    <span className="q-num text-[var(--q-text-muted)]">
-                      Run {fmtDate(dep.holdout.created_at)}
-                    </span>
+                    <span className="q-num text-[var(--q-text-muted)]">Run {fmtDate(dep.holdout.created_at)}</span>
                   </div>
                   {holdoutEntries.length > 0 && (
                     <dl className="grid grid-cols-2 gap-2.5 rounded-[var(--q-radius-sm)] border border-[var(--q-border-subtle)] bg-[var(--q-bg-inset)] p-3 sm:grid-cols-4">
                       {holdoutEntries.map((entry) => (
                         <div key={entry.key}>
                           <dt className="text-[var(--q-text-muted)]">{entry.label}</dt>
-                          <dd className="q-num font-medium text-[var(--q-text-primary)]">
-                            {entry.display}
-                          </dd>
+                          <dd className="q-num font-medium text-[var(--q-text-primary)]">{entry.display}</dd>
                         </div>
                       ))}
                     </dl>
@@ -1415,15 +1318,13 @@ export function DeploymentWorkspacePage() {
           <CardContent className="space-y-4">
             {isStopped ? (
               <InlineAlert tone="info" title="Stopped permanently">
-                Stopped {fmtDate(dep.stopped_at)} ({humanize(dep.stop_mode)}). A stopped deployment
-                cannot be restarted.
+                Stopped {fmtDate(dep.stopped_at)} ({humanize(dep.stop_mode)}). A stopped deployment cannot be restarted.
               </InlineAlert>
             ) : isResearchOnly ? (
               <div className="space-y-3">
                 {dep.stage === "paused" ? (
                   <InlineAlert tone="info" title="Owner-managed resume (ADR-037)">
-                    This deployment is paused. Resuming, activating, and stopping stay with the
-                    site owner.
+                    This deployment is paused. Resuming, activating, and stopping stay with the site owner.
                   </InlineAlert>
                 ) : (
                   <>
@@ -1432,9 +1333,7 @@ export function DeploymentWorkspacePage() {
                         variant="primary"
                         leftIcon={<Eye className="h-4 w-4" />}
                         disabled={shadowBlockers.length > 0}
-                        aria-describedby={
-                          shadowBlockers.length > 0 ? "ws-ready-shadow" : undefined
-                        }
+                        aria-describedby={shadowBlockers.length > 0 ? "ws-ready-shadow" : undefined}
                         loading={actionBusy === "shadow"}
                         onClick={() =>
                           void runLifecyclePost("shadow", "shadow", {
@@ -1463,8 +1362,8 @@ export function DeploymentWorkspacePage() {
                       Rejected backtest override rationale (required, 20–500 chars)
                     </label>
                     <p className="text-xs text-[var(--q-text-secondary)]">
-                      The latest backtest verdict is Rejected. Activating on paper requires a
-                      written justification recorded permanently in the audit log.
+                      The latest backtest verdict is Rejected. Activating on paper requires a written justification
+                      recorded permanently in the audit log.
                     </p>
                     <textarea
                       id={overrideReasonId}
@@ -1503,9 +1402,7 @@ export function DeploymentWorkspacePage() {
                     variant="primary"
                     leftIcon={<Send className="h-4 w-4" />}
                     disabled={activateBlockers.length > 0}
-                    aria-describedby={
-                      activateBlockers.length > 0 ? "ws-ready-activate" : undefined
-                    }
+                    aria-describedby={activateBlockers.length > 0 ? "ws-ready-activate" : undefined}
                     loading={actionBusy === "activate"}
                     onClick={() => void handleActivateClick()}
                   >
@@ -1620,8 +1517,8 @@ export function DeploymentWorkspacePage() {
                       Archive / permanently stop this {dep.stage} deployment
                     </summary>
                     <p className="mt-1.5 text-[var(--q-text-muted)]">
-                      This deployment holds no paper positions, so liquidation modes do not apply.
-                      Stopping is permanent and cannot be undone.
+                      This deployment holds no paper positions, so liquidation modes do not apply. Stopping is permanent
+                      and cannot be undone.
                     </p>
                     <div className="mt-2.5">
                       <Button

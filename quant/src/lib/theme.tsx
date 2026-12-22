@@ -1,12 +1,4 @@
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useMemo,
-  useState,
-  type ReactNode,
-} from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 
 export type QuantTheme = "dark" | "light";
 export type QuantDensity = "comfortable" | "compact";
@@ -130,7 +122,7 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
       sidebarMode,
       setSidebarMode,
     }),
-    [theme, setTheme, toggleTheme, density, setDensity, toggleDensity, sidebarMode, setSidebarMode]
+    [theme, setTheme, toggleTheme, density, setDensity, toggleDensity, sidebarMode, setSidebarMode],
   );
 
   return <PreferencesContext.Provider value={value}>{children}</PreferencesContext.Provider>;

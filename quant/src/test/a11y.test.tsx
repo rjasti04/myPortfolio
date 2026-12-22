@@ -122,7 +122,7 @@ describe("Quant WCAG 2.2 AA accessibility (vitest-axe, R8)", () => {
               <LoginScreen />
             </AuthProvider>
           </QueryClientProvider>
-        </PreferencesProvider>
+        </PreferencesProvider>,
       );
 
       expect(await screen.findByRole("heading", { name: "Sign in to Quant" })).toBeInTheDocument();
@@ -169,13 +169,11 @@ describe("Quant WCAG 2.2 AA accessibility (vitest-axe, R8)", () => {
               </ToastProvider>
             </TooltipProvider>
           </QueryClientProvider>
-        </PreferencesProvider>
+        </PreferencesProvider>,
       );
 
       expect(await screen.findByRole("heading", { name: "Desk Overview" })).toBeInTheDocument();
-      expect(
-        await screen.findByRole("button", { name: /Account menu for rajeev/i })
-      ).toBeInTheDocument();
+      expect(await screen.findByRole("button", { name: /Account menu for rajeev/i })).toBeInTheDocument();
       const results = await axe(container);
       expect(results).toHaveNoViolations();
     });
@@ -209,7 +207,7 @@ describe("Quant WCAG 2.2 AA accessibility (vitest-axe, R8)", () => {
               </AuthProvider>
             </ToastProvider>
           </QueryClientProvider>
-        </PreferencesProvider>
+        </PreferencesProvider>,
       );
 
       expect(await screen.findByText("Multi-Asset Trend Core")).toBeInTheDocument();
@@ -254,12 +252,10 @@ describe("Quant WCAG 2.2 AA accessibility (vitest-axe, R8)", () => {
               </AuthProvider>
             </ToastProvider>
           </QueryClientProvider>
-        </PreferencesProvider>
+        </PreferencesProvider>,
       );
 
-      expect(
-        await screen.findByRole("heading", { level: 1, name: "Multi-Asset Trend Core" })
-      ).toBeInTheDocument();
+      expect(await screen.findByRole("heading", { level: 1, name: "Multi-Asset Trend Core" })).toBeInTheDocument();
       const results = await axe(container);
       expect(results).toHaveNoViolations();
     });
@@ -292,7 +288,7 @@ describe("Quant WCAG 2.2 AA accessibility (vitest-axe, R8)", () => {
               </AuthProvider>
             </ToastProvider>
           </QueryClientProvider>
-        </PreferencesProvider>
+        </PreferencesProvider>,
       );
 
       expect(await screen.findByText(/T1 · Multi-Asset Time-Series Trend/i)).toBeInTheDocument();
@@ -337,7 +333,7 @@ describe("Quant WCAG 2.2 AA accessibility (vitest-axe, R8)", () => {
               </AuthProvider>
             </ToastProvider>
           </QueryClientProvider>
-        </PreferencesProvider>
+        </PreferencesProvider>,
       );
       expect(await screen.findByRole("heading", { level: 1, name: "Backtests" })).toBeInTheDocument();
       expect(await axe(bt.container)).toHaveNoViolations();
@@ -362,7 +358,7 @@ describe("Quant WCAG 2.2 AA accessibility (vitest-axe, R8)", () => {
               </AuthProvider>
             </ToastProvider>
           </QueryClientProvider>
-        </PreferencesProvider>
+        </PreferencesProvider>,
       );
       expect(await screen.findByRole("heading", { level: 1, name: /Trend One/i })).toBeInTheDocument();
       expect(await axe(val.container)).toHaveNoViolations();
@@ -383,11 +379,9 @@ describe("Quant WCAG 2.2 AA accessibility (vitest-axe, R8)", () => {
               </AuthProvider>
             </ToastProvider>
           </QueryClientProvider>
-        </PreferencesProvider>
+        </PreferencesProvider>,
       );
-      expect(
-        await screen.findByText("Normalized Equity Comparison (Base = 100)")
-      ).toBeInTheDocument();
+      expect(await screen.findByText("Normalized Equity Comparison (Base = 100)")).toBeInTheDocument();
       expect(await axe(cmp.container)).toHaveNoViolations();
       cmp.unmount();
     });
@@ -461,15 +455,9 @@ describe("Quant WCAG 2.2 AA accessibility (vitest-axe, R8)", () => {
                         { id: "holdout", label: "Holdout", status: "blocked" },
                       ]}
                     />
-                    <ReadinessList
-                      label="Paper activation checklist"
-                      blockers={["Run one-time holdout first."]}
-                    />
+                    <ReadinessList label="Paper activation checklist" blockers={["Run one-time holdout first."]} />
                     <LoadingState message="Loading desk telemetry…" />
-                    <EmptyState
-                      title="No risk events"
-                      description="No limit breaches recorded in the last 30 days."
-                    />
+                    <EmptyState title="No risk events" description="No limit breaches recorded in the last 30 days." />
                     <ErrorState message="Could not load snapshot." onRetry={() => {}} />
                     <InlineAlert tone="info" title="Research note">
                       Holdout can only be consumed once per version.
@@ -479,7 +467,7 @@ describe("Quant WCAG 2.2 AA accessibility (vitest-axe, R8)", () => {
               </main>
             </ToastProvider>
           </TooltipProvider>
-        </PreferencesProvider>
+        </PreferencesProvider>,
       );
 
       expect(await screen.findByText("Limits saved")).toBeInTheDocument();
@@ -500,7 +488,7 @@ describe("Quant WCAG 2.2 AA accessibility (vitest-axe, R8)", () => {
           >
             <p>Trailing stop: 10%</p>
           </Dialog>
-        </PreferencesProvider>
+        </PreferencesProvider>,
       );
 
       expect(screen.getByRole("dialog", { name: "Edit risk thresholds" })).toBeInTheDocument();
@@ -520,7 +508,7 @@ describe("Quant WCAG 2.2 AA accessibility (vitest-axe, R8)", () => {
             confirmLabel="Engage"
             onConfirm={() => {}}
           />
-        </PreferencesProvider>
+        </PreferencesProvider>,
       );
 
       expect(screen.getByRole("dialog", { name: "Engage kill switch?" })).toBeInTheDocument();
@@ -541,7 +529,7 @@ describe("Quant WCAG 2.2 AA accessibility (vitest-axe, R8)", () => {
           >
             <p>Allocated capital: $25,000</p>
           </Drawer>
-        </PreferencesProvider>
+        </PreferencesProvider>,
       );
 
       expect(screen.getByRole("dialog", { name: "Deployment inspector" })).toBeInTheDocument();
@@ -594,7 +582,7 @@ describe("Quant WCAG 2.2 AA accessibility (vitest-axe, R8)", () => {
               </AuthProvider>
             </ToastProvider>
           </QueryClientProvider>
-        </PreferencesProvider>
+        </PreferencesProvider>,
       );
       expect(await screen.findByRole("heading", { level: 1, name: "Paper Trading" })).toBeInTheDocument();
       expect(await axe(paper.container)).toHaveNoViolations();
@@ -617,7 +605,7 @@ describe("Quant WCAG 2.2 AA accessibility (vitest-axe, R8)", () => {
               </AuthProvider>
             </ToastProvider>
           </QueryClientProvider>
-        </PreferencesProvider>
+        </PreferencesProvider>,
       );
       expect(await screen.findByRole("heading", { level: 1, name: "Risk & Limits" })).toBeInTheDocument();
       expect(await axe(risk.container)).toHaveNoViolations();
@@ -638,7 +626,7 @@ describe("Quant WCAG 2.2 AA accessibility (vitest-axe, R8)", () => {
               </AuthProvider>
             </ToastProvider>
           </QueryClientProvider>
-        </PreferencesProvider>
+        </PreferencesProvider>,
       );
       expect(await screen.findByRole("heading", { level: 1, name: "Data & Instruments" })).toBeInTheDocument();
       expect(await axe(data.container)).toHaveNoViolations();
@@ -659,7 +647,7 @@ describe("Quant WCAG 2.2 AA accessibility (vitest-axe, R8)", () => {
               </AuthProvider>
             </ToastProvider>
           </QueryClientProvider>
-        </PreferencesProvider>
+        </PreferencesProvider>,
       );
       expect(await screen.findByRole("heading", { level: 1, name: "Alerts" })).toBeInTheDocument();
       expect(await axe(alerts.container)).toHaveNoViolations();
@@ -703,7 +691,7 @@ describe("Quant WCAG 2.2 AA accessibility (vitest-axe, R8)", () => {
               </ToastProvider>
             </TooltipProvider>
           </QueryClientProvider>
-        </PreferencesProvider>
+        </PreferencesProvider>,
       );
 
       expect(await screen.findByRole("dialog", { name: "Quick jump" })).toBeInTheDocument();

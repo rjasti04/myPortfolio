@@ -33,17 +33,17 @@ on:
   push:
     branches: [main]
   schedule:
-    - cron: '23 */6 * * *'
+    - cron: "23 */6 * * *"
   workflow_dispatch:
     inputs:
       pr:
         description: Pull request to reconcile (blank reconciles every managed one)
         required: false
-        default: ''
+        default: ""
       reason:
         description: Why this run was started (shown in the run list only)
         required: false
-        default: ''
+        default: ""
 
 permissions: {}
 
@@ -55,7 +55,7 @@ concurrency:
 
 jobs:
   reconcile:
-    name: 'Autopilot: Reconcile'
+    name: "Autopilot: Reconcile"
     if: >-
       (vars.PR_AUTOPILOT_MODE == 'observe' || vars.PR_AUTOPILOT_MODE == 'on')
       && (
@@ -104,7 +104,7 @@ jobs:
         run: PYTHONPATH=scripts python3 -P -m pr_autopilot reconcile --pr "$INPUT_PR"
 
   merge:
-    name: 'Autopilot: Merge'
+    name: "Autopilot: Merge"
     needs: reconcile
     if: needs.reconcile.outputs.privileged != ''
     runs-on: ubuntu-latest

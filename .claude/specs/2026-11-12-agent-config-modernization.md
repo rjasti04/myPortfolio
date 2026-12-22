@@ -2,7 +2,7 @@
 
 **Related Intent**: [`.claude/intents/2026-11-12-agent-config-modernization.md`](../intents/2026-11-12-agent-config-modernization.md)
 **Target Audience**: Work Sample / Owner
-**Status**: Phase 1 (R1-R11) delivered. Phase 2 in progress: its setup (R12-R14) is specified below; the reformat (R15-R17) and phases 3-5 add their requirements here when they start.
+**Status**: Phase 1 (R1-R11) and phase 2's setup (R12-R14) delivered. The reformat (R15-R17) is in progress. Phases 3-5 add their requirements here when they start.
 
 ---
 
@@ -33,11 +33,19 @@ depends on them and configures Prettier. It reformats nothing.
 | R13 | No test or generator depends on unformatted source text. | `npm test` and `npm run check:resume` pass on this tree and on a scratch copy of it after `npm run format`. |
 | R14 | `npm run format` and `npm run format:check` cover HTML, CSS, JavaScript, TypeScript, JSON and YAML across the repository, `quant/` included, at `printWidth` 120, and never touch Markdown. Every `.prettierignore` entry sits under a comment giving its reason. | `npm run format:check` lists every file it would change (330 on this tree, so it exits 1 until the reformat). The list includes `quant/src/main.tsx`, `scripts/build.mjs`, `frontend/sw.js` and `.github/workflows/ci.yml`. It includes no `.md` file and nothing `.prettierignore` names, such as `frontend/index.html`, `frontend/admin.html`, `frontend/hunter.html`, `frontend/js/search-index.js`, `question_catalog.json` and `tests/backend/`. `.prettierrc.json` sets `printWidth` 120, and no other Prettier configuration exists. |
 
+## Requirements & Acceptance Criteria (Phase 2 - Reformat, pull request 2)
+
+| ID | Requirement | Deterministic check |
+| :--- | :--- | :--- |
+| R15 | Every reformatted line is formatter output. The hand-written changes are the CI step, its two autopilot policy lines, and the instructions and docs that say what CI runs or quote a line count. | On a scratch copy of the parent commit, run `npm run format` and `python3 scripts/check_docs.py --fix`. The only files that differ from this pull request are `.github/workflows/ci.yml`, `.github/pr-autopilot.json`, `AGENTS.md`, the `testing` skill, `README.md`, `docs/OPERATIONS.md`, `docs/TESTING.md`, `.claude/rules/reference-docs.md` (recomputed counts) and this spec and its intent. |
+| R16 | CI fails on unformatted code, and PR Autopilot treats that failure as a formatting one. | `Frontend Lint & Tests` runs `npm run format:check`, without `continue-on-error`, before the tests. `.github/pr-autopilot.json` maps the step to `lint_or_format` and runs the command first in that job's `validate` list. `npm run format:check` exits 0 on this tree and 1 with one unformatted file. |
+| R17 | The shipped site behaves and looks the same. | Build the parent commit and this one, and replace content hashes with a placeholder.<br>• `dist/`: every JavaScript and CSS file is identical, except whitespace inside one CSS `calc()` and `sw.js`, which ships unminified and is identical once minified.<br>• The six tool and privacy pages ship unminified HTML: same elements, attributes and text, apart from spaces at the edges of a block or button, and every element keeps its position at 375 and 1280 px.<br>• `quant/dist/`: identical, except six files where Prettier joins neighbouring pieces of JSX text (`"a", " "` becomes `"a "`).<br>• Source maps carry the source, so they differ. |
+
 ---
 
 ## 1. Architectural Impact & Component Overview
 - **Impacted Layers**:
-  - [x] Frontend SPA (`frontend/js/terminal/registry.js` - two generated comments; phase 2)
+  - [x] Frontend SPA (phase 2: two generated comments in `frontend/js/terminal/registry.js`, then layout only across `frontend/` and `quant/`)
   - [ ] Backend API (`server/routes/`, `server/services/`)
   - [ ] Database Schema (`server/models/`, `server/alembic/versions/`)
   - [x] CI/CD & Deploy (`.github/workflows/ci.yml` - one new pull-request job)
@@ -70,6 +78,14 @@ depends on them and configures Prettier. It reformats nothing.
 | `package.json` | `format` and `format:check` add `mjs`, `ts` and `tsx` and drop `md`. |
 | `scripts/build.mjs` | Rewrites `CACHE_NAME` and `PRECACHE_URLS` one at a time, accepts either quote, and throws when a constant is not found. Before, it threw only when neither was. |
 | `scripts/generate_resume.py` | Writes `// prettier-ignore` above the two arrays it generates inside `registry.js`, so the hand-written rest of the file can be formatted. |
+
+**Components, phase 2 reformat**
+
+| Component | Change |
+| :--- | :--- |
+| `.github/workflows/ci.yml` | New step `Check Code Formatting (Prettier)` in `frontend-check`, after the linters and before the tests. |
+| `.github/pr-autopilot.json` | The step's category, and `npm run format:check` first in the job's `validate` list. |
+| About 330 files Prettier covers | Layout only. |
 
 ---
 
@@ -159,6 +175,9 @@ changes.
 | R12 | `node --test scripts/tests/build.test.js` ("CACHE_NAME versioning") |
 | R13 | `npm test` and `npm run check:resume`, on this tree and on a formatted scratch copy |
 | R14 | `npm run format:check`, read as the R14 row describes; `.prettierrc.json`; `.prettierignore` |
+| R15 | `git diff --name-only` between this tree and a scratch copy of the parent after `npm run format` and `check_docs.py --fix` |
+| R16 | `npm run format:check`; `pytest tests/tooling/test_pr_autopilot_workflows.py -k policy_names`; the policy file |
+| R17 | Both builds, compared file by file after masking content hashes; the six pages also rendered in Chromium and compared element by element, with the parent build against itself as the control |
 
 ```bash
 # Agent configuration, docs and hashes (non-mutating)
@@ -170,10 +189,19 @@ python3 scripts/check_csp_hashes.py
 ruff check server tests
 PYTHONPATH=. pytest
 
-# Frontend and build (phase 2)
+# Frontend and build (phase 2; format:check from pull request 2 on)
+npm run format:check
 npm run lint
 npm test
 npm run check:resume
+
+# Quant frontend (pull request 2), on its own: it times out beside other suites
+npm --prefix quant run typecheck
+npm --prefix quant run lint
+npm --prefix quant test
+npm --prefix quant run build
+npm --prefix quant run check:budget
+npm --prefix quant run check:boundaries
 ```
 
 ---
@@ -213,6 +241,21 @@ user-controlled output. No `performance-reviewer` step: the shipped code is
 byte-identical to the parent commit's build, and the size budgets run inside
 `npm test`. The main bundle still gets a new hashed name, because its source map
 carries the two comments added to `registry.js`.
+
+**Phase 2, pull request 2**
+
+| Step | Files | Owner | Closes |
+| :--- | :--- | :--- | :--- |
+| 1 | This spec and its intent | orchestrator | - |
+| 2 | `.github/workflows/ci.yml`, `.github/pr-autopilot.json` | orchestrator | R16 |
+| 3 | Every file `npm run format` covers; counts (`check_docs.py --fix`) | orchestrator | R15, R17 |
+| 4 | `AGENTS.md`, `.claude/skills/testing/SKILL.md` and its `.agents/skills/` mirror | orchestrator | R16 |
+| 5 | `docs/OPERATIONS.md`, `docs/TESTING.md` | `docs-implementer` | R16 |
+| 6 | `README.md` | `readme-implementer` | R16 |
+| 7 | Gates, `security-reviewer` (the CI step and the autopilot policy), `verify` | orchestrator | R10, R15-R17 |
+
+The merged commit goes into `.git-blame-ignore-revs` in pull request 3, because
+its hash does not exist before the merge.
 
 ---
 

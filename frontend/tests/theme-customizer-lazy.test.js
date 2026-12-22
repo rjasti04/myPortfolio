@@ -1,7 +1,7 @@
-import { describe, it, before, after } from 'node:test';
-import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { JSDOM } from 'jsdom';
+import { describe, it, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { JSDOM } from "jsdom";
 
 // The palette editor is lazy: main.js imports theme-customizer.js on the first
 // click of #palette-toggle (a hover or focus only prefetches it). That click is
@@ -16,7 +16,7 @@ import { JSDOM } from 'jsdom';
 // DOMContentLoaded by hand: the JSDOM's own has long gone by the time the
 // module's listener is attached.
 
-const ROOT = new URL('../js/', import.meta.url);
+const ROOT = new URL("../js/", import.meta.url);
 
 const FIXTURE = `<!DOCTYPE html><html><head>
   <meta name="theme-color" content="#D88D31">
@@ -72,17 +72,17 @@ async function until(predicate, label) {
   assert.fail(`timed out waiting for ${label}`);
 }
 
-describe('main.js: source wiring', () => {
-  const source = readFileSync(new URL('main.js', ROOT), 'utf8');
+describe("main.js: source wiring", () => {
+  const source = readFileSync(new URL("main.js", ROOT), "utf8");
 
-  it('has no static import of theme-customizer.js', () => {
+  it("has no static import of theme-customizer.js", () => {
     assert.doesNotMatch(source, /^\s*import\s[^;]*from\s+["']\.\/theme-customizer\.js["']/m);
-    assert.match(source, /import\(\s*["']\.\/theme-customizer\.js["']\s*\)/, 'it is loaded by a dynamic import()');
+    assert.match(source, /import\(\s*["']\.\/theme-customizer\.js["']\s*\)/, "it is loaded by a dynamic import()");
   });
 
-  it('takes the eager palette engine from theme-palette.js', () => {
-    for (const file of ['main.js', 'theme.js', 'site-theme.js', 'admin-theme.js', 'admin-theme-library.js']) {
-      const text = readFileSync(new URL(file, ROOT), 'utf8');
+  it("takes the eager palette engine from theme-palette.js", () => {
+    for (const file of ["main.js", "theme.js", "site-theme.js", "admin-theme.js", "admin-theme-library.js"]) {
+      const text = readFileSync(new URL(file, ROOT), "utf8");
       assert.doesNotMatch(
         text,
         /^\s*import\s[^;]*from\s+["']\.\/theme-customizer\.js["']/m,
@@ -94,27 +94,29 @@ describe('main.js: source wiring', () => {
   // The contrast-change listener used to be bound inside initThemeCustomizer,
   // so lazy-loading the panel would have left a saved palette deaf to a
   // mid-visit high-contrast switch until the panel was first opened.
-  it('watches the contrast preference at boot, not on first open', () => {
+  it("watches the contrast preference at boot, not on first open", () => {
     assert.match(source, /boot\(\s*["']contrastWatch["']\s*,\s*watchContrastPreference\s*\)/);
   });
 });
 
-describe('theme-palette.js: watchContrastPreference', () => {
-  it('re-applies a saved palette when the contrast preference changes, binding once', async () => {
-    const dom = new JSDOM('<!DOCTYPE html><body></body>', { url: 'https://rjasti.com/' });
+describe("theme-palette.js: watchContrastPreference", () => {
+  it("re-applies a saved palette when the contrast preference changes, binding once", async () => {
+    const dom = new JSDOM("<!DOCTYPE html><body></body>", { url: "https://rjasti.com/" });
     const listeners = [];
     dom.window.matchMedia = () => ({
       matches: false,
-      addEventListener: (type, fn) => { if (type === 'change') listeners.push(fn); },
+      addEventListener: (type, fn) => {
+        if (type === "change") listeners.push(fn);
+      },
     });
     const saved = { window: globalThis.window, document: globalThis.document };
     globalThis.window = dom.window;
     globalThis.document = dom.window.document;
     try {
-      const palette = await import(new URL('theme-palette.js?contrast-watch', ROOT).href);
+      const palette = await import(new URL("theme-palette.js?contrast-watch", ROOT).href);
       palette.watchContrastPreference();
       palette.watchContrastPreference();
-      assert.equal(listeners.length, 1, 'idempotent: every page may call it');
+      assert.equal(listeners.length, 1, "idempotent: every page may call it");
     } finally {
       globalThis.window = saved.window;
       globalThis.document = saved.document;
@@ -122,17 +124,17 @@ describe('theme-palette.js: watchContrastPreference', () => {
   });
 });
 
-describe('main.js: lazy theme customizer', () => {
+describe("main.js: lazy theme customizer", () => {
   let dom;
   let rolled;
   let paletteClickListeners = 0;
 
-  const dropdown = () => document.getElementById('theme-customizer-dropdown');
-  const toggle = () => document.getElementById('palette-toggle');
+  const dropdown = () => document.getElementById("theme-customizer-dropdown");
+  const toggle = () => document.getElementById("palette-toggle");
   const control = (key) => document.getElementById(`color-${key}`).dataset.colorValue;
 
   before(async () => {
-    dom = new JSDOM(FIXTURE, { url: 'https://rjasti.com/' });
+    dom = new JSDOM(FIXTURE, { url: "https://rjasti.com/" });
     global.window = dom.window;
     global.document = dom.window.document;
     global.localStorage = dom.window.localStorage;
@@ -149,12 +151,14 @@ describe('main.js: lazy theme customizer', () => {
     global.requestAnimationFrame = (cb) => setTimeout(cb, 0);
     dom.window.matchMedia = () => ({
       matches: false,
-      addEventListener() {}, removeEventListener() {},
-      addListener() {}, removeListener() {},
+      addEventListener() {},
+      removeEventListener() {},
+      addListener() {},
+      removeListener() {},
     });
     global.matchMedia = dom.window.matchMedia;
-    Object.defineProperty(global, 'navigator', {
-      value: { onLine: true, userAgent: 'node', sendBeacon: () => true },
+    Object.defineProperty(global, "navigator", {
+      value: { onLine: true, userAgent: "node", sendBeacon: () => true },
       configurable: true,
       writable: true,
     });
@@ -166,14 +170,14 @@ describe('main.js: lazy theme customizer', () => {
     // `initThemeCustomizer` would add another.
     const add = dom.window.HTMLButtonElement.prototype.addEventListener;
     dom.window.HTMLButtonElement.prototype.addEventListener = function (type, ...rest) {
-      if (this.id === 'palette-toggle' && type === 'click') paletteClickListeners++;
+      if (this.id === "palette-toggle" && type === "click") paletteClickListeners++;
       return add.call(this, type, ...rest);
     };
 
-    await import('../js/main.js');
+    await import("../js/main.js");
     // A roll from the landing view: the palette the panel has to open showing.
-    rolled = (await import('../js/theme-palette.js')).applyRandomTheme();
-    document.dispatchEvent(new dom.window.Event('DOMContentLoaded'));
+    rolled = (await import("../js/theme-palette.js")).applyRandomTheme();
+    document.dispatchEvent(new dom.window.Event("DOMContentLoaded"));
   });
 
   after(() => {
@@ -181,44 +185,44 @@ describe('main.js: lazy theme customizer', () => {
     dom.window.close();
   });
 
-  it('opens and fills the panel on the click that loads it', async () => {
+  it("opens and fills the panel on the click that loads it", async () => {
     const before = paletteClickListeners;
     toggle().click();
 
     // navigation.js opens it synchronously, before the import has landed.
-    assert.ok(dropdown().classList.contains('is-open'), 'the first click opens the panel at once');
+    assert.ok(dropdown().classList.contains("is-open"), "the first click opens the panel at once");
 
-    await until(() => control('primary') === rolled.primary, 'the panel to fill');
-    assert.equal(control('secondary'), rolled.secondary);
-    assert.equal(control('accent'), rolled.accent);
-    assert.equal(document.getElementById('hex-primary').textContent, rolled.primary);
-    assert.equal(paletteClickListeners - before, 1, 'the panel bound its click listener once');
+    await until(() => control("primary") === rolled.primary, "the panel to fill");
+    assert.equal(control("secondary"), rolled.secondary);
+    assert.equal(control("accent"), rolled.accent);
+    assert.equal(document.getElementById("hex-primary").textContent, rolled.primary);
+    assert.equal(paletteClickListeners - before, 1, "the panel bound its click listener once");
   });
 
-  it('rolls back to what it opened showing when that first open is cancelled', async () => {
-    const painted = document.body.style.getPropertyValue('--accent-fill');
-    document.getElementById('color-primary').dataset.colorValue = '#123456';
-    document.getElementById('theme-customizer-shuffle').click();
-    assert.notEqual(document.body.style.getPropertyValue('--accent-fill'), painted, 'the shuffle previews');
+  it("rolls back to what it opened showing when that first open is cancelled", async () => {
+    const painted = document.body.style.getPropertyValue("--accent-fill");
+    document.getElementById("color-primary").dataset.colorValue = "#123456";
+    document.getElementById("theme-customizer-shuffle").click();
+    assert.notEqual(document.body.style.getPropertyValue("--accent-fill"), painted, "the shuffle previews");
 
     toggle().click(); // navigation.js closes it
     await settle();
-    assert.ok(!dropdown().classList.contains('is-open'));
+    assert.ok(!dropdown().classList.contains("is-open"));
     assert.equal(
-      document.body.style.getPropertyValue('--accent-fill'),
+      document.body.style.getPropertyValue("--accent-fill"),
       painted,
-      'the first open took the same snapshot an observed open would have',
+      "the first open took the same snapshot an observed open would have",
     );
   });
 
-  it('later clicks go through the bound handler without initialising again', async () => {
+  it("later clicks go through the bound handler without initialising again", async () => {
     const before = paletteClickListeners;
     toggle().click();
     await settle();
     await settle();
 
-    assert.ok(dropdown().classList.contains('is-open'));
-    assert.equal(control('primary'), rolled.primary, 'the reopened panel still shows the roll');
-    assert.equal(paletteClickListeners, before, 'no second initThemeCustomizer');
+    assert.ok(dropdown().classList.contains("is-open"));
+    assert.equal(control("primary"), rolled.primary, "the reopened panel still shows the roll");
+    assert.equal(paletteClickListeners, before, "no second initThemeCustomizer");
   });
 });

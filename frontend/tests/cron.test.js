@@ -179,7 +179,10 @@ test("the wall-clock hour is what the visitor asked for, in their chosen zone", 
   const runs = getNextRuns("30 14 * * *", 3, new Date("2026-02-01T00:00:00Z"), "Asia/Kolkata");
   for (const run of runs) {
     const parts = new Intl.DateTimeFormat("en-US", {
-      timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+      timeZone: "Asia/Kolkata",
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
     }).formatToParts(run.date);
     assert.equal(parts.find((p) => p.type === "hour").value, "14");
     assert.equal(parts.find((p) => p.type === "minute").value, "30");
@@ -192,9 +195,7 @@ test("a daylight-saving jump does not drop or duplicate a daily run", () => {
   const runs = getNextRuns("30 2 * * *", 4, new Date("2026-03-06T12:00:00Z"), "America/New_York");
   assert.equal(runs.length, 4);
   const days = new Set(
-    runs.map((r) =>
-      new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", day: "2-digit" }).format(r.date),
-    ),
+    runs.map((r) => new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", day: "2-digit" }).format(r.date)),
   );
   assert.equal(days.size, 4, "two runs landed on the same local day");
 });

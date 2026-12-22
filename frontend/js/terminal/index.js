@@ -36,9 +36,7 @@ export function initTerminal() {
     registry,
     history,
 
-    sections: () =>
-      Array.from(document.querySelectorAll("main section[id]")).map((section) => section.id),
-
+    sections: () => Array.from(document.querySelectorAll("main section[id]")).map((section) => section.id),
 
     stats: () =>
       Array.from(document.querySelectorAll("#about .stat-card")).map((card) => ({
@@ -50,7 +48,6 @@ export function initTerminal() {
       navigateToSection(target);
       await nextFrame();
     },
-
 
     async ask(question) {
       await ctx.navigate("ai");
@@ -159,9 +156,7 @@ export function initTerminal() {
   // no output, and the only instruction was a 50%-opacity placeholder inside
   // the input. This states what the thing is and what to do with it. It is
   // removed by `clear`, and by the first command that scrolls it away.
-  output.appendChild(
-    out.boot("rjasti@portfolio", "- an interactive shell. Pick a command below, or type your own."),
-  );
+  output.appendChild(out.boot("rjasti@portfolio", "- an interactive shell. Pick a command below, or type your own."));
 
   // ── Starter chips ─────────────────────────────────────────────────────────
   const chipRow = document.getElementById("terminal-chips");

@@ -26,24 +26,95 @@
 
 export const STATUSES = {
   discovered: { label: "Found", tone: "muted", group: "progress", nextStep: "Queue it to start tailoring." },
-  filtered_out: { label: "Filtered out", tone: "muted", group: "closed", nextStep: "It did not match your searches. Queue it if you still want it." },
+  filtered_out: {
+    label: "Filtered out",
+    tone: "muted",
+    group: "closed",
+    nextStep: "It did not match your searches. Queue it if you still want it.",
+  },
   queued: { label: "Queued", tone: "info", group: "progress", nextStep: "Tailor your resume for this job." },
   tailoring: { label: "Tailoring", tone: "info", group: "progress", nextStep: "Hunter is tailoring your resume." },
-  ready_for_review: { label: "Ready for review", tone: "warn", group: "progress", nextStep: "Review the resume changes and approve them." },
-  needs_input: { label: "Needs your input", tone: "warn", group: "progress", nextStep: "Hunter needs something from you before it can continue." },
-  awaiting_submission: { label: "Ready to apply", tone: "new", group: "progress", nextStep: "Apply on the employer's site, then mark it applied." },
-  scheduled: { label: "Scheduled", tone: "info", group: "progress", nextStep: "Hunter will submit it at the scheduled time." },
+  ready_for_review: {
+    label: "Ready for review",
+    tone: "warn",
+    group: "progress",
+    nextStep: "Review the resume changes and approve them.",
+  },
+  needs_input: {
+    label: "Needs your input",
+    tone: "warn",
+    group: "progress",
+    nextStep: "Hunter needs something from you before it can continue.",
+  },
+  awaiting_submission: {
+    label: "Ready to apply",
+    tone: "new",
+    group: "progress",
+    nextStep: "Apply on the employer's site, then mark it applied.",
+  },
+  scheduled: {
+    label: "Scheduled",
+    tone: "info",
+    group: "progress",
+    nextStep: "Hunter will submit it at the scheduled time.",
+  },
   submitting: { label: "Submitting", tone: "info", group: "progress", nextStep: "Hunter is submitting it now." },
-  submit_uncertain: { label: "Submission unconfirmed", tone: "warn", group: "progress", nextStep: "Hunter clicked submit but saw no confirmation. Check the employer's site or your email, then say whether it went through." },
-  awaiting_verification: { label: "Awaiting verification", tone: "warn", group: "progress", nextStep: "Hunter is waiting for the portal account's verification email before it applies." },
-  submitted: { label: "Submitted", tone: "ok", group: "employer", nextStep: "Wait to hear back. Record the outcome when you do." },
-  responded: { label: "Responded", tone: "new", group: "employer", nextStep: "The employer replied. Record what happens next." },
-  interviewing: { label: "Interviewing", tone: "new", group: "employer", nextStep: "Record the outcome when you hear back." },
+  submit_uncertain: {
+    label: "Submission unconfirmed",
+    tone: "warn",
+    group: "progress",
+    nextStep:
+      "Hunter clicked submit but saw no confirmation. Check the employer's site or your email, then say whether it went through.",
+  },
+  awaiting_verification: {
+    label: "Awaiting verification",
+    tone: "warn",
+    group: "progress",
+    nextStep: "Hunter is waiting for the portal account's verification email before it applies.",
+  },
+  submitted: {
+    label: "Submitted",
+    tone: "ok",
+    group: "employer",
+    nextStep: "Wait to hear back. Record the outcome when you do.",
+  },
+  responded: {
+    label: "Responded",
+    tone: "new",
+    group: "employer",
+    nextStep: "The employer replied. Record what happens next.",
+  },
+  interviewing: {
+    label: "Interviewing",
+    tone: "new",
+    group: "employer",
+    nextStep: "Record the outcome when you hear back.",
+  },
   offer: { label: "Offer", tone: "ok", group: "employer", nextStep: "Record whether you accept or withdraw." },
-  rejected: { label: "Rejected", tone: "muted", group: "closed", nextStep: "Nothing more to do. Recorded by mistake? Move it back." },
-  withdrawn: { label: "Withdrawn", tone: "muted", group: "closed", nextStep: "Nothing more to do. Recorded by mistake? Move it back." },
-  skipped: { label: "Skipped", tone: "muted", group: "closed", nextStep: "Changed your mind? Reopen it to prepare it again." },
-  failed: { label: "Failed", tone: "danger", group: "closed", nextStep: "Hunter could not finish this one. Reopen it to try again." },
+  rejected: {
+    label: "Rejected",
+    tone: "muted",
+    group: "closed",
+    nextStep: "Nothing more to do. Recorded by mistake? Move it back.",
+  },
+  withdrawn: {
+    label: "Withdrawn",
+    tone: "muted",
+    group: "closed",
+    nextStep: "Nothing more to do. Recorded by mistake? Move it back.",
+  },
+  skipped: {
+    label: "Skipped",
+    tone: "muted",
+    group: "closed",
+    nextStep: "Changed your mind? Reopen it to prepare it again.",
+  },
+  failed: {
+    label: "Failed",
+    tone: "danger",
+    group: "closed",
+    nextStep: "Hunter could not finish this one. Reopen it to try again.",
+  },
 };
 
 /* Your own Bedrock API keys (ADR-030): every `ai_key_*` code in
@@ -53,7 +124,8 @@ export const STATUSES = {
 export const AI_KEY_ERRORS = {
   ai_key_refused: "AWS refused your AI key: check it in Profile or switch to the System key",
   ai_key_throttled: "AWS is limiting your AI key right now: try again in a few minutes or switch to the System key",
-  ai_key_model_unavailable: "Your AI key can't use that model in that region: check the model ID or switch to the System key",
+  ai_key_model_unavailable:
+    "Your AI key can't use that model in that region: check the model ID or switch to the System key",
   ai_key_unreadable: "Hunter could not unlock your saved AI key: add it again or switch to the System key",
   ai_key_no_documents: "Your active AI model can't read resume files: switch keys to parse a new resume",
   ai_key_limit: "You have saved the most AI keys allowed: delete one first",
@@ -243,7 +315,8 @@ export const OAUTH_REASONS = {
   token_exchange_failed: "Your mail provider did not finish the sign-in. Try again in a minute.",
   email_mismatch: "The sign-in used a different address than the one you chose. Try again with the right account.",
   scope_mismatch: "Read-only mail access was not granted. Try again and allow the mail permission.",
-  no_refresh_token: "Your mail provider did not grant lasting access. Remove Hunter from your account's connected apps, then connect again.",
+  no_refresh_token:
+    "Your mail provider did not grant lasting access. Remove Hunter from your account's connected apps, then connect again.",
 };
 
 export const WORKPLACE_TYPES = {
@@ -539,7 +612,9 @@ export const RETARGET_EVIDENCE = {
 
 /** "needs_input" -> "Needs input". The fallback for an unknown code. */
 export function humanize(code) {
-  const text = String(code ?? "").replace(/[_:]+/g, " ").trim();
+  const text = String(code ?? "")
+    .replace(/[_:]+/g, " ")
+    .trim();
   return text ? text.charAt(0).toUpperCase() + text.slice(1) : "—";
 }
 
@@ -584,7 +659,10 @@ function newKinds(rest) {
  *  "Not supported by your resume"]. Unknown parts fall back to humanize. */
 export function claimReasons(reason) {
   const out = [];
-  for (const part of String(reason ?? "").split(";").map((piece) => piece.trim()).filter(Boolean)) {
+  for (const part of String(reason ?? "")
+    .split(";")
+    .map((piece) => piece.trim())
+    .filter(Boolean)) {
     if (Object.hasOwn(CLAIM_REASONS, part)) {
       out.push(CLAIM_REASONS[part]);
       continue;

@@ -97,9 +97,7 @@ describe("Quant AppShell, Command Palette & XSS inertness (R5, R12)", () => {
     const runOpt = await screen.findByRole("option", { name: /99999999/i });
     expect(runOpt).toHaveAttribute("aria-selected", "true");
     await user.keyboard("{Enter}");
-    expect(
-      await screen.findByRole("heading", { level: 1, name: /Multi-Asset Trend Core · v2/i })
-    ).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: /Multi-Asset Trend Core · v2/i })).toBeInTheDocument();
 
     // Re-open with button, search live ticker, use ArrowDown/ArrowUp, and navigate to Data & Instruments
     await user.click(screen.getByRole("button", { name: "Open quick jump command palette" }));
@@ -111,9 +109,7 @@ describe("Quant AppShell, Command Palette & XSS inertness (R5, R12)", () => {
     expect(await screen.findByText("SPY")).toBeInTheDocument();
     await user.keyboard("{ArrowDown}{ArrowUp}");
     await user.click(screen.getByRole("option", { name: /SPY/i }));
-    expect(
-      await screen.findByRole("heading", { level: 1, name: "Data & Instruments" })
-    ).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "Data & Instruments" })).toBeInTheDocument();
   });
 
   it("opens Job Tracker popover and Account Menu with role badge and product links", async () => {
@@ -131,16 +127,11 @@ describe("Quant AppShell, Command Palette & XSS inertness (R5, R12)", () => {
     // Job Tracker popover
     await user.click(screen.getByRole("button", { name: /Jobs/i }));
     expect(await screen.findByText("Background jobs")).toBeInTheDocument();
-    expect(
-      screen.getByText(/No queued backtest or holdout jobs in this session/i)
-    ).toBeInTheDocument();
+    expect(screen.getByText(/No queued backtest or holdout jobs in this session/i)).toBeInTheDocument();
 
     // Account Menu links
     await user.click(screen.getByRole("button", { name: /Account menu for rajeev/i }));
-    expect(await screen.findByRole("menuitem", { name: /Admin Panel/i })).toHaveAttribute(
-      "href",
-      "/admin"
-    );
+    expect(await screen.findByRole("menuitem", { name: /Admin Panel/i })).toHaveAttribute("href", "/admin");
     expect(screen.getByRole("menuitem", { name: /Hunter/i })).toHaveAttribute("href", "/hunter");
     expect(screen.getByRole("menuitem", { name: /Back to portfolio/i })).toHaveAttribute("href", "/");
   });
@@ -160,29 +151,19 @@ describe("Quant AppShell, Command Palette & XSS inertness (R5, R12)", () => {
 
     const header = container.querySelector("header")!;
     expect(header).not.toBeNull();
-    expect(
-      within(header).getByRole("link", { name: "Quant Research Desk home" })
-    ).toBeInTheDocument();
-    expect(
-      within(header).getByRole("button", { name: /3 open alerts/i })
-    ).toBeInTheDocument();
+    expect(within(header).getByRole("link", { name: "Quant Research Desk home" })).toBeInTheDocument();
+    expect(within(header).getByRole("button", { name: /3 open alerts/i })).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Sidebar control" }));
     await user.click(await screen.findByRole("menuitemradio", { name: "Expanded" }));
     expect(window.localStorage.getItem(QUANT_SIDEBAR_MODE_KEY)).toBe("expanded");
-    expect(
-      within(header).getByRole("link", { name: "Quant Research Desk home" })
-    ).toBeInTheDocument();
+    expect(within(header).getByRole("link", { name: "Quant Research Desk home" })).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Sidebar control" }));
     await user.click(await screen.findByRole("menuitemradio", { name: "Collapsed" }));
     expect(window.localStorage.getItem(QUANT_SIDEBAR_MODE_KEY)).toBe("collapsed");
-    expect(
-      within(header).getByRole("link", { name: "Quant Research Desk home" })
-    ).toBeInTheDocument();
-    expect(
-      within(header).getByRole("button", { name: /3 open alerts/i })
-    ).toBeInTheDocument();
+    expect(within(header).getByRole("link", { name: "Quant Research Desk home" })).toBeInTheDocument();
+    expect(within(header).getByRole("button", { name: /3 open alerts/i })).toBeInTheDocument();
   });
 
   it("hydrates running jobs from heartbeat.running, routes settled holdout jobs to ?step=research, fires completion toast, and closes Jobs popover (R8)", async () => {
@@ -238,9 +219,7 @@ describe("Quant AppShell, Command Palette & XSS inertness (R5, R12)", () => {
     expect(await screen.findByRole("heading", { name: "Desk Overview" })).toBeInTheDocument();
 
     await waitFor(() => {
-      expect(
-        screen.getByRole("button", { name: "Background jobs (1 active)" })
-      ).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Background jobs (1 active)" })).toBeInTheDocument();
     });
 
     jobSettled = true;

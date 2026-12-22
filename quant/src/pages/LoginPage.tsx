@@ -2,12 +2,8 @@ import { lazy, Suspense, type ReactNode } from "react";
 import { useAuth } from "@/auth/AuthContext";
 import { LoadingState } from "@/components/ui/States";
 
-const LazyLoginScreen = lazy(() =>
-  import("./LoginScreenView").then((m) => ({ default: m.LoginScreen }))
-);
-const LazyGateStatusScreen = lazy(() =>
-  import("./LoginScreenView").then((m) => ({ default: m.GateStatusScreen }))
-);
+const LazyLoginScreen = lazy(() => import("./LoginScreenView").then((m) => ({ default: m.LoginScreen })));
+const LazyGateStatusScreen = lazy(() => import("./LoginScreenView").then((m) => ({ default: m.GateStatusScreen })));
 
 export function LoginScreen() {
   return (
@@ -30,11 +26,7 @@ export function AccessGate({ children }: { children: ReactNode }) {
 
   return (
     <Suspense fallback={<LoadingState message="Checking Quant access…" />}>
-      <LazyGateStatusScreen
-        gate={gate}
-        onRecheck={() => void recheckGate()}
-        onSignOut={() => void signOut()}
-      />
+      <LazyGateStatusScreen gate={gate} onRecheck={() => void recheckGate()} onSignOut={() => void signOut()} />
     </Suspense>
   );
 }

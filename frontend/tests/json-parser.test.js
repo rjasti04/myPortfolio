@@ -109,7 +109,7 @@ test("repairJson: one test per repair rule", () => {
     assert.deepEqual(result.value, expected, `wrong value for ${JSON.stringify(input)}`);
     assert.ok(
       result.repairs.some((entry) => entry.rule === rule),
-      `expected rule "${rule}" in [${result.repairs.map((r) => r.rule).join(", ")}] for ${JSON.stringify(input)}`
+      `expected rule "${rule}" in [${result.repairs.map((r) => r.rule).join(", ")}] for ${JSON.stringify(input)}`,
     );
   }
 });

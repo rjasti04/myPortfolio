@@ -102,7 +102,7 @@ test("concurrent 401s share a single refresh instead of racing rotation", async 
   assert.deepEqual(
     responses.map((r) => r.status),
     [200, 200, 200],
-    "every caller should get the retried, authorised response"
+    "every caller should get the retried, authorised response",
   );
   assert.equal(authChangedEvents, 0, "nobody should be signed out");
   assert.equal(localStorage.getItem("rj_access_token"), "access-1");
@@ -139,7 +139,10 @@ test("a genuinely failed refresh still signs the user out once", async () => {
   ]);
 
   assert.equal(refreshCalls.length, 1, "still only one refresh attempt");
-  assert.deepEqual(responses.map((r) => r.status), [401, 401]);
+  assert.deepEqual(
+    responses.map((r) => r.status),
+    [401, 401],
+  );
   assert.equal(localStorage.getItem("rj_access_token"), null, "tokens are cleared");
 });
 
@@ -166,7 +169,7 @@ for (const status of [429, 500, 502, 503]) {
     assert.equal(
       localStorage.getItem("rj_refresh_token"),
       "refresh-0",
-      `a ${status} says the server could not answer, not that the credential is bad`
+      `a ${status} says the server could not answer, not that the credential is bad`,
     );
     assert.equal(authChangedEvents, 0, "and nothing announces a sign-out");
   });
@@ -227,7 +230,10 @@ function withFakeLockManager(fn) {
   const locks = {
     request(_name, callback) {
       const run = tail.then(() => callback());
-      tail = run.then(() => {}, () => {});
+      tail = run.then(
+        () => {},
+        () => {},
+      );
       return run;
     },
   };
@@ -252,7 +258,10 @@ test("two tabs whose tokens expired together share one refresh under the lock", 
     ]);
 
     assert.deepEqual(refreshCalls, ["refresh-0"], "the second tab must not spend the token again");
-    assert.deepEqual(responses.map((r) => r.status), [200, 200]);
+    assert.deepEqual(
+      responses.map((r) => r.status),
+      [200, 200],
+    );
   });
 
   assert.equal(authChangedEvents, 0, "neither tab is signed out");

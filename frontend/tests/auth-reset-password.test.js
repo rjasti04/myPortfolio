@@ -15,20 +15,28 @@
 // So these drive the real index.html rather than the helper in isolation: the
 // defect was the markup disagreeing with the module, which only shows up when
 // the two are put together.
-import { describe, it, before, beforeEach, after } from 'node:test';
-import assert from 'node:assert/strict';
-import { JSDOM } from 'jsdom';
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { describe, it, before, beforeEach, after } from "node:test";
+import assert from "node:assert/strict";
+import { JSDOM } from "jsdom";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 
-const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 
-const RESET_TOKEN = 'eyJhbGciOiJIUzI1NiJ9.e30.signature';
-const GOOD_PASSWORD = 'Correct-Horse9';
+const RESET_TOKEN = "eyJhbGciOiJIUzI1NiJ9.e30.signature";
+const GOOD_PASSWORD = "Correct-Horse9";
 
-const WINDOW_KEYS = ['HTMLElement', 'Element', 'Event', 'CustomEvent', 'Node',
-                     'getComputedStyle', 'MutationObserver', 'DOMParser'];
+const WINDOW_KEYS = [
+  "HTMLElement",
+  "Element",
+  "Event",
+  "CustomEvent",
+  "Node",
+  "getComputedStyle",
+  "MutationObserver",
+  "DOMParser",
+];
 
 function installDom(html, url) {
   const dom = new JSDOM(html, { url });
@@ -36,25 +44,28 @@ function installDom(html, url) {
   global.document = dom.window.document;
   global.localStorage = dom.window.localStorage;
   global.sessionStorage = dom.window.sessionStorage;
-  Object.defineProperty(global, 'navigator', { value: dom.window.navigator, configurable: true });
+  Object.defineProperty(global, "navigator", { value: dom.window.navigator, configurable: true });
   for (const key of WINDOW_KEYS) {
     if (dom.window[key] !== undefined) global[key] = dom.window[key];
   }
   global.requestAnimationFrame = (cb) => setTimeout(cb, 0);
-  dom.window.matchMedia = (query = '') => ({
-    matches: false, media: query,
-    addEventListener() {}, removeEventListener() {},
-    addListener() {}, removeListener() {},
+  dom.window.matchMedia = (query = "") => ({
+    matches: false,
+    media: query,
+    addEventListener() {},
+    removeEventListener() {},
+    addListener() {},
+    removeListener() {},
   });
   global.matchMedia = dom.window.matchMedia;
   // The pre-boot inline script sets this; jsdom is not running scripts here.
-  document.documentElement.classList.add('js-enabled');
+  document.documentElement.classList.add("js-enabled");
   return dom;
 }
 
 function teardownDom(dom) {
   dom.window.close();
-  for (const key of ['window', 'document', 'localStorage', 'sessionStorage', ...WINDOW_KEYS]) {
+  for (const key of ["window", "document", "localStorage", "sessionStorage", ...WINDOW_KEYS]) {
     delete global[key];
   }
 }
@@ -64,7 +75,7 @@ const $ = (id) => document.getElementById(id);
 /** Type the way a visitor does - every validator here listens on `input`. */
 function type(input, value) {
   input.value = value;
-  input.dispatchEvent(new window.Event('input', { bubbles: true }));
+  input.dispatchEvent(new window.Event("input", { bubbles: true }));
 }
 
 /* The success path schedules `switchTab('login')` two seconds out, which would
@@ -74,20 +85,20 @@ async function submitAndSettle(form) {
   const realSetTimeout = globalThis.setTimeout;
   globalThis.setTimeout = () => 0;
   try {
-    form.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }));
+    form.dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true }));
     await new Promise((resolve) => realSetTimeout(resolve, 0));
   } finally {
     globalThis.setTimeout = realSetTimeout;
   }
 }
 
-describe('Reset password form', () => {
+describe("Reset password form", () => {
   let dom;
   let calls = [];
 
   before(async () => {
     dom = installDom(
-      fs.readFileSync(path.join(repoRoot, 'frontend', 'index.html'), 'utf8'),
+      fs.readFileSync(path.join(repoRoot, "frontend", "index.html"), "utf8"),
       `https://rjasti.com/?reset_token=${RESET_TOKEN}`,
     );
     global.fetch = async (url, options = {}) => {
@@ -95,12 +106,12 @@ describe('Reset password form', () => {
       return {
         ok: true,
         status: 200,
-        json: async () => ({ message: 'Password reset successfully.' }),
+        json: async () => ({ message: "Password reset successfully." }),
       };
     };
     // auth-ui.js self-initialises on import: readyState is already 'complete'
     // under jsdom, so initAuthUI runs straight through the form wiring.
-    await import('../js/auth-ui.js');
+    await import("../js/auth-ui.js");
   });
 
   after(() => {
@@ -108,55 +119,61 @@ describe('Reset password form', () => {
     teardownDom(dom);
   });
 
-  beforeEach(() => { calls = []; });
+  beforeEach(() => {
+    calls = [];
+  });
 
   // The bug itself. `disabled` in the markup with nothing left to clear it made
   // the button inert forever, whatever the visitor typed. Asserted across all
   // four because one markup edit broke all four at once.
-  it('leaves every auth submit button operable after init', () => {
-    for (const id of ['reset-pw-submit-btn', 'register-submit-btn',
-                      'change-pw-submit-btn', 'delete-account-submit-btn']) {
+  it("leaves every auth submit button operable after init", () => {
+    for (const id of [
+      "reset-pw-submit-btn",
+      "register-submit-btn",
+      "change-pw-submit-btn",
+      "delete-account-submit-btn",
+    ]) {
       assert.equal($(id).disabled, false, `#${id} is disabled, so it can never be submitted`);
     }
   });
 
-  it('takes the token from the emailed link and scrubs it from the address bar', () => {
-    assert.equal($('reset-token-input').value, RESET_TOKEN);
-    assert.equal(window.location.search, '');
-    assert.equal($('auth-tab-reset-password').classList.contains('active'), true);
+  it("takes the token from the emailed link and scrubs it from the address bar", () => {
+    assert.equal($("reset-token-input").value, RESET_TOKEN);
+    assert.equal(window.location.search, "");
+    assert.equal($("auth-tab-reset-password").classList.contains("active"), true);
   });
 
-  it('marks the button ready once the rules pass and the two entries match', () => {
-    type($('reset-new-password'), GOOD_PASSWORD);
-    type($('reset-confirm-password'), GOOD_PASSWORD);
-    assert.equal($('reset-pw-submit-btn').dataset.ready, 'true');
-    assert.equal($('reset-pw-submit-btn').getAttribute('aria-disabled'), 'false');
+  it("marks the button ready once the rules pass and the two entries match", () => {
+    type($("reset-new-password"), GOOD_PASSWORD);
+    type($("reset-confirm-password"), GOOD_PASSWORD);
+    assert.equal($("reset-pw-submit-btn").dataset.ready, "true");
+    assert.equal($("reset-pw-submit-btn").getAttribute("aria-disabled"), "false");
   });
 
-  it('explains a mismatch in the error slot instead of posting it', async () => {
-    type($('reset-new-password'), GOOD_PASSWORD);
-    type($('reset-confirm-password'), `${GOOD_PASSWORD}-typo`);
-    assert.equal($('reset-pw-submit-btn').dataset.ready, 'false');
+  it("explains a mismatch in the error slot instead of posting it", async () => {
+    type($("reset-new-password"), GOOD_PASSWORD);
+    type($("reset-confirm-password"), `${GOOD_PASSWORD}-typo`);
+    assert.equal($("reset-pw-submit-btn").dataset.ready, "false");
 
-    await submitAndSettle($('reset-password-form'));
+    await submitAndSettle($("reset-password-form"));
 
-    assert.equal(calls.length, 0, 'a mismatched pair must not reach the API');
-    assert.match($('reset-pw-error').textContent, /do not match/i);
+    assert.equal(calls.length, 0, "a mismatched pair must not reach the API");
+    assert.match($("reset-pw-error").textContent, /do not match/i);
   });
 
-  it('posts the token and the new password on a valid submit', async () => {
-    type($('reset-new-password'), GOOD_PASSWORD);
-    type($('reset-confirm-password'), GOOD_PASSWORD);
+  it("posts the token and the new password on a valid submit", async () => {
+    type($("reset-new-password"), GOOD_PASSWORD);
+    type($("reset-confirm-password"), GOOD_PASSWORD);
 
-    await submitAndSettle($('reset-password-form'));
+    await submitAndSettle($("reset-password-form"));
 
     assert.equal(calls.length, 1);
     assert.match(calls[0].url, /\/auth\/reset-password$/);
-    assert.equal(calls[0].options.method, 'POST');
+    assert.equal(calls[0].options.method, "POST");
     assert.deepEqual(JSON.parse(calls[0].options.body), {
       token: RESET_TOKEN,
       new_password: GOOD_PASSWORD,
     });
-    assert.match($('reset-pw-success').textContent, /successfully/i);
+    assert.match($("reset-pw-success").textContent, /successfully/i);
   });
 });

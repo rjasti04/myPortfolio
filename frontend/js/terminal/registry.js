@@ -70,10 +70,7 @@ export const commands = [
         if (!target || target.hidden) {
           return out.err(`help: no entry for '${args[0]}'`);
         }
-        return out.frag(
-          out.text(target.summary),
-          out.pre(`usage: ${target.usage ?? target.name}`),
-        );
+        return out.frag(out.text(target.summary), out.pre(`usage: ${target.usage ?? target.name}`));
       }
       // Generated from the registry, so it cannot document a command that does
       // not exist or omit one that does.
@@ -92,7 +89,10 @@ export const commands = [
         ["Experience:", "8+ Years (Feb 2018 — Present at Nicholas and Company)"],
         ["Location:", "Salt Lake City, UT (Remote)"],
         ["Contact:", "inboxtorj@gmail.com"],
-        ["Focus:", "Enterprise data platforms (OLTP/OLAP), distributed systems, async backend APIs, and Generative AI solutions."],
+        [
+          "Focus:",
+          "Enterprise data platforms (OLTP/OLAP), distributed systems, async backend APIs, and Generative AI solutions.",
+        ],
       ]),
   },
   {
@@ -118,7 +118,14 @@ export const commands = [
     name: "ls",
     summary: "List available sections",
     usage: "ls",
-    run: (ctx) => out.pre(ctx.sections().map((id) => `${id}/`).join("    "), "output-ok"),
+    run: (ctx) =>
+      out.pre(
+        ctx
+          .sections()
+          .map((id) => `${id}/`)
+          .join("    "),
+        "output-ok",
+      ),
   },
   {
     name: "cd",
@@ -255,9 +262,7 @@ export const commands = [
     usage: "matrix",
     run: (ctx) =>
       out.text(
-        ctx.toggleMatrix()
-          ? "Wake up, Neo... The Matrix has you."
-          : "Matrix mode disabled. Returning to reality.",
+        ctx.toggleMatrix() ? "Wake up, Neo... The Matrix has you." : "Matrix mode disabled. Returning to reality.",
       ),
   },
   {

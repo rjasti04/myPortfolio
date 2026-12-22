@@ -64,7 +64,13 @@
 
   /* Colour: page ground and backdrop - styles.css:66-87 */
   --bg: #f8fafb; /* n=19 @styles.css:959 js=1 */
-  --bg-gradient: radial-gradient(ellipse at top left, #ffffff, hsl(33, 55%, 95%) 35%, hsl(153, 50%, 96%) 70%, #fdfdfd); /* n=1 @styles.css:960 js=2 W */
+  --bg-gradient: radial-gradient(
+    ellipse at top left,
+    #ffffff,
+    hsl(33, 55%, 95%) 35%,
+    hsl(153, 50%, 96%) 70%,
+    #fdfdfd
+  ); /* n=1 @styles.css:960 js=2 W */
   --backdrop-scrim: radial-gradient(
     ellipse 75% 65% at 50% 50%,
     color-mix(in srgb, var(--bg) 92%, transparent) 0%,
@@ -77,7 +83,7 @@
   --border: hsl(220, 39%, 11%, 0.13); /* n=129 @styles.css:919 js=1 */
   --control-border: #64748b; /* n=13 @styles.css:1840 */
   --surface: hsl(0, 0%, 100%, 0.92); /* n=14 @styles.css:1162 js=1 */
-  --surface-soft: hsl(0, 0%, 100%, 0.70); /* n=8 @styles.css:5110 */
+  --surface-soft: hsl(0, 0%, 100%, 0.7); /* n=8 @styles.css:5110 */
   --card-bg: var(--surface); /* n=19 @styles.css:918 js=1 */
   --skill-bg: hsl(33, 40%, 97%, 0.85); /* n=20 @styles.css:834 js=2 W */
 
@@ -137,9 +143,9 @@
   --text-fluid-xl: clamp(1.266rem, 1.11rem + 0.78vw, 1.502rem); /* n=2 @styles.css:4005 */
   --text-fluid-2xl: clamp(1.424rem, 1.14rem + 1.42vw, 1.851rem); /* n=1 @styles.css:10078 */
   --text-fluid-3xl: clamp(1.602rem, 1.16rem + 2.21vw, 2.281rem); /* n=1 @styles.css:11963 */
-  --text-fluid-4xl: clamp(1.802rem, 1.10rem + 3.51vw, 2.883rem); /* n=1 @styles.css:5072 */
-  --text-hero: clamp(2.027rem, 0.90rem + 5.63vw, 4.052rem); /* n=1 @styles.css:3513 */
-  --text-fluid-section: clamp(1.802rem, 1.20rem + 1.50vw, 2.281rem); /* n=2 @styles.css:4347 */
+  --text-fluid-4xl: clamp(1.802rem, 1.1rem + 3.51vw, 2.883rem); /* n=1 @styles.css:5072 */
+  --text-hero: clamp(2.027rem, 0.9rem + 5.63vw, 4.052rem); /* n=1 @styles.css:3513 */
+  --text-fluid-section: clamp(1.802rem, 1.2rem + 1.5vw, 2.281rem); /* n=2 @styles.css:4347 */
 
   /* Type: legacy aliases onto the ramp - styles.css:214-219 */
   --text-h3: var(--text-3xl); /* n=4 @styles.css:1215 */
@@ -169,10 +175,17 @@
   /* Elevation - styles.css:259-271 */
   --shadow-ring: 0 0 0 1px hsl(220, 39%, 11%, 0.06); /* n=0 via=--elev-1,--elev-2,+2 */
   --shadow-ambient: 220, 39%, 11%; /* n=0 via=--elev-1,--elev-2,+2 */
-  --elev-1: var(--shadow-ring), 0 1px 2px -0.5px hsl(var(--shadow-ambient), 0.06), 0 2px 5px hsl(var(--shadow-ambient), 0.03); /* n=8 @styles.css:4452 */
-  --elev-2: var(--shadow-ring), 0 2px 4px -1px hsl(var(--shadow-ambient), 0.06), 0 6px 16px -2px hsl(var(--shadow-ambient), 0.07); /* n=9 @styles.css:1132 */
-  --elev-3: var(--shadow-ring), 0 4px 8px -2px hsl(var(--shadow-ambient), 0.07), 0 14px 32px -4px hsl(var(--shadow-ambient), 0.10); /* n=12 @styles.css:1157 */
-  --elev-4: var(--shadow-ring), 0 8px 16px -4px hsl(var(--shadow-ambient), 0.08), 0 24px 64px -6px hsl(var(--shadow-ambient), 0.13); /* n=2 @styles.css:1174 */
+  --elev-1:
+    var(--shadow-ring), 0 1px 2px -0.5px hsl(var(--shadow-ambient), 0.06), 0 2px 5px hsl(var(--shadow-ambient), 0.03); /* n=8 @styles.css:4452 */
+  --elev-2:
+    var(--shadow-ring), 0 2px 4px -1px hsl(var(--shadow-ambient), 0.06),
+    0 6px 16px -2px hsl(var(--shadow-ambient), 0.07); /* n=9 @styles.css:1132 */
+  --elev-3:
+    var(--shadow-ring), 0 4px 8px -2px hsl(var(--shadow-ambient), 0.07),
+    0 14px 32px -4px hsl(var(--shadow-ambient), 0.1); /* n=12 @styles.css:1157 */
+  --elev-4:
+    var(--shadow-ring), 0 8px 16px -4px hsl(var(--shadow-ambient), 0.08),
+    0 24px 64px -6px hsl(var(--shadow-ambient), 0.13); /* n=2 @styles.css:1174 */
 
   /* Blur and glass - styles.css:275-291 */
   --blur-sm: 8px; /* n=10 @styles.css:1012 */
@@ -191,13 +204,14 @@
      (glass consistency audit, 2026-10-02). The translucent light-tile fill,
      edge and blur and the dark panel blur were retired the same day: no
      consumer was left. */
-  --glass-rim-dark: inset 0 1px 0 hsl(0, 0%, 100%, 0.16), inset 0 -1px 0 hsl(0, 0%, 100%, 0.05); /* n=4 @styles.css:877 */
+  --glass-rim-dark:
+    inset 0 1px 0 hsl(0, 0%, 100%, 0.16), inset 0 -1px 0 hsl(0, 0%, 100%, 0.05); /* n=4 @styles.css:877 */
   --glass-sheen-dark: linear-gradient(hsl(0, 0%, 100%, 0.1), transparent var(--space-lg)); /* n=2 @styles.css:872 */
   --glass-dark-bg: rgba(15, 23, 42, 0.86); /* n=3 @styles.css:824 */
   --glass-dark-border: rgba(255, 255, 255, 0.12); /* n=6 @styles.css:827 */
 
   /* Sheen and wash - styles.css:316-330 */
-  --sheen-edge: hsl(220, 39%, 11%, 0.10); /* n=2 @styles.css:1131 */
+  --sheen-edge: hsl(220, 39%, 11%, 0.1); /* n=2 @styles.css:1131 */
   --sheen-edge-strong: hsl(220, 39%, 11%, 0.14); /* n=3 @styles.css:1163 */
   --wash-raise: hsl(0, 0%, 0%, 0.04); /* n=26 @styles.css:2636 */
   --wash-sink: hsl(0, 0%, 0%, 0.035); /* n=11 @styles.css:10381 */
@@ -257,7 +271,9 @@
      styles.css:485-490 (added 2026-12-11, after the 48871ad snapshot) */
   --chat-fab-size: 60px; /* n=2 @styles.css:9693 */
   --chat-fab-offset: 116px; /* n=1 @styles.css:9683 */
-  --chat-fab-clearance: calc(var(--chat-fab-offset) + var(--chat-fab-size) + var(--space-lg)); /* n=2 @styles.css:14755 */
+  --chat-fab-clearance: calc(
+    var(--chat-fab-offset) + var(--chat-fab-size) + var(--space-lg)
+  ); /* n=2 @styles.css:14755 */
 }
 
 /* ---- Block 2 of 14: @media (width <=640px) :root - styles.css:500-504 - 1 token ---- */
@@ -288,7 +304,7 @@ body.dark-theme {
   --muted: #cbd5e1;
   --border: hsl(210, 20%, 98%, 0.14);
   --control-border: #7a7a83;
-  --surface: hsl(210, 30%, 12%, 0.90);
+  --surface: hsl(210, 30%, 12%, 0.9);
   --surface-soft: hsl(210, 30%, 12%, 0.68);
   --card-bg: var(--surface);
   --skill-bg: hsl(210, 20%, 14%, 0.72);
@@ -305,7 +321,7 @@ body.dark-theme {
   --accent-text: hsl(33, 68%, 65%);
   --accent-hover: hsl(33, 68%, 45%);
   --on-accent-hover: var(--on-accent);
-  --accent-soft: hsla(33, 68%, 55%, 0.20);
+  --accent-soft: hsla(33, 68%, 55%, 0.2);
   --accent-mild: hsla(33, 68%, 55%, 0.58);
 
   /* Focus ring and control edge - styles.css:511 */
@@ -342,27 +358,34 @@ body.dark-theme {
   /* Sheen and wash - styles.css:537-540 */
   --sheen-edge: rgba(255, 255, 255, 0.12);
   --sheen-edge-strong: rgba(255, 255, 255, 0.14);
-  --sheen-wash: rgba(255, 255, 255, 0.10); /* n=3 @styles.css:4465 */
+  --sheen-wash: rgba(255, 255, 255, 0.1); /* n=3 @styles.css:4465 */
   --sheen-wash-strong: rgba(255, 255, 255, 0.16); /* n=2 @styles.css:5994 */
 
   /* Elevation - styles.css:544-549 */
-  --shadow-ring: 0 0 0 1px hsl(210, 20%, 98%, 0.10);
+  --shadow-ring: 0 0 0 1px hsl(210, 20%, 98%, 0.1);
   --shadow-ambient: 0, 0%, 0%;
-  --elev-1: var(--shadow-ring), 0 1px 2px -0.5px hsl(var(--shadow-ambient), 0.35), 0 2px 6px hsl(var(--shadow-ambient), 0.25);
-  --elev-2: var(--shadow-ring), 0 3px 6px -1px hsl(var(--shadow-ambient), 0.40), 0 8px 20px -2px hsl(var(--shadow-ambient), 0.35);
-  --elev-3: var(--shadow-ring), 0 6px 12px -2px hsl(var(--shadow-ambient), 0.45), 0 16px 40px -4px hsl(var(--shadow-ambient), 0.45);
-  --elev-4: var(--shadow-ring), 0 10px 24px -4px hsl(var(--shadow-ambient), 0.50), 0 28px 72px -6px hsl(var(--shadow-ambient), 0.60);
+  --elev-1:
+    var(--shadow-ring), 0 1px 2px -0.5px hsl(var(--shadow-ambient), 0.35), 0 2px 6px hsl(var(--shadow-ambient), 0.25);
+  --elev-2:
+    var(--shadow-ring), 0 3px 6px -1px hsl(var(--shadow-ambient), 0.4), 0 8px 20px -2px hsl(var(--shadow-ambient), 0.35);
+  --elev-3:
+    var(--shadow-ring), 0 6px 12px -2px hsl(var(--shadow-ambient), 0.45),
+    0 16px 40px -4px hsl(var(--shadow-ambient), 0.45);
+  --elev-4:
+    var(--shadow-ring), 0 10px 24px -4px hsl(var(--shadow-ambient), 0.5),
+    0 28px 72px -6px hsl(var(--shadow-ambient), 0.6);
 
   /* Landing hero glass frame (signature surface) - styles.css:566-589 */
   --hero-frame-bg: color-mix(in srgb, var(--surface) 6%, transparent); /* n=1 @styles.css:4046 */
   --hero-frame-edge: var(--accent-fill); /* n=1 @styles.css:4049 */
-  --hero-frame-rim: linear-gradient(150deg,
+  --hero-frame-rim: linear-gradient(
+    150deg,
     var(--accent-fill) 0%,
     var(--accent-soft) 60%,
-    transparent 100%); /* n=1 @styles.css:4098 */
-  --hero-frame-glow: var(--elev-4),
-    0 0 22px -10px var(--accent-mild),
-    0 0 52px -12px var(--accent-mild),
+    transparent 100%
+  ); /* n=1 @styles.css:4098 */
+  --hero-frame-glow:
+    var(--elev-4), 0 0 22px -10px var(--accent-mild), 0 0 52px -12px var(--accent-mild),
     0 0 110px -18px var(--accent-mild); /* n=1 @styles.css:4050 */
 }
 
@@ -397,12 +420,13 @@ body {
   --hero-frame-bg: color-mix(in srgb, var(--surface) 8%, transparent);
   --hero-frame-blur: 2px; /* n=2 @styles.css:4047 */
   --hero-frame-edge: var(--accent-mild);
-  --hero-frame-rim: linear-gradient(150deg,
-    var(--accent-mild) 0%,
-    var(--accent-soft) 62%,
-    transparent 100%);
+  --hero-frame-rim: linear-gradient(150deg, var(--accent-mild) 0%, var(--accent-soft) 62%, transparent 100%);
   --hero-frame-glow: var(--elev-4), 0 0 34px -14px var(--accent-mild);
-  --hero-frame-sheen: radial-gradient(120% 128% at 16% -8%, var(--sheen-wash) 0%, transparent 62%); /* n=1 @styles.css:4046 */
+  --hero-frame-sheen: radial-gradient(
+    120% 128% at 16% -8%,
+    var(--sheen-wash) 0%,
+    transparent 62%
+  ); /* n=1 @styles.css:4046 */
 }
 
 /* ---- Block 5 of 13: @media (width <=1150px) :root - styles.css:6968-6995, inside the @media at 6967 - 8 tokens ---- */
@@ -416,9 +440,7 @@ body {
 
     /* Fixed chrome: bottom nav switch and bottom-left rail - styles.css:6985-6994 */
     --mobile-bottom-nav-height: 0px; /* n=5 @styles.css:3033 */
-    --rail-inset-block: calc(
-      20px + var(--mobile-bottom-nav-height, 56px) + env(safe-area-inset-bottom, 0px)
-    );
+    --rail-inset-block: calc(20px + var(--mobile-bottom-nav-height, 56px) + env(safe-area-inset-bottom, 0px));
     --rail-inset-inline: calc(20px + env(safe-area-inset-left, 0px));
     --scroll-to-top-size: 46px;
   }
@@ -457,7 +479,7 @@ body {
     --accent-text: hsl(33, 68%, 22%);
 
     /* Colour: ink, surfaces, borders - styles.css:7719-7720 */
-    --border: hsl(220, 39%, 11%, 0.30);
+    --border: hsl(220, 39%, 11%, 0.3);
     --muted: #334155;
   }
 }
@@ -469,7 +491,7 @@ body {
     --accent-text: hsl(33, 100%, 76%);
 
     /* Colour: ink, surfaces, borders - styles.css:7725-7727 */
-    --border: hsl(60, 9%, 98%, 0.30);
+    --border: hsl(60, 9%, 98%, 0.3);
     --muted: #e2e8f0;
     --text: #ffffff;
   }
@@ -555,7 +577,9 @@ body {
      reached by 29 font-family: inherit rules. The app pages already use this
      name (cron.css:60, crypto.css:30, diff.css:55, json.css:38) for a stack
      without the metric-matched 'Jakarta Fallback' face. */
-  --font-sans: "Plus Jakarta Sans", 'Jakarta Fallback', system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-sans:
+    "Plus Jakarta Sans", "Jakarta Fallback", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+    sans-serif;
 
   /* Type: the monospace stack. 11 identical declarations, letter case aside:
      pre code.highlighted-code styles.css:1561, .terminal-panel
@@ -618,7 +642,12 @@ body {
 body.dark-theme {
   /* The dark halves of the two colour and elevation proposals above. */
   --elev-popover: 0 24px 60px rgba(0, 0, 0, 0.52), 0 0 0 1px var(--border); /* styles.css:1488, 7199 */
-  --scrim: hsl(0, 0%, 0%, 0.78); /* styles.css:1022; .keyboard-overlay stays at 0.6 in dark today, so adopting this there darkens it */
+  --scrim: hsl(
+    0,
+    0%,
+    0%,
+    0.78
+  ); /* styles.css:1022; .keyboard-overlay stays at 0.6 in dark today, so adopting this there darkens it */
 }
 
 body {

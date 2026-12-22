@@ -22,7 +22,6 @@ export function initSkillsCarousel() {
 }
 
 function initCarouselLogic(carousel, track, slides) {
-
   const dotsContainer = carousel.querySelector(".skills-carousel-dots");
   const pauseBtn = carousel.querySelector(".skills-carousel-pause");
   const mq = window.matchMedia(MOBILE_QUERY);
@@ -189,7 +188,7 @@ function initCarouselLogic(carousel, track, slides) {
       horizontal = false;
       stopAutoplay();
     },
-    { passive: true }
+    { passive: true },
   );
 
   track.addEventListener(
@@ -203,7 +202,7 @@ function initCarouselLogic(carousel, track, slides) {
       }
       deltaX = dx;
     },
-    { passive: true }
+    { passive: true },
   );
 
   track.addEventListener("touchend", () => {
@@ -243,7 +242,7 @@ function initCarouselLogic(carousel, track, slides) {
           }
         });
       },
-      { threshold: 0.1, rootMargin: "50px" }
+      { threshold: 0.1, rootMargin: "50px" },
     );
     io.observe(carousel);
   } else {
@@ -291,9 +290,13 @@ function initCarouselLogic(carousel, track, slides) {
     prefersReducedMotion.addListener(onMotionChange);
   }
 
-  window.addEventListener("resize", () => {
-    if (isMobile) updateTrackHeight();
-  }, { passive: true });
+  window.addEventListener(
+    "resize",
+    () => {
+      if (isMobile) updateTrackHeight();
+    },
+    { passive: true },
+  );
 
   syncPauseBtn();
 

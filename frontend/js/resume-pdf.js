@@ -33,8 +33,8 @@ import { getResumeUrl, showToast } from "./utils.js";
  */
 function supportsEmbeddedPdf() {
   if (!supportsHover.matches) return false;
-  const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent)
-    || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  const isIOS =
+    /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
   return !isIOS;
 }
 
@@ -94,8 +94,7 @@ export function initResumePdf() {
     box.setAttribute("role", "status");
 
     const icon = document.createElement("i");
-    icon.className =
-      state === "error" ? "fas fa-triangle-exclamation" : "fas fa-circle-notch fa-spin";
+    icon.className = state === "error" ? "fas fa-triangle-exclamation" : "fas fa-circle-notch fa-spin";
     icon.setAttribute("aria-hidden", "true");
 
     const text = document.createElement("p");
@@ -134,28 +133,32 @@ export function initResumePdf() {
     // of the transition to "ready".
     frame.replaceChildren(status, iframe);
 
-    iframe.addEventListener("load", () => {
-      clearSlowTimer();
-      status.remove();
-    }, { once: true });
+    iframe.addEventListener(
+      "load",
+      () => {
+        clearSlowTimer();
+        status.remove();
+      },
+      { once: true },
+    );
 
     // A cross-origin or blocked fetch. A 404 on a same-origin path usually
     // renders the server's error page and fires `load` instead, which is why
     // the timeout below exists as well rather than only this.
-    iframe.addEventListener("error", () => {
-      clearSlowTimer();
-      status.replaceWith(
-        statusNode("error", "The resume preview could not be loaded.")
-      );
-    }, { once: true });
+    iframe.addEventListener(
+      "error",
+      () => {
+        clearSlowTimer();
+        status.replaceWith(statusNode("error", "The resume preview could not be loaded."));
+      },
+      { once: true },
+    );
 
     clearSlowTimer();
     slowTimer = window.setTimeout(() => {
       slowTimer = null;
       if (!status.isConnected) return;
-      status.replaceWith(
-        statusNode("slow", "The preview is taking longer than usual.")
-      );
+      status.replaceWith(statusNode("slow", "The preview is taking longer than usual."));
     }, SLOW_LOAD_MS);
 
     openModal(modal, { initialFocus: closeButton || modal, onClose: teardown });

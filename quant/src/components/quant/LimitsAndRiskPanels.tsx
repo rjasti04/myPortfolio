@@ -3,12 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Check, Shield, Sliders, Wand2 } from "lucide-react";
 import { quantSend } from "@/api/client";
 import { quantKeys, quantQueries } from "@/api/queries";
-import type {
-  BudgetsOut,
-  DeploymentOut,
-  DollarLimitsIn,
-  RiskThresholdsIn,
-} from "@/api/types";
+import type { BudgetsOut, DeploymentOut, DollarLimitsIn, RiskThresholdsIn } from "@/api/types";
 import { useAuth } from "@/auth/AuthContext";
 import { useStepUp } from "@/auth/StepUpContext";
 import { Badge } from "@/components/ui/Badge";
@@ -51,54 +46,42 @@ export function LimitsAndRiskPanels({
 
   // --- Dollar limits + risk budget state ---
   const [allocatedText, setAllocatedText] = useState(
-    deployment.limits ? String(deployment.limits.allocated_capital) : ""
+    deployment.limits ? String(deployment.limits.allocated_capital) : "",
   );
   const [maxOrderText, setMaxOrderText] = useState(
-    deployment.limits ? String(deployment.limits.max_order_notional) : ""
+    deployment.limits ? String(deployment.limits.max_order_notional) : "",
   );
   const [maxDailyText, setMaxDailyText] = useState(
-    deployment.limits ? String(deployment.limits.max_daily_notional) : ""
+    deployment.limits ? String(deployment.limits.max_daily_notional) : "",
   );
   const [maxPosText, setMaxPosText] = useState(
-    deployment.limits ? String(deployment.limits.max_position_notional) : ""
+    deployment.limits ? String(deployment.limits.max_position_notional) : "",
   );
   const [budgetVolText, setBudgetVolText] = useState(
-    !deployment.budget.is_default && deployment.budget.budget_vol !== null
-      ? String(deployment.budget.budget_vol)
-      : ""
+    !deployment.budget.is_default && deployment.budget.budget_vol !== null ? String(deployment.budget.budget_vol) : "",
   );
-  const [clusterOverride, setClusterOverride] = useState(
-    deployment.budget.cluster_override ?? ""
-  );
+  const [clusterOverride, setClusterOverride] = useState(deployment.budget.cluster_override ?? "");
   const [limitsError, setLimitsError] = useState<string | null>(null);
   const [savingLimits, setSavingLimits] = useState(false);
 
   // --- Risk thresholds state ---
   const r = deployment.risk;
   const [stopLossOn, setStopLossOn] = useState(r.stop_loss_pct !== null);
-  const [stopLossText, setStopLossText] = useState(
-    r.stop_loss_pct !== null ? String(r.stop_loss_pct) : ""
-  );
-  const [trailingKind, setTrailingKind] = useState<"off" | "pct" | "atr">(
-    r.trailing_stop_kind ?? "off"
-  );
+  const [stopLossText, setStopLossText] = useState(r.stop_loss_pct !== null ? String(r.stop_loss_pct) : "");
+  const [trailingKind, setTrailingKind] = useState<"off" | "pct" | "atr">(r.trailing_stop_kind ?? "off");
   const [trailingValText, setTrailingValText] = useState(
-    r.trailing_stop_value !== null ? String(r.trailing_stop_value) : ""
+    r.trailing_stop_value !== null ? String(r.trailing_stop_value) : "",
   );
   const [reentryText, setReentryText] = useState(String(r.reentry_cooldown_sessions));
   const [losingText, setLosingText] = useState(String(r.losing_stop_cooldown_sessions));
   const [stopCheck, setStopCheck] = useState<"close" | "intraday">(r.stop_check);
   const [dailyLossOn, setDailyLossOn] = useState(r.daily_loss_pct !== null);
-  const [dailyLossText, setDailyLossText] = useState(
-    r.daily_loss_pct !== null ? String(r.daily_loss_pct) : ""
-  );
+  const [dailyLossText, setDailyLossText] = useState(r.daily_loss_pct !== null ? String(r.daily_loss_pct) : "");
   const [breakdownOn, setBreakdownOn] = useState(r.breakdown_multiple !== null);
-  const [breakdownText, setBreakdownText] = useState(
-    r.breakdown_multiple !== null ? String(r.breakdown_multiple) : ""
-  );
+  const [breakdownText, setBreakdownText] = useState(r.breakdown_multiple !== null ? String(r.breakdown_multiple) : "");
   const [volBreachOn, setVolBreachOn] = useState(r.vol_breach_multiple !== null);
   const [volBreachText, setVolBreachText] = useState(
-    r.vol_breach_multiple !== null ? String(r.vol_breach_multiple) : ""
+    r.vol_breach_multiple !== null ? String(r.vol_breach_multiple) : "",
   );
   const [drawdownLadder, setDrawdownLadder] = useState(r.drawdown_ladder);
   const [activeBreakdown, setActiveBreakdown] = useState(r.active_breakdown);
@@ -110,9 +93,7 @@ export function LimitsAndRiskPanels({
   const initMaxDaily = deployment.limits ? String(deployment.limits.max_daily_notional) : "";
   const initMaxPos = deployment.limits ? String(deployment.limits.max_position_notional) : "";
   const initBudgetVol =
-    !deployment.budget.is_default && deployment.budget.budget_vol !== null
-      ? String(deployment.budget.budget_vol)
-      : "";
+    !deployment.budget.is_default && deployment.budget.budget_vol !== null ? String(deployment.budget.budget_vol) : "";
   const initCluster = deployment.budget.cluster_override ?? "";
   const isDirty =
     !isResearchOnly &&
@@ -146,8 +127,8 @@ export function LimitsAndRiskPanels({
     return (
       <div className="space-y-4">
         <InlineAlert tone="info" title="Owner-managed controls (ADR-037)">
-          Dollar limits, risk budgets, and risk thresholds are configured by the site owner.
-          Current values are shown read-only below.
+          Dollar limits, risk budgets, and risk thresholds are configured by the site owner. Current values are shown
+          read-only below.
         </InlineAlert>
         <div className="grid gap-4 lg:grid-cols-2">
           <Card>
@@ -183,9 +164,7 @@ export function LimitsAndRiskPanels({
                       ? "Equal per cluster (default)"
                       : fmtPct(deployment.budget.budget_vol)}
                   </span>
-                  {deployment.budget.cluster_override
-                    ? ` · Cluster: ${deployment.budget.cluster_override}`
-                    : ""}
+                  {deployment.budget.cluster_override ? ` · Cluster: ${deployment.budget.cluster_override}` : ""}
                 </p>
               </div>
             </CardContent>
@@ -201,9 +180,7 @@ export function LimitsAndRiskPanels({
               <dl className="grid grid-cols-2 gap-2 text-xs">
                 <div>
                   <dt className="text-[var(--q-text-muted)]">Stop-loss</dt>
-                  <dd className="q-num font-medium">
-                    {r.stop_loss_pct !== null ? fmtPct(r.stop_loss_pct) : "Off"}
-                  </dd>
+                  <dd className="q-num font-medium">{r.stop_loss_pct !== null ? fmtPct(r.stop_loss_pct) : "Off"}</dd>
                 </div>
                 <div>
                   <dt className="text-[var(--q-text-muted)]">Trailing stop</dt>
@@ -217,9 +194,7 @@ export function LimitsAndRiskPanels({
                 </div>
                 <div>
                   <dt className="text-[var(--q-text-muted)]">Daily loss limit</dt>
-                  <dd className="q-num font-medium">
-                    {r.daily_loss_pct !== null ? fmtPct(r.daily_loss_pct) : "Off"}
-                  </dd>
+                  <dd className="q-num font-medium">{r.daily_loss_pct !== null ? fmtPct(r.daily_loss_pct) : "Off"}</dd>
                 </div>
                 <div>
                   <dt className="text-[var(--q-text-muted)]">Stop check</dt>
@@ -232,9 +207,7 @@ export function LimitsAndRiskPanels({
                 <div>
                   <dt className="text-[var(--q-text-muted)]">Active breakdown</dt>
                   <dd className="q-num font-medium">
-                    {r.active_breakdown
-                      ? `On (${r.breakdown_multiple ?? "—"}×)`
-                      : "Off"}
+                    {r.active_breakdown ? `On (${r.breakdown_multiple ?? "—"}×)` : "Off"}
                   </dd>
                 </div>
               </dl>
@@ -263,13 +236,9 @@ export function LimitsAndRiskPanels({
     const cap = parsedAllocated;
     const pos = Math.min(cap, Math.max(1, Math.round(cap * 0.25 * 100) / 100));
     const dailyBase = Math.max(1, Math.round(cap * 0.25 * 100) / 100);
-    const daily = globalLimits
-      ? Math.min(globalLimits.max_daily_notional, dailyBase)
-      : dailyBase;
+    const daily = globalLimits ? Math.min(globalLimits.max_daily_notional, dailyBase) : dailyBase;
     const orderBase = Math.max(1, Math.round(Math.min(daily, cap * 0.1) * 100) / 100);
-    const order = globalLimits
-      ? Math.min(globalLimits.max_order_notional, daily, orderBase)
-      : orderBase;
+    const order = globalLimits ? Math.min(globalLimits.max_order_notional, daily, orderBase) : orderBase;
 
     setMaxPosText(String(pos));
     setMaxDailyText(String(daily));
@@ -303,8 +272,7 @@ export function LimitsAndRiskPanels({
       decimals: 6,
     });
 
-    const firstErr =
-      allocated.error || maxOrder.error || maxDaily.error || maxPos.error || budgetVol.error;
+    const firstErr = allocated.error || maxOrder.error || maxDaily.error || maxPos.error || budgetVol.error;
     if (firstErr) {
       setLimitsError(firstErr);
       return;
@@ -332,10 +300,10 @@ export function LimitsAndRiskPanels({
 
     setSavingLimits(true);
     const limitsRes = await withStepUp(() =>
-      quantSend<DeploymentOut>(
-        `/deployments/${encodeURIComponent(deployment.id)}/limits`,
-        { method: "PUT", json: payload }
-      )
+      quantSend<DeploymentOut>(`/deployments/${encodeURIComponent(deployment.id)}/limits`, {
+        method: "PUT",
+        json: payload,
+      }),
     );
     if (!limitsRes) {
       setSavingLimits(false);
@@ -365,7 +333,7 @@ export function LimitsAndRiskPanels({
               },
             ],
           },
-        })
+        }),
       );
       if (!budgetRes) {
         setSavingLimits(false);
@@ -378,9 +346,7 @@ export function LimitsAndRiskPanels({
         setLimitsError(budgetRes.message || "Dollar limits saved, but risk budget failed.");
         return;
       }
-      const refreshed = await quantSend<DeploymentOut>(
-        `/deployments/${encodeURIComponent(deployment.id)}`
-      );
+      const refreshed = await quantSend<DeploymentOut>(`/deployments/${encodeURIComponent(deployment.id)}`);
       if (refreshed.ok && refreshed.data) {
         latestDep = refreshed.data;
       }
@@ -461,10 +427,10 @@ export function LimitsAndRiskPanels({
 
     setSavingRisk(true);
     const res = await withStepUp(() =>
-      quantSend<DeploymentOut>(
-        `/deployments/${encodeURIComponent(deployment.id)}/risk`,
-        { method: "PUT", json: payload }
-      )
+      quantSend<DeploymentOut>(`/deployments/${encodeURIComponent(deployment.id)}/risk`, {
+        method: "PUT",
+        json: payload,
+      }),
     );
     setSavingRisk(false);
     if (!res) return;
@@ -506,9 +472,7 @@ export function LimitsAndRiskPanels({
               </span>
               <span>
                 <span className="text-[var(--q-text-muted)]">Available room: </span>
-                <span className="q-num font-semibold text-[var(--q-positive)]">
-                  {fmtMoney(remainingCap)}
-                </span>
+                <span className="q-num font-semibold text-[var(--q-positive)]">{fmtMoney(remainingCap)}</span>
               </span>
               <span>
                 <span className="text-[var(--q-text-muted)]">Order cap: </span>
@@ -521,8 +485,7 @@ export function LimitsAndRiskPanels({
             </div>
           ) : globalLimitsQuery.isSuccess ? (
             <InlineAlert tone="warning">
-              Account-wide limits are not configured yet. Set them on Risk &amp; Limits before
-              activating on paper.
+              Account-wide limits are not configured yet. Set them on Risk &amp; Limits before activating on paper.
             </InlineAlert>
           ) : null}
 
@@ -678,9 +641,9 @@ export function LimitsAndRiskPanels({
         <CardContent className="space-y-4">
           {deployment.family === "trend" && (
             <InlineAlert tone="info" title="Trend template exit guidance">
-              Trend templates ({deployment.template_label}) already embed protective exits inside
-              their signal rule. Leave per-position stops off unless explicitly pre-registered, as
-              additional stops alter what the backtest measured.
+              Trend templates ({deployment.template_label}) already embed protective exits inside their signal rule.
+              Leave per-position stops off unless explicitly pre-registered, as additional stops alter what the backtest
+              measured.
             </InlineAlert>
           )}
 
@@ -694,10 +657,7 @@ export function LimitsAndRiskPanels({
                 disabled={disabled}
                 onCheckedChange={setStopLossOn}
               />
-              <label
-                htmlFor={`${idPrefix}-sl-val`}
-                className="block text-[11px] text-[var(--q-text-muted)]"
-              >
+              <label htmlFor={`${idPrefix}-sl-val`} className="block text-[11px] text-[var(--q-text-muted)]">
                 Fraction of entry price (e.g. 0.08)
               </label>
               <input
@@ -725,10 +685,7 @@ export function LimitsAndRiskPanels({
                   { value: "atr", label: "ATR multiple (× ATR 20)" },
                 ]}
               />
-              <label
-                htmlFor={`${idPrefix}-trail-val`}
-                className="block text-[11px] text-[var(--q-text-muted)]"
-              >
+              <label htmlFor={`${idPrefix}-trail-val`} className="block text-[11px] text-[var(--q-text-muted)]">
                 Trailing stop value
               </label>
               <input
@@ -751,10 +708,7 @@ export function LimitsAndRiskPanels({
                 disabled={disabled}
                 onCheckedChange={setDailyLossOn}
               />
-              <label
-                htmlFor={`${idPrefix}-dl-val`}
-                className="block text-[11px] text-[var(--q-text-muted)]"
-              >
+              <label htmlFor={`${idPrefix}-dl-val`} className="block text-[11px] text-[var(--q-text-muted)]">
                 Positive fraction of NAV (e.g. 0.05)
               </label>
               <input
@@ -777,10 +731,7 @@ export function LimitsAndRiskPanels({
                 disabled={disabled}
                 onCheckedChange={setBreakdownOn}
               />
-              <label
-                htmlFor={`${idPrefix}-bd-val`}
-                className="block text-[11px] text-[var(--q-text-muted)]"
-              >
+              <label htmlFor={`${idPrefix}-bd-val`} className="block text-[11px] text-[var(--q-text-muted)]">
                 Multiple in [1, 5] (e.g. 1.25)
               </label>
               <input
@@ -803,10 +754,7 @@ export function LimitsAndRiskPanels({
                 disabled={disabled}
                 onCheckedChange={setVolBreachOn}
               />
-              <label
-                htmlFor={`${idPrefix}-vb-val`}
-                className="block text-[11px] text-[var(--q-text-muted)]"
-              >
+              <label htmlFor={`${idPrefix}-vb-val`} className="block text-[11px] text-[var(--q-text-muted)]">
                 Multiple in [1, 5] (e.g. 1.5)
               </label>
               <input
@@ -835,10 +783,7 @@ export function LimitsAndRiskPanels({
               />
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label
-                    htmlFor={`${idPrefix}-reentry`}
-                    className="block text-[11px] text-[var(--q-text-muted)]"
-                  >
+                  <label htmlFor={`${idPrefix}-reentry`} className="block text-[11px] text-[var(--q-text-muted)]">
                     Re-entry (0–63)
                   </label>
                   <input
@@ -852,10 +797,7 @@ export function LimitsAndRiskPanels({
                   />
                 </div>
                 <div>
-                  <label
-                    htmlFor={`${idPrefix}-losing`}
-                    className="block text-[11px] text-[var(--q-text-muted)]"
-                  >
+                  <label htmlFor={`${idPrefix}-losing`} className="block text-[11px] text-[var(--q-text-muted)]">
                     Losing stop (0–63)
                   </label>
                   <input

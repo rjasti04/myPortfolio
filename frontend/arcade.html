@@ -6,10 +6,7 @@
       http-equiv="Content-Security-Policy"
       content="default-src 'self'; base-uri 'self'; object-src 'none'; form-action 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'none';"
     />
-    <meta
-      name="viewport"
-      content="width=device-width, initial-scale=1.0, viewport-fit=cover"
-    />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta
       name="description"
       content="Six browser games built in vanilla JavaScript — 2048, Tetris, Flapper, Stack, Snake and Breaker. No install, no account, no server: scores stay in your browser."
@@ -21,36 +18,24 @@
     <meta property="og:site_name" content="Rajeev Jasti" />
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://rjasti.com/arcade" />
-    <meta
-      property="og:title"
-      content="Arcade — Six Games in Vanilla JavaScript"
-    />
+    <meta property="og:title" content="Arcade — Six Games in Vanilla JavaScript" />
     <meta
       property="og:description"
       content="2048, Tetris, Flapper, Stack, Snake and Breaker, built from scratch with no framework and no third-party code."
     />
     <meta property="og:image" content="https://rjasti.com/arcade-preview.png" />
-    <meta
-      property="og:image:secure_url"
-      content="https://rjasti.com/arcade-preview.png"
-    />
+    <meta property="og:image:secure_url" content="https://rjasti.com/arcade-preview.png" />
     <meta property="og:image:type" content="image/png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
     <meta property="og:image:alt" content="Arcade preview card" />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta
-      name="twitter:title"
-      content="Arcade — Six Games in Vanilla JavaScript"
-    />
+    <meta name="twitter:title" content="Arcade — Six Games in Vanilla JavaScript" />
     <meta
       name="twitter:description"
       content="2048, Tetris, Flapper, Stack, Snake and Breaker, built from scratch with no framework and no third-party code."
     />
-    <meta
-      name="twitter:image"
-      content="https://rjasti.com/arcade-preview.png"
-    />
+    <meta name="twitter:image" content="https://rjasti.com/arcade-preview.png" />
     <meta name="twitter:image:alt" content="Arcade preview card" />
     <link rel="icon" href="/favicon.ico" />
     <!-- The portfolio's own self-hosted subset. Same origin, same files the SPA
@@ -69,20 +54,13 @@
              heading's accessible name is the hidden copy at the end, so a
              screen reader reads a word rather than six letters. -->
         <h1 class="wordmark" aria-label="Arcade">
-          <span aria-hidden="true">A</span><span aria-hidden="true">R</span
-          ><span aria-hidden="true">C</span><span aria-hidden="true">A</span
-          ><span aria-hidden="true">D</span><span aria-hidden="true">E</span>
+          <span aria-hidden="true">A</span><span aria-hidden="true">R</span><span aria-hidden="true">C</span
+          ><span aria-hidden="true">A</span><span aria-hidden="true">D</span><span aria-hidden="true">E</span>
         </h1>
         <div class="masthead-actions" id="masthead-actions">
           <!-- Moved into the play bar while a game is on screen, so sound stays
                one button with one listener rather than two kept in step. -->
-          <button
-            id="mute"
-            class="btn btn--icon"
-            type="button"
-            aria-pressed="false"
-            title="Sound on"
-          >
+          <button id="mute" class="btn btn--icon" type="button" aria-pressed="false" title="Sound on">
             <svg class="icon-sound-on" viewBox="0 0 24 24" aria-hidden="true">
               <path
                 d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"
@@ -97,12 +75,11 @@
           </button>
           <a class="btn back-btn" href="/" title="Back to portfolio" aria-label="Back to portfolio">
             <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path
-                d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"
-              />
+              <path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z" />
             </svg>
-            <span class="back-label"><span class="back-label-long">Portfolio</span><span
-                class="back-label-short">Back</span></span>
+            <span class="back-label"
+              ><span class="back-label-long">Portfolio</span><span class="back-label-short">Back</span></span
+            >
           </a>
         </div>
       </header>
@@ -110,183 +87,129 @@
       <!-- The page's one main landmark: arcade had none, so a screen reader's
            landmark list offered nothing between the header and the footer. -->
       <main id="main-content" class="arcade-main" tabindex="-1">
-      <!-- Launcher and stage are siblings, toggled by the `hidden` attribute by the
+        <!-- Launcher and stage are siblings, toggled by the `hidden` attribute by the
            arcade shell. Only one is ever in the accessibility tree, so a
            screen reader never lands on a board that is not on screen. -->
-      <section id="launcher" aria-labelledby="launcher-heading">
-        <h2 id="launcher-heading" class="visually-hidden">Pick a game</h2>
-        <p class="lede">
-          Six games written from scratch in vanilla JavaScript — no framework,
-          no game engine, no third-party code. They run entirely in this tab and
-          your best score for each is kept in this browser — there is no account
-          and no server behind them. Every game is a link:
-          <code>/arcade#snake</code> opens straight into that one.
-        </p>
-        <!-- The rollup across all six. refreshBests() already reads every
+        <section id="launcher" aria-labelledby="launcher-heading">
+          <h2 id="launcher-heading" class="visually-hidden">Pick a game</h2>
+          <p class="lede">
+            Six games written from scratch in vanilla JavaScript — no framework, no game engine, no third-party code.
+            They run entirely in this tab and your best score for each is kept in this browser — there is no account and
+            no server behind them. Every game is a link:
+            <code>/arcade#snake</code> opens straight into that one.
+          </p>
+          <!-- The rollup across all six. refreshBests() already reads every
              per-game best to paint the card bubbles; this is the one line that
              ties them together, plus a way out of a score you are not proud
              of. Hidden until something has been played. -->
-        <div id="launcher-summary" class="launcher-summary" hidden>
-          <p class="launcher-summary-text" id="launcher-summary-text"></p>
-          <button type="button" class="btn btn--quiet" id="clear-scores">
-            Clear my scores
-          </button>
-        </div>
-        <!-- Cards are generated from each game module's own `meta`, so the list
+          <div id="launcher-summary" class="launcher-summary" hidden>
+            <p class="launcher-summary-text" id="launcher-summary-text"></p>
+            <button type="button" class="btn btn--quiet" id="clear-scores">Clear my scores</button>
+          </div>
+          <!-- Cards are generated from each game module's own `meta`, so the list
              here is empty on purpose. -->
-        <div id="launcher-grid" class="launcher-grid"></div>
-      </section>
+          <div id="launcher-grid" class="launcher-grid"></div>
+        </section>
 
-      <section id="stage" hidden aria-labelledby="stage-title">
-        <!-- Everything that is not the board lives in this one bar: leaving,
+        <section id="stage" hidden aria-labelledby="stage-title">
+          <!-- Everything that is not the board lives in this one bar: leaving,
              the title, the scores, restarting and sound. A second row of
              chrome would come straight off the board's height. -->
-        <div class="hud">
-          <button
-            class="btn btn--icon"
-            type="button"
-            data-action="exit"
-            title="Back to arcade (Esc)"
-          >
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path
-                d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"
-              />
-            </svg>
-            <span class="visually-hidden">Back to arcade (Escape)</span>
-          </button>
-
-          <div class="hud-id">
-            <h2 id="stage-title" class="hud-title" tabindex="-1"></h2>
-            <p id="stage-controls" class="hud-controls"></p>
-          </div>
-
-          <dl class="hud-scores">
-            <div>
-              <dt>Score</dt>
-              <dd id="hud-score">0</dd>
-            </div>
-            <div>
-              <dt>Best</dt>
-              <dd id="hud-best">0</dd>
-            </div>
-          </dl>
-
-          <div class="hud-tools" id="hud-tools">
-            <!-- Two glyphs in one button, picked by `aria-pressed` in CSS - the
-                 same trick the sound button uses, for the same reason. -->
-            <button
-              id="pause-toggle"
-              class="btn btn--icon"
-              type="button"
-              aria-pressed="false"
-              title="Pause (Escape)"
-            >
-              <svg class="icon-pause" viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M6 5h4v14H6zm8 0h4v14h-4z" />
-              </svg>
-              <svg class="icon-play" viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M8 5v14l11-7z" />
-              </svg>
-              <span class="visually-hidden" data-role="label">
-                Pause (Escape)
-              </span>
-            </button>
-
-            <button
-              class="btn btn--icon"
-              type="button"
-              data-action="restart"
-              title="Restart"
-            >
+          <div class="hud">
+            <button class="btn btn--icon" type="button" data-action="exit" title="Back to arcade (Esc)">
               <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path
-                  d="M17.65 6.35A7.96 7.96 0 0 0 12 4c-4.42 0-7.99 3.58-8 8s3.58 8 8 8c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0 1 12 18c-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"
-                />
+                <path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z" />
               </svg>
-              <span class="visually-hidden">Restart</span>
+              <span class="visually-hidden">Back to arcade (Escape)</span>
             </button>
+
+            <div class="hud-id">
+              <h2 id="stage-title" class="hud-title" tabindex="-1"></h2>
+              <p id="stage-controls" class="hud-controls"></p>
+            </div>
+
+            <dl class="hud-scores">
+              <div>
+                <dt>Score</dt>
+                <dd id="hud-score">0</dd>
+              </div>
+              <div>
+                <dt>Best</dt>
+                <dd id="hud-best">0</dd>
+              </div>
+            </dl>
+
+            <div class="hud-tools" id="hud-tools">
+              <!-- Two glyphs in one button, picked by `aria-pressed` in CSS - the
+                 same trick the sound button uses, for the same reason. -->
+              <button id="pause-toggle" class="btn btn--icon" type="button" aria-pressed="false" title="Pause (Escape)">
+                <svg class="icon-pause" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M6 5h4v14H6zm8 0h4v14h-4z" />
+                </svg>
+                <svg class="icon-play" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M8 5v14l11-7z" />
+                </svg>
+                <span class="visually-hidden" data-role="label"> Pause (Escape) </span>
+              </button>
+
+              <button class="btn btn--icon" type="button" data-action="restart" title="Restart">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path
+                    d="M17.65 6.35A7.96 7.96 0 0 0 12 4c-4.42 0-7.99 3.58-8 8s3.58 8 8 8c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0 1 12 18c-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"
+                  />
+                </svg>
+                <span class="visually-hidden">Restart</span>
+              </button>
+            </div>
           </div>
-        </div>
 
-        <div class="stage-body">
-          <div id="mount"></div>
+          <div class="stage-body">
+            <div id="mount"></div>
 
-          <!-- Doubles as the how-to-play sheet: the play bar drops the control
+            <!-- Doubles as the how-to-play sheet: the play bar drops the control
                hint on a narrow screen, and this is where it stays reachable. -->
-          <div
-            id="pause-panel"
-            class="overlay overlay--pause"
-            role="dialog"
-            aria-labelledby="pause-heading"
-            hidden
-          >
-            <h3 id="pause-heading">Paused</h3>
-            <p id="pause-rules" class="overlay-note overlay-note--rules"></p>
-            <p id="pause-controls" class="overlay-note"></p>
-            <div class="overlay-actions">
-              <button
-                class="btn btn--primary"
-                type="button"
-                data-action="resume"
-              >
-                Resume
-              </button>
-              <button class="btn" type="button" data-action="restart">
-                Restart
-              </button>
-              <button class="btn" type="button" data-action="exit">
-                Back to arcade
-              </button>
+            <div id="pause-panel" class="overlay overlay--pause" role="dialog" aria-labelledby="pause-heading" hidden>
+              <h3 id="pause-heading">Paused</h3>
+              <p id="pause-rules" class="overlay-note overlay-note--rules"></p>
+              <p id="pause-controls" class="overlay-note"></p>
+              <div class="overlay-actions">
+                <button class="btn btn--primary" type="button" data-action="resume">Resume</button>
+                <button class="btn" type="button" data-action="restart">Restart</button>
+                <button class="btn" type="button" data-action="exit">Back to arcade</button>
+              </div>
+              <p class="overlay-keys"><kbd>Esc</kbd> resumes</p>
             </div>
-            <p class="overlay-keys"><kbd>Esc</kbd> resumes</p>
-          </div>
 
-          <div
-            id="overlay"
-            class="overlay"
-            role="alertdialog"
-            aria-labelledby="overlay-heading"
-            hidden
-          >
-            <h3 id="overlay-heading">Game over</h3>
-            <p id="overlay-score" class="overlay-score">0</p>
-            <p id="overlay-note" class="overlay-note"></p>
-            <div class="overlay-actions">
-              <button
-                class="btn btn--primary"
-                type="button"
-                data-action="restart"
-              >
-                Play again
-              </button>
-              <button class="btn" type="button" data-action="exit">
-                Back to arcade
-              </button>
+            <div id="overlay" class="overlay" role="alertdialog" aria-labelledby="overlay-heading" hidden>
+              <h3 id="overlay-heading">Game over</h3>
+              <p id="overlay-score" class="overlay-score">0</p>
+              <p id="overlay-note" class="overlay-note"></p>
+              <div class="overlay-actions">
+                <button class="btn btn--primary" type="button" data-action="restart">Play again</button>
+                <button class="btn" type="button" data-action="exit">Back to arcade</button>
+              </div>
+              <p class="overlay-keys"><kbd>Enter</kbd> plays again · <kbd>Esc</kbd> returns to the arcade</p>
             </div>
-            <p class="overlay-keys">
-              <kbd>Enter</kbd> plays again · <kbd>Esc</kbd> returns to the
-              arcade
-            </p>
           </div>
-        </div>
-      </section>
+        </section>
       </main>
 
       <!-- Pausing, resuming and a new personal best are announced here: each
            changes what the page is doing without changing any text on it. -->
-      <p
-        id="announcer"
-        class="visually-hidden"
-        role="status"
-        aria-live="polite"
-      ></p>
+      <p id="announcer" class="visually-hidden" role="status" aria-live="polite"></p>
     </div>
 
     <footer class="arcade-footer" id="arcade-footer">
       <div class="footer-inner">
-        <p>Six games written from scratch in vanilla JavaScript &mdash; no framework, no engine, no third-party code.</p>
-        <p><a href="/" class="footer-link">Rajeev Jasti &mdash; Portfolio</a> &bull; <a href="/#apps" class="footer-link">Apps</a> &bull; <a href="/cron" class="footer-link">Cron &amp; Regex Visualizer</a> &bull; <a href="/crypto" class="footer-link">Crypto &amp; Encoders</a></p>
+        <p>
+          Six games written from scratch in vanilla JavaScript &mdash; no framework, no engine, no third-party code.
+        </p>
+        <p>
+          <a href="/" class="footer-link">Rajeev Jasti &mdash; Portfolio</a> &bull;
+          <a href="/#apps" class="footer-link">Apps</a> &bull;
+          <a href="/cron" class="footer-link">Cron &amp; Regex Visualizer</a> &bull;
+          <a href="/crypto" class="footer-link">Crypto &amp; Encoders</a>
+        </p>
       </div>
     </footer>
 

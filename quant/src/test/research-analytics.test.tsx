@@ -35,7 +35,7 @@ describe("Quant PR 3 Research, ECharts Tables, Backtests, Validation Tearsheet &
   it("computes deterministic monthly/annual returns and base-100 multi-run normalization (R17, R20)", () => {
     const monthly = computeMonthlyAnnualReturns(
       ["2023-01-06", "2023-01-27", "2023-02-24", "2024-01-26"],
-      [1.0, 1.05, 1.155, 1.2705]
+      [1.0, 1.05, 1.155, 1.2705],
     );
     expect(monthly).toHaveLength(2);
     expect(monthly[0]?.year).toBe(2023);
@@ -96,8 +96,10 @@ describe("Quant PR 3 Research, ECharts Tables, Backtests, Validation Tearsheet &
         return jsonResponse({ deployments: [dep1, dep2, depDraft] });
       }
       if (url.includes("/quant/backtests?limit=")) return jsonResponse({ runs: [run1, run2] });
-      if (url.endsWith("/quant/backtests/run-1")) return jsonResponse(makeBacktestOut({ id: "run-1", deployment_name: "Trend Core" }));
-      if (url.endsWith("/quant/backtests/run-2")) return jsonResponse(makeBacktestOut({ id: "run-2", deployment_name: "Factor Core" }));
+      if (url.endsWith("/quant/backtests/run-1"))
+        return jsonResponse(makeBacktestOut({ id: "run-1", deployment_name: "Trend Core" }));
+      if (url.endsWith("/quant/backtests/run-2"))
+        return jsonResponse(makeBacktestOut({ id: "run-2", deployment_name: "Factor Core" }));
       if (url.endsWith("/quant/backtests") && init?.method === "POST") {
         return jsonResponse(
           {
@@ -117,7 +119,7 @@ describe("Quant PR 3 Research, ECharts Tables, Backtests, Validation Tearsheet &
               },
             ],
           },
-          202
+          202,
         );
       }
       return jsonResponse({}, 404);
@@ -130,7 +132,7 @@ describe("Quant PR 3 Research, ECharts Tables, Backtests, Validation Tearsheet &
     // R14: Un-preregistered draft deployment shows direct Pre-register link
     expect(screen.getByRole("link", { name: /Pre-register/i })).toHaveAttribute(
       "href",
-      "/deployments/dep-draft?step=prereg"
+      "/deployments/dep-draft?step=prereg",
     );
 
     // Selecting 0 deployments shows validation error
@@ -220,7 +222,7 @@ describe("Quant PR 3 Research, ECharts Tables, Backtests, Validation Tearsheet &
             started_at: null,
             finished_at: null,
           },
-          202
+          202,
         );
       }
       return jsonResponse({}, 404);
@@ -233,13 +235,13 @@ describe("Quant PR 3 Research, ECharts Tables, Backtests, Validation Tearsheet &
       await screen.findByRole("heading", {
         level: 1,
         name: /Multi-Asset Trend <script>alert\(1\)<\/script>/i,
-      })
+      }),
     ).toBeInTheDocument();
     expect(container.querySelector("script")).toBeNull();
     // R13: Direct Deployment workspace link, data_quality + snapshot warnings, and Failed-only gate filter
     expect(screen.getByRole("link", { name: /Deployment workspace/i })).toHaveAttribute(
       "href",
-      `/deployments/${encodeURIComponent(run.deployment_id)}`
+      `/deployments/${encodeURIComponent(run.deployment_id)}`,
     );
     expect(screen.getByText(/Snapshot data-quality caveat/i)).toBeInTheDocument();
     expect(screen.getByText(/Unexplained moves/i)).toBeInTheDocument();
@@ -316,26 +318,20 @@ describe("Quant PR 3 Research, ECharts Tables, Backtests, Validation Tearsheet &
 
     render(<App basename="/" />);
 
-    expect(
-      await screen.findByText(/Sensitivity grid running: 42 of 120 configurations complete/i)
-    ).toBeInTheDocument();
+    expect(await screen.findByText(/Sensitivity grid running: 42 of 120 configurations complete/i)).toBeInTheDocument();
 
     // Polling runs at 3s only when healthy + unsettled, and halts immediately on query error.
     expect(getValidationPollInterval("success", null, pendingRun)).toBe(3000);
     expect(getValidationPollInterval("error", new Error("429"), pendingRun)).toBe(false);
     expect(getValidationPollInterval("success", new Error("transient"), pendingRun)).toBe(false);
-    expect(
-      getValidationPollInterval("success", null, makeBacktestOut({ sensitivity_status: "done" }))
-    ).toBe(false);
+    expect(getValidationPollInterval("success", null, makeBacktestOut({ sensitivity_status: "done" }))).toBe(false);
   });
 
   it("compares 2 selected runs with normalized equity overlay, numeric deltas, and CSV export (R20)", async () => {
     const user = userEvent.setup();
     const createUrlSpy = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:compare-csv");
     const revokeUrlSpy = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
-    const anchorClickSpy = vi
-      .spyOn(HTMLAnchorElement.prototype, "click")
-      .mockImplementation(() => {});
+    const anchorClickSpy = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
 
     const run1 = makeBacktestOut({
       id: "run-cmp-1",
@@ -364,10 +360,7 @@ describe("Quant PR 3 Research, ECharts Tables, Backtests, Validation Tearsheet &
     expect(await screen.findByText("Normalized Equity Comparison (Base = 100)")).toBeInTheDocument();
     expect(screen.getByText("(+0.25)")).toBeInTheDocument();
     // R14: Run header links directly to tearsheet and lower max_dd (-5.00%) is marked Improved vs Run #1
-    expect(screen.getByRole("link", { name: /#2 Trend Beta v2/i })).toHaveAttribute(
-      "href",
-      "/validation/run-cmp-2"
-    );
+    expect(screen.getByRole("link", { name: /#2 Trend Beta v2/i })).toHaveAttribute("href", "/validation/run-cmp-2");
     const ddDelta = screen.getByText("(−5.00%)").closest("span[title]");
     expect(ddDelta).toHaveAttribute("title", "Improved vs Run #1");
 
@@ -400,49 +393,101 @@ describe("Quant PR 3 Research, ECharts Tables, Backtests, Validation Tearsheet &
       }
     }
     const serverB2Keys = [
-      "return_risk.cagr", "return_risk.vol", "return_risk.sharpe", "return_risk.sharpe_lo", "return_risk.sharpe_se_lo",
-      "return_risk.sortino", "return_risk.calmar",
-      "drawdown.max_dd", "drawdown.avg_dd", "drawdown.longest_underwater_sessions", "drawdown.ulcer", "drawdown.cdar95",
-      "tail.var95_daily", "tail.cvar95_daily", "tail.var99_daily", "tail.cvar99_daily",
-      "tail.var95_monthly", "tail.cvar95_monthly", "tail.var99_monthly", "tail.cvar99_monthly",
-      "tail.skew", "tail.excess_kurtosis", "tail.worst_day", "tail.worst_month", "tail.tail_ratio",
-      "tail.monthly_vol", "tail.es99_monthly_over_sigma",
-      "benchmark.equity.beta", "benchmark.equity.correlation", "benchmark.equity.up_capture", "benchmark.equity.down_capture",
-      "benchmark.sixty_forty.beta", "benchmark.sixty_forty.correlation", "benchmark.sixty_forty.up_capture", "benchmark.sixty_forty.down_capture",
-      "benchmark.template.information_ratio", "benchmark.template.tracking_error",
-      "benchmark.factor.alpha", "benchmark.factor.alpha_t", "benchmark.factor.betas",
-      "implementation.turnover_annual_one_way", "implementation.cost_drag_bp",
-      "implementation.break_even_cost_multiple", "implementation.holding_period", "implementation.effective_n_mean",
-      "signal.ic_mean", "signal.ic_ir", "signal.ic_t_nw", "signal.ic_decay", "signal.quintile_monotonicity",
-      "signal.quintile_spread", "signal.long_contribution", "signal.short_contribution", "signal.by_asset_class",
+      "return_risk.cagr",
+      "return_risk.vol",
+      "return_risk.sharpe",
+      "return_risk.sharpe_lo",
+      "return_risk.sharpe_se_lo",
+      "return_risk.sortino",
+      "return_risk.calmar",
+      "drawdown.max_dd",
+      "drawdown.avg_dd",
+      "drawdown.longest_underwater_sessions",
+      "drawdown.ulcer",
+      "drawdown.cdar95",
+      "tail.var95_daily",
+      "tail.cvar95_daily",
+      "tail.var99_daily",
+      "tail.cvar99_daily",
+      "tail.var95_monthly",
+      "tail.cvar95_monthly",
+      "tail.var99_monthly",
+      "tail.cvar99_monthly",
+      "tail.skew",
+      "tail.excess_kurtosis",
+      "tail.worst_day",
+      "tail.worst_month",
+      "tail.tail_ratio",
+      "tail.monthly_vol",
+      "tail.es99_monthly_over_sigma",
+      "benchmark.equity.beta",
+      "benchmark.equity.correlation",
+      "benchmark.equity.up_capture",
+      "benchmark.equity.down_capture",
+      "benchmark.sixty_forty.beta",
+      "benchmark.sixty_forty.correlation",
+      "benchmark.sixty_forty.up_capture",
+      "benchmark.sixty_forty.down_capture",
+      "benchmark.template.information_ratio",
+      "benchmark.template.tracking_error",
+      "benchmark.factor.alpha",
+      "benchmark.factor.alpha_t",
+      "benchmark.factor.betas",
+      "implementation.turnover_annual_one_way",
+      "implementation.cost_drag_bp",
+      "implementation.break_even_cost_multiple",
+      "implementation.holding_period",
+      "implementation.effective_n_mean",
+      "signal.ic_mean",
+      "signal.ic_ir",
+      "signal.ic_t_nw",
+      "signal.ic_decay",
+      "signal.quintile_monotonicity",
+      "signal.quintile_spread",
+      "signal.long_contribution",
+      "signal.short_contribution",
+      "signal.by_asset_class",
       "signal.worst_equity_months_return",
-      "concentration.top5pct_months_pnl_share", "concentration.ex_top10_months_sharpe",
-      "stability.rolling36_sharpe", "stability.rolling36_positive_share", "stability.subperiods",
-      "significance.psr_zero", "significance.psr_haircut", "significance.dsr", "significance.n_trials",
-      "significance.trial_sharpe_variance", "significance.skew", "significance.kurtosis", "significance.n_obs",
-      "significance.expected_max_sharpe", "significance.min_trl_obs", "significance.min_trl_years",
-      "bootstrap.sharpe_p5", "bootstrap.sharpe_p50", "bootstrap.sharpe_p95", "bootstrap.max_dd_p5",
-      "bootstrap.max_dd_p50", "bootstrap.max_dd_p95", "bootstrap.p_loss",
+      "concentration.top5pct_months_pnl_share",
+      "concentration.ex_top10_months_sharpe",
+      "stability.rolling36_sharpe",
+      "stability.rolling36_positive_share",
+      "stability.subperiods",
+      "significance.psr_zero",
+      "significance.psr_haircut",
+      "significance.dsr",
+      "significance.n_trials",
+      "significance.trial_sharpe_variance",
+      "significance.skew",
+      "significance.kurtosis",
+      "significance.n_obs",
+      "significance.expected_max_sharpe",
+      "significance.min_trl_obs",
+      "significance.min_trl_years",
+      "bootstrap.sharpe_p5",
+      "bootstrap.sharpe_p50",
+      "bootstrap.sharpe_p95",
+      "bootstrap.max_dd_p5",
+      "bootstrap.max_dd_p50",
+      "bootstrap.max_dd_p95",
+      "bootstrap.p_loss",
     ];
     expect(serverB2Keys).toHaveLength(78);
     expect(serverB2Keys.filter((k) => !coveredPaths.has(k))).toEqual([]);
 
     // Unwrapping helpers handle nested worker payloads, diagnostics fallback, and flat payloads
     expect(
-      extractSensitivityPlateau(
-        { status: "complete", plateau: { plateau: true, joint_positive_share: 0.92 } },
-        null
-      )?.joint_positive_share
+      extractSensitivityPlateau({ status: "complete", plateau: { plateau: true, joint_positive_share: 0.92 } }, null)
+        ?.joint_positive_share,
     ).toBe(0.92);
     expect(
-      extractSensitivityPlateau(null, { sensitivity: { plateau: false, joint_median_r: 0.61 } })
-        ?.joint_median_r
+      extractSensitivityPlateau(null, { sensitivity: { plateau: false, joint_median_r: 0.61 } })?.joint_median_r,
     ).toBe(0.61);
     expect(
       extractHoldoutSummaryMetrics({
         summary: { sharpe: 1.12, cagr: 0.114, max_dd: 0.085 },
         weekly_series: { dates: ["2024-01-05"], nav: [1.0] },
-      })?.sharpe
+      })?.sharpe,
     ).toBe(1.12);
 
     // ValidationPage Tab 5 renders real nested worker holdout.metrics.summary without [object Object]

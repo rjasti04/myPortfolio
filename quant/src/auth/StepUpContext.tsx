@@ -97,7 +97,7 @@ export function StepUpProvider({ children }: { children: ReactNode }) {
       }
       return first;
     },
-    [promptStepUp]
+    [promptStepUp],
   );
 
   const handleSubmit = async (event: FormEvent) => {
@@ -204,11 +204,7 @@ export function StepUpProvider({ children }: { children: ReactNode }) {
               {error && <InlineAlert tone="negative">{error}</InlineAlert>}
 
               <div className="flex items-center justify-end gap-2 pt-2">
-                <Button
-                  variant="outline"
-                  onClick={() => closeWith(false)}
-                  disabled={submitting}
-                >
+                <Button variant="outline" onClick={() => closeWith(false)} disabled={submitting}>
                   Cancel
                 </Button>
                 <Button

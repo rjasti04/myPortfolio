@@ -23,18 +23,14 @@ export default tseslint.config(
     },
     rules: {
       ...reactHooks.configs.recommended.rules,
-      "@typescript-eslint/no-unused-vars": [
-        "error",
-        { argsIgnorePattern: "^_", varsIgnorePattern: "^_" },
-      ],
+      "@typescript-eslint/no-unused-vars": ["error", { argsIgnorePattern: "^_", varsIgnorePattern: "^_" }],
       "no-restricted-imports": [
         "error",
         {
           patterns: [
             {
               group: ["../frontend/*", "**/frontend/*", "../../frontend/*"],
-              message:
-                "Quant (quant/) is strictly isolated from Portfolio/Hunter (frontend/) per ADR-038.",
+              message: "Quant (quant/) is strictly isolated from Portfolio/Hunter (frontend/) per ADR-038.",
             },
           ],
         },
@@ -59,5 +55,5 @@ export default tseslint.config(
         },
       ],
     },
-  }
+  },
 );

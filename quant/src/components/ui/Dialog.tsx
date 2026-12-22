@@ -46,7 +46,7 @@ export function Dialog({
             "fixed left-1/2 top-1/2 z-[var(--q-z-modal)] w-[calc(100vw-2rem)] -translate-x-1/2 -translate-y-1/2",
             "rounded-[var(--q-radius-lg)] border border-[var(--q-border-default)] bg-[var(--q-bg-elevated)] shadow-[var(--q-shadow-lg)]",
             "flex max-h-[85vh] flex-col focus:outline-none",
-            maxWidthClass
+            maxWidthClass,
           )}
         >
           <div className="flex items-start justify-between gap-4 border-b border-[var(--q-border-subtle)] px-5 py-4">
@@ -143,15 +143,7 @@ export interface DrawerProps {
   footer?: ReactNode;
 }
 
-export function Drawer({
-  open,
-  onOpenChange,
-  title,
-  description,
-  side = "right",
-  children,
-  footer,
-}: DrawerProps) {
+export function Drawer({ open, onOpenChange, title, description, side = "right", children, footer }: DrawerProps) {
   return (
     <RadixDialog.Root open={open} onOpenChange={onOpenChange}>
       <RadixDialog.Portal>
@@ -160,7 +152,7 @@ export function Drawer({
           className={cn(
             "fixed top-0 bottom-0 z-[var(--q-z-modal)] flex w-[min(92vw,440px)] flex-col",
             "border-[var(--q-border-default)] bg-[var(--q-bg-elevated)] shadow-[var(--q-shadow-lg)] focus:outline-none",
-            side === "right" ? "right-0 border-l" : "left-0 border-r"
+            side === "right" ? "right-0 border-l" : "left-0 border-r",
           )}
         >
           <div className="flex items-start justify-between gap-4 border-b border-[var(--q-border-subtle)] px-5 py-4">

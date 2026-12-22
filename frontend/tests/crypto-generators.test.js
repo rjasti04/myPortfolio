@@ -16,8 +16,7 @@ import {
 } from "../js/crypto/generators.js";
 
 test("generateUuidV4: adheres to RFC 4122 canonical layout", () => {
-  const uuidRegex =
-    /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+  const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
   for (let i = 0; i < 20; i++) {
     const id = generateUuidV4();
     assert.equal(id.length, 36);
@@ -26,8 +25,7 @@ test("generateUuidV4: adheres to RFC 4122 canonical layout", () => {
 });
 
 test("generateUuidV7: adheres to RFC 9562 time-ordered specification", () => {
-  const uuidV7Regex =
-    /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+  const uuidV7Regex = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
   const now = Date.now();
   const id = generateUuidV7(now);
 

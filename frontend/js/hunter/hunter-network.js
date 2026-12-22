@@ -129,11 +129,30 @@ export function createNetwork(root, ctx = {}) {
     const form = el("form", "hunter-form hunter-grid hunter-contact-form");
     form.noValidate = true;
     const idBase = nextId("hunter-contact");
-    const name = input("text", { name: "full_name", value: contact?.full_name ?? "", required: true, maxlength: 120, autocomplete: "off" });
-    const email = input("email", { name: "email", value: contact?.email ?? "", maxlength: 320, autocomplete: "off", spellcheck: "false" });
-    const company = input("text", { name: "company_name", value: contact?.company_name ?? "", maxlength: 200, autocomplete: "off" });
+    const name = input("text", {
+      name: "full_name",
+      value: contact?.full_name ?? "",
+      required: true,
+      maxlength: 120,
+      autocomplete: "off",
+    });
+    const email = input("email", {
+      name: "email",
+      value: contact?.email ?? "",
+      maxlength: 320,
+      autocomplete: "off",
+      spellcheck: "false",
+    });
+    const company = input("text", {
+      name: "company_name",
+      value: contact?.company_name ?? "",
+      maxlength: 200,
+      autocomplete: "off",
+    });
     const title = input("text", { name: "title", value: contact?.title ?? "", maxlength: 200, autocomplete: "off" });
-    const relationship = select(Object.entries(CONTACT_RELATIONSHIPS), contact?.relationship || "other", { name: "relationship" });
+    const relationship = select(Object.entries(CONTACT_RELATIONSHIPS), contact?.relationship || "other", {
+      name: "relationship",
+    });
     const linkedin = input("url", {
       name: "linkedin_url",
       value: contact?.linkedin_url ?? "",
@@ -173,7 +192,7 @@ export function createNetwork(root, ctx = {}) {
       withError("LinkedIn profile", linkedin, { hint: "Optional. A link you can open; Hunter never visits it." }),
       withError("Tags", tags, { hint: "Separate with commas. At most 20." }),
       withError("Follow up on", followUp, { hint: "Optional. The contact shows under Follow-ups due from that day." }),
-      notesField
+      notesField,
     );
     const formError = el("div", "hunter-msg-slot");
     const actions = el("div", "hunter-action-row");
@@ -211,12 +230,14 @@ export function createNetwork(root, ctx = {}) {
         next_follow_up_at: dateToIso(followUp.value),
       };
       if (!values.full_name) return problem(name, "Enter the contact's name.");
-      if (values.email && !EMAIL.test(values.email)) return problem(email, "Enter an email address such as name@example.com, or leave it empty.");
+      if (values.email && !EMAIL.test(values.email))
+        return problem(email, "Enter an email address such as name@example.com, or leave it empty.");
       if (values.linkedin_url && !LINKEDIN_URL.test(values.linkedin_url)) {
         return problem(linkedin, "Paste a profile link that starts https://www.linkedin.com/in/, or leave it empty.");
       }
       if (values.tags.length > MAX_TAGS) return problem(tags, `Use at most ${MAX_TAGS} tags.`);
-      if (values.tags.some((tag) => tag.length > MAX_TAG)) return problem(tags, `Keep each tag to ${MAX_TAG} characters.`);
+      if (values.tags.some((tag) => tag.length > MAX_TAG))
+        return problem(tags, `Keep each tag to ${MAX_TAG} characters.`);
       if (followUp.value && !values.next_follow_up_at) return problem(followUp, "Enter a date, or leave it empty.");
       return values;
     }
@@ -256,10 +277,16 @@ export function createNetwork(root, ctx = {}) {
             onDone(null, "Nothing changed.");
             return;
           }
-          result = await request(`${API_BASE}/hunter/contacts/${encodeURIComponent(contact.id)}`, { method: "PATCH", json: body }, formError, form);
+          result = await request(
+            `${API_BASE}/hunter/contacts/${encodeURIComponent(contact.id)}`,
+            { method: "PATCH", json: body },
+            formError,
+            form,
+          );
         } else {
           const body = { ...values };
-          for (const key of Object.keys(body)) if (body[key] === null || (Array.isArray(body[key]) && !body[key].length)) delete body[key];
+          for (const key of Object.keys(body))
+            if (body[key] === null || (Array.isArray(body[key]) && !body[key].length)) delete body[key];
           result = await request(`${API_BASE}/hunter/contacts`, { method: "POST", json: body }, formError, form);
         }
         if (!result) return;
@@ -293,13 +320,21 @@ export function createNetwork(root, ctx = {}) {
       },
     });
     const body = modal.body;
-    body.appendChild(el("p", "hunter-hint", contact.email ? `To ${contact.full_name} (${contact.email})` : `For ${contact.full_name}. Add the recipient in your mail app.`));
+    body.appendChild(
+      el(
+        "p",
+        "hunter-hint",
+        contact.email
+          ? `To ${contact.full_name} (${contact.email})`
+          : `For ${contact.full_name}. Add the recipient in your mail app.`,
+      ),
+    );
     body.append(
       el("p", "hunter-label", "Subject"),
       el("p", "hunter-draft-subject", draft.subject || ""),
       el("p", "hunter-label", "Message"),
       el("div", "hunter-draft-body", draft.body || ""),
-      el("p", "hunter-hint", "Hunter sends nothing. Edit it in your mail app before you send it.")
+      el("p", "hunter-hint", "Hunter sends nothing. Edit it in your mail app before you send it."),
     );
     const slot = el("div", "hunter-msg-slot");
     const actions = el("div", "hunter-action-row");
@@ -317,13 +352,13 @@ export function createNetwork(root, ctx = {}) {
         const result = await request(
           `${API_BASE}/hunter/contacts/${encodeURIComponent(contact.id)}/interactions`,
           { method: "POST", json: { kind: "email_sent" } },
-          slot
+          slot,
         );
         if (!result) return;
         modal?.close(true);
         say(`Logged an email to ${contact.full_name}.`);
         await onSent();
-      })
+      }),
     );
     const close = button("Close");
     close.addEventListener("click", () => modal?.close());
@@ -341,7 +376,10 @@ export function createNetwork(root, ctx = {}) {
     const list = el("ol", "hunter-events hunter-contact-log");
     for (const item of items) {
       const row = el("li", "");
-      row.append(el("span", "hunter-contact-log-when", formatDate(item.occurred_at, { time: false })), el("span", "", ` ${label(INTERACTION_KINDS, item.kind)}`));
+      row.append(
+        el("span", "hunter-contact-log-when", formatDate(item.occurred_at, { time: false })),
+        el("span", "", ` ${label(INTERACTION_KINDS, item.kind)}`),
+      );
       if (item.note) row.appendChild(el("span", "hunter-contact-log-note", item.note));
       list.appendChild(row);
     }
@@ -379,7 +417,11 @@ export function createNetwork(root, ctx = {}) {
     // Log interaction.
     const logForm = el("form", "hunter-form hunter-form--inline hunter-contact-log-form");
     logForm.noValidate = true;
-    const kind = select(Object.entries(INTERACTION_KINDS).filter(([value]) => value !== "email_drafted"), "note", { name: "kind" });
+    const kind = select(
+      Object.entries(INTERACTION_KINDS).filter(([value]) => value !== "email_drafted"),
+      "note",
+      { name: "kind" },
+    );
     const when = input("date", { name: "occurred_at", value: "" });
     const note = el("textarea", "hunter-input hunter-textarea");
     note.name = "note";
@@ -392,7 +434,7 @@ export function createNetwork(root, ctx = {}) {
       field("When", when, { hint: "Leave empty for today." }),
       field("Note", note, { hint: "Optional. At most 2,000 characters.", className: "hunter-field--wide" }),
       logSave,
-      logSlot
+      logSlot,
     );
     logForm.addEventListener("submit", (event) => {
       event.preventDefault();
@@ -406,7 +448,7 @@ export function createNetwork(root, ctx = {}) {
           `${API_BASE}/hunter/contacts/${encodeURIComponent(contact.id)}/interactions`,
           { method: "POST", json },
           logSlot,
-          logForm
+          logForm,
         );
         if (!result) return;
         logForm.reset();
@@ -427,16 +469,23 @@ export function createNetwork(root, ctx = {}) {
         const result = await request(
           `${API_BASE}/hunter/contacts/${encodeURIComponent(contact.id)}/draft`,
           { method: "POST", json: { template: template.value } },
-          draftSlot
+          draftSlot,
         );
         if (!result) return;
         openDraft(contact, template.value, result.data || {}, refreshLog);
-      })
+      }),
     );
     draftRow.append(field("Template", template), draft, draftSlot);
 
     const logHeading = el("h3", "hunter-subheading", "Interactions");
-    panel.replaceChildren(facts, logHeading, logHost, logForm, el("h3", "hunter-subheading", "Draft an email"), draftRow);
+    panel.replaceChildren(
+      facts,
+      logHeading,
+      logHost,
+      logForm,
+      el("h3", "hunter-subheading", "Draft an email"),
+      draftRow,
+    );
     refreshLog();
   }
 
@@ -453,7 +502,8 @@ export function createNetwork(root, ctx = {}) {
     const role = roleLine(contact);
     if (role) text.appendChild(el("span", "hunter-hint", role));
     const dates = [];
-    if (contact.last_contacted_at) dates.push(`Last contacted ${formatDate(contact.last_contacted_at, { time: false })}`);
+    if (contact.last_contacted_at)
+      dates.push(`Last contacted ${formatDate(contact.last_contacted_at, { time: false })}`);
     if (contact.next_follow_up_at) dates.push(`Follow up ${formatDate(contact.next_follow_up_at, { time: false })}`);
     if (dates.length) {
       const line = el("span", "hunter-hint", dates.join(" · "));
@@ -491,12 +541,12 @@ export function createNetwork(root, ctx = {}) {
         const result = await request(
           `${API_BASE}/hunter/contacts/${encodeURIComponent(contact.id)}`,
           { method: "PATCH", json: { archived: !contact.archived_at } },
-          slot
+          slot,
         );
         if (!result) return;
         say(contact.archived_at ? `Restored “${contact.full_name}”.` : `Archived “${contact.full_name}”.`);
         await load();
-      })
+      }),
     );
     const del = button("Delete", { variant: "danger", iconName: "trash-can", label: `Delete ${contact.full_name}` });
     del.addEventListener("click", async () => {
@@ -508,7 +558,11 @@ export function createNetwork(root, ctx = {}) {
       });
       if (!confirmed) return;
       await busy(del, async () => {
-        const result = await request(`${API_BASE}/hunter/contacts/${encodeURIComponent(contact.id)}`, { method: "DELETE" }, slot);
+        const result = await request(
+          `${API_BASE}/hunter/contacts/${encodeURIComponent(contact.id)}`,
+          { method: "DELETE" },
+          slot,
+        );
         if (!result) return;
         say(`Deleted “${contact.full_name}”.`);
         await load();
@@ -546,7 +600,8 @@ export function createNetwork(root, ctx = {}) {
     form.noValidate = true;
     const q = input("search", { name: "q", value: state.q, maxlength: 100, autocomplete: "off" });
     const options = [["", "Every company"], ...[...companies.entries()].sort((a, b) => a[1].localeCompare(b[1]))];
-    if (state.companyKey && !companies.has(state.companyKey)) options.push([state.companyKey, state.companyName || state.companyKey]);
+    if (state.companyKey && !companies.has(state.companyKey))
+      options.push([state.companyKey, state.companyName || state.companyKey]);
     const company = select(options, state.companyKey, { name: "company_key" });
     const go = button("Search", { iconName: "magnifying-glass", type: "submit" });
     const due = el("button", `hunter-chip${state.due ? " is-active" : ""}`);
@@ -562,7 +617,13 @@ export function createNetwork(root, ctx = {}) {
     const archivedRow = el("span", "hunter-check");
     archivedRow.append(archivedBox, archivedLabel);
 
-    form.append(field("Search contacts", q, { hint: "A name, company, title or tag." }), field("Company", company), go, due, archivedRow);
+    form.append(
+      field("Search contacts", q, { hint: "A name, company, title or tag." }),
+      field("Company", company),
+      go,
+      due,
+      archivedRow,
+    );
     form.addEventListener("submit", (event) => {
       event.preventDefault();
       state = { ...state, q: q.value.trim() };
@@ -608,7 +669,12 @@ export function createNetwork(root, ctx = {}) {
       busy(go, async () => {
         const data = new FormData();
         data.append("file", chosen, chosen.name);
-        const answer = await request(`${API_BASE}/hunter/contacts/import`, { method: "POST", body: data }, errors, form);
+        const answer = await request(
+          `${API_BASE}/hunter/contacts/import`,
+          { method: "POST", body: data },
+          errors,
+          form,
+        );
         if (!answer) return;
         form.reset();
         const counts = answer.data || {};
@@ -616,7 +682,8 @@ export function createNetwork(root, ctx = {}) {
         const nodes = [el("p", "hunter-msg hunter-msg--ok", summary)];
         if (counts.errors?.length) {
           const list = el("ul", "hunter-import-errors");
-          for (const problem of counts.errors) list.appendChild(el("li", "", `Row ${problem.row}: ${label(CONTACT_IMPORT_ERRORS, problem.code)}`));
+          for (const problem of counts.errors)
+            list.appendChild(el("li", "", `Row ${problem.row}: ${label(CONTACT_IMPORT_ERRORS, problem.code)}`));
           nodes.push(el("p", "hunter-label", "Rows not imported"), list);
         }
         say(summary);
@@ -645,7 +712,13 @@ export function createNetwork(root, ctx = {}) {
     add.appendChild(el("summary", "", "Add a contact"));
     if (state.companyKey) {
       const row = el("p", "hunter-network-filtered");
-      row.appendChild(el("span", "", `Showing contacts at ${state.companyName || companies.get(state.companyKey) || state.companyKey}.`));
+      row.appendChild(
+        el(
+          "span",
+          "",
+          `Showing contacts at ${state.companyName || companies.get(state.companyKey) || state.companyKey}.`,
+        ),
+      );
       const clearFilter = button("Clear filter", { iconName: "times" });
       clearFilter.addEventListener("click", () => {
         state = { ...state, companyKey: "", companyName: "" };
@@ -659,7 +732,7 @@ export function createNetwork(root, ctx = {}) {
       body.appendChild(
         filtered
           ? emptyState("No contacts match. Clear the filters to see everyone.", "user-plus")
-          : emptyWithAdd("No contacts yet. Add one, or import a CSV.", "user-plus", "Add a contact", add)
+          : emptyWithAdd("No contacts yet. Add one, or import a CSV.", "user-plus", "Add a contact", add),
       );
     } else {
       const list = el("ul", "hunter-list hunter-contacts");
@@ -686,7 +759,9 @@ export function createNetwork(root, ctx = {}) {
     else if (focus === "add") add.querySelector("summary").focus();
     else if (focus && bar.controls[focus]) bar.controls[focus].focus();
     if (focusId) {
-      const row = [...root.querySelectorAll(".hunter-contact")].find((node) => node.dataset.contactId === String(focusId));
+      const row = [...root.querySelectorAll(".hunter-contact")].find(
+        (node) => node.dataset.contactId === String(focusId),
+      );
       row?.querySelector("button")?.focus();
     }
   }
@@ -713,7 +788,8 @@ export function createNetwork(root, ctx = {}) {
     }
     const items = result.data?.items || [];
     for (const contact of items) {
-      if (contact.company_key && contact.company_name && !companies.has(contact.company_key)) companies.set(contact.company_key, contact.company_name);
+      if (contact.company_key && contact.company_name && !companies.has(contact.company_key))
+        companies.set(contact.company_key, contact.company_name);
     }
     render(items, options);
     return true;

@@ -46,9 +46,7 @@ export function LifecycleStepper({
             <>
               <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               <span className="font-medium">{step.label}</span>
-              {step.detail && (
-                <span className="text-[11px] opacity-80">· {step.detail}</span>
-              )}
+              {step.detail && <span className="text-[11px] opacity-80">· {step.detail}</span>}
             </>
           );
 
@@ -67,7 +65,7 @@ export function LifecycleStepper({
                     step.disabled
                       ? "cursor-not-allowed opacity-65"
                       : "cursor-pointer hover:border-[var(--q-border-strong)]",
-                    toneClass
+                    toneClass,
                   )}
                 >
                   {content}
@@ -77,7 +75,7 @@ export function LifecycleStepper({
                   aria-current={step.status === "current" ? "step" : undefined}
                   className={cn(
                     "inline-flex items-center gap-1.5 rounded-[var(--q-radius-sm)] border px-2.5 py-1.5 text-xs",
-                    toneClass
+                    toneClass,
                   )}
                 >
                   {content}

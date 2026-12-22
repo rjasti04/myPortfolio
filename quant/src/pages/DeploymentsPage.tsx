@@ -83,8 +83,7 @@ export function DeploymentsPage() {
         header: "Template",
         cell: ({ row }) => (
           <span className="q-num text-xs text-[var(--q-text-secondary)]">
-            {row.original.template_label} · {humanize(row.original.template)} · v
-            {row.original.current_version}
+            {row.original.template_label} · {humanize(row.original.template)} · v{row.original.current_version}
             {row.original.active_version ? ` (live v${row.original.active_version})` : ""}
           </span>
         ),
@@ -99,15 +98,10 @@ export function DeploymentsPage() {
         header: "Verdict",
         cell: ({ row }) => {
           const r = row.original;
-          const vState =
-            r.verdict_state ?? (r.stage === "draft" && !r.latest_verdict ? "none" : undefined);
+          const vState = r.verdict_state ?? (r.stage === "draft" && !r.latest_verdict ? "none" : undefined);
           return (
             <div className="flex flex-wrap items-center gap-1.5">
-              <VerdictBadge
-                verdict={r.latest_verdict}
-                verdictState={vState}
-                verdictNote={r.verdict_note}
-              />
+              <VerdictBadge verdict={r.latest_verdict} verdictState={vState} verdictNote={r.verdict_note} />
               {r.activation_label && <VerdictBadge verdict={r.activation_label} prefix="Act" />}
             </div>
           );
@@ -144,7 +138,7 @@ export function DeploymentsPage() {
         ),
       },
     ],
-    [navigate]
+    [navigate],
   );
 
   if (query.isLoading) {
@@ -163,12 +157,9 @@ export function DeploymentsPage() {
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-semibold tracking-[-0.02em] text-[var(--q-text-primary)]">
-            Deployments
-          </h1>
+          <h1 className="text-xl font-semibold tracking-[-0.02em] text-[var(--q-text-primary)]">Deployments</h1>
           <p className="text-xs text-[var(--q-text-secondary)]">
-            All research, shadow, paper, paused, and stopped strategy deployments. Click any row to
-            open its workspace.
+            All research, shadow, paper, paused, and stopped strategy deployments. Click any row to open its workspace.
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -207,7 +198,7 @@ export function DeploymentsPage() {
                 "inline-flex items-center gap-1.5 rounded-[var(--q-radius-full)] border px-3 py-1 text-xs font-medium transition-colors cursor-pointer",
                 active
                   ? "border-[var(--q-accent)] bg-[var(--q-accent-soft)] text-[var(--q-accent)]"
-                  : "border-[var(--q-border-subtle)] bg-[var(--q-bg-surface)] text-[var(--q-text-secondary)] hover:border-[var(--q-border-strong)] hover:text-[var(--q-text-primary)]"
+                  : "border-[var(--q-border-subtle)] bg-[var(--q-bg-surface)] text-[var(--q-text-secondary)] hover:border-[var(--q-border-strong)] hover:text-[var(--q-text-primary)]",
               )}
             >
               <span>{f.label}</span>
@@ -218,11 +209,7 @@ export function DeploymentsPage() {
       </div>
 
       <Card>
-        <CardHeader
-          title="Strategy deployments"
-          meta={rows.length}
-          icon={<Layers className="h-4 w-4" />}
-        />
+        <CardHeader title="Strategy deployments" meta={rows.length} icon={<Layers className="h-4 w-4" />} />
         <CardContent>
           <DataTable
             caption="Quant strategy deployments"
@@ -231,9 +218,7 @@ export function DeploymentsPage() {
             searchPlaceholder="Search by name, template, or stage…"
             csvFilename="quant-deployments"
             emptyTitle={
-              stageFilter === "all"
-                ? "No deployments yet"
-                : `No ${humanize(stageFilter).toLowerCase()} deployments`
+              stageFilter === "all" ? "No deployments yet" : `No ${humanize(stageFilter).toLowerCase()} deployments`
             }
             emptyDescription={
               stageFilter === "all"

@@ -32,8 +32,7 @@ describe("diff renderer", () => {
     return { result, rendered: renderDiff(host, result, options) };
   };
 
-  const kinds = () =>
-    [...host.querySelectorAll(".diff-row")].map((row) => row.dataset.kind);
+  const kinds = () => [...host.querySelectorAll(".diff-row")].map((row) => row.dataset.kind);
 
   it("draws nothing but a message when the sides are identical", () => {
     const { rendered } = render("same\n", "same\n");
@@ -43,10 +42,7 @@ describe("diff renderer", () => {
 
     // Callers can supply their own wording; diff-ui.js does.
     render("same\n", "same\n", { emptyMessage: "The two sides are identical." });
-    assert.equal(
-      host.querySelector(".diff-empty").textContent,
-      "The two sides are identical."
-    );
+    assert.equal(host.querySelector(".diff-empty").textContent, "The two sides are identical.");
   });
 
   it("draws a hunk header and one row per line in split view", () => {
@@ -76,19 +72,14 @@ describe("diff renderer", () => {
     assert.deepEqual(kinds(), ["equal", "delete", "insert", "equal"]);
     for (const row of host.querySelectorAll(".diff-row")) {
       assert.equal(row.querySelectorAll(".diff-half").length, 1);
-      assert.equal(
-        row.querySelector(".diff-half").classList.contains("diff-half--unified"),
-        true
-      );
+      assert.equal(row.querySelector(".diff-half").classList.contains("diff-half--unified"), true);
       assert.equal(row.querySelectorAll(".diff-gutter").length, 2, "old and new gutters");
     }
   });
 
   it("fills the opposite side of an insertion with a void half", () => {
     render("a\nc\n", "a\nb\nc\n", { view: "split" });
-    const insertRow = [...host.querySelectorAll(".diff-row")].find(
-      (row) => row.dataset.kind === "insert"
-    );
+    const insertRow = [...host.querySelectorAll(".diff-row")].find((row) => row.dataset.kind === "insert");
     const halves = insertRow.querySelectorAll(".diff-half");
     assert.equal(halves[0].dataset.kind, "void");
     assert.equal(halves[1].dataset.kind, "insert");
@@ -110,11 +101,11 @@ describe("diff renderer", () => {
 
     assert.deepEqual(
       [...deleted.querySelectorAll(".rf-del")].map((node) => node.textContent),
-      ["30"]
+      ["30"],
     );
     assert.deepEqual(
       [...inserted.querySelectorAll(".rf-ins")].map((node) => node.textContent),
-      ["300"]
+      ["300"],
     );
   });
 
@@ -147,15 +138,7 @@ describe("diff renderer", () => {
   });
 
   it("renders a parsed patch through the same path as a computed diff", () => {
-    const patch = [
-      "--- a/one.js",
-      "+++ b/one.js",
-      "@@ -1,2 +1,2 @@",
-      " keep",
-      "-old",
-      "+new",
-      "",
-    ].join("\n");
+    const patch = ["--- a/one.js", "+++ b/one.js", "@@ -1,2 +1,2 @@", " keep", "-old", "+new", ""].join("\n");
     const view = patchToView(parsePatch(patch));
     refineChanges(view.changes);
     renderDiff(host, view, { view: "split" });
@@ -178,7 +161,7 @@ describe("diff renderer", () => {
 
   it("SECURITY: renders an injection payload as text and executes nothing", () => {
     const payload = '<img src=x onerror="window.__pwned = true">';
-    render(`${payload}\n`, '<script>window.__pwned = true<\/script>\n', { view: "split" });
+    render(`${payload}\n`, "<script>window.__pwned = true<\/script>\n", { view: "split" });
 
     assert.equal(dom.window.__pwned, undefined, "nothing executed");
     assert.equal(host.querySelectorAll("img").length, 0, "no element was created from the text");
@@ -189,9 +172,7 @@ describe("diff renderer", () => {
   });
 
   it("SECURITY: a payload in a patch is text too", () => {
-    const patch = ["@@ -1 +1 @@", '-<img src=x onerror="window.__pwned2 = 1">', "+safe", ""].join(
-      "\n"
-    );
+    const patch = ["@@ -1 +1 @@", '-<img src=x onerror="window.__pwned2 = 1">', "+safe", ""].join("\n");
     renderDiff(host, patchToView(parsePatch(patch)), { view: "unified" });
 
     assert.equal(dom.window.__pwned2, undefined);

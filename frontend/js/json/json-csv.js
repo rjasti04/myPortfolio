@@ -50,7 +50,7 @@ function flattenRow(source, prefix, out, arrayJoin) {
     if (Array.isArray(value)) {
       if (value.some((item) => item !== null && typeof item === "object")) {
         throw new CsvError(
-          `Column "${path}" holds an array of objects, which has no flat CSV form. Query it into a flat array first.`
+          `Column "${path}" holds an array of objects, which has no flat CSV form. Query it into a flat array first.`,
         );
       }
       out[path] = value.map((item) => (item === null ? "" : String(item))).join(arrayJoin);
@@ -92,7 +92,7 @@ export function toCsv(value, options = {}) {
       // report which key it came from rather than doing it silently. Two such
       // properties is ambiguous, and falls through to the one-row path.
       const candidates = Object.keys(value).filter(
-        (key) => Array.isArray(value[key]) && value[key].length > 0 && value[key].every(isPlainObject)
+        (key) => Array.isArray(value[key]) && value[key].length > 0 && value[key].every(isPlainObject),
       );
       if (candidates.length === 1) {
         sourceKey = candidates[0];
@@ -110,7 +110,14 @@ export function toCsv(value, options = {}) {
     if (records.every((row) => !isPlainObject(row))) {
       const header = quoteCell("value", delimiter);
       const body = records.map((row) => quoteCell(cellToText(row), delimiter));
-      return { ok: true, text: [header, ...body].join(newline) + newline, error: null, columns: ["value"], rows: records.length, sourceKey };
+      return {
+        ok: true,
+        text: [header, ...body].join(newline) + newline,
+        error: null,
+        columns: ["value"],
+        rows: records.length,
+        sourceKey,
+      };
     }
 
     const flat = [];
@@ -134,9 +141,9 @@ export function toCsv(value, options = {}) {
       lines.push(
         columns
           .map((column) =>
-            quoteCell(cellToText(Object.prototype.hasOwnProperty.call(row, column) ? row[column] : ""), delimiter)
+            quoteCell(cellToText(Object.prototype.hasOwnProperty.call(row, column) ? row[column] : ""), delimiter),
           )
-          .join(delimiter)
+          .join(delimiter),
       );
     }
     return { ok: true, text: lines.join(newline) + newline, error: null, columns, rows: flat.length, sourceKey };

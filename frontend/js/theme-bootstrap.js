@@ -10,9 +10,19 @@
   // tampered cache can neither fetch nor reach past the palette.
   var SAFE_VALUE = /^[#a-zA-Z0-9%(),.\s-]+$/;
   var PALETTE_KEYS = {
-    "--accent-fill": 1, "--accent-hover": 1, "--accent-mild": 1, "--accent-soft": 1, "--accent-text": 1,
-    "--bg-gradient": 1, "--data-fill": 1, "--data-text": 1, "--on-accent": 1, "--on-accent-hover": 1,
-    "--secondary-fill": 1, "--secondary-text": 1, "--skill-bg": 1
+    "--accent-fill": 1,
+    "--accent-hover": 1,
+    "--accent-mild": 1,
+    "--accent-soft": 1,
+    "--accent-text": 1,
+    "--bg-gradient": 1,
+    "--data-fill": 1,
+    "--data-text": 1,
+    "--on-accent": 1,
+    "--on-accent-hover": 1,
+    "--secondary-fill": 1,
+    "--secondary-text": 1,
+    "--skill-bg": 1,
   };
   function safeValue(value) {
     if (typeof value !== "string" || !SAFE_VALUE.test(value)) return false;
@@ -52,9 +62,10 @@
   }
 
   try {
-    var contrastMq = typeof window !== "undefined" && typeof window.matchMedia === "function"
-      ? window.matchMedia("(prefers-contrast: more), (prefers-contrast: high)")
-      : null;
+    var contrastMq =
+      typeof window !== "undefined" && typeof window.matchMedia === "function"
+        ? window.matchMedia("(prefers-contrast: more), (prefers-contrast: high)")
+        : null;
     var highContrast = Boolean(contrastMq && contrastMq.matches);
     if (highContrast && document.body) {
       document.body.style.removeProperty("--accent-text");

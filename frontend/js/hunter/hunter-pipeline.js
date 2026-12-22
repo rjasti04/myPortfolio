@@ -28,7 +28,17 @@
 
 import { API_BASE } from "../analytics.js";
 import { el, badge, card, dataTable, failureCard, icon, pager, skeleton } from "../admin-ui.js";
-import { busy, button, confirmFirst, enrichJobs, humanize, isDenied, message, send, showMessage } from "./hunter-api.js";
+import {
+  busy,
+  button,
+  confirmFirst,
+  enrichJobs,
+  humanize,
+  isDenied,
+  message,
+  send,
+  showMessage,
+} from "./hunter-api.js";
 import { createReview } from "./hunter-review.js";
 import { exportRow, renderKanban, resetColumnOffsets } from "./hunter-board.js";
 import {
@@ -377,7 +387,9 @@ export function createPipeline(root, ctx = {}) {
       {
         key: "profile",
         title: "Profile basics",
-        detail: s.profile_ready ? "Your name and contact details are in." : `Missing: ${missing.join(", ") || "your details"}.`,
+        detail: s.profile_ready
+          ? "Your name and contact details are in."
+          : `Missing: ${missing.join(", ") || "your details"}.`,
         done: Boolean(s.profile_ready),
         action: "Open Profile",
         run: () => openTab("profile"),
@@ -429,7 +441,7 @@ export function createPipeline(root, ctx = {}) {
       const head = el("div", "hunter-list-head");
       head.append(
         el("span", "hunter-list-title", item.title),
-        item.done ? badge("Done", "ok", "circle-check") : badge("To do", "muted", "circle")
+        item.done ? badge("Done", "ok", "circle-check") : badge("To do", "muted", "circle"),
       );
       text.append(head, el("span", "hunter-hint", item.detail));
       const go = button(item.action, { iconName: "chevron-right" });
@@ -540,7 +552,7 @@ export function createPipeline(root, ctx = {}) {
             nextStepsOffset = next;
             node.replaceWith(renderNextSteps(items));
           },
-        })
+        }),
       );
     }
 
@@ -589,7 +601,7 @@ export function createPipeline(root, ctx = {}) {
     }
     ctx.announce?.(
       verdict === "approve" ? `Marked ${name} as ${statusLabel(suggestion.to_state)}.` : "Suggestion dismissed.",
-      "ok"
+      "ok",
     );
     await load();
   }
@@ -745,7 +757,9 @@ export function createPipeline(root, ctx = {}) {
     const at = peers.indexOf(trigger);
     const next = peers[at + 1] || peers[at - 1];
     if (!next) return null;
-    const key = scope.dataset.column ? `[data-column="${scope.dataset.column}"]` : `[data-group="${scope.dataset.group}"]`;
+    const key = scope.dataset.column
+      ? `[data-column="${scope.dataset.column}"]`
+      : `[data-group="${scope.dataset.group}"]`;
     return `${key} [data-quick-id="${next.dataset.quickId}"]`;
   }
 
@@ -753,7 +767,7 @@ export function createPipeline(root, ctx = {}) {
   async function quickMove(item, to, title, trigger) {
     const after = nextQuickTarget(trigger);
     const result = await busy(trigger, () =>
-      send(`${API_BASE}/hunter/applications/${item.id}/move`, { method: "POST", json: { to, version: item.version } })
+      send(`${API_BASE}/hunter/applications/${item.id}/move`, { method: "POST", json: { to, version: item.version } }),
     );
     if (isDenied(result)) {
       ctx.onDenied?.();
@@ -782,7 +796,7 @@ export function createPipeline(root, ctx = {}) {
       send(`${API_BASE}/hunter/applications/bulk-skip`, {
         method: "POST",
         json: { application_ids: ids },
-      })
+      }),
     );
     if (isDenied(result)) {
       ctx.onDenied?.();
@@ -854,7 +868,13 @@ export function createPipeline(root, ctx = {}) {
   }
 
   function applicationTable(caption, items) {
-    const wrap = dataTable({ caption, columns: TABLE_COLUMNS, rows: items, cell: applicationCell, rowKey: (item) => String(item.id) });
+    const wrap = dataTable({
+      caption,
+      columns: TABLE_COLUMNS,
+      rows: items,
+      cell: applicationCell,
+      rowKey: (item) => String(item.id),
+    });
     const table = wrap.querySelector("table");
     table.classList.add("hunter-app-table");
     const selectTh = table.querySelector("thead th");
@@ -888,7 +908,10 @@ export function createPipeline(root, ctx = {}) {
     group.setAttribute("role", "group");
     group.setAttribute("aria-label", "Show the jobs as");
     for (const option of VIEWS) {
-      const btn = button(option.label, { iconName: option.iconName, variant: option.id === view ? "primary" : "quiet" });
+      const btn = button(option.label, {
+        iconName: option.iconName,
+        variant: option.id === view ? "primary" : "quiet",
+      });
       btn.dataset.view = option.id;
       btn.setAttribute("aria-pressed", String(option.id === view));
       btn.addEventListener("click", () => {
@@ -940,7 +963,7 @@ export function createPipeline(root, ctx = {}) {
 
   async function undoMove(id, version, trigger) {
     const result = await busy(trigger, () =>
-      send(`${API_BASE}/hunter/applications/${id}/undo`, { method: "POST", json: { version } })
+      send(`${API_BASE}/hunter/applications/${id}/undo`, { method: "POST", json: { version } }),
     );
     if (isDenied(result)) {
       ctx.onDenied?.();
@@ -968,7 +991,9 @@ export function createPipeline(root, ctx = {}) {
 
   /** The sum of the server's `counts`, else the items on the page. */
   function trackedOf(data) {
-    return Object.values(data.counts || {}).reduce((sum, value) => sum + Number(value || 0), 0) || (data.items || []).length;
+    return (
+      Object.values(data.counts || {}).reduce((sum, value) => sum + Number(value || 0), 0) || (data.items || []).length
+    );
   }
 
   function resetPages() {
@@ -984,7 +1009,11 @@ export function createPipeline(root, ctx = {}) {
     node.id = "hunter-board";
     node.dataset.layout = view;
     const tools = el("div", "hunter-board-tools");
-    tools.append(viewToggle(), exportRow({ onDenied: ctx.onDenied }), el("span", "hunter-kbd-hint", "j / k: move · Enter: open"));
+    tools.append(
+      viewToggle(),
+      exportRow({ onDenied: ctx.onDenied }),
+      el("span", "hunter-kbd-hint", "j / k: move · Enter: open"),
+    );
     body.appendChild(tools);
     const results = el("div", "hunter-board-results");
     // No jobs and no filter: nothing to filter, so no bar.
@@ -1050,8 +1079,8 @@ export function createPipeline(root, ctx = {}) {
       host.appendChild(
         renderKanban(
           { ...data, items, counts },
-          { name: jobName, age: ageOf, onOpen: openReview, onMoved: moved, onDenied: ctx.onDenied, quick: quickButton }
-        )
+          { name: jobName, age: ageOf, onOpen: openReview, onMoved: moved, onDenied: ctx.onDenied, quick: quickButton },
+        ),
       );
       return;
     }
@@ -1081,7 +1110,7 @@ export function createPipeline(root, ctx = {}) {
               openOffset = next;
               paintResults(host, data, bar);
             },
-          })
+          }),
         );
       }
     } else {
@@ -1093,7 +1122,11 @@ export function createPipeline(root, ctx = {}) {
       const closed = el("details", "hunter-board-group hunter-details hunter-closed");
       closed.dataset.group = "closed";
       const summary = el("summary", "hunter-board-group-title");
-      summary.append(icon("chevron-right", "hunter-chevron"), el("span", "", "Closed"), el("span", "hunter-count", String(count)));
+      summary.append(
+        icon("chevron-right", "hunter-chevron"),
+        el("span", "", "Closed"),
+        el("span", "hunter-count", String(count)),
+      );
       const closedItems = rowsOf((group) => group === "closed");
       closed.appendChild(summary);
       if (closedItems.length) {
@@ -1113,7 +1146,7 @@ export function createPipeline(root, ctx = {}) {
                 closedOffset = next;
                 paintResults(host, data, bar);
               },
-            })
+            }),
           );
         }
       } else {
@@ -1164,7 +1197,11 @@ export function createPipeline(root, ctx = {}) {
     const items = applications.data.items || [];
     const counts = applications.data.counts || {};
     const pendingSuggestions = suggestions.ok ? pendingOf(suggestions.data).length : 0;
-    const attentionApps = Object.entries(counts).reduce((sum, [st, cnt]) => ATTENTION_STATUSES.has(st) ? sum + Number(cnt || 0) : sum, 0) || items.filter((i) => ATTENTION_STATUSES.has(i.status)).length;
+    const attentionApps =
+      Object.entries(counts).reduce(
+        (sum, [st, cnt]) => (ATTENTION_STATUSES.has(st) ? sum + Number(cnt || 0) : sum),
+        0,
+      ) || items.filter((i) => ATTENTION_STATUSES.has(i.status)).length;
     // `due` is the follow-ups count, or false when that request failed.
     followupsDue = typeof due === "number" ? due : 0;
     attentionBase = attentionApps + pendingSuggestions;
@@ -1174,9 +1211,13 @@ export function createPipeline(root, ctx = {}) {
     const kpiEmployer = document.getElementById("kpi-employer") || document.getElementById("kpi-interviews");
 
     const closedStatuses = new Set(["rejected", "withdrawn", "skipped", "failed", "filtered_out"]);
-    const activeTotal = Object.entries(counts).reduce((sum, [st, cnt]) => !closedStatuses.has(st) ? sum + Number(cnt || 0) : sum, 0) || items.filter((i) => !closedStatuses.has(i.status)).length;
+    const activeTotal =
+      Object.entries(counts).reduce((sum, [st, cnt]) => (!closedStatuses.has(st) ? sum + Number(cnt || 0) : sum), 0) ||
+      items.filter((i) => !closedStatuses.has(i.status)).length;
     const employerStatuses = new Set(["submitted", "responded", "interviewing", "offer"]);
-    const employerTotal = Object.entries(counts).reduce((sum, [st, cnt]) => employerStatuses.has(st) ? sum + Number(cnt || 0) : sum, 0) || items.filter((i) => employerStatuses.has(i.status)).length;
+    const employerTotal =
+      Object.entries(counts).reduce((sum, [st, cnt]) => (employerStatuses.has(st) ? sum + Number(cnt || 0) : sum), 0) ||
+      items.filter((i) => employerStatuses.has(i.status)).length;
 
     if (kpiActive) kpiActive.textContent = String(activeTotal);
     if (kpiEmployer) kpiEmployer.textContent = String(employerTotal);
@@ -1224,4 +1265,3 @@ export function createPipeline(root, ctx = {}) {
 
   return { load, clear, openReview, closeReview };
 }
-

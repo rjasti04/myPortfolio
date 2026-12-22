@@ -47,7 +47,7 @@ const RADIO_NAME = "hunter-ai-key";
 export function usageText(key) {
   const calls = Number(key.calls) || 0;
   return `${formatNumber(calls)} ${calls === 1 ? "call" : "calls"} · ${formatNumber(key.input_tokens)} in / ${formatNumber(
-    key.output_tokens
+    key.output_tokens,
   )} out tokens`;
 }
 
@@ -86,7 +86,10 @@ export function createAIKeys(container, ctx = {}) {
   }
 
   function radioFor(value) {
-    return [...(listHost?.querySelectorAll(`input[name="${RADIO_NAME}"]`) || [])].find((radio) => radio.value === value) || null;
+    return (
+      [...(listHost?.querySelectorAll(`input[name="${RADIO_NAME}"]`) || [])].find((radio) => radio.value === value) ||
+      null
+    );
   }
 
   function radioRow(value, checked) {
@@ -108,7 +111,7 @@ export function createAIKeys(container, ctx = {}) {
     text.append(
       el("span", "hunter-mode-name", "System key"),
       el("span", "hunter-hint", state.system_model_id || ""),
-      el("span", "hunter-hint", "Recorded in your daily AI usage")
+      el("span", "hunter-hint", "Recorded in your daily AI usage"),
     );
     return row;
   }
@@ -123,7 +126,7 @@ export function createAIKeys(container, ctx = {}) {
     text.append(
       name,
       el("span", "hunter-hint", `${key.model_id} · ${key.region} · …${key.key_hint}`),
-      el("span", "hunter-hint", usageText(key))
+      el("span", "hunter-hint", usageText(key)),
     );
     const actions = el("div", "hunter-action-row");
     const test = button("Test", { iconName: "rotate-right", label: `Test ${key.label}` });
@@ -150,12 +153,18 @@ export function createAIKeys(container, ctx = {}) {
   /** The add form, or why there is none. */
   function renderForm() {
     if (state.configured === false) {
-      formHost.replaceChildren(el("p", "hunter-hint hunter-ai-keys-off", "Personal keys are not set up on this server yet."));
+      formHost.replaceChildren(
+        el("p", "hunter-hint hunter-ai-keys-off", "Personal keys are not set up on this server yet."),
+      );
       return;
     }
     if (state.keys.length >= state.max_keys) {
       formHost.replaceChildren(
-        el("p", "hunter-hint", `You have saved ${formatNumber(state.max_keys)} keys, the most allowed. Delete one to add another.`)
+        el(
+          "p",
+          "hunter-hint",
+          `You have saved ${formatNumber(state.max_keys)} keys, the most allowed. Delete one to add another.`,
+        ),
       );
       return;
     }
@@ -178,7 +187,8 @@ export function createAIKeys(container, ctx = {}) {
     if (result.ok) {
       // Applied even when a later change overtook it: it is the server's state now.
       const data = result.data || {};
-      state.active_key_id = data.active_key_id !== undefined ? data.active_key_id : radio.value === SYSTEM ? null : radio.value;
+      state.active_key_id =
+        data.active_key_id !== undefined ? data.active_key_id : radio.value === SYSTEM ? null : radio.value;
       for (const key of state.keys) key.active = String(key.id) === String(state.active_key_id);
     }
     if (turn !== switchSeq) return;
@@ -216,7 +226,7 @@ export function createAIKeys(container, ctx = {}) {
         updated.reads_documents
           ? `${updated.label} works, and it can read resume files.`
           : `${updated.label} works, but it can't read resume files.`,
-        "ok"
+        "ok",
       );
     }
   }
@@ -257,7 +267,7 @@ export function createAIKeys(container, ctx = {}) {
     const region = select(
       regions.map((code) => [code, code]),
       regions.includes("us-east-1") ? "us-east-1" : regions[0],
-      { name: "region" }
+      { name: "region" },
     );
     const model = input("text", {
       name: "model_id",
@@ -276,14 +286,14 @@ export function createAIKeys(container, ctx = {}) {
       autocapitalize: "off",
     });
     grid.append(
-      field("Name", name, { hint: "Up to 60 characters, e.g. \"Personal account\"." }),
+      field("Name", name, { hint: 'Up to 60 characters, e.g. "Personal account".' }),
       field("Region", region),
       field("Model ID", model, { hint: "Paste a Bedrock model or inference profile ID." }),
       field("Bedrock API key", secret, {
         hint:
           "Sent to AWS Bedrock in the region you chose, stored encrypted and never shown again. " +
           "The site operator can technically decrypt it.",
-      })
+      }),
     );
     const activate = el("input");
     activate.type = "checkbox";
@@ -372,11 +382,11 @@ export function createAIKeys(container, ctx = {}) {
       el(
         "p",
         "hunter-hint",
-        "Hunter's AI features run on the System key unless you choose one of your own Amazon Bedrock API keys."
+        "Hunter's AI features run on the System key unless you choose one of your own Amazon Bedrock API keys.",
       ),
       listHost,
       listStatus,
-      formHost
+      formHost,
     );
     renderList();
     renderForm();
@@ -396,7 +406,10 @@ export function createAIKeys(container, ctx = {}) {
       const { node, body } = card({ title: "AI model", iconName: "robot", className: "hunter-ai-keys" });
       const retry = button("Retry", { iconName: "rotate-right" });
       retry.addEventListener("click", () => load());
-      body.append(el("p", "hunter-msg hunter-msg--warn", "Could not load your AI keys. The System key keeps working."), retry);
+      body.append(
+        el("p", "hunter-msg hunter-msg--warn", "Could not load your AI keys. The System key keeps working."),
+        retry,
+      );
       container.replaceChildren(node);
       return false;
     }

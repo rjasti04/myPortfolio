@@ -169,8 +169,8 @@ export function createPortal(ctx) {
         el(
           "span",
           "hunter-hint",
-          `${state === "expired" ? "Consent expired" : "Consent valid until"} ${formatDate(entry.consent_expires_at)}`
-        )
+          `${state === "expired" ? "Consent expired" : "Consent valid until"} ${formatDate(entry.consent_expires_at)}`,
+        ),
       );
     }
     body.appendChild(head);
@@ -180,8 +180,8 @@ export function createPortal(ctx) {
         el(
           "p",
           "hunter-hint",
-          `Experimental: Hunter's ${name} steps follow its public documentation and have not been tried on every employer's site. Check each application it sends.`
-        )
+          `Experimental: Hunter's ${name} steps follow its public documentation and have not been tried on every employer's site. Check each application it sends.`,
+        ),
       );
     }
     if (enabled && !available) {
@@ -190,8 +190,8 @@ export function createPortal(ctx) {
           offered && state === "expired"
             ? `Your consent has lapsed or its wording changed, so Hunter does not use ${name}. Read it again and confirm below.`
             : `${name} automation is switched off on this server, so Hunter does not use it. Your choice is kept for when it is back.`,
-          "warn"
-        )
+          "warn",
+        ),
       );
     }
 
@@ -242,13 +242,13 @@ export function createPortal(ctx) {
                 json: { vendor: entry.vendor, enabled: true, consent_version: entry.consent_version },
               }),
             slot,
-            name
+            name,
           );
           if (!result) return;
           await ctx.reload();
           announce(enabled ? `${name} consent confirmed for another 30 days.` : `${name} automation is on.`, "ok");
           keepFocus(ids.disable, cardId);
-        })
+        }),
       );
       actions.appendChild(go);
     }
@@ -267,13 +267,13 @@ export function createPortal(ctx) {
                 json: { vendor: entry.vendor, enabled: false },
               }),
             slot,
-            name
+            name,
           );
           if (!result) return;
           await ctx.reload();
           announce(`${name} automation is off.`, "ok");
           keepFocus(ids.enable, cardId);
-        })
+        }),
       );
       actions.appendChild(off);
     }
@@ -334,7 +334,7 @@ export function createPortal(ctx) {
                 : { vendor: entry.vendor, enabled: false },
             }),
           slot,
-          name
+          name,
         );
         if (!result) {
           box.checked = !wanted;
@@ -345,10 +345,10 @@ export function createPortal(ctx) {
           wanted
             ? `Autonomous mode may now create ${name} accounts for 30 days.`
             : `Autonomous mode will not create ${name} accounts.`,
-          "ok"
+          "ok",
         );
         keepFocus(id, cardId);
-      })
+      }),
     );
     return wrap;
   }
@@ -384,10 +384,12 @@ export function createPortal(ctx) {
       `hunter-bot-${account.id}`,
       "Let Hunter sign in",
       "Hunter signs in once per attempt, never retries a failed sign-in, and stops at any code or CAPTCHA.",
-      account.bot_access_enabled
+      account.bot_access_enabled,
     );
     const checks = [];
-    checks.push(account.last_status_check_at ? `Last checked ${formatDate(account.last_status_check_at)}` : "Not checked yet");
+    checks.push(
+      account.last_status_check_at ? `Last checked ${formatDate(account.last_status_check_at)}` : "Not checked yet",
+    );
     if (account.status_checks_enabled && account.next_status_check_at) {
       checks.push(`next check ${formatDate(account.next_status_check_at)}`);
     }
@@ -396,7 +398,7 @@ export function createPortal(ctx) {
       `hunter-status-checks-${account.id}`,
       "Check application status daily",
       `${checks.join(", ")}.`,
-      account.status_checks_enabled
+      account.status_checks_enabled,
     );
     const flip = (box, request, done) => {
       box.addEventListener("change", () =>
@@ -410,19 +412,20 @@ export function createPortal(ctx) {
           }
           announce(done(wanted), "ok");
           onUpdated(result.data || { ...account }, box.name);
-        })
+        }),
       );
     };
     flip(
       bot.box,
-      (enabled) => send(`${API_BASE}/hunter/vault/accounts/${account.id}/bot-access`, { method: "POST", json: { enabled } }),
-      (enabled) => (enabled ? "Hunter may sign in to this account." : "Hunter will not sign in to this account.")
+      (enabled) =>
+        send(`${API_BASE}/hunter/vault/accounts/${account.id}/bot-access`, { method: "POST", json: { enabled } }),
+      (enabled) => (enabled ? "Hunter may sign in to this account." : "Hunter will not sign in to this account."),
     );
     flip(
       status.box,
       (enabled) =>
         send(`${API_BASE}/hunter/vault/accounts/${account.id}/status-checks`, { method: "PATCH", json: { enabled } }),
-      (enabled) => (enabled ? "Daily status checks are on." : "Daily status checks are off.")
+      (enabled) => (enabled ? "Daily status checks are on." : "Daily status checks are off."),
     );
     wrap.append(bot.row, status.row);
     return wrap;

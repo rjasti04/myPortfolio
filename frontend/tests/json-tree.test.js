@@ -63,7 +63,10 @@ describe("JSON tree renderer", () => {
     assert.equal(aRow.getAttribute("aria-expanded"), "false");
     // Collapsed hides; it does not destroy.
     assert.ok(rows(node).some((row) => row.querySelector(".tree-key").textContent === "deep"));
-    assert.equal(visibleRows(node).some((row) => row.querySelector(".tree-key").textContent === "deep"), false);
+    assert.equal(
+      visibleRows(node).some((row) => row.querySelector(".tree-key").textContent === "deep"),
+      false,
+    );
   });
 
   it("pages large child lists behind a 'show more' control", () => {

@@ -4,13 +4,7 @@ import { HelpCircle } from "lucide-react";
 
 const HasTooltipProviderContext = createContext(false);
 
-export function TooltipProvider({
-  children,
-  delayDuration = 220,
-}: {
-  children: ReactNode;
-  delayDuration?: number;
-}) {
+export function TooltipProvider({ children, delayDuration = 220 }: { children: ReactNode; delayDuration?: number }) {
   return (
     <HasTooltipProviderContext.Provider value={true}>
       <RadixTooltip.Provider delayDuration={delayDuration}>{children}</RadixTooltip.Provider>
@@ -55,13 +49,7 @@ export function Tooltip({
  * Accessible inline glossary trigger button placed beside a quantitative term
  * (never nested inside another interactive control).
  */
-export function GlossaryHint({
-  term,
-  definition,
-}: {
-  term: string;
-  definition: string;
-}) {
+export function GlossaryHint({ term, definition }: { term: string; definition: string }) {
   return (
     <Tooltip content={definition}>
       <button

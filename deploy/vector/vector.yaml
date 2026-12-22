@@ -74,4 +74,3 @@ sinks:
       method: rpush
     encoding:
       codec: json
-

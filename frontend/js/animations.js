@@ -40,14 +40,17 @@ function initReveals() {
   // these elements without the code that reveals them already running.
   document.documentElement.classList.add("reveals-armed");
 
-  const observer = new IntersectionObserver((entries, intersectionObserver) => {
-    entries.forEach((entry) => {
-      if (entry.isIntersecting) {
-        entry.target.classList.add("active");
-        intersectionObserver.unobserve(entry.target);
-      }
-    });
-  }, { threshold: 0.1, rootMargin: "0px 0px -40px 0px" });
+  const observer = new IntersectionObserver(
+    (entries, intersectionObserver) => {
+      entries.forEach((entry) => {
+        if (entry.isIntersecting) {
+          entry.target.classList.add("active");
+          intersectionObserver.unobserve(entry.target);
+        }
+      });
+    },
+    { threshold: 0.1, rootMargin: "0px 0px -40px 0px" },
+  );
 
   revealElements.forEach((element) => observer.observe(element));
 
@@ -70,9 +73,13 @@ function initStats() {
     animateSpring({
       from: 1.15,
       to: 1,
-      onUpdate: (v) => { el.style.transform = `scale(${v})`; },
-      onComplete: () => { el.style.transform = ""; },
-      config: { stiffness: 400, damping: 18 }
+      onUpdate: (v) => {
+        el.style.transform = `scale(${v})`;
+      },
+      onComplete: () => {
+        el.style.transform = "";
+      },
+      config: { stiffness: 400, damping: 18 },
     });
   };
 
@@ -111,14 +118,17 @@ function initStats() {
     return;
   }
 
-  const observer = new IntersectionObserver((entries, intersectionObserver) => {
-    entries.forEach((entry) => {
-      if (entry.isIntersecting) {
-        animateStat(entry.target);
-        intersectionObserver.unobserve(entry.target);
-      }
-    });
-  }, { threshold: 0.45 });
+  const observer = new IntersectionObserver(
+    (entries, intersectionObserver) => {
+      entries.forEach((entry) => {
+        if (entry.isIntersecting) {
+          animateStat(entry.target);
+          intersectionObserver.unobserve(entry.target);
+        }
+      });
+    },
+    { threshold: 0.45 },
+  );
 
   statNumbers.forEach((element) => observer.observe(element));
 }
@@ -126,7 +136,9 @@ function initStats() {
 function initTerminalIntro() {
   const terminalChildren = Array.from(document.querySelectorAll(".terminal-body > *:not(.terminal-input-line)"));
   if (mobileDevice.matches || prefersReducedMotion.matches || terminalChildren.length === 0) {
-    terminalChildren.forEach((child) => { child.style.opacity = "1"; });
+    terminalChildren.forEach((child) => {
+      child.style.opacity = "1";
+    });
     return;
   }
 
@@ -147,17 +159,25 @@ function initSpringHovers() {
   document.querySelectorAll("[data-spring-hover]").forEach((btn) => {
     btn.addEventListener("mouseenter", () => {
       animateSpring({
-        from: 0, to: -3,
-        onUpdate: (y) => { btn.style.transform = `translateY(${y}px) scale(${1 + Math.abs(y) * 0.01})`; },
-        config: springConfig
+        from: 0,
+        to: -3,
+        onUpdate: (y) => {
+          btn.style.transform = `translateY(${y}px) scale(${1 + Math.abs(y) * 0.01})`;
+        },
+        config: springConfig,
       });
     });
     btn.addEventListener("mouseleave", () => {
       animateSpring({
-        from: -3, to: 0,
-        onUpdate: (y) => { btn.style.transform = `translateY(${y}px)`; },
-        onComplete: () => { btn.style.transform = ""; },
-        config: springConfig
+        from: -3,
+        to: 0,
+        onUpdate: (y) => {
+          btn.style.transform = `translateY(${y}px)`;
+        },
+        onComplete: () => {
+          btn.style.transform = "";
+        },
+        config: springConfig,
       });
     });
   });

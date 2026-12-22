@@ -7,25 +7,14 @@ if (!globalThis.crypto || !globalThis.crypto.subtle) {
   globalThis.crypto = webcrypto;
 }
 
-import {
-  computeHash,
-  computeAllHashes,
-  computeHmac,
-  HMAC_ALGORITHMS,
-} from "../js/crypto/hasher.js";
+import { computeHash, computeAllHashes, computeHmac, HMAC_ALGORITHMS } from "../js/crypto/hasher.js";
 
 test("computeHash: calculates accurate SHA-256, SHA-512, and SHA-1 vectors", async () => {
   const text = "hello world";
 
   const sha256 = await computeHash(text, "SHA-256");
-  assert.equal(
-    sha256.hex,
-    "b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9"
-  );
-  assert.equal(
-    sha256.uppercaseHex,
-    "B94D27B9934D3E08A52E52D7DA7DABFAC484EFE37A5380EE9088F7ACE2EFCDE9"
-  );
+  assert.equal(sha256.hex, "b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9");
+  assert.equal(sha256.uppercaseHex, "B94D27B9934D3E08A52E52D7DA7DABFAC484EFE37A5380EE9088F7ACE2EFCDE9");
   assert.equal(sha256.charCount, 11);
   assert.equal(sha256.byteLength, 11);
 
@@ -35,16 +24,13 @@ test("computeHash: calculates accurate SHA-256, SHA-512, and SHA-1 vectors", asy
   const sha512 = await computeHash(text, "SHA-512");
   assert.equal(
     sha512.hex,
-    "309ecc489c12d6eb4cc40f50c902f2b4d0ed77ee511a7c7a9bcd3ca86d4cd86f989dd35bc5ff499670da34255b45b0cfd830e81f605dcf7dc5542e93ae9cd76f"
+    "309ecc489c12d6eb4cc40f50c902f2b4d0ed77ee511a7c7a9bcd3ca86d4cd86f989dd35bc5ff499670da34255b45b0cfd830e81f605dcf7dc5542e93ae9cd76f",
   );
 });
 
 test("computeHash: correctly hashes empty string", async () => {
   const empty256 = await computeHash("", "SHA-256");
-  assert.equal(
-    empty256.hex,
-    "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-  );
+  assert.equal(empty256.hex, "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
   assert.equal(empty256.byteLength, 0);
 
   const empty1 = await computeHash("", "SHA-1");
@@ -52,10 +38,7 @@ test("computeHash: correctly hashes empty string", async () => {
 });
 
 test("computeHash: rejects unsupported algorithm", async () => {
-  await assert.rejects(
-    async () => computeHash("test", "MD5"),
-    /Unsupported hash algorithm/
-  );
+  await assert.rejects(async () => computeHash("test", "MD5"), /Unsupported hash algorithm/);
 });
 
 test("computeAllHashes: concurrent execution produces all outputs", async () => {
@@ -81,10 +64,7 @@ test("computeHmac matches RFC 4231 test case 2 for SHA-256 and SHA-512", async (
   const data = "what do ya want for nothing?";
 
   const sha256 = await computeHmac(data, key, "SHA-256");
-  assert.equal(
-    sha256.hex,
-    "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843",
-  );
+  assert.equal(sha256.hex, "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843");
 
   const sha512 = await computeHmac(data, key, "SHA-512");
   assert.equal(

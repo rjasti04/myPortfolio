@@ -49,7 +49,13 @@ import {
 
 /* "Needs attention": the statuses waiting on the user, as "Your next steps"
    lists them and the KPI tile counts them. */
-export const ATTENTION_STATUSES = new Set(["submit_uncertain", "needs_input", "ready_for_review", "awaiting_submission", "queued"]);
+export const ATTENTION_STATUSES = new Set([
+  "submit_uncertain",
+  "needs_input",
+  "ready_for_review",
+  "awaiting_submission",
+  "queued",
+]);
 
 const DAY = 86_400_000;
 
@@ -135,7 +141,9 @@ const FACETS = {
   rewrite: {
     title: "Rewrite level",
     any: "Any level",
-    values: (item) => [item.rewrite_level === null || item.rewrite_level === undefined ? null : String(item.rewrite_level)],
+    values: (item) => [
+      item.rewrite_level === null || item.rewrite_level === undefined ? null : String(item.rewrite_level),
+    ],
     text: rewriteLevelLabel,
     order: Object.keys(REWRITE_LEVELS),
   },
@@ -171,7 +179,9 @@ export function moreCount(filters) {
 /** True when any filter is set; a blank search does not count. */
 export function isFiltering(filters) {
   if (!filters) return false;
-  return Boolean(String(filters.q || "").trim() || filters.status || filters.attention || filters.ghosted || moreCount(filters));
+  return Boolean(
+    String(filters.q || "").trim() || filters.status || filters.attention || filters.ghosted || moreCount(filters),
+  );
 }
 
 /** True while skipped jobs stay off the board: until "Show skipped" is on,
@@ -236,8 +246,15 @@ function valuesOf(facet, item) {
 
 /** True when `item` passes every filter that is set. */
 export function matchesFilters(item, filters, now = Date.now()) {
-  const query = String(filters?.q || "").trim().toLowerCase();
-  if (query && ![item.title, item.company, hostOf(item.apply_url)].some((part) => typeof part === "string" && part.toLowerCase().includes(query))) {
+  const query = String(filters?.q || "")
+    .trim()
+    .toLowerCase();
+  if (
+    query &&
+    ![item.title, item.company, hostOf(item.apply_url)].some(
+      (part) => typeof part === "string" && part.toLowerCase().includes(query),
+    )
+  ) {
     return false;
   }
   const status = filters?.status || "";
@@ -316,7 +333,9 @@ function fitOptions(items, current) {
 function whenOptions(items, current) {
   const changed = items.some((item) => changedAt(item) !== null);
   const applied = items.some((item) => stampOf(item.submitted_at) !== null);
-  const offered = Object.entries(WINDOWS).filter(([value, window]) => (window.applied ? applied : changed) || value === current);
+  const offered = Object.entries(WINDOWS).filter(
+    ([value, window]) => (window.applied ? applied : changed) || value === current,
+  );
   if (!offered.length) return null;
   return [["", "Any time"], ...offered.map(([value, window]) => [value, window.label])];
 }
@@ -338,7 +357,15 @@ const MORE_TITLES = { fit: "Fit score", when: "When" };
  * repaint to set the result line, the "More filters" count and "Clear
  * filters".
  */
-export function filterBar({ items = [], filters = emptyFilters(), statusOrder = [], moreOpen = false, onChange, onClear, onMore } = {}) {
+export function filterBar({
+  items = [],
+  filters = emptyFilters(),
+  statusOrder = [],
+  moreOpen = false,
+  onChange,
+  onClear,
+  onMore,
+} = {}) {
   const form = el("form", "hunter-board-filters");
   form.setAttribute("role", "search");
   form.setAttribute("aria-label", "Filter jobs");
@@ -346,7 +373,13 @@ export function filterBar({ items = [], filters = emptyFilters(), statusOrder = 
   form.addEventListener("submit", (event) => event.preventDefault());
 
   const row = el("div", "hunter-form hunter-form--inline hunter-board-filter-row");
-  const q = input("search", { name: "q", value: filters.q, maxlength: 100, autocomplete: "off", placeholder: "Role, company or site" });
+  const q = input("search", {
+    name: "q",
+    value: filters.q,
+    maxlength: 100,
+    autocomplete: "off",
+    placeholder: "Role, company or site",
+  });
   q.addEventListener("input", () => onChange?.({ q: q.value }));
   const status = select(statusOptions(items, filters.status, statusOrder), filters.status, { name: "status" });
   status.addEventListener("change", () => onChange?.({ status: status.value }));
@@ -369,8 +402,13 @@ export function filterBar({ items = [], filters = emptyFilters(), statusOrder = 
   row.append(
     field("Search jobs", q, { className: "hunter-board-search" }),
     field("Status", status),
-    toggle("attention", "Needs attention", icon("hand-pointer"), items.filter((item) => ATTENTION_STATUSES.has(item.status)).length),
-    toggle("ghosted", "No reply", icon("envelope"), items.filter((item) => item.ghosted === true).length)
+    toggle(
+      "attention",
+      "Needs attention",
+      icon("hand-pointer"),
+      items.filter((item) => ATTENTION_STATUSES.has(item.status)).length,
+    ),
+    toggle("ghosted", "No reply", icon("envelope"), items.filter((item) => item.ghosted === true).length),
   );
   const skipped = items.filter((item) => item.status === "skipped").length;
   if (skipped || filters.skipped) row.appendChild(toggle("skipped", "Show skipped", icon("eye"), skipped));

@@ -336,9 +336,10 @@ function trendCard(data, windowParam) {
   const x = el("div", "admin-trend-x");
   x.setAttribute("aria-hidden", "true");
   // A year's axis names months, so the two Septembers at its ends differ.
-  const tickDate = (time) => (weekly
-    ? new Date(time).toLocaleDateString(undefined, { month: "short", year: "numeric", timeZone: "UTC" })
-    : shortDate(time));
+  const tickDate = (time) =>
+    weekly
+      ? new Date(time).toLocaleDateString(undefined, { month: "short", year: "numeric", timeZone: "UTC" })
+      : shortDate(time);
   const middle = points[Math.floor((points.length - 1) / 2)];
   const todayUtc = Math.floor(Date.now() / DAY_MS) * DAY_MS;
   const lastPoint = points.at(-1);
@@ -369,7 +370,7 @@ function devicesCard(rows) {
   const hero = el("p", "admin-split-hero");
   hero.append(
     el("span", "admin-split-hero-value", formatPercent(share(lead), 0)),
-    el("span", "admin-split-hero-label", `of sessions on ${lead.device}`)
+    el("span", "admin-split-hero-label", `of sessions on ${lead.device}`),
   );
 
   // Part-to-whole as one stacked bar; the legend below carries every figure,
@@ -391,7 +392,7 @@ function devicesCard(rows) {
       swatch,
       el("span", "admin-legend-label", row.device),
       el("span", "admin-legend-value", formatNumber(row.count)),
-      el("span", "admin-legend-share", formatPercent(share(row), 0))
+      el("span", "admin-legend-share", formatPercent(share(row), 0)),
     );
     legend.appendChild(item);
   });
@@ -437,15 +438,15 @@ function visitorsByCityCard(data, requested) {
   // The public twin answers whole weeks only (app-activity.js asks for the
   // nearest), so say so when that is not the window the rest of the tab shows.
   const shown = Number(data.window_days) || 0;
-  const weeksNote = !isCustomWindow(requested) && shown && shown !== windowDays(requested)
-    ? `last ${formatNumber(shown)} days`
-    : null;
+  const weeksNote =
+    !isCustomWindow(requested) && shown && shown !== windowDays(requested) ? `last ${formatNumber(shown)} days` : null;
   const { node, body } = card({
     title: "Visitors by city",
     iconName: "location-dot",
-    meta: [total ? `${formatNumber(located)} of ${formatNumber(total)} located` : null, weeksNote]
-      .filter(Boolean)
-      .join(" · ") || null,
+    meta:
+      [total ? `${formatNumber(located)} of ${formatNumber(total)} located` : null, weeksNote]
+        .filter(Boolean)
+        .join(" · ") || null,
   });
   // A location exists only for an address already seen on the admin Visitors
   // tab, so the card says how much of the window its bars cover.
@@ -458,8 +459,8 @@ function visitorsByCityCard(data, requested) {
       el(
         "span",
         "",
-        `Approximate, from IP address. ${formatNumber(missing)} visitor${missing === 1 ? " has" : "s have"} no stored location yet.`
-      )
+        `Approximate, from IP address. ${formatNumber(missing)} visitor${missing === 1 ? " has" : "s have"} no stored location yet.`,
+      ),
     );
   }
   renderPaginatedBars(body, rows, {
@@ -472,9 +473,7 @@ function visitorsByCityCard(data, requested) {
       const { rest } = placeParts(row);
       return rest ? `${rest} · ${count}` : count;
     },
-    emptyText: total
-      ? "None of this window's visitors has a stored location yet."
-      : "No visitors in this window.",
+    emptyText: total ? "None of this window's visitors has a stored location yet." : "No visitors in this window.",
     noun: "places",
     extra: note,
   });
@@ -508,7 +507,7 @@ function errorRow(group) {
   stack.appendChild(
     group.stack_head
       ? el("pre", "admin-error-pre", group.stack_head)
-      : el("p", "admin-error-facts", "No stack was recorded.")
+      : el("p", "admin-error-facts", "No stack was recorded."),
   );
   row.appendChild(stack);
   return row;
@@ -550,7 +549,7 @@ function errorsCard(data) {
             offset = next;
             paintPage();
           },
-        })
+        }),
       );
     }
   }
@@ -569,7 +568,17 @@ function modelName(id) {
 function renderPaginatedBars(
   body,
   rows,
-  { label, value, emptyText, detail = null, noun = "items", pageSize = CARD_PAGE_SIZE, extra = null, mono = false, title = null }
+  {
+    label,
+    value,
+    emptyText,
+    detail = null,
+    noun = "items",
+    pageSize = CARD_PAGE_SIZE,
+    extra = null,
+    mono = false,
+    title = null,
+  },
 ) {
   const list = rows || [];
   if (!list.length) {
@@ -591,7 +600,7 @@ function renderPaginatedBars(
         peak,
         mono,
         title,
-      })
+      }),
     );
     if (extra) {
       body.appendChild(typeof extra === "function" ? extra() : extra);
@@ -608,7 +617,7 @@ function renderPaginatedBars(
             offset = next;
             paintPage();
           },
-        })
+        }),
       );
     }
   }
@@ -634,7 +643,7 @@ export function createOverview(
     canOpenVisitors = () => false,
     onOpenVisitors = null,
     includePanel = () => true,
-  } = {}
+  } = {},
 ) {
   let loadSeq = 0;
   // The window last asked for, so a failed card's Retry asks for it again.
@@ -687,7 +696,7 @@ export function createOverview(
     if (!aggregates) {
       if (shown.has("errors")) {
         root.appendChild(
-          errors?.data ? errorsCard(errors.data) : failureCard("Client errors", "triangle-exclamation", retry)
+          errors?.data ? errorsCard(errors.data) : failureCard("Client errors", "triangle-exclamation", retry),
         );
       }
       return;
@@ -738,9 +747,10 @@ export function createOverview(
         label: "Events",
         iconName: "layer-group",
         value: events === null ? null : formatNumber(events),
-        hint: sessions && events !== null
-          ? `${(events / sessions).toFixed(1)} per session`
-          : hintFor("Everything the sessions recorded"),
+        hint:
+          sessions && events !== null
+            ? `${(events / sessions).toFixed(1)} per session`
+            : hintFor("Everything the sessions recorded"),
         delta: events === null ? null : delta(events, "events"),
       }),
     );
@@ -751,10 +761,7 @@ export function createOverview(
     if (overview?.data) {
       traffic.append(trendCard(overview.data, requested), devicesCard(overview.data.devices));
     } else {
-      traffic.append(
-        failureCard("Traffic", "chart-line", retry),
-        failureCard("Devices", "laptop", retry)
-      );
+      traffic.append(failureCard("Traffic", "chart-line", retry), failureCard("Devices", "laptop", retry));
     }
     root.appendChild(traffic);
 
@@ -811,8 +818,8 @@ export function createOverview(
         emptyState(
           windowDays(requested) < MIN_PLACE_WINDOW_DAYS
             ? `City counts are shown for windows of ${MIN_PLACE_WINDOW_DAYS} days or more.`
-            : "City counts are shown for the preset windows, not a custom range."
-        )
+            : "City counts are shown for the preset windows, not a custom range.",
+        ),
       );
       behaviour.appendChild(node);
     } else {
@@ -823,7 +830,7 @@ export function createOverview(
     // --- What broke for them (client error report only) --------------------
     if (shown.has("errors")) {
       root.appendChild(
-        errors?.data ? errorsCard(errors.data) : failureCard("Client errors", "triangle-exclamation", retry)
+        errors?.data ? errorsCard(errors.data) : failureCard("Client errors", "triangle-exclamation", retry),
       );
     }
 
@@ -853,11 +860,10 @@ export function createOverview(
             label: (row) => modelName(row.model_id),
             title: (row) => row.model_id || null,
             value: (row) => row.turns,
-            detail: (row) =>
-              `${formatNumber(row.input_tokens)} in · ${formatNumber(row.output_tokens)} out`,
+            detail: (row) => `${formatNumber(row.input_tokens)} in · ${formatNumber(row.output_tokens)} out`,
             emptyText: "",
             mono: true,
-          })
+          }),
         );
         layout.appendChild(models);
       }

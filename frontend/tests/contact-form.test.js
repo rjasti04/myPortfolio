@@ -225,9 +225,10 @@ test("contact form exposes loading state and resets after successful ajax submis
   fillValidContactForm();
 
   let resolveFetch;
-  window.fetch = global.fetch = () => new Promise((resolve) => {
-    resolveFetch = () => resolve({ ok: true });
-  });
+  window.fetch = global.fetch = () =>
+    new Promise((resolve) => {
+      resolveFetch = () => resolve({ ok: true });
+    });
   initContactForm();
 
   form.dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true }));
@@ -299,7 +300,6 @@ test("contact form does not resubmit natively when the request times out", async
   assert.equal(status.dataset.state, "error");
   assert.match(status.textContent, /may still have arrived/i);
 });
-
 
 /* ── First-party delivery ──
    POST /contact reuses the hardened SMTP sender the account-recovery mail

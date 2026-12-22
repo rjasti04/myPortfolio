@@ -42,7 +42,11 @@ export function evidenceText(evidence) {
 /** `ctx`: { onDenied, openTab(tabId), invalidate(tabId) } */
 export function createInsights(ctx = {}) {
   let seq = 0;
-  const { node, body } = card({ title: "Retargeting suggestions", iconName: "compass", className: "hunter-retarget-card" });
+  const { node, body } = card({
+    title: "Retargeting suggestions",
+    iconName: "compass",
+    className: "hunter-retarget-card",
+  });
   const heading = node.querySelector(".admin-card-title");
   heading?.setAttribute("tabindex", "-1");
   const period = el("p", "hunter-hint hunter-retarget-period");
@@ -59,7 +63,7 @@ export function createInsights(ctx = {}) {
       send(`${API_BASE}/hunter/insights/retargeting/${report.id}/dismiss`, {
         method: "POST",
         json: { suggestion_id: suggestion.id },
-      })
+      }),
     );
     if (isDenied(result)) return denied();
     if (!result.ok) return showMessage(slot, result.message, "error");
@@ -82,7 +86,7 @@ export function createInsights(ctx = {}) {
       send(`${API_BASE}/hunter/experiments/${suggestion.action.target_id}/stop`, {
         method: "POST",
         json: { adopt_winner: true },
-      })
+      }),
     );
     if (isDenied(result)) return denied();
     if (!result.ok) return showMessage(slot, result.message, "error");

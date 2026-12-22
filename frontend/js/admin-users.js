@@ -44,7 +44,12 @@ import {
 
 const PAGE_SIZE = 50;
 const PANEL_ID = "admin-user-panel";
-const ROLE_OPTIONS = [["", "All roles"], ["admin", "Admin"], ["superuser", "Superuser"], ["user", "User"]];
+const ROLE_OPTIONS = [
+  ["", "All roles"],
+  ["admin", "Admin"],
+  ["superuser", "Superuser"],
+  ["user", "User"],
+];
 const STATUS_OPTIONS = [
   ["", "Any status"],
   ["active", "Active"],
@@ -162,9 +167,15 @@ export function createUsers(root, { onDenied = () => {} } = {}) {
     toolbar.append(
       searchForm,
       ...(refreshBtn ? [refreshBtn] : []),
-      filter("admin-users-role", "Role", ROLE_OPTIONS, role, (next) => { role = next; }),
-      filter("admin-users-status", "Status", STATUS_OPTIONS, status, (next) => { status = next; }),
-      filter("admin-users-permission", "Access", PERMISSION_OPTIONS, permission, (next) => { permission = next; }),
+      filter("admin-users-role", "Role", ROLE_OPTIONS, role, (next) => {
+        role = next;
+      }),
+      filter("admin-users-status", "Status", STATUS_OPTIONS, status, (next) => {
+        status = next;
+      }),
+      filter("admin-users-permission", "Access", PERMISSION_OPTIONS, permission, (next) => {
+        permission = next;
+      }),
     );
     root.appendChild(toolbar);
     layout = el("div", "admin-users-layout");
@@ -277,7 +288,9 @@ export function createUsers(root, { onDenied = () => {} } = {}) {
     const wrap = el("div", "admin-stack");
     wrap.appendChild(badge(label, variant));
     if (user.status === "locked" && user.locked_until) {
-      wrap.appendChild(el("span", "admin-muted admin-small", `until ${formatDate(user.locked_until, { short: true })}`));
+      wrap.appendChild(
+        el("span", "admin-muted admin-small", `until ${formatDate(user.locked_until, { short: true })}`),
+      );
     }
     if (user.status === "deleted" && user.deleted_at) {
       wrap.appendChild(el("span", "admin-muted admin-small", `on ${formatDate(user.deleted_at, { time: false })}`));
@@ -570,7 +583,8 @@ export function createUsers(root, { onDenied = () => {} } = {}) {
       selected = {
         ...user,
         role: result.role || (nextPermissions.length ? "superuser" : "user"),
-        superuser_granted_at: result.superuser_granted_at ?? (nextPermissions.length ? user.superuser_granted_at : null),
+        superuser_granted_at:
+          result.superuser_granted_at ?? (nextPermissions.length ? user.superuser_granted_at : null),
         permissions: nextPermissions,
       };
       saved = [...nextPermissions];
@@ -583,7 +597,7 @@ export function createUsers(root, { onDenied = () => {} } = {}) {
         : label === "Revoke superuser"
           ? `Superuser access revoked for ${user.email}.`
           : `Access updated for ${user.email}.`,
-      "success"
+      "success",
     );
     await fetchPage();
     // The panel keeps the saved state; focus stays on its Save control.
@@ -616,16 +630,21 @@ export function createUsers(root, { onDenied = () => {} } = {}) {
           rowKey: (user) => String(user.id),
           cell: (user, column) => {
             switch (column.key) {
-              case "account": return accountCell(user);
-              case "role": return roleCell(user);
-              case "access": return accessCell(user);
-              case "status": return statusCell(user);
+              case "account":
+                return accountCell(user);
+              case "role":
+                return roleCell(user);
+              case "access":
+                return accessCell(user);
+              case "status":
+                return statusCell(user);
               case "security":
                 return user.is_totp_enabled ? badge("On", "ok", "shield-halved") : badge("Off", "muted");
-              default: return user.last_login ? timeCell(user.last_login) : el("span", "admin-muted", "Never");
+              default:
+                return user.last_login ? timeCell(user.last_login) : el("span", "admin-muted", "Never");
             }
           },
-        })
+        }),
       );
       if (data.total > data.limit) {
         body.appendChild(
@@ -638,7 +657,7 @@ export function createUsers(root, { onDenied = () => {} } = {}) {
               offset = next;
               fetchPage();
             },
-          })
+          }),
         );
       }
     }

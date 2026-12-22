@@ -6,10 +6,6 @@
     "allowJs": true,
     "moduleResolution": "node"
   },
-  "include": [
-    "frontend/js/**/*"
-  ],
-  "exclude": [
-    "node_modules"
-  ]
+  "include": ["frontend/js/**/*"],
+  "exclude": ["node_modules"]
 }

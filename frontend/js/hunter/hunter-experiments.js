@@ -14,7 +14,20 @@
 
 import { API_BASE } from "../analytics.js";
 import { el, badge, card, emptyState, formatDate } from "../admin-ui.js";
-import { announce, busy, button, confirmFirst, field, input, isDenied, message, nextId, select, send, showMessage } from "./hunter-api.js";
+import {
+  announce,
+  busy,
+  button,
+  confirmFirst,
+  field,
+  input,
+  isDenied,
+  message,
+  nextId,
+  select,
+  send,
+  showMessage,
+} from "./hunter-api.js";
 import { EXPERIMENT_STATES, label } from "./hunter-labels.js";
 
 const NAME_MAX = 80;
@@ -28,7 +41,12 @@ const pct = (value) => `${Math.round(Number(value) * 100)}%`;
 export function rateWithInterval(variant) {
   if (!Number(variant?.submitted) || variant.response_rate === null || variant.response_rate === undefined) return "—";
   const rate = pct(variant.response_rate);
-  if (variant.ci_low === null || variant.ci_low === undefined || variant.ci_high === null || variant.ci_high === undefined) {
+  if (
+    variant.ci_low === null ||
+    variant.ci_low === undefined ||
+    variant.ci_high === null ||
+    variant.ci_high === undefined
+  ) {
     return rate;
   }
   return `${rate} (${Math.round(variant.ci_low * 100)}-${pct(variant.ci_high)})`;
@@ -85,7 +103,7 @@ export function createExperiments(ctx = {}) {
     if (!confirmed) return;
     const result = await busy(
       btn,
-      send(`${API_BASE}/hunter/experiments/${experiment.id}/stop`, { method: "POST", json: { adopt_winner: adopt } })
+      send(`${API_BASE}/hunter/experiments/${experiment.id}/stop`, { method: "POST", json: { adopt_winner: adopt } }),
     );
     if (isDenied(result)) return denied();
     if (!result.ok) return showMessage(slot, result.message, "error");
@@ -118,7 +136,11 @@ export function createExperiments(ctx = {}) {
       if (experiment.leader_document_id === variant.document_id) name.appendChild(badge("Ahead", "ok"));
       if (experiment.winner_document_id === variant.document_id) name.appendChild(badge("Made active", "ok", "check"));
       tr.appendChild(name);
-      const cells = [String(Number(variant.submitted) || 0), String(Number(variant.responded) || 0), rateWithInterval(variant)];
+      const cells = [
+        String(Number(variant.submitted) || 0),
+        String(Number(variant.responded) || 0),
+        rateWithInterval(variant),
+      ];
       cells.forEach((text, index) => {
         const td = el("td", "", text);
         td.dataset.label = columns[index + 1];
@@ -173,7 +195,13 @@ export function createExperiments(ctx = {}) {
     const form = el("form", "hunter-form hunter-grid hunter-experiment-form");
     form.noValidate = true;
     const idBase = nextId("hunter-experiment");
-    const name = input("text", { name: "name", required: true, maxlength: NAME_MAX, autocomplete: "off", placeholder: "Platform vs data focus" });
+    const name = input("text", {
+      name: "name",
+      required: true,
+      maxlength: NAME_MAX,
+      autocomplete: "off",
+      placeholder: "Platform vs data focus",
+    });
     const picks = el("fieldset", "hunter-fieldset hunter-inline-checks hunter-experiment-variants");
     picks.appendChild(el("legend", "hunter-label", "Resumes to compare (choose 2 or 3)"));
     const pickError = el("div", "hunter-msg-slot");
@@ -194,7 +222,14 @@ export function createExperiments(ctx = {}) {
     });
     picks.appendChild(pickError);
     const scope = select([["", "All searches"], ...searchOptions], "", { name: "search_id" });
-    const minimum = input("number", { name: "min_per_variant", value: MIN_DEFAULT, min: MIN_LOW, max: MIN_HIGH, step: 1, inputmode: "numeric" });
+    const minimum = input("number", {
+      name: "min_per_variant",
+      value: MIN_DEFAULT,
+      min: MIN_LOW,
+      max: MIN_HIGH,
+      step: 1,
+      inputmode: "numeric",
+    });
     const errors = el("div", "hunter-msg-slot");
     const start = button("Start experiment", { variant: "outline", iconName: "play", type: "submit" });
     form.append(
@@ -205,7 +240,7 @@ export function createExperiments(ctx = {}) {
         hint: `Hunter names no winner until each resume has been sent this many times (${MIN_LOW}-${MIN_HIGH}).`,
       }),
       errors,
-      start
+      start,
     );
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
@@ -249,7 +284,7 @@ export function createExperiments(ctx = {}) {
       el(
         "p",
         "hunter-hint",
-        "Compare two or three base resumes. Hunter alternates them on new applications and shows which one employers answer more."
+        "Compare two or three base resumes. Hunter alternates them on new applications and shows which one employers answer more.",
       ),
     ];
     if (items.length) {
@@ -293,7 +328,10 @@ export function createExperiments(ctx = {}) {
     }
     // A failed search list only drops the scope's names.
     const searches = new Map(
-      (searchResult.ok ? searchResult.data?.items || [] : []).map((search) => [String(search.id), search.name || "Search"])
+      (searchResult.ok ? searchResult.data?.items || [] : []).map((search) => [
+        String(search.id),
+        search.name || "Search",
+      ]),
     );
     render(result.data?.items || [], searches);
     return true;

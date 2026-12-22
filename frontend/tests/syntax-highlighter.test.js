@@ -23,7 +23,7 @@ function rendered(html) {
 for (const source of [
   "const whole = '$&';",
   "const before = '$`';",
-  "const after = \"$'\";",
+  'const after = "$\'";',
   "const dollar = '$$';",
   "str.replace(/x/g, '$&$&') // doubles every x",
   "const price = `$${amount}`;",

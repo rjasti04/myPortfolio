@@ -2,14 +2,7 @@ import { useId, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ColumnDef } from "@tanstack/react-table";
-import {
-  ArrowRight,
-  FlaskConical,
-  GitCompare,
-  Play,
-  RefreshCw,
-  X,
-} from "lucide-react";
+import { ArrowRight, FlaskConical, GitCompare, Play, RefreshCw, X } from "lucide-react";
 import { quantSend } from "@/api/client";
 import { useJobTracker } from "@/api/JobTrackerContext";
 import { quantKeys, quantQueries } from "@/api/queries";
@@ -68,7 +61,7 @@ export function BacktestsPage() {
 
   const eligibleDeps = useMemo(
     () => (depsQuery.data?.deployments ?? []).filter((d) => d.stage !== "stopped"),
-    [depsQuery.data?.deployments]
+    [depsQuery.data?.deployments],
   );
 
   const toggleDep = (id: string) => {
@@ -167,13 +160,9 @@ export function BacktestsPage() {
           const run = row.original;
           return (
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="font-medium text-[var(--q-text-primary)]">
-                {run.deployment_name}
-              </span>
+              <span className="font-medium text-[var(--q-text-primary)]">{run.deployment_name}</span>
               <span className="q-num text-xs text-[var(--q-text-muted)]">v{run.version}</span>
-              {(run.mode === "combined" || run.matches_version === false) && (
-                <Badge tone="neutral">Combined</Badge>
-              )}
+              {(run.mode === "combined" || run.matches_version === false) && <Badge tone="neutral">Combined</Badge>}
               {run.mode === "walk_forward" && <Badge tone="neutral">Walk-forward</Badge>}
               {run.hindsight_selected && <HindsightBadge />}
             </div>
@@ -204,26 +193,17 @@ export function BacktestsPage() {
           const run = row.original;
           const vState =
             run.verdict_state ??
-            ((run.sensitivity_status === "none" || run.sensitivity_status === "failed") &&
-            !run.verdict
+            ((run.sensitivity_status === "none" || run.sensitivity_status === "failed") && !run.verdict
               ? "not_judged"
               : undefined);
-          return (
-            <VerdictBadge
-              verdict={run.verdict}
-              verdictState={vState}
-              verdictNote={run.verdict_note}
-            />
-          );
+          return <VerdictBadge verdict={run.verdict} verdictState={vState} verdictNote={run.verdict_note} />;
         },
       },
       {
         accessorKey: "sensitivity_status",
         header: "Sensitivity",
         cell: ({ row }) => (
-          <span className="text-xs text-[var(--q-text-secondary)]">
-            {humanize(row.original.sensitivity_status)}
-          </span>
+          <span className="text-xs text-[var(--q-text-secondary)]">{humanize(row.original.sensitivity_status)}</span>
         ),
       },
       {
@@ -274,7 +254,7 @@ export function BacktestsPage() {
         ),
       },
     ],
-    [compareIds, navigate]
+    [compareIds, navigate],
   );
 
   if (depsQuery.isLoading || runsQuery.isLoading) {
@@ -299,9 +279,7 @@ export function BacktestsPage() {
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-semibold tracking-[-0.02em] text-[var(--q-text-primary)]">
-            Backtests
-          </h1>
+          <h1 className="text-xl font-semibold tracking-[-0.02em] text-[var(--q-text-primary)]">Backtests</h1>
           <p className="text-xs text-[var(--q-text-secondary)]">
             Queue Single, Walk-Forward, or Combined runs into the worker and inspect run history.
           </p>
@@ -362,9 +340,7 @@ export function BacktestsPage() {
                             onChange={() => toggleDep(dep.id)}
                             className="accent-[var(--q-accent-fill)]"
                           />
-                          <span className="truncate font-medium text-[var(--q-text-primary)]">
-                            {dep.name}
-                          </span>
+                          <span className="truncate font-medium text-[var(--q-text-primary)]">{dep.name}</span>
                           <span className="q-num shrink-0 text-[var(--q-text-muted)]">
                             {dep.template_label} · v{dep.current_version}
                           </span>
@@ -426,21 +402,15 @@ export function BacktestsPage() {
 
           {jobs.length > 0 && (
             <div className="rounded-[var(--q-radius-sm)] border border-[var(--q-border-subtle)] bg-[var(--q-bg-inset)] p-3 text-xs">
-              <p className="mb-1.5 font-semibold text-[var(--q-text-primary)]">
-                Session jobs ({jobs.length})
-              </p>
+              <p className="mb-1.5 font-semibold text-[var(--q-text-primary)]">Session jobs ({jobs.length})</p>
               <ul className="space-y-1.5">
                 {jobs.slice(0, 5).map((job) => {
-                  const navHref =
-                    job.targetHref ??
-                    (job.runId ? `/validation/${encodeURIComponent(job.runId)}` : null);
+                  const navHref = job.targetHref ?? (job.runId ? `/validation/${encodeURIComponent(job.runId)}` : null);
                   return (
                     <li key={job.id} className="flex flex-wrap items-center justify-between gap-2">
                       <span className="q-num text-[var(--q-text-secondary)]">
                         {job.label} · {humanize(job.status)}
-                        {typeof job.progress === "number"
-                          ? ` (${Math.round(job.progress * 100)}%)`
-                          : ""}
+                        {typeof job.progress === "number" ? ` (${Math.round(job.progress * 100)}%)` : ""}
                       </span>
                       {navHref && (
                         <button
@@ -483,9 +453,7 @@ export function BacktestsPage() {
                     variant="primary"
                     size="sm"
                     leftIcon={<GitCompare className="h-3.5 w-3.5" />}
-                    onClick={() =>
-                      navigate(`/compare?runs=${encodeURIComponent(compareIds.join(","))}`)
-                    }
+                    onClick={() => navigate(`/compare?runs=${encodeURIComponent(compareIds.join(","))}`)}
                   >
                     Compare selected ({compareIds.length})
                   </Button>

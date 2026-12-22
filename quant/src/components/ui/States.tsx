@@ -1,14 +1,5 @@
 import type { ReactNode } from "react";
-import {
-  AlertTriangle,
-  ArrowRight,
-  CheckCircle2,
-  Inbox,
-  Info,
-  Loader2,
-  RefreshCw,
-  XCircle,
-} from "lucide-react";
+import { AlertTriangle, ArrowRight, CheckCircle2, Inbox, Info, Loader2, RefreshCw, XCircle } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { Button } from "./Button";
 
@@ -42,21 +33,13 @@ export function EmptyState({
         {icon || <Inbox className="h-5 w-5" />}
       </span>
       <p className="text-sm font-medium text-[var(--q-text-primary)]">{title}</p>
-      {description && (
-        <p className="max-w-md text-xs text-[var(--q-text-secondary)]">{description}</p>
-      )}
+      {description && <p className="max-w-md text-xs text-[var(--q-text-secondary)]">{description}</p>}
       {action && <div className="mt-2">{action}</div>}
     </div>
   );
 }
 
-export function ErrorState({
-  message,
-  onRetry,
-}: {
-  message: string;
-  onRetry?: () => void;
-}) {
+export function ErrorState({ message, onRetry }: { message: string; onRetry?: () => void }) {
   return (
     <div
       role="alert"
@@ -67,12 +50,7 @@ export function ErrorState({
         <p className="text-sm text-[var(--q-text-primary)]">{message}</p>
       </div>
       {onRetry && (
-        <Button
-          variant="outline"
-          size="sm"
-          leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
-          onClick={onRetry}
-        >
+        <Button variant="outline" size="sm" leftIcon={<RefreshCw className="h-3.5 w-3.5" />} onClick={onRetry}>
           Retry
         </Button>
       )}
@@ -101,13 +79,7 @@ export function InlineAlert({
   className?: string;
 }) {
   const Icon =
-    tone === "positive"
-      ? CheckCircle2
-      : tone === "warning"
-        ? AlertTriangle
-        : tone === "negative"
-          ? XCircle
-          : Info;
+    tone === "positive" ? CheckCircle2 : tone === "warning" ? AlertTriangle : tone === "negative" ? XCircle : Info;
 
   const iconColor =
     tone === "positive"
@@ -124,7 +96,7 @@ export function InlineAlert({
       className={cn(
         "flex items-start gap-2.5 rounded-[var(--q-radius-md)] border px-3.5 py-2.5 text-xs",
         ALERT_CLASSES[tone],
-        className
+        className,
       )}
     >
       <Icon className={cn("mt-0.5 h-4 w-4 shrink-0", iconColor)} aria-hidden="true" />
@@ -174,10 +146,7 @@ export function ReadinessList({
           {resolvedItems.map((item) => (
             <li key={item.key} className="flex flex-wrap items-start justify-between gap-2">
               <span className="flex min-w-0 flex-1 items-start gap-1.5">
-                <AlertTriangle
-                  className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--q-warning)]"
-                  aria-hidden="true"
-                />
+                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--q-warning)]" aria-hidden="true" />
                 <span>{item.message}</span>
               </span>
               {item.onAction && (

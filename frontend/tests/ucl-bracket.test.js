@@ -52,75 +52,47 @@ test("renders 36 league-phase rows with zone dividers", async () => {
 
 test("seeded eight rail mirrors the top of the table", async () => {
   const { window } = await boot();
-  const rail = [
-    ...window.document.querySelectorAll("#rail-seeds .seed-name"),
-  ].map((e) => e.textContent);
-  const top8 = [...window.document.querySelectorAll(".lp-row .lp-name")]
-    .slice(0, 8)
-    .map((e) => e.textContent);
+  const rail = [...window.document.querySelectorAll("#rail-seeds .seed-name")].map((e) => e.textContent);
+  const top8 = [...window.document.querySelectorAll(".lp-row .lp-name")].slice(0, 8).map((e) => e.textContent);
   assert.deepEqual(rail, top8);
 });
 
 test("builds 8 play-off ties pairing seeds 9-16 with 17-24", async () => {
   const { window } = await boot();
-  const cards = window.document.querySelectorAll(
-    "#playoff-container .match-card",
-  );
+  const cards = window.document.querySelectorAll("#playoff-container .match-card");
   assert.equal(cards.length, 8);
 
-  const names = [...window.document.querySelectorAll(".lp-row .lp-name")].map(
-    (e) => e.textContent,
-  );
-  const pairs = [...cards].map((c) =>
-    [...c.querySelectorAll(".match-team-name")].map((e) => e.textContent),
-  );
+  const names = [...window.document.querySelectorAll(".lp-row .lp-name")].map((e) => e.textContent);
+  const pairs = [...cards].map((c) => [...c.querySelectorAll(".match-team-name")].map((e) => e.textContent));
 
   // 9v24, 10v23 ... 16v17
   pairs.forEach(([a, b], i) => {
     assert.equal(a, names[8 + i], `tie ${i + 1} home side`);
     assert.equal(b, names[23 - i], `tie ${i + 1} away side`);
   });
-  assert.equal(
-    window.document.getElementById("playoff-counter").textContent,
-    "Decided: 0 of 8",
-  );
+  assert.equal(window.document.getElementById("playoff-counter").textContent, "Decided: 0 of 8");
 });
 
 test("round of 16 seeds the top eight against the reserved play-off bands", async () => {
   const { window } = await boot();
-  const names = [...window.document.querySelectorAll(".lp-row .lp-name")].map(
-    (e) => e.textContent,
-  );
+  const names = [...window.document.querySelectorAll(".lp-row .lp-name")].map((e) => e.textContent);
   const expected = { 1: 1, 2: 8, 3: 3, 4: 5, 5: 2, 6: 7, 7: 4, 8: 6 };
 
   for (const [tie, seed] of Object.entries(expected)) {
     const card = window.document.querySelector(`#d-r16-${tie} .match-card`);
-    assert.equal(
-      card.querySelector(".match-team-name").textContent,
-      names[seed - 1],
-      `r16-${tie}`,
-    );
-    assert.match(
-      card.querySelectorAll(".match-team")[1].textContent,
-      /PO \d winner/,
-    );
+    assert.equal(card.querySelector(".match-team-name").textContent, names[seed - 1], `r16-${tie}`);
+    assert.match(card.querySelectorAll(".match-team")[1].textContent, /PO \d winner/);
   }
 });
 
 test("picking winners fills the whole tree up to the champion", async () => {
   const { window } = await boot();
   const doc = window.document;
-  const click = (el) =>
-    el.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+  const click = (el) => el.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
 
   // Higher seed wins every play-off.
-  doc
-    .querySelectorAll("#playoff-container .match-card")
-    .forEach((c) => click(c.querySelector(".match-team")));
-  assert.equal(
-    doc.getElementById("playoff-counter").textContent,
-    "Decided: 8 of 8",
-  );
+  doc.querySelectorAll("#playoff-container .match-card").forEach((c) => click(c.querySelector(".match-team")));
+  assert.equal(doc.getElementById("playoff-counter").textContent, "Decided: 8 of 8");
 
   // Then the top line of every knockout tie, round by round.
   for (const round of [
@@ -134,36 +106,25 @@ test("picking winners fills the whole tree up to the champion", async () => {
   }
   click(doc.querySelector("#d-final .match-team"));
 
-  const names = [...doc.querySelectorAll(".lp-row .lp-name")].map(
-    (e) => e.textContent,
-  );
-  const champion = doc.querySelector(
-    "#d-champion .champion-team span",
-  ).textContent;
+  const names = [...doc.querySelectorAll(".lp-row .lp-name")].map((e) => e.textContent);
+  const champion = doc.querySelector("#d-champion .champion-team span").textContent;
   assert.equal(champion, names[0], "the top seed should win a chalk bracket");
 
   const slots = doc.querySelectorAll("#d-champion .champion-slot");
   assert.equal(slots.length, 2);
-  assert.equal(
-    slots[1].querySelector(".champion-team span").textContent,
-    names[1],
-  );
+  assert.equal(slots[1].querySelector(".champion-team span").textContent, names[1]);
 });
 
 test("share code round-trips through the URL", async () => {
   const first = await boot();
   const doc = first.window.document;
-  const click = (el) =>
-    el.dispatchEvent(new first.window.MouseEvent("click", { bubbles: true }));
+  const click = (el) => el.dispatchEvent(new first.window.MouseEvent("click", { bubbles: true }));
 
   // Reorder a little, then decide some ties.
   click(doc.querySelectorAll(".lp-row")[10].querySelector(".reorder-up"));
   click(doc.querySelectorAll(".lp-row")[30].querySelector(".reorder-up"));
-  doc
-    .querySelectorAll("#playoff-container .match-card")
-    .forEach((c) => click(c.querySelectorAll(".match-team")[1]));
-  for (let i = 1; i <= 8; i++)
-    click(doc.querySelector(`#d-r16-${i} .match-team`));
+  doc.querySelectorAll("#playoff-container .match-card").forEach((c) => click(c.querySelectorAll(".match-team")[1]));
+  for (let i = 1; i <= 8; i++) click(doc.querySelector(`#d-r16-${i} .match-team`));
 
   const code = first.window.localStorage.getItem("ucl-predictor-state");
   const [order, po, ko] = code.split("-");
@@ -178,10 +139,7 @@ test("share code round-trips through the URL", async () => {
     [...sdoc.querySelectorAll(".lp-row .lp-name")].map((e) => e.textContent),
     [...doc.querySelectorAll(".lp-row .lp-name")].map((e) => e.textContent),
   );
-  assert.equal(
-    sdoc.getElementById("playoff-counter").textContent,
-    "Decided: 8 of 8",
-  );
+  assert.equal(sdoc.getElementById("playoff-counter").textContent, "Decided: 8 of 8");
   assert.equal(sdoc.querySelectorAll("#d-r16-1 .match-team.winner").length, 1);
   assert.equal(second.window.localStorage.getItem("ucl-predictor-state"), code);
 });
@@ -189,18 +147,11 @@ test("share code round-trips through the URL", async () => {
 test("reordering the table clears picks that no longer exist", async () => {
   const { window } = await boot();
   const doc = window.document;
-  const click = (el) =>
-    el.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+  const click = (el) => el.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
 
-  doc
-    .querySelectorAll("#playoff-container .match-card")
-    .forEach((c) => click(c.querySelector(".match-team")));
-  for (let i = 1; i <= 8; i++)
-    click(doc.querySelector(`#d-r16-${i} .match-team`));
-  assert.equal(
-    doc.querySelectorAll("#d-qf-1 .match-team.placeholder").length,
-    0,
-  );
+  doc.querySelectorAll("#playoff-container .match-card").forEach((c) => click(c.querySelector(".match-team")));
+  for (let i = 1; i <= 8; i++) click(doc.querySelector(`#d-r16-${i} .match-team`));
+  assert.equal(doc.querySelectorAll("#d-qf-1 .match-team.placeholder").length, 0);
 
   // Send the club that finished 1st down to 30th: its R16 tie no longer exists.
   for (let i = 0; i < 29; i++) {
@@ -210,90 +161,49 @@ test("reordering the table clears picks that no longer exist", async () => {
   const code = window.localStorage.getItem("ucl-predictor-state");
   const [order] = code.split("-");
   assert.equal(new Set(order).size <= 36, true);
-  assert.equal(
-    [...doc.querySelectorAll(".lp-row .lp-name")][29].textContent,
-    "Paris Saint-Germain",
-  );
+  assert.equal([...doc.querySelectorAll(".lp-row .lp-name")][29].textContent, "Paris Saint-Germain");
   assert.equal(doc.querySelectorAll(".lp-row").length, 36);
 });
 
 test("a malformed share code falls back to the default table", async () => {
   const { window } = await boot("?s=not-a-real-code");
   assert.equal(window.document.querySelectorAll(".lp-row").length, 36);
-  assert.equal(
-    window.document.querySelector(".lp-row .lp-name").textContent,
-    "Paris Saint-Germain",
-  );
+  assert.equal(window.document.querySelector(".lp-row .lp-name").textContent, "Paris Saint-Germain");
 });
 
 test("mobile round tabs swap the rendered round", async () => {
   const { window } = await boot();
   const doc = window.document;
-  const click = (el) =>
-    el.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+  const click = (el) => el.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
 
-  assert.equal(
-    doc.querySelectorAll("#mobile-bracket-list-container .match-card").length,
-    8,
-  );
+  assert.equal(doc.querySelectorAll("#mobile-bracket-list-container .match-card").length, 8);
   click(doc.querySelector('.mobile-tab-btn[data-round="qf"]'));
-  assert.equal(
-    doc.querySelectorAll("#mobile-bracket-list-container .match-card").length,
-    4,
-  );
+  assert.equal(doc.querySelectorAll("#mobile-bracket-list-container .match-card").length, 4);
   click(doc.querySelector('.mobile-tab-btn[data-round="final"]'));
-  assert.equal(
-    doc.querySelectorAll("#mobile-bracket-list-container .match-card").length,
-    1,
-  );
-  assert.equal(
-    doc.getElementById("mobile-champion-container").style.display,
-    "",
-  );
+  assert.equal(doc.querySelectorAll("#mobile-bracket-list-container .match-card").length, 1);
+  assert.equal(doc.getElementById("mobile-champion-container").style.display, "");
 });
 
 test("quick fill settles every remaining tie with the higher seed", async () => {
   const { window } = await boot();
   const doc = window.document;
-  const click = (el) =>
-    el.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+  const click = (el) => el.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
 
-  assert.equal(
-    doc.getElementById("progress-label").textContent,
-    "0 of 23 ties decided",
-  );
+  assert.equal(doc.getElementById("progress-label").textContent, "0 of 23 ties decided");
 
   click(doc.getElementById("autofill-btn"));
 
-  assert.equal(
-    doc.getElementById("progress-label").textContent,
-    "Bracket complete",
-  );
-  assert.equal(
-    doc.getElementById("progress-track").getAttribute("value"),
-    "23",
-  );
-  assert.equal(
-    doc.getElementById("playoff-counter").textContent,
-    "Decided: 8 of 8",
-  );
+  assert.equal(doc.getElementById("progress-label").textContent, "Bracket complete");
+  assert.equal(doc.getElementById("progress-track").getAttribute("value"), "23");
+  assert.equal(doc.getElementById("playoff-counter").textContent, "Decided: 8 of 8");
 
-  const names = [...doc.querySelectorAll(".lp-row .lp-name")].map(
-    (e) => e.textContent,
-  );
-  const champion = doc.querySelector(
-    "#d-champion .champion-team span",
-  ).textContent;
-  assert.ok(
-    names.includes(champion),
-    "champion is a valid club from the tournament",
-  );
+  const names = [...doc.querySelectorAll(".lp-row .lp-name")].map((e) => e.textContent);
+  const champion = doc.querySelector("#d-champion .champion-team span").textContent;
+  assert.ok(names.includes(champion), "champion is a valid club from the tournament");
   assert.ok(champion.length > 0);
 
   // A pick already made by hand is left alone.
-  const [, po, ko] = window.localStorage
-    .getItem("ucl-predictor-state")
-    .split("-");
+  const [, po, ko] = window.localStorage.getItem("ucl-predictor-state").split("-");
   assert.equal(po.includes("x"), false);
   assert.equal(ko.includes("x"), false);
 });
@@ -303,8 +213,7 @@ test("quick fill produces randomized outcomes across multiple runs", async () =>
   for (let i = 0; i < 5; i++) {
     const { window } = await boot();
     const doc = window.document;
-    const click = (el) =>
-      el.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+    const click = (el) => el.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
 
     click(doc.getElementById("autofill-btn"));
     states.push(window.localStorage.getItem("ucl-predictor-state"));
@@ -320,39 +229,23 @@ test("quick fill produces randomized outcomes across multiple runs", async () =>
 test("quick fill preserves picks already made", async () => {
   const { window } = await boot();
   const doc = window.document;
-  const click = (el) =>
-    el.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+  const click = (el) => el.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
 
   // Send the lower seed through play-off 1, then fill the rest.
-  click(
-    doc
-      .querySelectorAll("#playoff-container .match-card")[0]
-      .querySelectorAll(".match-team")[1],
-  );
+  click(doc.querySelectorAll("#playoff-container .match-card")[0].querySelectorAll(".match-team")[1]);
   click(doc.getElementById("autofill-btn"));
 
-  const names = [...doc.querySelectorAll(".lp-row .lp-name")].map(
-    (e) => e.textContent,
-  );
-  const po1Winner = doc.querySelector(
-    "#playoff-container .match-card .match-team.winner .match-team-name",
-  );
-  assert.equal(
-    po1Winner.textContent,
-    names[23],
-    "the 24th seed keeps the upset it was given",
-  );
+  const names = [...doc.querySelectorAll(".lp-row .lp-name")].map((e) => e.textContent);
+  const po1Winner = doc.querySelector("#playoff-container .match-card .match-team.winner .match-team-name");
+  assert.equal(po1Winner.textContent, names[23], "the 24th seed keeps the upset it was given");
 });
 
 test("the rank pill swaps to a number field that moves a club", async () => {
   const { window } = await boot();
   const doc = window.document;
-  const click = (el) =>
-    el.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+  const click = (el) => el.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
 
-  const before = [...doc.querySelectorAll(".lp-row .lp-name")].map(
-    (e) => e.textContent,
-  );
+  const before = [...doc.querySelectorAll(".lp-row .lp-name")].map((e) => e.textContent);
   click(doc.querySelectorAll(".lp-row")[30].querySelector(".lp-rank"));
 
   const input = doc.querySelector(".lp-jump");
@@ -360,13 +253,9 @@ test("the rank pill swaps to a number field that moves a club", async () => {
   assert.equal(input.value, "31");
 
   input.value = "1";
-  input.dispatchEvent(
-    new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
-  );
+  input.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
 
-  const after = [...doc.querySelectorAll(".lp-row .lp-name")].map(
-    (e) => e.textContent,
-  );
+  const after = [...doc.querySelectorAll(".lp-row .lp-name")].map((e) => e.textContent);
   assert.equal(after[0], before[30], "the club moved to the top");
   assert.equal(after[1], before[0], "everyone else shifted down");
   assert.equal(doc.querySelectorAll(".lp-row").length, 36);
@@ -375,36 +264,21 @@ test("the rank pill swaps to a number field that moves a club", async () => {
 test("an out-of-range jump is clamped, and Escape cancels", async () => {
   const { window } = await boot();
   const doc = window.document;
-  const click = (el) =>
-    el.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
-  const before = [...doc.querySelectorAll(".lp-row .lp-name")].map(
-    (e) => e.textContent,
-  );
+  const click = (el) => el.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+  const before = [...doc.querySelectorAll(".lp-row .lp-name")].map((e) => e.textContent);
 
   click(doc.querySelectorAll(".lp-row")[5].querySelector(".lp-rank"));
   let input = doc.querySelector(".lp-jump");
   input.value = "999";
-  input.dispatchEvent(
-    new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
-  );
-  assert.equal(
-    [...doc.querySelectorAll(".lp-row .lp-name")][35].textContent,
-    before[5],
-    "clamped to last place",
-  );
+  input.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  assert.equal([...doc.querySelectorAll(".lp-row .lp-name")][35].textContent, before[5], "clamped to last place");
 
   click(doc.querySelectorAll(".lp-row")[2].querySelector(".lp-rank"));
   input = doc.querySelector(".lp-jump");
   input.value = "1";
-  input.dispatchEvent(
-    new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
-  );
+  input.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
   assert.equal(doc.querySelector(".lp-jump"), null, "the field closed");
-  assert.equal(
-    [...doc.querySelectorAll(".lp-row .lp-name")][2].textContent,
-    before[2],
-    "Escape left the order alone",
-  );
+  assert.equal([...doc.querySelectorAll(".lp-row .lp-name")][2].textContent, before[2], "Escape left the order alone");
 });
 
 test("the league table row carries the club's association", async () => {
@@ -412,21 +286,13 @@ test("the league table row carries the club's association", async () => {
   const rows = window.document.querySelectorAll(".lp-row");
   assert.equal(rows[0].querySelector(".lp-country").textContent, "France");
   assert.equal(rows[3].querySelector(".lp-country").textContent, "England");
-  const blanks = [...rows].filter(
-    (r) => !r.querySelector(".lp-country").textContent.trim(),
-  );
+  const blanks = [...rows].filter((r) => !r.querySelector(".lp-country").textContent.trim());
   assert.deepEqual(blanks, [], "every club resolves to an association");
 });
 
 // jsdom has no PointerEvent constructor, so build the event from MouseEvent and
 // carry the pointer fields the page reads. Listeners key off the type name.
-function pointerEvent(
-  window,
-  type,
-  clientY,
-  pointerId = 7,
-  pointerType = "touch",
-) {
+function pointerEvent(window, type, clientY, pointerId = 7, pointerType = "touch") {
   const event = new window.MouseEvent(type, {
     bubbles: true,
     cancelable: true,
@@ -443,8 +309,7 @@ function pointerEvent(
 function grab(window, handle, pointerId = 7) {
   handle.setPointerCapture = () => {};
   handle.releasePointerCapture = () => {};
-  return (type, clientY) =>
-    handle.dispatchEvent(pointerEvent(window, type, clientY, pointerId));
+  return (type, clientY) => handle.dispatchEvent(pointerEvent(window, type, clientY, pointerId));
 }
 
 // jsdom does no layout, so the rows need measurable geometry.
@@ -466,10 +331,7 @@ function stubRowGeometry(doc, rowHeight = 50) {
 test("a touch drag on the handle reorders the table", async () => {
   const { window } = await boot();
   const doc = window.document;
-  const names = () =>
-    [...doc.querySelectorAll(".lp-row")].map(
-      (r) => r.querySelector(".lp-name").textContent,
-    );
+  const names = () => [...doc.querySelectorAll(".lp-row")].map((r) => r.querySelector(".lp-name").textContent);
   const before = names();
   const ROW_H = stubRowGeometry(doc);
 
@@ -484,20 +346,13 @@ test("a touch drag on the handle reorders the table", async () => {
   assert.equal(after[2], before[0], "the dragged club landed third");
   assert.equal(after[0], before[1]);
   assert.equal(after.length, 36);
-  assert.equal(
-    doc.body.classList.contains("is-dragging"),
-    false,
-    "drag state cleaned up",
-  );
+  assert.equal(doc.body.classList.contains("is-dragging"), false, "drag state cleaned up");
 });
 
 test("a tap does not reorder, and Escape abandons a drag", async () => {
   const { window } = await boot();
   const doc = window.document;
-  const names = () =>
-    [...doc.querySelectorAll(".lp-row")].map(
-      (r) => r.querySelector(".lp-name").textContent,
-    );
+  const names = () => [...doc.querySelectorAll(".lp-row")].map((r) => r.querySelector(".lp-name").textContent);
   const before = names();
   stubRowGeometry(doc);
 
@@ -512,9 +367,7 @@ test("a tap does not reorder, and Escape abandons a drag", async () => {
   // A real drag, abandoned with Escape before release.
   fire("pointerdown", 20);
   fire("pointermove", 300);
-  window.dispatchEvent(
-    new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
-  );
+  window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
   fire("pointerup", 300);
 
   assert.deepEqual(names(), before, "Escape abandoned the drag");
@@ -524,36 +377,23 @@ test("a tap does not reorder, and Escape abandons a drag", async () => {
 test("hovering a club lights its rows and the edges it won", async () => {
   const { window } = await boot();
   const doc = window.document;
-  const click = (el) =>
-    el.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+  const click = (el) => el.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
 
   click(doc.getElementById("autofill-btn"));
-  const champion = doc.querySelector(
-    "#d-champion .champion-team span",
-  ).textContent;
+  const champion = doc.querySelector("#d-champion .champion-team span").textContent;
 
-  const row = [...doc.querySelectorAll('[id^="d-r16-"] .match-team')].find(
-    (el) => el.dataset.team === champion,
-  );
+  const row = [...doc.querySelectorAll('[id^="d-r16-"] .match-team')].find((el) => el.dataset.team === champion);
   assert.ok(row, "the champion appears in its round-of-16 tie");
 
   row.dispatchEvent(new window.MouseEvent("mouseover", { bubbles: true }));
 
-  const lit = [...doc.querySelectorAll(".match-team.route")].map(
-    (el) => el.dataset.team,
-  );
+  const lit = [...doc.querySelectorAll(".match-team.route")].map((el) => el.dataset.team);
   assert.equal(new Set(lit).size, 1, "only one club is lit");
   assert.equal(lit[0], champion);
   // R16, QF, SF and the final, on both the desktop bracket and the mobile list.
-  assert.ok(
-    lit.length >= 4,
-    `expected the whole run to light up, saw ${lit.length}`,
-  );
+  assert.ok(lit.length >= 4, `expected the whole run to light up, saw ${lit.length}`);
 
-  assert.equal(
-    doc.getElementById("desktop-bracket-stage").classList.contains("routing"),
-    true,
-  );
+  assert.equal(doc.getElementById("desktop-bracket-stage").classList.contains("routing"), true);
   assert.ok(doc.querySelectorAll(".match-card.on-route").length >= 4);
 
   row.dispatchEvent(
@@ -562,15 +402,8 @@ test("hovering a club lights its rows and the edges it won", async () => {
       relatedTarget: doc.body,
     }),
   );
-  assert.equal(
-    doc.querySelectorAll(".match-team.route").length,
-    0,
-    "highlight cleared",
-  );
-  assert.equal(
-    doc.getElementById("desktop-bracket-stage").classList.contains("routing"),
-    false,
-  );
+  assert.equal(doc.querySelectorAll(".match-team.route").length, 0, "highlight cleared");
+  assert.equal(doc.getElementById("desktop-bracket-stage").classList.contains("routing"), false);
 });
 
 test("every club's flag code resolves to its own country, with a text fallback", async () => {
@@ -606,10 +439,7 @@ test("every club's flag code resolves to its own country, with a text fallback",
     assert.ok(img, `${club} has a flag`);
 
     const code = img.getAttribute("src").match(/\/w40\/([a-z-]+)\.png$/)[1];
-    assert.equal(
-      img.getAttribute("src").startsWith("https://flagcdn.com/"),
-      true,
-    );
+    assert.equal(img.getAttribute("src").startsWith("https://flagcdn.com/"), true);
 
     const expected = EXPECTED[club];
     if (expected) {
@@ -618,10 +448,7 @@ test("every club's flag code resolves to its own country, with a text fallback",
       assert.equal(img.dataset.abbr, expected[2]);
     }
     // The row's association label and the flag must agree.
-    assert.equal(
-      row.querySelector(".lp-country").textContent,
-      img.getAttribute("alt"),
-    );
+    assert.equal(row.querySelector(".lp-country").textContent, img.getAttribute("alt"));
   }
 
   // A flag that fails to load leaves the country code behind, not a hole.
@@ -743,13 +570,14 @@ test("Reset takes two presses and never raises a browser dialog", async () => {
   // The standings are ol#standings-container with a span.lp-name per club.
   // This used to read "#league-container .team-name", which matches nothing,
   // so the closing assertion compared undefined with undefined (20260928-D3).
-  const standings = () =>
-    [...doc.querySelectorAll("#standings-container .lp-name")].map((e) => e.textContent);
+  const standings = () => [...doc.querySelectorAll("#standings-container .lp-name")].map((e) => e.textContent);
   const original = standings();
   assert.equal(original.length, 36, "the standings rendered");
 
   // Move a club first, so the reset has something to put back.
-  doc.querySelectorAll(".lp-row")[30].querySelector(".lp-rank")
+  doc
+    .querySelectorAll(".lp-row")[30]
+    .querySelector(".lp-rank")
     .dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
   const jump = doc.querySelector(".lp-jump");
   jump.value = "1";
@@ -792,14 +620,17 @@ test("picking a tie keeps focus on the picked club", async () => {
 // bracket. It is backed up once, and offered back.
 test("a shared link keeps the visitor's own bracket, and Restore brings it back", async () => {
   const mine = await boot();
-  mine.window.document.getElementById("autofill-btn")
+  mine.window.document
+    .getElementById("autofill-btn")
     .dispatchEvent(new mine.window.MouseEvent("click", { bubbles: true }));
   const own = mine.window.localStorage.getItem("ucl-predictor-state");
   const theirs = (await boot()).window.localStorage.getItem("ucl-predictor-state");
   assert.notEqual(own, theirs, "precondition: two different brackets");
 
   const { window } = await boot(`?s=${theirs}`, {
-    beforeParse(win) { win.localStorage.setItem("ucl-predictor-state", own); },
+    beforeParse(win) {
+      win.localStorage.setItem("ucl-predictor-state", own);
+    },
   });
   const doc = window.document;
   assert.equal(window.localStorage.getItem("ucl-predictor-state"), theirs);
@@ -816,7 +647,9 @@ test("a shared link keeps the visitor's own bracket, and Restore brings it back"
 test("opening your own link again shows no banner", async () => {
   const theirs = (await boot()).window.localStorage.getItem("ucl-predictor-state");
   const { window } = await boot(`?s=${theirs}`, {
-    beforeParse(win) { win.localStorage.setItem("ucl-predictor-state", theirs); },
+    beforeParse(win) {
+      win.localStorage.setItem("ucl-predictor-state", theirs);
+    },
   });
   assert.equal(window.localStorage.getItem("ucl-predictor-state:own"), null);
   assert.equal(window.document.getElementById("shared-banner").hidden, true);
@@ -931,8 +764,7 @@ test("random fill launches confetti when crowning the champion, and does not rep
     },
   });
   const doc = window.document;
-  const click = (el) =>
-    el.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+  const click = (el) => el.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
 
   click(doc.getElementById("autofill-btn"));
 
@@ -941,9 +773,7 @@ test("random fill launches confetti when crowning the champion, and does not rep
   assert.ok(confetti.fillRectCalls > 0, "confetti particles were rendered");
   assert.equal(confetti.scheduledCount, 1, "animation loop started");
 
-  const toasts = [...doc.querySelectorAll("#toast-container .toast")].map((t) =>
-    t.textContent.trim(),
-  );
+  const toasts = [...doc.querySelectorAll("#toast-container .toast")].map((t) => t.textContent.trim());
   assert.ok(
     toasts.some((t) => t.includes("Champion of Europe crowned!")),
     "champion toast shown on random fill",
@@ -968,13 +798,10 @@ test("selecting or re-selecting the final winner launches confetti and cancels p
     },
   });
   const doc = window.document;
-  const click = (el) =>
-    el.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+  const click = (el) => el.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
 
   // Fill up to the semi-finals manually so the final has both clubs.
-  doc
-    .querySelectorAll("#playoff-container .match-card")
-    .forEach((c) => click(c.querySelector(".match-team")));
+  doc.querySelectorAll("#playoff-container .match-card").forEach((c) => click(c.querySelector(".match-team")));
   for (const [round, count] of [
     ["r16", 8],
     ["qf", 4],
@@ -1015,15 +842,11 @@ test("reduced motion suppresses UCL confetti while still announcing the champion
     },
   });
   const doc = window.document;
-  doc
-    .getElementById("autofill-btn")
-    .dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+  doc.getElementById("autofill-btn").dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
 
   const canvas = doc.getElementById("celebration-canvas");
   assert.notEqual(canvas.style.display, "block");
   assert.equal(confetti.fillRectCalls, 0);
-  const toasts = [...doc.querySelectorAll("#toast-container .toast")].map((t) =>
-    t.textContent.trim(),
-  );
+  const toasts = [...doc.querySelectorAll("#toast-container .toast")].map((t) => t.textContent.trim());
   assert.ok(toasts.some((t) => t.includes("Champion of Europe crowned!")));
 });

@@ -23,24 +23,18 @@
   },
   "overrides": [
     {
-      "files": [
-        "extension/hunter/*.js"
-      ],
+      "files": ["extension/hunter/*.js"],
       "env": {
         "webextensions": true
       }
     },
     {
-      "files": [
-        "frontend/sw.js"
-      ],
+      "files": ["frontend/sw.js"],
       "env": {
         "serviceworker": true,
         "browser": false
       }
     }
   ],
-  "ignorePatterns": [
-    "dist/**"
-  ]
+  "ignorePatterns": ["dist/**"]
 }

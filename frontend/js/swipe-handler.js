@@ -10,7 +10,7 @@ export class SwipeHandler {
     this.allowedTime = options.allowedTime || 500; // Maximum swipe duration
     this.onSwipeLeft = options.onSwipeLeft || (() => {});
     this.onSwipeRight = options.onSwipeRight || (() => {});
-    
+
     this.startX = 0;
     this.startY = 0;
     this.startTime = 0;
@@ -22,23 +22,22 @@ export class SwipeHandler {
     // rejected at the start could still be measured at the end, against
     // startX/startY left over from a previous one.
     this.armed = false;
-    
+
     // Cache bound handlers to prevent listener leaks
     this.boundTouchStart = this.handleTouchStart.bind(this);
     this.boundTouchMove = this.handleTouchMove.bind(this);
     this.boundTouchEnd = this.handleTouchEnd.bind(this);
-    
+
     this.init();
   }
 
   init() {
-    document.addEventListener('touchstart', this.boundTouchStart, { passive: true });
-    document.addEventListener('touchmove', this.boundTouchMove, { passive: true });
-    document.addEventListener('touchend', this.boundTouchEnd, { passive: true });
+    document.addEventListener("touchstart", this.boundTouchStart, { passive: true });
+    document.addEventListener("touchmove", this.boundTouchMove, { passive: true });
+    document.addEventListener("touchend", this.boundTouchEnd, { passive: true });
   }
 
-  static IGNORE_SELECTOR =
-    'input, textarea, select, button, a, .no-swipe, pre, table';
+  static IGNORE_SELECTOR = "input, textarea, select, button, a, .no-swipe, pre, table";
 
   handleTouchStart(e) {
     // Interactive and horizontally scrollable regions are not swipe surfaces:
@@ -87,9 +86,9 @@ export class SwipeHandler {
   }
 
   destroy() {
-    document.removeEventListener('touchstart', this.boundTouchStart);
-    document.removeEventListener('touchmove', this.boundTouchMove);
-    document.removeEventListener('touchend', this.boundTouchEnd);
+    document.removeEventListener("touchstart", this.boundTouchStart);
+    document.removeEventListener("touchmove", this.boundTouchMove);
+    document.removeEventListener("touchend", this.boundTouchEnd);
   }
 }
 
@@ -129,7 +128,7 @@ export class SwipeHandler {
 export class PullToRefresh {
   constructor(element, onRefresh, options = {}) {
     this.element = element || null;
-    this.onRefresh = typeof onRefresh === 'function' ? onRefresh : null;
+    this.onRefresh = typeof onRefresh === "function" ? onRefresh : null;
 
     // Past the threshold, releasing refreshes. maxTravel is where the
     // indicator stops following the finger, so a long drag cannot fling it
@@ -168,23 +167,21 @@ export class PullToRefresh {
     // What the document instance looks for to know a pull is not its own. Set
     // on the element rather than kept in a module-level registry so it is
     // visible in devtools next to the scroller it describes.
-    if (!this.isDocument) this.element.dataset.ptrScroller = '';
+    if (!this.isDocument) this.element.dataset.ptrScroller = "";
 
-    this.indicator = document.createElement('div');
+    this.indicator = document.createElement("div");
     this.indicator.className = this.isDocument
-      ? 'ptr-indicator ptr-indicator--viewport js-only'
-      : 'ptr-indicator js-only';
+      ? "ptr-indicator ptr-indicator--viewport js-only"
+      : "ptr-indicator js-only";
     this.indicator.innerHTML =
       '<span class="ptr-spinner" aria-hidden="true"></span>' +
       '<span class="ptr-label sr-only" role="status" aria-live="polite"></span>';
-    this.label = this.indicator.querySelector('.ptr-label');
+    this.label = this.indicator.querySelector(".ptr-label");
     // The scroller cannot host it: an absolutely positioned child of a scroll
     // box scrolls away with the content, so it goes on the positioned parent.
     // In document mode there is no parent to use and nothing to scroll away
     // from - the indicator is fixed to the viewport - so body takes it.
-    const host = this.isDocument
-      ? document.body
-      : (this.element.parentElement || this.element);
+    const host = this.isDocument ? document.body : this.element.parentElement || this.element;
     host.appendChild(this.indicator);
 
     this.boundTouchStart = this.handleTouchStart.bind(this);
@@ -195,9 +192,9 @@ export class PullToRefresh {
   }
 
   init() {
-    this.eventTarget.addEventListener('touchstart', this.boundTouchStart, { passive: true });
-    this.eventTarget.addEventListener('touchend', this.boundTouchEnd, { passive: true });
-    this.eventTarget.addEventListener('touchcancel', this.boundTouchEnd, { passive: true });
+    this.eventTarget.addEventListener("touchstart", this.boundTouchStart, { passive: true });
+    this.eventTarget.addEventListener("touchend", this.boundTouchEnd, { passive: true });
+    this.eventTarget.addEventListener("touchcancel", this.boundTouchEnd, { passive: true });
   }
 
   /**
@@ -208,13 +205,13 @@ export class PullToRefresh {
   bindMove() {
     if (this.moveBound) return;
     this.moveBound = true;
-    this.eventTarget.addEventListener('touchmove', this.boundTouchMove, { passive: false });
+    this.eventTarget.addEventListener("touchmove", this.boundTouchMove, { passive: false });
   }
 
   unbindMove() {
     if (!this.moveBound) return;
     this.moveBound = false;
-    this.eventTarget.removeEventListener('touchmove', this.boundTouchMove);
+    this.eventTarget.removeEventListener("touchmove", this.boundTouchMove);
   }
 
   /**
@@ -239,15 +236,15 @@ export class PullToRefresh {
     if (!this.isDocument) return false;
 
     const target = e.target;
-    if (target && typeof target.closest === 'function' && target.closest('[data-ptr-scroller]')) {
+    if (target && typeof target.closest === "function" && target.closest("[data-ptr-scroller]")) {
       return true;
     }
 
     const styles =
-      typeof window !== 'undefined' && typeof window.getComputedStyle === 'function' && document.body
+      typeof window !== "undefined" && typeof window.getComputedStyle === "function" && document.body
         ? window.getComputedStyle(document.body)
         : null;
-    return styles ? styles.overflowY === 'hidden' : false;
+    return styles ? styles.overflowY === "hidden" : false;
   }
 
   /** The finger this pull is following, or null once it is gone. */
@@ -270,7 +267,7 @@ export class PullToRefresh {
     this.touchId = e.touches[0].identifier;
     this.startY = e.touches[0].clientY;
     this.distance = 0;
-    this.indicator.classList.remove('is-settling');
+    this.indicator.classList.remove("is-settling");
     this.bindMove();
   }
 
@@ -297,10 +294,7 @@ export class PullToRefresh {
     if (e.cancelable) e.preventDefault();
 
     this.distance = distance;
-    this.setPull(
-      Math.min(distance * this.resistance, this.maxTravel),
-      Math.min(distance / this.threshold, 1)
-    );
+    this.setPull(Math.min(distance * this.resistance, this.maxTravel), Math.min(distance / this.threshold, 1));
   }
 
   handleTouchEnd(e) {
@@ -312,7 +306,7 @@ export class PullToRefresh {
     this.touchId = null;
     this.distance = 0;
     this.unbindMove();
-    this.indicator.classList.add('is-settling');
+    this.indicator.classList.add("is-settling");
 
     if (passed) this.refresh();
     else this.setPull(0, 0);
@@ -322,28 +316,28 @@ export class PullToRefresh {
     this.touchId = null;
     this.distance = 0;
     this.unbindMove();
-    this.indicator.classList.add('is-settling');
+    this.indicator.classList.add("is-settling");
     this.setPull(0, 0);
   }
 
   /** travel in px, progress 0-1. The CSS reads both off the indicator. */
   setPull(travel, progress) {
-    this.indicator.style.setProperty('--ptr-travel', `${travel}px`);
-    this.indicator.style.setProperty('--ptr-progress', String(progress));
+    this.indicator.style.setProperty("--ptr-travel", `${travel}px`);
+    this.indicator.style.setProperty("--ptr-progress", String(progress));
   }
 
   refresh() {
     if (this.refreshing) return;
     this.refreshing = true;
-    this.indicator.classList.add('is-refreshing');
+    this.indicator.classList.add("is-refreshing");
     this.setPull(this.threshold, 1);
-    if (this.label) this.label.textContent = 'Refreshing';
+    if (this.label) this.label.textContent = "Refreshing";
 
     // Two frames, not none: the first commits the class and the parked
     // position, the second paints them. Calling straight into a reload
     // navigates before the spinner has ever been on screen.
     const run = () => this.onRefresh();
-    if (typeof requestAnimationFrame === 'function') {
+    if (typeof requestAnimationFrame === "function") {
       requestAnimationFrame(() => requestAnimationFrame(run));
     } else {
       run();
@@ -355,9 +349,9 @@ export class PullToRefresh {
     // handed an element but no callback, and destroy() is still fair game.
     if (!this.element || !this.eventTarget) return;
     this.unbindMove();
-    this.eventTarget.removeEventListener('touchstart', this.boundTouchStart);
-    this.eventTarget.removeEventListener('touchend', this.boundTouchEnd);
-    this.eventTarget.removeEventListener('touchcancel', this.boundTouchEnd);
+    this.eventTarget.removeEventListener("touchstart", this.boundTouchStart);
+    this.eventTarget.removeEventListener("touchend", this.boundTouchEnd);
+    this.eventTarget.removeEventListener("touchcancel", this.boundTouchEnd);
     if (!this.isDocument) delete this.element.dataset.ptrScroller;
     this.indicator?.remove();
   }
@@ -369,10 +363,10 @@ export class PullToRefresh {
 export class ModalSwipeDismiss {
   // The panel that moves under the finger: the sign-in dialog's card and the
   // résumé viewer's. Any other modal moves as a whole.
-  static CONTENT_SELECTOR = '.auth-modal-content, .pdf-modal-panel';
+  static CONTENT_SELECTOR = ".auth-modal-content, .pdf-modal-panel";
 
   constructor(modalSelector, closeCallback) {
-    this.modal = typeof modalSelector === 'string' ? document.querySelector(modalSelector) : modalSelector;
+    this.modal = typeof modalSelector === "string" ? document.querySelector(modalSelector) : modalSelector;
     this.closeCallback = closeCallback;
     this.startY = 0;
     this.currentY = 0;
@@ -389,9 +383,9 @@ export class ModalSwipeDismiss {
   }
 
   init() {
-    this.modal.addEventListener('touchstart', this.boundTouchStart, { passive: true });
-    this.modal.addEventListener('touchmove', this.boundTouchMove, { passive: true });
-    this.modal.addEventListener('touchend', this.boundTouchEnd, { passive: true });
+    this.modal.addEventListener("touchstart", this.boundTouchStart, { passive: true });
+    this.modal.addEventListener("touchmove", this.boundTouchMove, { passive: true });
+    this.modal.addEventListener("touchend", this.boundTouchEnd, { passive: true });
   }
 
   handleTouchStart(e) {
@@ -412,7 +406,7 @@ export class ModalSwipeDismiss {
     if (distY > 0) {
       const content = this.modal.querySelector(ModalSwipeDismiss.CONTENT_SELECTOR) || this.modal;
       content.style.transform = `translateY(${Math.min(distY, 200)}px)`;
-      content.style.transition = 'none';
+      content.style.transition = "none";
     }
   }
 
@@ -422,21 +416,21 @@ export class ModalSwipeDismiss {
     const distY = this.currentY - this.startY;
     const content = this.modal.querySelector(ModalSwipeDismiss.CONTENT_SELECTOR) || this.modal;
 
-    content.style.transition = 'transform var(--motion-medium) var(--ease-standard)';
+    content.style.transition = "transform var(--motion-medium) var(--ease-standard)";
 
     if (distY > this.threshold) {
-      content.style.transform = 'translateY(100%)';
+      content.style.transform = "translateY(100%)";
       setTimeout(() => {
-        content.style.transform = '';
-        if (typeof this.closeCallback === 'function') {
+        content.style.transform = "";
+        if (typeof this.closeCallback === "function") {
           this.closeCallback();
         } else {
-          this.modal.classList.add('hidden');
-          this.modal.setAttribute('aria-hidden', 'true');
+          this.modal.classList.add("hidden");
+          this.modal.setAttribute("aria-hidden", "true");
         }
       }, 200);
     } else {
-      content.style.transform = '';
+      content.style.transform = "";
     }
 
     this.startY = 0;
@@ -445,8 +439,8 @@ export class ModalSwipeDismiss {
 
   destroy() {
     if (!this.modal) return;
-    this.modal.removeEventListener('touchstart', this.boundTouchStart);
-    this.modal.removeEventListener('touchmove', this.boundTouchMove);
-    this.modal.removeEventListener('touchend', this.boundTouchEnd);
+    this.modal.removeEventListener("touchstart", this.boundTouchStart);
+    this.modal.removeEventListener("touchmove", this.boundTouchMove);
+    this.modal.removeEventListener("touchend", this.boundTouchEnd);
   }
 }

@@ -10,10 +10,7 @@
       "width": 725,
       "height": 1024
     },
-    "sameAs": [
-      "https://www.linkedin.com/in/rajeevjasti",
-      "https://github.com/rjasti04"
-    ]
+    "sameAs": ["https://www.linkedin.com/in/rajeevjasti", "https://github.com/rjasti04"]
   },
   "site": {
     "url": "https://rjasti.com/",
@@ -133,59 +130,23 @@
         },
         {
           "label": "Data & Analytics",
-          "tags": [
-            "Matillion",
-            "PySpark",
-            "Dell Boomi",
-            "Looker",
-            "Pandas",
-            "NumPy"
-          ]
+          "tags": ["Matillion", "PySpark", "Dell Boomi", "Looker", "Pandas", "NumPy"]
         },
         {
           "label": "Databases & Messaging",
-          "tags": [
-            "PostgreSQL",
-            "SQL Server",
-            "MySQL",
-            "Redis",
-            "Elasticsearch",
-            "Apache Kafka",
-            "RabbitMQ"
-          ]
+          "tags": ["PostgreSQL", "SQL Server", "MySQL", "Redis", "Elasticsearch", "Apache Kafka", "RabbitMQ"]
         },
         {
           "label": "Backend & APIs",
-          "tags": [
-            "FastAPI",
-            "Pydantic",
-            "SQLAlchemy",
-            "Alembic",
-            "boto3",
-            "Multiprocessing",
-            "Multithreading"
-          ]
+          "tags": ["FastAPI", "Pydantic", "SQLAlchemy", "Alembic", "boto3", "Multiprocessing", "Multithreading"]
         },
         {
           "label": "Languages",
-          "tags": [
-            "Python",
-            "T-SQL",
-            "PL/pgSQL",
-            "SQL",
-            "Bash / Linux"
-          ]
+          "tags": ["Python", "T-SQL", "PL/pgSQL", "SQL", "Bash / Linux"]
         },
         {
           "label": "DevOps & Tooling",
-          "tags": [
-            "Git",
-            "Docker",
-            "Terraform",
-            "Kubernetes",
-            "GitHub Actions CI/CD",
-            "Pytest"
-          ]
+          "tags": ["Git", "Docker", "Terraform", "Kubernetes", "GitHub Actions CI/CD", "Pytest"]
         }
       ]
     }

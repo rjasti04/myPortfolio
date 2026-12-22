@@ -96,11 +96,6 @@ export const NAV_ITEMS: readonly NavItem[] = [
   },
 ];
 
-export const NAV_GROUPS: readonly NavItem["group"][] = [
-  "Desk",
-  "Research",
-  "Execution",
-  "Operations",
-];
+export const NAV_GROUPS: readonly NavItem["group"][] = ["Desk", "Research", "Execution", "Operations"];
 
 export { Activity };

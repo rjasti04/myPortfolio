@@ -72,7 +72,8 @@ function writeJson(target, text) {
     target.textContent = text;
     return;
   }
-  const pattern = /("(?:\\.|[^"\\])*"\s*:)|("(?:\\.|[^"\\])*")|(-?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?)|\b(true|false|null)\b/g;
+  const pattern =
+    /("(?:\\.|[^"\\])*"\s*:)|("(?:\\.|[^"\\])*")|(-?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?)|\b(true|false|null)\b/g;
   let last = 0;
   let match;
   while ((match = pattern.exec(text)) !== null) {
@@ -207,10 +208,14 @@ export function initWorkbench(config = {}) {
         "ok",
         `Valid JSON · ${stats.objects} object${stats.objects === 1 ? "" : "s"}, ${stats.arrays} array${
           stats.arrays === 1 ? "" : "s"
-        }, ${stats.scalars} value${stats.scalars === 1 ? "" : "s"} · depth ${stats.depth} · ${bytes.toLocaleString()} bytes`
+        }, ${stats.scalars} value${stats.scalars === 1 ? "" : "s"} · depth ${stats.depth} · ${bytes.toLocaleString()} bytes`,
       );
     } else {
-      setStatus(sourceStatus, "error", `Line ${result.error.line}, column ${result.error.column} — ${result.error.message}`);
+      setStatus(
+        sourceStatus,
+        "error",
+        `Line ${result.error.line}, column ${result.error.column} — ${result.error.message}`,
+      );
     }
     syncCollapseAvailability();
     refresh();
@@ -403,7 +408,11 @@ export function initWorkbench(config = {}) {
       showRepairs(result);
       if (result.ok) {
         setDocument(result.text);
-        setStatus(sourceStatus, "ok", `Repaired — ${result.repairs.length} change${result.repairs.length === 1 ? "" : "s"} applied.`);
+        setStatus(
+          sourceStatus,
+          "ok",
+          `Repaired — ${result.repairs.length} change${result.repairs.length === 1 ? "" : "s"} applied.`,
+        );
       } else {
         setStatus(sourceStatus, "error", `Could not repair: ${result.error.message} (line ${result.error.line})`);
       }
@@ -414,7 +423,11 @@ export function initWorkbench(config = {}) {
   if (applyBtn) applyBtn.addEventListener("click", () => formatText && setDocument(formatText));
 
   bindCopy($("btn-copy-format"), () => formatText);
-  bindDownload($("btn-download-format"), () => formatText, () => "document.json");
+  bindDownload(
+    $("btn-download-format"),
+    () => formatText,
+    () => "document.json",
+  );
 
   /* --- query panel ----------------------------------------------------- */
 
@@ -437,7 +450,11 @@ export function initWorkbench(config = {}) {
     queryText = "";
 
     if (!state.ok) {
-      setStatus(queryStatus, "idle", state.raw.trim() === "" ? "Waiting for a document." : "Fix the document before querying.");
+      setStatus(
+        queryStatus,
+        "idle",
+        state.raw.trim() === "" ? "Waiting for a document." : "Fix the document before querying.",
+      );
       return;
     }
     if (expression === "") {
@@ -455,7 +472,7 @@ export function initWorkbench(config = {}) {
     setStatus(
       queryStatus,
       result.matches.length > 0 ? "ok" : "warn",
-      `${result.matches.length} match${result.matches.length === 1 ? "" : "es"}`
+      `${result.matches.length} match${result.matches.length === 1 ? "" : "es"}`,
     );
 
     if (queryPaths) {
@@ -509,7 +526,11 @@ export function initWorkbench(config = {}) {
   }
 
   bindCopy($("btn-copy-query"), () => queryText);
-  bindDownload($("btn-download-query"), () => queryText, () => "query-result.json");
+  bindDownload(
+    $("btn-download-query"),
+    () => queryText,
+    () => "query-result.json",
+  );
 
   /* --- tree panel ------------------------------------------------------ */
 
@@ -529,7 +550,11 @@ export function initWorkbench(config = {}) {
     if (treeCode) treeCode.textContent = "";
     treeController = null;
     if (!state.ok) {
-      setStatus(treeStatus, "idle", state.raw.trim() === "" ? "Waiting for a document." : "Fix the document to explore it.");
+      setStatus(
+        treeStatus,
+        "idle",
+        state.raw.trim() === "" ? "Waiting for a document." : "Fix the document to explore it.",
+      );
       return;
     }
     selectedPath = [];
@@ -571,9 +596,10 @@ export function initWorkbench(config = {}) {
   let direction = "from-json";
 
   const NOTES = {
-    yaml: "Block style, 2-space indent. Strings that YAML would re-read as a boolean, null or number are quoted — so \"no\" stays the string \"no\". Anchors, merge keys, tags and multi-document streams are not supported.",
+    yaml: 'Block style, 2-space indent. Strings that YAML would re-read as a boolean, null or number are quoted — so "no" stays the string "no". Anchors, merge keys, tags and multi-document streams are not supported.',
     csv: "Nested objects flatten to dotted columns; the header is the union of every row's keys. CSV cannot tell null from an empty string — both are an empty cell.",
-    typescript: "Optional members come from keys missing in some array elements. Identical shapes share one interface. One-way: TypeScript is generated, not parsed.",
+    typescript:
+      "Optional members come from keys missing in some array elements. Identical shapes share one interface. One-way: TypeScript is generated, not parsed.",
   };
 
   function syncConvertControls() {
@@ -632,7 +658,11 @@ export function initWorkbench(config = {}) {
     }
 
     if (!state.ok) {
-      setStatus(convertStatus, "idle", state.raw.trim() === "" ? "Waiting for a document." : "Fix the document to convert it.");
+      setStatus(
+        convertStatus,
+        "idle",
+        state.raw.trim() === "" ? "Waiting for a document." : "Fix the document to convert it.",
+      );
       return;
     }
     if (format === "yaml") {
@@ -653,7 +683,7 @@ export function initWorkbench(config = {}) {
         convertStatus,
         "ok",
         `${result.rows} row${result.rows === 1 ? "" : "s"}, ${result.columns.length} columns` +
-          (result.sourceKey ? ` — tabulated from "${result.sourceKey}".` : ".")
+          (result.sourceKey ? ` — tabulated from "${result.sourceKey}".` : "."),
       );
       return;
     }
@@ -695,11 +725,15 @@ export function initWorkbench(config = {}) {
   }
 
   bindCopy($("btn-copy-convert"), () => convertText);
-  bindDownload($("btn-download-convert"), () => convertText, () => {
-    const format = convertFormat ? convertFormat.value : "yaml";
-    if (direction === "to-json") return "converted.json";
-    return { yaml: "document.yaml", csv: "document.csv", typescript: "types.ts" }[format] ?? "document.txt";
-  });
+  bindDownload(
+    $("btn-download-convert"),
+    () => convertText,
+    () => {
+      const format = convertFormat ? convertFormat.value : "yaml";
+      if (direction === "to-json") return "converted.json";
+      return { yaml: "document.yaml", csv: "document.csv", typescript: "types.ts" }[format] ?? "document.txt";
+    },
+  );
 
   /* --- compare ---------------------------------------------------------- */
 
@@ -720,7 +754,7 @@ export function initWorkbench(config = {}) {
         "idle",
         state.raw.trim() === ""
           ? "Waiting for a source document."
-          : "Paste a second document to compare it with the source."
+          : "Paste a second document to compare it with the source.",
       );
       return;
     }
@@ -733,7 +767,11 @@ export function initWorkbench(config = {}) {
     if (!comparison.ok) {
       const side = comparison.leftError ? "source" : "second";
       const err = comparison.leftError ?? comparison.rightError;
-      setStatus(compareStatus, "error", `The ${side} document is not valid JSON — line ${err.line}, column ${err.column}.`);
+      setStatus(
+        compareStatus,
+        "error",
+        `The ${side} document is not valid JSON — line ${err.line}, column ${err.column}.`,
+      );
       return;
     }
 
@@ -744,17 +782,13 @@ export function initWorkbench(config = {}) {
         "ok",
         ordered
           ? "Identical. The two documents describe the same data, whatever order their keys are in."
-          : "Identical."
+          : "Identical.",
       );
       return;
     }
 
     const { additions, deletions, modifications } = comparison.stats;
-    setStatus(
-      compareStatus,
-      "warn",
-      `${modifications} changed, ${additions} added, ${deletions} removed.`
-    );
+    setStatus(compareStatus, "warn", `${modifications} changed, ${additions} added, ${deletions} removed.`);
 
     const list = document.createElement("div");
     list.className = "compare-rows";
@@ -765,8 +799,7 @@ export function initWorkbench(config = {}) {
 
       const gutter = document.createElement("span");
       gutter.className = "compare-gutter";
-      gutter.textContent =
-        row.type === "hunk" ? "" : `${row.left ?? ""}\u2002${row.right ?? ""}`.trim();
+      gutter.textContent = row.type === "hunk" ? "" : `${row.left ?? ""}\u2002${row.right ?? ""}`.trim();
 
       const marker = document.createElement("span");
       marker.className = "compare-marker";
@@ -808,7 +841,8 @@ export function initWorkbench(config = {}) {
     else if (activeTab === "query") renderQueryPanel();
     else if (activeTab === "tree") renderTreePanel();
     else if (activeTab === "compare") renderComparePanel();
-    else if (activeTab === "about") return; // static prose; nothing to redraw
+    else if (activeTab === "about")
+      return; // static prose; nothing to redraw
     else renderConvertPanel();
   }
 

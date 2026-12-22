@@ -122,9 +122,7 @@ function middleSnake(a, b, aLo, aHi, bLo, bHi, vf, vb, offset, meter) {
 
     for (let k = -d; k <= d; k += 2) {
       let x =
-        k === -d || (k !== d && vf[offset + k - 1] < vf[offset + k + 1])
-          ? vf[offset + k + 1]
-          : vf[offset + k - 1] + 1;
+        k === -d || (k !== d && vf[offset + k - 1] < vf[offset + k + 1]) ? vf[offset + k + 1] : vf[offset + k - 1] + 1;
       let y = x - k;
       const xStart = x;
       const yStart = y;
@@ -148,9 +146,7 @@ function middleSnake(a, b, aLo, aHi, bLo, bHi, vf, vb, offset, meter) {
 
     for (let k = -d; k <= d; k += 2) {
       let x =
-        k === -d || (k !== d && vb[offset + k - 1] < vb[offset + k + 1])
-          ? vb[offset + k + 1]
-          : vb[offset + k - 1] + 1;
+        k === -d || (k !== d && vb[offset + k - 1] < vb[offset + k + 1]) ? vb[offset + k + 1] : vb[offset + k - 1] + 1;
       let y = x - k;
       const xStart = x;
       const yStart = y;
@@ -389,19 +385,7 @@ export function diffSequences(a, b, options = {}) {
     const offset = scratch.length >> 1;
     const meter = { work: 0, limit: options.maxWork ?? DEFAULT_MAX_WORK };
     try {
-      myersRecurse(
-        a,
-        b,
-        aLo,
-        aHi,
-        bLo,
-        bHi,
-        scratch,
-        new Int32Array(scratch.length),
-        offset,
-        meter,
-        middle
-      );
+      myersRecurse(a, b, aLo, aHi, bLo, bHi, scratch, new Int32Array(scratch.length), offset, meter, middle);
     } catch (error) {
       if (error !== WORK_EXCEEDED) throw error;
       middle.length = 0;
@@ -438,9 +422,7 @@ function toChanges(ops, leftLines, rightLines) {
     // so both are paired — otherwise an identical edit renders as a replace or
     // as a separate add and remove depending on the relative run lengths.
     const pairable =
-      next &&
-      ((op.type === "delete" && next.type === "insert") ||
-        (op.type === "insert" && next.type === "delete"));
+      next && ((op.type === "delete" && next.type === "insert") || (op.type === "insert" && next.type === "delete"));
     if (pairable) {
       const remove = op.type === "delete" ? op : next;
       const add = op.type === "insert" ? op : next;

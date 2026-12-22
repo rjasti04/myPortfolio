@@ -59,7 +59,8 @@ export const MESSAGES = {
   parse_failed: "Hunter could not read that resume. Upload it again as a PDF or .docx.",
   unsupported_file_type: "Upload a PDF or a Word document (.docx).",
   // Answers
-  answers_vault_not_configured: "Sensitive answers cannot be saved until the server's key is set up. Leave this one for now.",
+  answers_vault_not_configured:
+    "Sensitive answers cannot be saved until the server's key is set up. Leave this one for now.",
   question_text_required: "Enter the question's text.",
   // Mail
   forwarding_not_configured: "Forwarding is not set up on this server. Connect Gmail or an IMAP mailbox instead.",
@@ -262,7 +263,8 @@ export async function send(url, { json, as = "json", form = null, ...options } =
     return { ok: false, status: 0, data: null, detail: null, code: null, message: describeError({ status: 0 }) };
   }
   const data = await readBody(response, as);
-  const detail = data && typeof data === "object" && !Array.isArray(data) && !(data instanceof Blob) ? data.detail : null;
+  const detail =
+    data && typeof data === "object" && !Array.isArray(data) && !(data instanceof Blob) ? data.detail : null;
   return {
     ok: response.ok,
     status: response.status,
@@ -485,7 +487,7 @@ export function guardInvalidSubmits(target = document) {
         event.stopImmediatePropagation();
       }
     },
-    true
+    true,
   );
 }
 
@@ -637,7 +639,8 @@ export function select(options, value, { name = "" } = {}) {
     trigger.setAttribute("aria-expanded", "true");
     wrap.classList.add("is-open");
     document.addEventListener("pointerdown", onOutsidePointerDown);
-    const selectedItem = menu.querySelector('.hunter-select-item[aria-selected="true"]') || menu.querySelector(".hunter-select-item");
+    const selectedItem =
+      menu.querySelector('.hunter-select-item[aria-selected="true"]') || menu.querySelector(".hunter-select-item");
     if (selectedItem) selectedItem.focus();
   }
 
@@ -871,7 +874,11 @@ export function select(options, value, { name = "" } = {}) {
  * and Space toggle, and typing goes back to the search. Escape closes and
  * returns focus to the trigger; Tab or a click outside closes.
  */
-export function multiSelect(groups, values = [], { name = "", max = Infinity, labelledBy = "", placeholder = "Choose…", searchLabel = "Search", capHint = "" } = {}) {
+export function multiSelect(
+  groups,
+  values = [],
+  { name = "", max = Infinity, labelledBy = "", placeholder = "Choose…", searchLabel = "Search", capHint = "" } = {},
+) {
   const baseId = nextId("hunter-multi");
   const wrap = el("div", "hunter-multi");
   const nativeSelect = el("select", "hunter-input sr-only");
@@ -911,7 +918,11 @@ export function multiSelect(groups, values = [], { name = "", max = Infinity, la
   if (labelledBy) list.setAttribute("aria-labelledby", labelledBy);
   const empty = el("p", "hunter-hint hunter-multi-empty", "No matches.");
   empty.hidden = true;
-  const cap = el("p", "hunter-hint hunter-multi-cap", capHint || `You can choose up to ${max}. Remove one to add another.`);
+  const cap = el(
+    "p",
+    "hunter-hint hunter-multi-cap",
+    capHint || `You can choose up to ${max}. Remove one to add another.`,
+  );
   cap.id = `${baseId}-cap`;
   cap.hidden = true;
   menu.append(search, list, empty, cap);
@@ -1067,7 +1078,9 @@ export function multiSelect(groups, values = [], { name = "", max = Infinity, la
     } else if (event.key === "Enter") {
       // Never submits the form: Enter picks the first match.
       event.preventDefault();
-      const first = shown.find((item) => item.getAttribute("aria-disabled") !== "true" || chosen.has(item.dataset.value));
+      const first = shown.find(
+        (item) => item.getAttribute("aria-disabled") !== "true" || chosen.has(item.dataset.value),
+      );
       if (first) toggle(first.dataset.value);
     } else if (event.key === "Escape") {
       event.preventDefault();
@@ -1267,7 +1280,6 @@ export function formatValue(value) {
   return String(value);
 }
 
-
 /** A comma- or line-separated list, trimmed, empties dropped. */
 export function splitList(text) {
   return String(text || "")
@@ -1275,4 +1287,3 @@ export function splitList(text) {
     .map((part) => part.trim())
     .filter(Boolean);
 }
-

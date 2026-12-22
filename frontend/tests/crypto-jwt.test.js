@@ -14,8 +14,7 @@ import { decodeJwt, describeClaims } from "../js/crypto/jwt.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-const b64url = (obj) =>
-  Buffer.from(JSON.stringify(obj)).toString("base64url");
+const b64url = (obj) => Buffer.from(JSON.stringify(obj)).toString("base64url");
 const token = (header, payload, signature = "not-a-real-signature") =>
   `${b64url(header)}.${b64url(payload)}.${signature}`;
 

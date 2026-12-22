@@ -20,8 +20,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const read = (name) => fs.readFileSync(path.join(__dirname, "..", name), "utf8");
 
 /** The seven apps the shelf lists, from the shelf itself. */
-const SHELF_HREFS = [...read("index.html").matchAll(/<a class="app-tile[^"]*"[^>]*href="([^"]+)"/g)]
-  .map((m) => m[1]);
+const SHELF_HREFS = [...read("index.html").matchAll(/<a class="app-tile[^"]*"[^>]*href="([^"]+)"/g)].map((m) => m[1]);
 
 function mount(page, url) {
   const dom = new JSDOM(read(page), { url, pretendToBeVisual: true });
@@ -36,14 +35,25 @@ const key = (dom, init) =>
 // R55 (.claude/specs/2026-11-28-quant.md): Quant is the admin's console, so
 // neither the public switcher nor the shelf it mirrors may list it.
 test("the public app switcher and the shelf never list Quant", () => {
-  assert.equal(APPS.some((app) => /quant/i.test(`${app.id} ${app.href} ${app.name}`)), false);
-  assert.equal(SHELF_HREFS.some((href) => /quant/i.test(href)), false);
+  assert.equal(
+    APPS.some((app) => /quant/i.test(`${app.id} ${app.href} ${app.name}`)),
+    false,
+  );
+  assert.equal(
+    SHELF_HREFS.some((href) => /quant/i.test(href)),
+    false,
+  );
   assert.doesNotMatch(read("index.html"), /href="\/quant(\.html)?"/);
   const dom = mount("json.html", "https://rjasti.com/json");
   initAppSwitcher({ current: "json", doc: dom.window.document });
-  const hrefs = [...dom.window.document.querySelectorAll(".app-switcher-item")].map((item) => item.getAttribute("href"));
+  const hrefs = [...dom.window.document.querySelectorAll(".app-switcher-item")].map((item) =>
+    item.getAttribute("href"),
+  );
   assert.ok(hrefs.length > 0, "the switcher rendered");
-  assert.equal(hrefs.some((href) => /quant/i.test(href)), false);
+  assert.equal(
+    hrefs.some((href) => /quant/i.test(href)),
+    false,
+  );
 });
 
 test("the switcher lists every app the shelf does, and no others", () => {
@@ -99,10 +109,7 @@ test("the menu opens, closes on Escape, and returns focus to its trigger", () =>
 test("every app the switcher lists is a page that actually ships", () => {
   for (const app of APPS) {
     const file = `${app.href.replace(/^\//, "")}.html`;
-    assert.ok(
-      fs.existsSync(path.join(__dirname, "..", file)),
-      `${app.href} is listed but ${file} does not exist`,
-    );
+    assert.ok(fs.existsSync(path.join(__dirname, "..", file)), `${app.href} is listed but ${file} does not exist`);
   }
 });
 
@@ -146,9 +153,7 @@ test("shortcuts stay out of the way while you are typing", () => {
   const panel = d.getElementById("shortcuts-sheet");
 
   d.getElementById("input-left").focus();
-  d.getElementById("input-left").dispatchEvent(
-    new dom.window.KeyboardEvent("keydown", { key: "?", bubbles: true }),
-  );
+  d.getElementById("input-left").dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "?", bubbles: true }));
   assert.equal(panel.hidden, true, "`?` opened the sheet from inside a textarea");
 
   // And a modifier combination is the browser's, not ours.
@@ -169,7 +174,9 @@ test("a digit switches tab", () => {
 
   let clicked = null;
   for (const btn of dom.window.document.querySelectorAll(".mode-tabs .tab-btn")) {
-    btn.addEventListener("click", () => { clicked = btn.dataset.tab; });
+    btn.addEventListener("click", () => {
+      clicked = btn.dataset.tab;
+    });
   }
 
   key(dom, { key: "3" });
@@ -211,11 +218,7 @@ test("a documentation-only entry is listed and binds nothing", () => {
 test("every app links the stylesheet the shared chrome is drawn with", () => {
   for (const app of APPS) {
     const markup = read(`${app.href.replace(/^\//, "")}.html`);
-    assert.match(
-      markup,
-      /href="app-shared\.css"/,
-      `${app.href} runs js/app-shared/ but does not link app-shared.css`,
-    );
+    assert.match(markup, /href="app-shared\.css"/, `${app.href} runs js/app-shared/ but does not link app-shared.css`);
   }
 });
 
@@ -223,14 +226,16 @@ test("app-shared.css names only the seven-token chrome contract", () => {
   const css = read("app-shared.css");
   const tokens = new Set([...css.matchAll(/var\((--[a-z0-9-]+)/g)].map((m) => m[1]));
   const allowed = new Set([
-    "--chrome-bg", "--chrome-border", "--chrome-text", "--chrome-muted",
-    "--chrome-accent", "--chrome-action-bg", "--chrome-action-hover",
+    "--chrome-bg",
+    "--chrome-border",
+    "--chrome-text",
+    "--chrome-muted",
+    "--chrome-accent",
+    "--chrome-action-bg",
+    "--chrome-action-hover",
   ]);
   for (const token of tokens) {
-    assert.ok(
-      allowed.has(token),
-      `${token} is not in the chrome contract, so it will be undefined on some app`,
-    );
+    assert.ok(allowed.has(token), `${token} is not in the chrome contract, so it will be undefined on some app`);
   }
   // And every app publishes all of them.
   for (const app of APPS) {
@@ -253,8 +258,16 @@ const DEV_TOOLS = ["cron", "crypto", "json", "diff"];
 test("every Dev Tools Tab stop shows where focus is", () => {
   for (const sheet of ["cron.css", "crypto.css"]) {
     const css = read(sheet);
-    assert.doesNotMatch(css, /\.panel-container:focus\s*\{\s*outline:\s*none/, `${sheet} still hides panel focus outright`);
-    assert.match(css, /\.panel-container:focus-visible\s*\{[^}]*outline:\s*2px solid/, `${sheet} has no visible panel focus`);
+    assert.doesNotMatch(
+      css,
+      /\.panel-container:focus\s*\{\s*outline:\s*none/,
+      `${sheet} still hides panel focus outright`,
+    );
+    assert.match(
+      css,
+      /\.panel-container:focus-visible\s*\{[^}]*outline:\s*2px solid/,
+      `${sheet} has no visible panel focus`,
+    );
   }
   const crypto = read("crypto.css");
   assert.match(crypto, /\.hash-input:focus-visible/);
@@ -282,9 +295,10 @@ test("the shortcuts sheet keeps Tab inside itself", () => {
 
   key(dom, { key: "?" });
   assert.equal(panel.hidden, false);
-  const tab = (shiftKey) => d.activeElement.dispatchEvent(
-    new dom.window.KeyboardEvent("keydown", { key: "Tab", shiftKey, bubbles: true, cancelable: true }),
-  );
+  const tab = (shiftKey) =>
+    d.activeElement.dispatchEvent(
+      new dom.window.KeyboardEvent("keydown", { key: "Tab", shiftKey, bubbles: true, cancelable: true }),
+    );
   assert.equal(tab(false), false, "Tab from the last control is taken back");
   assert.ok(panel.contains(d.activeElement));
   assert.equal(tab(true), false, "and so is Shift+Tab from the first");
@@ -335,7 +349,9 @@ test("the skip link moves focus to main and leaves the hash route alone", () => 
   const dom = mount("crypto.html", "https://rjasti.com/crypto#jwt");
   try {
     let hashChanges = 0;
-    dom.window.addEventListener("hashchange", () => { hashChanges += 1; });
+    dom.window.addEventListener("hashchange", () => {
+      hashChanges += 1;
+    });
     initAppSwitcher({ current: "crypto", doc: dom.window.document });
     const link = dom.window.document.querySelector("a.skip-link");
     link.click();
@@ -428,13 +444,16 @@ test("a /crypto error is announced once, not on every keystroke", async () => {
 async function bootApp(page, url, entry, { blockStorage = false, reduceMotion = false } = {}) {
   const dom = mountApp(page, url);
   if (blockStorage) {
-    const blocked = () => { throw new dom.window.DOMException("The operation is insecure.", "SecurityError"); };
+    const blocked = () => {
+      throw new dom.window.DOMException("The operation is insecure.", "SecurityError");
+    };
     Object.defineProperty(global, "localStorage", { get: blocked, configurable: true });
     Object.defineProperty(dom.window, "localStorage", { get: blocked, configurable: true });
   }
   dom.window.matchMedia = (query = "") => ({
     matches: reduceMotion && query.includes("reduced-motion"),
-    addEventListener() {}, removeEventListener() {},
+    addEventListener() {},
+    removeEventListener() {},
   });
   global.matchMedia = dom.window.matchMedia;
   const scrolls = [];
@@ -457,7 +476,9 @@ async function bootApp(page, url, entry, { blockStorage = false, reduceMotion = 
 // U5: /crypto never wired its tabs and /cron lost its theme toggle when
 // reading the saved theme threw.
 test("/crypto and /cron still work with browser storage blocked", async () => {
-  const crypto = await bootApp("crypto.html", "https://rjasti.com/crypto", "crypto/crypto-main.js", { blockStorage: true });
+  const crypto = await bootApp("crypto.html", "https://rjasti.com/crypto", "crypto/crypto-main.js", {
+    blockStorage: true,
+  });
   crypto.d.querySelector('.mode-tabs [data-tab="hasher"]').click();
   assert.equal(crypto.d.getElementById("panel-hasher").hidden, false, "the tabs are wired");
 
@@ -477,7 +498,10 @@ test("tab switches do not animate the scroll under reduced motion", async () => 
     scrolls.length = 0;
     d.querySelector(`.mode-tabs [data-tab="${tab}"]`).click();
     assert.ok(scrolls.length > 0, `${page}: precondition - the tab switch scrolls`);
-    assert.ok(scrolls.every((b) => b === "auto"), `${page}: ${scrolls.join(", ")}`);
+    assert.ok(
+      scrolls.every((b) => b === "auto"),
+      `${page}: ${scrolls.join(", ")}`,
+    );
   }
 });
 
@@ -515,7 +539,9 @@ test("the /cron toast can be dismissed and holds while hovered", async () => {
 // that failed to read.
 test("/diff explains a refused or unreadable file in the pane", async () => {
   const dom = mountApp("diff.html", "https://rjasti.com/diff");
-  dom.window.alert = () => { throw new Error("alert() is not how this page talks"); };
+  dom.window.alert = () => {
+    throw new Error("alert() is not how this page talks");
+  };
   const { initWorkbench } = await import(`../js/diff/diff-ui.js?notes=${Math.random()}`);
   initWorkbench();
   const d = dom.window.document;
@@ -529,7 +555,12 @@ test("/diff explains a refused or unreadable file in the pane", async () => {
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.match(d.getElementById("note-left").textContent, /limit is 5 MB/);
 
-  drop({ size: 10, text: async () => { throw new Error("NotReadableError"); } });
+  drop({
+    size: 10,
+    text: async () => {
+      throw new Error("NotReadableError");
+    },
+  });
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.equal(d.getElementById("note-left").textContent, "Couldn't read that file.");
 });
@@ -562,10 +593,15 @@ test("the pre-paint script applies the saved theme, or the system's", () => {
   const source = read("js/app-shared/theme-prepaint.js");
   const run = ({ stored, systemDark, blocked = false, noMatchMedia = false }) => {
     const dom = new JSDOM('<!doctype html><html data-theme="dark"><head></head></html>', {
-      runScripts: "outside-only", url: "https://rjasti.com/cron",
+      runScripts: "outside-only",
+      url: "https://rjasti.com/cron",
     });
     if (blocked) {
-      Object.defineProperty(dom.window, "localStorage", { get() { throw new Error("blocked"); } });
+      Object.defineProperty(dom.window, "localStorage", {
+        get() {
+          throw new Error("blocked");
+        },
+      });
     } else if (stored) {
       dom.window.localStorage.setItem("theme", stored);
     }
@@ -642,7 +678,12 @@ test("standalone app CSS includes reduced-motion rules, theme-prepaint parity, a
     assert.match(read(`${app}.html`), /<link rel="stylesheet" href="app-shared\.css"\s*\/?>/, app);
   }
 
-  for (const entry of ["js/cron/cron-main.js", "js/crypto/crypto-main.js", "js/diff/diff-main.js", "js/json/json-main.js"]) {
+  for (const entry of [
+    "js/cron/cron-main.js",
+    "js/crypto/crypto-main.js",
+    "js/diff/diff-main.js",
+    "js/json/json-main.js",
+  ]) {
     const code = read(entry);
     assert.match(code, /prefers-color-scheme:\s*dark/, `${entry} must check dark query to match theme-prepaint.js`);
     assert.doesNotMatch(code, /prefers-color-scheme:\s*light/, `${entry} still flips unspecified theme to dark`);

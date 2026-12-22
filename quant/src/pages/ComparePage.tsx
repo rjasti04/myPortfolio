@@ -38,33 +38,172 @@ interface CompareMetricRow {
 }
 
 const COMPARE_METRICS: ReadonlyArray<CompareMetricRow> = [
-  { id: "sharpe", group: "Headline", label: "Sharpe", format: "num2", higherIsBetter: true, read: (r) => r.metrics?.sharpe },
-  { id: "cagr", group: "Headline", label: "CAGR", format: "signedPct", higherIsBetter: true, read: (r) => r.metrics?.cagr },
-  { id: "vol", group: "Headline", label: "Annualised volatility", format: "pct", higherIsBetter: false, read: (r) => r.metrics?.vol },
-  { id: "sortino", group: "Headline", label: "Sortino", format: "num2", higherIsBetter: true, read: (r) => r.metrics?.sortino },
-  { id: "calmar", group: "Headline", label: "Calmar", format: "num2", higherIsBetter: true, read: (r) => r.metrics?.calmar },
-  { id: "max_dd", group: "Headline", label: "Max drawdown", format: "pct", higherIsBetter: false, read: (r) => r.metrics?.max_dd },
-  { id: "dsr", group: "Headline", label: "Deflated Sharpe (DSR)", format: "num3", higherIsBetter: true, read: (r) => r.metrics?.dsr },
-  { id: "psr_zero", group: "Headline", label: "PSR (Sharpe > 0)", format: "num3", higherIsBetter: true, read: (r) => r.metrics?.psr_zero },
-  { id: "turnover", group: "Headline", label: "Annual 1-way turnover", format: "pct", higherIsBetter: false, read: (r) => r.metrics?.turnover_annual_one_way },
-  { id: "cost_drag", group: "Headline", label: "Cost drag / yr", format: "bp", higherIsBetter: false, read: (r) => r.metrics?.cost_drag_bp },
-  { id: "breakeven", group: "Headline", label: "Break-even cost multiple", format: "ratio", higherIsBetter: true, read: (r) => r.metrics?.break_even_cost_multiple },
-  { id: "sharpe_lo", group: "Diagnostics", label: "Lo (2002) Sharpe", format: "num2", higherIsBetter: true, read: (r) => getDiagValue(r.diagnostics, "return_risk.sharpe_lo") },
-  { id: "ulcer", group: "Diagnostics", label: "Ulcer index", format: "num3", higherIsBetter: false, read: (r) => getDiagValue(r.diagnostics, "drawdown.ulcer") },
-  { id: "cdar95", group: "Diagnostics", label: "CDaR (95%)", format: "pct", higherIsBetter: false, read: (r) => getDiagValue(r.diagnostics, "drawdown.cdar95") },
-  { id: "cvar99", group: "Diagnostics", label: "Daily CVaR (99%)", format: "pct", higherIsBetter: false, read: (r) => getDiagValue(r.diagnostics, "tail.cvar99_daily") },
-  { id: "spy_beta", group: "Diagnostics", label: "SPY beta", format: "num2", read: (r) => getDiagValue(r.diagnostics, "benchmark.equity.beta") },
-  { id: "factor_alpha", group: "Diagnostics", label: "Factor alpha (ann.)", format: "signedPct", higherIsBetter: true, read: (r) => getDiagValue(r.diagnostics, "benchmark.factor.alpha") },
-  { id: "rolling36", group: "Diagnostics", label: "Rolling 36m Sharpe > 0", format: "pct", higherIsBetter: true, read: (r) => getDiagValue(r.diagnostics, "stability.rolling36_positive_share") },
-  { id: "boot_sr5", group: "Diagnostics", label: "Bootstrap Sharpe P5", format: "num2", higherIsBetter: true, read: (r) => getDiagValue(r.diagnostics, "bootstrap.sharpe_p5") },
-  { id: "boot_ploss", group: "Diagnostics", label: "Bootstrap P(loss)", format: "pct", higherIsBetter: false, read: (r) => getDiagValue(r.diagnostics, "bootstrap.p_loss") },
+  {
+    id: "sharpe",
+    group: "Headline",
+    label: "Sharpe",
+    format: "num2",
+    higherIsBetter: true,
+    read: (r) => r.metrics?.sharpe,
+  },
+  {
+    id: "cagr",
+    group: "Headline",
+    label: "CAGR",
+    format: "signedPct",
+    higherIsBetter: true,
+    read: (r) => r.metrics?.cagr,
+  },
+  {
+    id: "vol",
+    group: "Headline",
+    label: "Annualised volatility",
+    format: "pct",
+    higherIsBetter: false,
+    read: (r) => r.metrics?.vol,
+  },
+  {
+    id: "sortino",
+    group: "Headline",
+    label: "Sortino",
+    format: "num2",
+    higherIsBetter: true,
+    read: (r) => r.metrics?.sortino,
+  },
+  {
+    id: "calmar",
+    group: "Headline",
+    label: "Calmar",
+    format: "num2",
+    higherIsBetter: true,
+    read: (r) => r.metrics?.calmar,
+  },
+  {
+    id: "max_dd",
+    group: "Headline",
+    label: "Max drawdown",
+    format: "pct",
+    higherIsBetter: false,
+    read: (r) => r.metrics?.max_dd,
+  },
+  {
+    id: "dsr",
+    group: "Headline",
+    label: "Deflated Sharpe (DSR)",
+    format: "num3",
+    higherIsBetter: true,
+    read: (r) => r.metrics?.dsr,
+  },
+  {
+    id: "psr_zero",
+    group: "Headline",
+    label: "PSR (Sharpe > 0)",
+    format: "num3",
+    higherIsBetter: true,
+    read: (r) => r.metrics?.psr_zero,
+  },
+  {
+    id: "turnover",
+    group: "Headline",
+    label: "Annual 1-way turnover",
+    format: "pct",
+    higherIsBetter: false,
+    read: (r) => r.metrics?.turnover_annual_one_way,
+  },
+  {
+    id: "cost_drag",
+    group: "Headline",
+    label: "Cost drag / yr",
+    format: "bp",
+    higherIsBetter: false,
+    read: (r) => r.metrics?.cost_drag_bp,
+  },
+  {
+    id: "breakeven",
+    group: "Headline",
+    label: "Break-even cost multiple",
+    format: "ratio",
+    higherIsBetter: true,
+    read: (r) => r.metrics?.break_even_cost_multiple,
+  },
+  {
+    id: "sharpe_lo",
+    group: "Diagnostics",
+    label: "Lo (2002) Sharpe",
+    format: "num2",
+    higherIsBetter: true,
+    read: (r) => getDiagValue(r.diagnostics, "return_risk.sharpe_lo"),
+  },
+  {
+    id: "ulcer",
+    group: "Diagnostics",
+    label: "Ulcer index",
+    format: "num3",
+    higherIsBetter: false,
+    read: (r) => getDiagValue(r.diagnostics, "drawdown.ulcer"),
+  },
+  {
+    id: "cdar95",
+    group: "Diagnostics",
+    label: "CDaR (95%)",
+    format: "pct",
+    higherIsBetter: false,
+    read: (r) => getDiagValue(r.diagnostics, "drawdown.cdar95"),
+  },
+  {
+    id: "cvar99",
+    group: "Diagnostics",
+    label: "Daily CVaR (99%)",
+    format: "pct",
+    higherIsBetter: false,
+    read: (r) => getDiagValue(r.diagnostics, "tail.cvar99_daily"),
+  },
+  {
+    id: "spy_beta",
+    group: "Diagnostics",
+    label: "SPY beta",
+    format: "num2",
+    read: (r) => getDiagValue(r.diagnostics, "benchmark.equity.beta"),
+  },
+  {
+    id: "factor_alpha",
+    group: "Diagnostics",
+    label: "Factor alpha (ann.)",
+    format: "signedPct",
+    higherIsBetter: true,
+    read: (r) => getDiagValue(r.diagnostics, "benchmark.factor.alpha"),
+  },
+  {
+    id: "rolling36",
+    group: "Diagnostics",
+    label: "Rolling 36m Sharpe > 0",
+    format: "pct",
+    higherIsBetter: true,
+    read: (r) => getDiagValue(r.diagnostics, "stability.rolling36_positive_share"),
+  },
+  {
+    id: "boot_sr5",
+    group: "Diagnostics",
+    label: "Bootstrap Sharpe P5",
+    format: "num2",
+    higherIsBetter: true,
+    read: (r) => getDiagValue(r.diagnostics, "bootstrap.sharpe_p5"),
+  },
+  {
+    id: "boot_ploss",
+    group: "Diagnostics",
+    label: "Bootstrap P(loss)",
+    format: "pct",
+    higherIsBetter: false,
+    read: (r) => getDiagValue(r.diagnostics, "bootstrap.p_loss"),
+  },
 ];
 
 function evaluateDelta(
   value: unknown,
   baseline: unknown,
   format: MetricFormatKind,
-  higherIsBetter?: boolean
+  higherIsBetter?: boolean,
 ): { text: string; outcome: "better" | "worse" | "neutral" } | null {
   if (!isFiniteNumber(value) || !isFiniteNumber(baseline)) return null;
   const diff = value - baseline;
@@ -120,22 +259,18 @@ export function ComparePage() {
 
   const succeededRuns = useMemo(
     () => (runsQuery.data?.runs ?? []).filter((r) => r.status === "succeeded"),
-    [runsQuery.data?.runs]
+    [runsQuery.data?.runs],
   );
 
   const loadedRuns = useMemo(
-    () =>
-      detailQueries
-        .map((q) => q.data)
-        .filter((d): d is BacktestOut => Boolean(d)),
-    [detailQueries]
+    () => detailQueries.map((q) => q.data).filter((d): d is BacktestOut => Boolean(d)),
+    [detailQueries],
   );
 
   const baselineDeploymentId = useMemo(() => {
     const firstId = selectedIds[0];
     if (!firstId) return null;
-    const found =
-      succeededRuns.find((r) => r.id === firstId) ?? loadedRuns.find((r) => r.id === firstId);
+    const found = succeededRuns.find((r) => r.id === firstId) ?? loadedRuns.find((r) => r.id === firstId);
     return found?.deployment_id ?? null;
   }, [loadedRuns, selectedIds, succeededRuns]);
 
@@ -208,12 +343,10 @@ export function ComparePage() {
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-semibold tracking-[-0.02em] text-[var(--q-text-primary)]">
-            Compare Runs
-          </h1>
+          <h1 className="text-xl font-semibold tracking-[-0.02em] text-[var(--q-text-primary)]">Compare Runs</h1>
           <p className="text-xs text-[var(--q-text-secondary)]">
-            Overlay normalized equity curves and diff headline metrics &amp; diagnostics across 2
-            to 4 succeeded backtests.
+            Overlay normalized equity curves and diff headline metrics &amp; diagnostics across 2 to 4 succeeded
+            backtests.
           </p>
         </div>
         {loadedRuns.length >= 2 && (
@@ -247,21 +380,15 @@ export function ComparePage() {
           {selectedIds.length > 0 && (
             <div className="flex flex-wrap gap-1.5">
               {selectedIds.map((id, idx) => {
-                const summary =
-                  succeededRuns.find((r) => r.id === id) ??
-                  loadedRuns.find((r) => r.id === id);
+                const summary = succeededRuns.find((r) => r.id === id) ?? loadedRuns.find((r) => r.id === id);
                 return (
                   <span
                     key={id}
                     className="inline-flex items-center gap-1.5 rounded-[var(--q-radius-full)] border border-[var(--q-accent-border)] bg-[var(--q-accent-soft)] px-2.5 py-1 text-xs text-[var(--q-text-primary)]"
                   >
-                    <span className="q-num font-semibold text-[var(--q-accent)]">
-                      #{idx + 1}
-                    </span>
+                    <span className="q-num font-semibold text-[var(--q-accent)]">#{idx + 1}</span>
                     <span className="max-w-[180px] truncate">
-                      {summary
-                        ? `${summary.deployment_name} v${summary.version}`
-                        : id.slice(0, 8)}
+                      {summary ? `${summary.deployment_name} v${summary.version}` : id.slice(0, 8)}
                     </span>
                     <button
                       type="button"
@@ -313,7 +440,7 @@ export function ComparePage() {
                       "rounded-[var(--q-radius-full)] border px-3 py-1 text-xs font-medium transition-colors cursor-pointer",
                       sameDeploymentOnly
                         ? "border-[var(--q-accent)] bg-[var(--q-accent-soft)] text-[var(--q-accent)]"
-                        : "border-[var(--q-border-default)] bg-[var(--q-bg-inset)] text-[var(--q-text-secondary)] hover:text-[var(--q-text-primary)]"
+                        : "border-[var(--q-border-default)] bg-[var(--q-bg-inset)] text-[var(--q-text-secondary)] hover:text-[var(--q-text-primary)]",
                     )}
                   >
                     Same deployment as #1
@@ -365,17 +492,14 @@ export function ComparePage() {
       {selectedIds.length < 2 ? (
         <InlineAlert tone="info" title="Choose at least two runs">
           Select {2 - selectedIds.length} more succeeded run
-          {2 - selectedIds.length === 1 ? "" : "s"} above to overlay normalized equity curves and
-          inspect metric diffs.
+          {2 - selectedIds.length === 1 ? "" : "s"} above to overlay normalized equity curves and inspect metric diffs.
         </InlineAlert>
       ) : anyDetailLoading ? (
         <LoadingState message="Loading selected backtest tearsheets…" />
       ) : anyDetailError ? (
         <ErrorState
           message={
-            anyDetailError instanceof Error
-              ? anyDetailError.message
-              : "Could not load one or more selected runs."
+            anyDetailError instanceof Error ? anyDetailError.message : "Could not load one or more selected runs."
           }
         />
       ) : (
@@ -391,12 +515,12 @@ export function ComparePage() {
             <CardContent>
               <div className="overflow-x-auto">
                 <table className="w-full border-collapse text-left text-xs">
-                  <caption className="sr-only">
-                    Side-by-side metrics and diagnostics diff
-                  </caption>
+                  <caption className="sr-only">Side-by-side metrics and diagnostics diff</caption>
                   <thead>
                     <tr className="border-b border-[var(--q-border-default)] text-[11px] uppercase tracking-[0.04em] text-[var(--q-text-muted)]">
-                      <th scope="col" className="px-3 py-2">Metric</th>
+                      <th scope="col" className="px-3 py-2">
+                        Metric
+                      </th>
                       {loadedRuns.map((run, idx) => (
                         <th key={run.id} scope="col" className="px-3 py-2 text-right">
                           <div className="inline-flex flex-col items-end gap-0.5">
@@ -432,17 +556,13 @@ export function ComparePage() {
                           {loadedRuns.map((run, idx) => {
                             const val = metric.read(run);
                             const delta =
-                              idx > 0
-                                ? evaluateDelta(val, baseVal, metric.format, metric.higherIsBetter)
-                                : null;
+                              idx > 0 ? evaluateDelta(val, baseVal, metric.format, metric.higherIsBetter) : null;
                             return (
                               <td
                                 key={run.id}
                                 className="q-num whitespace-nowrap px-3 py-2 text-right text-[var(--q-text-primary)]"
                               >
-                                <span className="font-medium">
-                                  {formatMetricValue(val, metric.format)}
-                                </span>
+                                <span className="font-medium">{formatMetricValue(val, metric.format)}</span>
                                 {delta !== null && (
                                   <span
                                     title={
@@ -458,7 +578,7 @@ export function ComparePage() {
                                         ? "font-medium text-[var(--q-positive)]"
                                         : delta.outcome === "worse"
                                           ? "font-medium text-[var(--q-negative)]"
-                                          : "text-[var(--q-text-muted)]"
+                                          : "text-[var(--q-text-muted)]",
                                     )}
                                   >
                                     {delta.outcome === "better" && (

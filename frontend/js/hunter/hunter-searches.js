@@ -97,7 +97,8 @@ export function describeCriteria(criteria = {}) {
   if (criteria.roles?.length) parts.push(`Roles: ${criteria.roles.join(", ")}`);
   if (criteria.keywords?.length) parts.push(`Keywords: ${criteria.keywords.join(", ")}`);
   if (criteria.locations?.length) parts.push(`In ${joinOr(criteria.locations)}`);
-  if (criteria.workplace_types?.length) parts.push(joinOr(criteria.workplace_types.map((type) => workplaceLabel(type))));
+  if (criteria.workplace_types?.length)
+    parts.push(joinOr(criteria.workplace_types.map((type) => workplaceLabel(type))));
   if (criteria.min_salary) parts.push(`From ${formatSalary(criteria.min_salary, criteria.salary_currency)}`);
   if (criteria.require_salary) parts.push("Pay range shown");
   if (criteria.require_sponsor) parts.push("H-1B sponsors only");
@@ -118,7 +119,11 @@ function normalCriteria(criteria = {}) {
     workplace_types: Object.keys(WORKPLACE_TYPES).filter((type) => (criteria.workplace_types || []).includes(type)),
     min_salary: criteria.min_salary ?? null,
     salary_currency: criteria.salary_currency || null,
-    boards: (criteria.boards || []).map((board) => ({ ats: board.ats, token: board.token, region: board.region || "global" })),
+    boards: (criteria.boards || []).map((board) => ({
+      ats: board.ats,
+      token: board.token,
+      region: board.region || "global",
+    })),
     scope: scopeOf(criteria),
     hide_ghost: criteria.hide_ghost ?? true,
     require_salary: criteria.require_salary ?? false,
@@ -154,7 +159,7 @@ function boardsEditor(initial, idBase, { reveal = null } = {}) {
   const hint = el(
     "p",
     "hunter-hint",
-    "Public boards on Greenhouse, Lever or Ashby. The token is the company's name in the board's address, such as acme in boards.greenhouse.io/acme."
+    "Public boards on Greenhouse, Lever or Ashby. The token is the company's name in the board's address, such as acme in boards.greenhouse.io/acme.",
   );
   hint.id = `${idBase}-boards-hint`;
   const list = el("div", "hunter-board-rows");
@@ -199,7 +204,13 @@ function boardsEditor(initial, idBase, { reveal = null } = {}) {
     };
     ats.addEventListener("change", sync);
     sync();
-    node.append(legend, field("Board type", ats), field("Token", token, { hint: "Letters, digits, - and _." }), regionField, remove);
+    node.append(
+      legend,
+      field("Board type", ats),
+      field("Token", token, { hint: "Letters, digits, - and _." }),
+      regionField,
+      remove,
+    );
     const row = { node, legend, ats, token, region, remove };
     remove.addEventListener("click", () => {
       const at = rows.indexOf(row);
@@ -226,7 +237,8 @@ function boardsEditor(initial, idBase, { reveal = null } = {}) {
       let problem = null;
       if (!token) problem = "Enter the board's token, or remove the row.";
       else if (!BOARD_TOKEN.test(token)) {
-        problem = "A token uses only letters, digits, - and _, starts with a letter or digit, and is at most 100 characters: copy it from the board's address.";
+        problem =
+          "A token uses only letters, digits, - and _, starts with a letter or digit, and is at most 100 characters: copy it from the board's address.";
       }
       if (problem) {
         row.token.setAttribute("aria-invalid", "true");
@@ -255,13 +267,51 @@ function searchForm({ search = null, submitText, onSubmit, onCancel = null, spon
   const crit = normalCriteria(search?.criteria);
   const idBase = nextId("hunter-search");
 
-  const name = input("text", { name: "name", value: search?.name ?? "", required: true, maxlength: 80, autocomplete: "off" });
-  const roles = input("text", { name: "roles", value: crit.roles.join(", "), autocomplete: "off", placeholder: "Data engineer, Analytics engineer" });
-  const keywords = input("text", { name: "keywords", value: crit.keywords.join(", "), autocomplete: "off", placeholder: "Spark, Kafka" });
-  const exclude = input("text", { name: "exclude_keywords", value: crit.exclude_keywords.join(", "), autocomplete: "off" });
-  const locations = input("text", { name: "locations", value: crit.locations.join(", "), autocomplete: "off", placeholder: "London, Remote EU" });
-  const salary = input("number", { name: "min_salary", value: crit.min_salary ?? "", min: 0, max: 10000000, step: 1000, inputmode: "numeric" });
-  const currency = input("text", { name: "salary_currency", value: crit.salary_currency ?? "", maxlength: 3, autocomplete: "off", placeholder: "USD" });
+  const name = input("text", {
+    name: "name",
+    value: search?.name ?? "",
+    required: true,
+    maxlength: 80,
+    autocomplete: "off",
+  });
+  const roles = input("text", {
+    name: "roles",
+    value: crit.roles.join(", "),
+    autocomplete: "off",
+    placeholder: "Data engineer, Analytics engineer",
+  });
+  const keywords = input("text", {
+    name: "keywords",
+    value: crit.keywords.join(", "),
+    autocomplete: "off",
+    placeholder: "Spark, Kafka",
+  });
+  const exclude = input("text", {
+    name: "exclude_keywords",
+    value: crit.exclude_keywords.join(", "),
+    autocomplete: "off",
+  });
+  const locations = input("text", {
+    name: "locations",
+    value: crit.locations.join(", "),
+    autocomplete: "off",
+    placeholder: "London, Remote EU",
+  });
+  const salary = input("number", {
+    name: "min_salary",
+    value: crit.min_salary ?? "",
+    min: 0,
+    max: 10000000,
+    step: 1000,
+    inputmode: "numeric",
+  });
+  const currency = input("text", {
+    name: "salary_currency",
+    value: crit.salary_currency ?? "",
+    maxlength: 3,
+    autocomplete: "off",
+    placeholder: "USD",
+  });
   const maxNew = input("number", {
     name: "max_new_per_day",
     value: search?.max_new_per_day ?? "",
@@ -333,24 +383,28 @@ function searchForm({ search = null, submitText, onSubmit, onCancel = null, spon
     "hide_ghost",
     "Hide jobs that look like they are not really open",
     "Postings that stay up for months or are reposted again and again are left off your board.",
-    crit.hide_ghost
+    crit.hide_ghost,
   );
   const requireSalary = filter(
     "require_salary",
     "Only jobs that show a pay range",
     "Postings with no salary are left off your board, even when you set no minimum.",
-    crit.require_salary
+    crit.require_salary,
   );
   const requireSponsor = filter(
     "require_sponsor",
     "Only employers with an H-1B sponsorship record",
     "Jobs at employers with no H-1B approval or certified LCA in the public USCIS and DOL data are left off your board. " +
       "The data can be incomplete, and a link you add yourself is always kept.",
-    crit.require_sponsor
+    crit.require_sponsor,
   );
   if (sponsorData && sponsorData.data_loaded === false) {
     // R118: with no sponsor data loaded the server ignores the filter.
-    const empty = el("span", "hunter-hint hunter-sponsor-empty", "No sponsor data is loaded on this server yet, so this filter does nothing for now.");
+    const empty = el(
+      "span",
+      "hunter-hint hunter-sponsor-empty",
+      "No sponsor data is loaded on this server yet, so this filter does nothing for now.",
+    );
     empty.id = `${requireSponsor.id}-empty`;
     requireSponsor.setAttribute("aria-describedby", `${requireSponsor.id}-hint ${empty.id}`);
     requireSponsor.parentNode.appendChild(empty);
@@ -367,10 +421,14 @@ function searchForm({ search = null, submitText, onSubmit, onCancel = null, spon
       "use_search_api",
       "Also look for this search on job sites once a day",
       "Hunter asks a paid job search for your roles in your first location. A LinkedIn job it finds is looked for on the employer's own site.",
-      crit.use_search_api
+      crit.use_search_api,
     );
     if (!searchApi?.enabled) {
-      const off = el("span", "hunter-hint hunter-search-api-off", "The job search is switched off on this server, so this does nothing for now.");
+      const off = el(
+        "span",
+        "hunter-hint hunter-search-api-off",
+        "The job search is switched off on this server, so this does nothing for now.",
+      );
       off.id = `${useSearchApi.id}-off`;
       useSearchApi.setAttribute("aria-describedby", `${useSearchApi.id}-hint ${off.id}`);
       useSearchApi.parentNode.appendChild(off);
@@ -385,14 +443,16 @@ function searchForm({ search = null, submitText, onSubmit, onCancel = null, spon
     field("Locations", locations),
     field("Minimum salary", salary, { hint: "Jobs whose pay range tops out below this are left off your board." }),
     field("Currency", currency, { hint: "Three letters, such as USD." }),
-    field("Jobs per day", maxNew, { hint: "At most 50 new jobs saved per day from this search. Leave blank for no limit." }),
+    field("Jobs per day", maxNew, {
+      hint: "At most 50 new jobs saved per day from this search. Leave blank for no limit.",
+    }),
     workplaces,
     filters,
     field("Where to look", scope, {
       hint: "Companies Hunter watches are listed on this tab, below your searches. Mute one there to stop checking it.",
     }),
     ...(searchApiSet ? [searchApiSet] : []),
-    advanced
+    advanced,
   );
 
   let paused = null;
@@ -477,7 +537,7 @@ function searchForm({ search = null, submitText, onSubmit, onCancel = null, spon
             showMessage(formError, result.message, "error");
           }
         },
-      })
+      }),
     );
   });
   return { form, name, advanced, boardsAdd: boards.addButton };
@@ -522,11 +582,19 @@ export function createSearches(root, ctx = {}) {
       searchApi,
       submitText: "Save search",
       onSubmit: async ({ form: node, name, criteria, max_new_per_day: maxNewPerDay, showError }) => {
-        const body = { name, criteria: Object.fromEntries(Object.entries(criteria).filter(([, value]) => value !== null)) };
+        const body = {
+          name,
+          criteria: Object.fromEntries(Object.entries(criteria).filter(([, value]) => value !== null)),
+        };
         if (maxNewPerDay !== null && maxNewPerDay !== undefined) {
           body.max_new_per_day = maxNewPerDay;
         }
-        const result = await request(`${API_BASE}/hunter/searches`, { method: "POST", json: body, form: node }, null, showError);
+        const result = await request(
+          `${API_BASE}/hunter/searches`,
+          { method: "POST", json: body, form: node },
+          null,
+          showError,
+        );
         if (!result) return;
         newOpen = false;
         announce(`Saved “${name}”.`, "ok");
@@ -548,7 +616,15 @@ export function createSearches(root, ctx = {}) {
       search,
       submitText: "Save changes",
       onCancel: restore,
-      onSubmit: async ({ form: node, name: newName, criteria, max_new_per_day: maxNewPerDay, auto_queue: autoQueue, paused, showError }) => {
+      onSubmit: async ({
+        form: node,
+        name: newName,
+        criteria,
+        max_new_per_day: maxNewPerDay,
+        auto_queue: autoQueue,
+        paused,
+        showError,
+      }) => {
         const body = {};
         if (newName !== search.name) body.name = newName;
         if (!sameCriteria(criteria, search.criteria)) body.criteria = criteria;
@@ -565,7 +641,9 @@ export function createSearches(root, ctx = {}) {
         if (!result) return;
         announce(`Updated “${newName}”.`, "ok");
         if (!(await load())) return;
-        const updated = [...root.querySelectorAll(".hunter-search")].find((node) => node.dataset.searchId === String(search.id));
+        const updated = [...root.querySelectorAll(".hunter-search")].find(
+          (node) => node.dataset.searchId === String(search.id),
+        );
         updated?.querySelector(".hunter-search-edit")?.focus();
       },
     });
@@ -600,7 +678,9 @@ export function createSearches(root, ctx = {}) {
     const chips = el("div", "hunter-search-chips");
     if (scope === "listed") chips.appendChild(badge(`${count} ${count === 1 ? "board" : "boards"}`, "info"));
     else {
-      chips.appendChild(badge(scope === "all" ? "Watched companies and the board directory" : "Companies Hunter watches", "info"));
+      chips.appendChild(
+        badge(scope === "all" ? "Watched companies and the board directory" : "Companies Hunter watches", "info"),
+      );
       if (count) chips.appendChild(badge(`Plus ${count} listed ${count === 1 ? "board" : "boards"}`, "info"));
     }
     if (!status) {
@@ -610,7 +690,12 @@ export function createSearches(root, ctx = {}) {
     }
     if (count) {
       chips.appendChild(
-        badge(status.last_polled_at ? `Last checked ${formatDate(status.last_polled_at, { short: true })}` : "Not checked yet", "muted")
+        badge(
+          status.last_polled_at
+            ? `Last checked ${formatDate(status.last_polled_at, { short: true })}`
+            : "Not checked yet",
+          "muted",
+        ),
       );
       if (status.next_poll_at && !search.paused_at) {
         chips.appendChild(badge(`Next check ${formatDate(status.next_poll_at, { short: true })}`, "muted"));
@@ -618,9 +703,7 @@ export function createSearches(root, ctx = {}) {
     }
     const today = Number(status.found_today || 0);
     const cap = status.daily_cap ?? search.max_new_per_day;
-    chips.appendChild(
-      badge(cap != null ? `${today} of ${cap} today` : `${today} today`, today ? "ok" : "muted")
-    );
+    chips.appendChild(badge(cap != null ? `${today} of ${cap} today` : `${today} today`, today ? "ok" : "muted"));
     const found = Number(status.found_last_24h || 0);
     chips.appendChild(badge(`${found} found in the last 24 hours`, found ? "ok" : "muted"));
     wrap.appendChild(chips);
@@ -645,8 +728,10 @@ export function createSearches(root, ctx = {}) {
       el(
         "span",
         "hunter-hint",
-        search.last_matched_at ? `Last matched ${formatDate(search.last_matched_at, { time: false })}` : "Not matched yet"
-      )
+        search.last_matched_at
+          ? `Last matched ${formatDate(search.last_matched_at, { time: false })}`
+          : "Not matched yet",
+      ),
     );
 
     const slot = el("div", "hunter-msg-slot");
@@ -663,10 +748,12 @@ export function createSearches(root, ctx = {}) {
           const result = await request(url, { method: "POST" }, slot);
           if (!result) return;
           const when = result.data?.next_poll_at ? formatDate(result.data.next_poll_at, { short: true }) : null;
-          const text = when ? `Hunter checks “${search.name}” next at ${when}.` : `Hunter checks “${search.name}” soon.`;
+          const text = when
+            ? `Hunter checks “${search.name}” next at ${when}.`
+            : `Hunter checks “${search.name}” soon.`;
           showMessage(slot, text, "ok");
           announce(text, "ok");
-        })
+        }),
       );
     }
     const toggle = button(pausedNow ? "Resume" : "Pause", {
@@ -680,7 +767,7 @@ export function createSearches(root, ctx = {}) {
         if (!(await request(url, { method: "PATCH", json: { paused: !pausedNow } }, slot))) return;
         announce(pausedNow ? `Resumed “${search.name}”.` : `Paused “${search.name}”.`, "ok");
         await load();
-      })
+      }),
     );
 
     const edit = button("Edit", { iconName: "pen", label: `Edit ${search.name}` });
@@ -771,11 +858,23 @@ export function createSearches(root, ctx = {}) {
     const loaded = Array.isArray(initial);
     const boards = loaded ? [...initial] : [];
     const meta = el("span", "admin-card-meta");
-    const { node, body } = card({ title: "Companies Hunter watches", iconName: "briefcase", meta, className: "hunter-watched-card" });
+    const { node, body } = card({
+      title: "Companies Hunter watches",
+      iconName: "briefcase",
+      meta,
+      className: "hunter-watched-card",
+    });
     body.appendChild(
-      el("p", "hunter-hint", "Searches that look at the companies Hunter watches check these boards. Mute one to stop checking it.")
+      el(
+        "p",
+        "hunter-hint",
+        "Searches that look at the companies Hunter watches check these boards. Mute one to stop checking it.",
+      ),
     );
-    if (!loaded) body.appendChild(el("p", "hunter-hint", "Could not load the companies Hunter watches. Reload the page to try again."));
+    if (!loaded)
+      body.appendChild(
+        el("p", "hunter-hint", "Could not load the companies Hunter watches. Reload the page to try again."),
+      );
     const list = el("ul", "hunter-list hunter-watched-list");
     const empty = emptyState("No companies yet. Add one by link, or list a board in a search.", "briefcase");
     const replace = (board) => {
@@ -807,7 +906,7 @@ export function createSearches(root, ctx = {}) {
         hint: "Paste a Greenhouse, Lever, Ashby or Workday careers page or job link. Hunter saves the board; it opens nothing now.",
         action: add,
       }),
-      addError
+      addError,
     );
     form.addEventListener("submit", (event) => {
       event.preventDefault();
@@ -845,7 +944,8 @@ export function createSearches(root, ctx = {}) {
       body.appendChild(emptyWithAdd("No saved searches yet.", "magnifying-glass", "Add a search", details));
     } else {
       const list = el("ul", "hunter-list hunter-searches-list");
-      for (const search of items) list.appendChild(searchRow(search, statuses ? statuses.get(String(search.id)) || null : null));
+      for (const search of items)
+        list.appendChild(searchRow(search, statuses ? statuses.get(String(search.id)) || null : null));
       body.appendChild(list);
     }
     root.replaceChildren(note, node, details, watchedCard(knownBoards));

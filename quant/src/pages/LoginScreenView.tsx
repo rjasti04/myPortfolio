@@ -1,15 +1,5 @@
 import { useState, type FormEvent, type ReactNode } from "react";
-import {
-  AlertTriangle,
-  ArrowLeft,
-  ArrowRight,
-  KeyRound,
-  Lock,
-  Moon,
-  RefreshCw,
-  ShieldOff,
-  Sun,
-} from "lucide-react";
+import { AlertTriangle, ArrowLeft, ArrowRight, KeyRound, Lock, Moon, RefreshCw, ShieldOff, Sun } from "lucide-react";
 import { AuthRequestError, isTwoFactorCode, loginWithPassword, verifyTwoFactor } from "@/api/auth";
 import { useAuth } from "@/auth/AuthContext";
 import { Badge } from "@/components/ui/Badge";
@@ -64,18 +54,11 @@ export function SplitGateFrame({ children }: { children: ReactNode }) {
               <line x1="24" y1="13" x2="24" y2="29" stroke="#fb7185" strokeWidth="1.5" />
               <rect x="30" y="9" width="4" height="15" rx="1" fill="#34d399" />
               <line x1="32" y1="6" x2="32" y2="27" stroke="#34d399" strokeWidth="1.5" />
-              <path
-                d="M5 29 C 13 26, 20 18, 35 11"
-                stroke="#f8fafc"
-                strokeWidth="1.75"
-                strokeLinecap="round"
-              />
+              <path d="M5 29 C 13 26, 20 18, 35 11" stroke="#f8fafc" strokeWidth="1.75" strokeLinecap="round" />
             </svg>
           </div>
 
-          <p className="font-mono text-3xl font-bold tracking-[0.26em] text-white sm:text-4xl">
-            QUANT
-          </p>
+          <p className="font-mono text-3xl font-bold tracking-[0.26em] text-white sm:text-4xl">QUANT</p>
           <p className="mt-1.5 text-[11px] font-semibold uppercase tracking-[0.22em] text-[#b0bfd4]">
             Research &amp; Paper-Trading Desk
           </p>
@@ -109,11 +92,7 @@ export function SplitGateFrame({ children }: { children: ReactNode }) {
           fill="none"
           className="pointer-events-none absolute -left-3 top-4 h-44 w-36 text-[var(--q-text-muted)] opacity-15"
         >
-          <path
-            d="M4 190 C 38 165, 62 128, 96 112 C 122 100, 144 64, 172 24"
-            stroke="currentColor"
-            strokeWidth="1.5"
-          />
+          <path d="M4 190 C 38 165, 62 128, 96 112 C 122 100, 144 64, 172 24" stroke="currentColor" strokeWidth="1.5" />
           <path
             d="M4 206 C 48 184, 78 156, 118 136 C 142 124, 158 96, 176 62"
             stroke="currentColor"
@@ -123,11 +102,31 @@ export function SplitGateFrame({ children }: { children: ReactNode }) {
           <line x1="28" y1="138" x2="28" y2="184" stroke="currentColor" strokeWidth="1.2" />
           <rect x="23" y="150" width="10" height="22" rx="1.5" stroke="currentColor" strokeWidth="1.2" />
           <line x1="56" y1="114" x2="56" y2="164" stroke="currentColor" strokeWidth="1.2" />
-          <rect x="51" y="126" width="10" height="24" rx="1.5" fill="currentColor" fillOpacity="0.18" stroke="currentColor" strokeWidth="1.2" />
+          <rect
+            x="51"
+            y="126"
+            width="10"
+            height="24"
+            rx="1.5"
+            fill="currentColor"
+            fillOpacity="0.18"
+            stroke="currentColor"
+            strokeWidth="1.2"
+          />
           <line x1="84" y1="96" x2="84" y2="144" stroke="currentColor" strokeWidth="1.2" />
           <rect x="79" y="108" width="10" height="18" rx="1.5" stroke="currentColor" strokeWidth="1.2" />
           <line x1="112" y1="72" x2="112" y2="124" stroke="currentColor" strokeWidth="1.2" />
-          <rect x="107" y="82" width="10" height="26" rx="1.5" fill="currentColor" fillOpacity="0.18" stroke="currentColor" strokeWidth="1.2" />
+          <rect
+            x="107"
+            y="82"
+            width="10"
+            height="26"
+            rx="1.5"
+            fill="currentColor"
+            fillOpacity="0.18"
+            stroke="currentColor"
+            strokeWidth="1.2"
+          />
         </svg>
 
         {/* Bottom-right corner decorative order-book depth & volatility contour motif */}
@@ -142,12 +141,7 @@ export function SplitGateFrame({ children }: { children: ReactNode }) {
             stroke="currentColor"
             strokeWidth="1.5"
           />
-          <path
-            d="M32 174 C 76 154, 126 124, 214 56"
-            stroke="currentColor"
-            strokeWidth="1"
-            strokeDasharray="3 4"
-          />
+          <path d="M32 174 C 76 154, 126 124, 214 56" stroke="currentColor" strokeWidth="1" strokeDasharray="3 4" />
           <circle cx="86" cy="106" r="3" fill="currentColor" />
           <circle cx="128" cy="78" r="3" fill="currentColor" />
           <circle cx="172" cy="48" r="3" fill="currentColor" />
@@ -262,10 +256,7 @@ export function LoginScreen() {
         {!preAuthToken ? (
           <form onSubmit={submitCredentials} noValidate className="space-y-4">
             <div className="space-y-1.5">
-              <label
-                htmlFor="quant-login-id"
-                className="block text-xs font-medium text-[var(--q-text-secondary)]"
-              >
+              <label htmlFor="quant-login-id" className="block text-xs font-medium text-[var(--q-text-secondary)]">
                 Email or username
               </label>
               <input
@@ -311,10 +302,7 @@ export function LoginScreen() {
         ) : (
           <form onSubmit={submitTwoFactor} noValidate className="space-y-4">
             <div className="space-y-1.5">
-              <label
-                htmlFor="quant-login-2fa"
-                className="block text-xs font-medium text-[var(--q-text-secondary)]"
-              >
+              <label htmlFor="quant-login-2fa" className="block text-xs font-medium text-[var(--q-text-secondary)]">
                 Authenticator or recovery code
               </label>
               <input
@@ -347,12 +335,7 @@ export function LoginScreen() {
               >
                 Back
               </Button>
-              <Button
-                type="submit"
-                variant="primary"
-                className="h-10 flex-1"
-                loading={submitting}
-              >
+              <Button type="submit" variant="primary" className="h-10 flex-1" loading={submitting}>
                 Verify &amp; enter
               </Button>
             </div>
@@ -413,9 +396,7 @@ export function GateStatusScreen({
             <ShieldOff className="h-5 w-5" aria-hidden="true" />
           </div>
           <div className="space-y-1">
-            <h1 className="text-xl font-semibold text-[var(--q-text-primary)]">
-              Quant is not available
-            </h1>
+            <h1 className="text-xl font-semibold text-[var(--q-text-primary)]">Quant is not available</h1>
             <p className="text-xs text-[var(--q-text-secondary)]">
               This research console is not available to this account.
             </p>
@@ -443,19 +424,11 @@ export function GateStatusScreen({
           <AlertTriangle className="h-5 w-5" aria-hidden="true" />
         </div>
         <div className="space-y-1">
-          <h1 className="text-xl font-semibold text-[var(--q-text-primary)]">
-            Could not check access
-          </h1>
-          <p className="text-xs text-[var(--q-text-secondary)]">
-            Could not reach the server. Try again in a moment.
-          </p>
+          <h1 className="text-xl font-semibold text-[var(--q-text-primary)]">Could not check access</h1>
+          <p className="text-xs text-[var(--q-text-secondary)]">Could not reach the server. Try again in a moment.</p>
         </div>
         <div className="flex justify-center pt-2">
-          <Button
-            variant="primary"
-            leftIcon={<RefreshCw className="h-4 w-4" />}
-            onClick={onRecheck}
-          >
+          <Button variant="primary" leftIcon={<RefreshCw className="h-4 w-4" />} onClick={onRecheck}>
             Try again
           </Button>
         </div>

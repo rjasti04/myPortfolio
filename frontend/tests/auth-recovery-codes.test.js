@@ -8,22 +8,31 @@
 //
 // Same harness as auth-2fa.test.js: the real index.html plus the real module,
 // since the bugs this guards against live where the markup and module meet.
-import { describe, it, before, beforeEach, after } from 'node:test';
-import assert from 'node:assert/strict';
-import { JSDOM } from 'jsdom';
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { describe, it, before, beforeEach, after } from "node:test";
+import assert from "node:assert/strict";
+import { JSDOM } from "jsdom";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 
-const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 
-const PASSWORD = '[redacted:env-secret]';
+const PASSWORD = "[redacted:env-secret]";
 const HOSTILE = '<img src=x onerror="window.__pwned=1">';
 const CODES = [HOSTILE, ...Array.from({ length: 9 }, (_, i) => `abcde-fgh${i}j`)];
 const NEW_CODES = Array.from({ length: 10 }, (_, i) => `vwxyz-qrs${i}t`);
 
-const WINDOW_KEYS = ['HTMLElement', 'Element', 'Event', 'CustomEvent', 'Node',
-                     'getComputedStyle', 'MutationObserver', 'DOMParser', 'AbortController'];
+const WINDOW_KEYS = [
+  "HTMLElement",
+  "Element",
+  "Event",
+  "CustomEvent",
+  "Node",
+  "getComputedStyle",
+  "MutationObserver",
+  "DOMParser",
+  "AbortController",
+];
 
 function installDom(html, url) {
   const dom = new JSDOM(html, { url });
@@ -31,25 +40,28 @@ function installDom(html, url) {
   global.document = dom.window.document;
   global.localStorage = dom.window.localStorage;
   global.sessionStorage = dom.window.sessionStorage;
-  Object.defineProperty(global, 'navigator', { value: dom.window.navigator, configurable: true });
+  Object.defineProperty(global, "navigator", { value: dom.window.navigator, configurable: true });
   for (const key of WINDOW_KEYS) {
     if (dom.window[key] !== undefined) global[key] = dom.window[key];
   }
   global.requestAnimationFrame = (cb) => setTimeout(cb, 0);
-  dom.window.matchMedia = (query = '') => ({
-    matches: false, media: query,
-    addEventListener() {}, removeEventListener() {},
-    addListener() {}, removeListener() {},
+  dom.window.matchMedia = (query = "") => ({
+    matches: false,
+    media: query,
+    addEventListener() {},
+    removeEventListener() {},
+    addListener() {},
+    removeListener() {},
   });
   global.matchMedia = dom.window.matchMedia;
   dom.window.scrollTo = () => {};
-  document.documentElement.classList.add('js-enabled');
+  document.documentElement.classList.add("js-enabled");
   return dom;
 }
 
 function teardownDom(dom) {
   dom.window.close();
-  for (const key of ['window', 'document', 'localStorage', 'sessionStorage', ...WINDOW_KEYS]) {
+  for (const key of ["window", "document", "localStorage", "sessionStorage", ...WINDOW_KEYS]) {
     delete global[key];
   }
 }
@@ -58,7 +70,7 @@ const $ = (id) => document.getElementById(id);
 
 function type(input, value) {
   input.value = value;
-  input.dispatchEvent(new window.Event('input', { bubbles: true }));
+  input.dispatchEvent(new window.Event("input", { bubbles: true }));
 }
 
 async function settle(fn) {
@@ -72,48 +84,50 @@ async function settle(fn) {
   }
 }
 
-const submit = (id) => settle(async () => {
-  $(id).dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }));
-});
+const submit = (id) =>
+  settle(async () => {
+    $(id).dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true }));
+  });
 
-const pathOf = (url) => String(url).replace(/^.*\/api/, '');
-const codesBox = () => document.querySelector('.twofa-codes:not([hidden])');
-const shownCodes = () => Array.from(document.querySelectorAll('.twofa-codes-list code'), (c) => c.textContent);
-const buttonNamed = (name) => Array.from(codesBox().querySelectorAll('button'))
-  .find((b) => b.textContent === name);
+const pathOf = (url) => String(url).replace(/^.*\/api/, "");
+const codesBox = () => document.querySelector(".twofa-codes:not([hidden])");
+const shownCodes = () => Array.from(document.querySelectorAll(".twofa-codes-list code"), (c) => c.textContent);
+const buttonNamed = (name) => Array.from(codesBox().querySelectorAll("button")).find((b) => b.textContent === name);
 
-describe('2FA recovery codes UI', () => {
+describe("2FA recovery codes UI", () => {
   let dom;
   let auth;
   let calls = [];
 
   before(async () => {
-    dom = installDom(
-      fs.readFileSync(path.join(repoRoot, 'frontend', 'index.html'), 'utf8'),
-      'https://rjasti.com/',
-    );
-    localStorage.setItem('rj_access_token', 'header.payload.signature');
+    dom = installDom(fs.readFileSync(path.join(repoRoot, "frontend", "index.html"), "utf8"), "https://rjasti.com/");
+    localStorage.setItem("rj_access_token", "header.payload.signature");
 
     global.fetch = async (url, options = {}) => {
       const route = pathOf(url);
       calls.push({ route, options });
       const body = (data) => ({ ok: true, status: 200, json: async () => data });
-      if (route === '/auth/me') {
+      if (route === "/auth/me") {
         return body({
-          id: 'u1', email: 'owner@example.com', username: 'owner',
-          created_at: new Date().toISOString(), is_active: true,
-          is_totp_enabled: false, email_verified_at: new Date().toISOString(),
+          id: "u1",
+          email: "owner@example.com",
+          username: "owner",
+          created_at: new Date().toISOString(),
+          is_active: true,
+          is_totp_enabled: false,
+          email_verified_at: new Date().toISOString(),
         });
       }
-      if (route === '/auth/2fa/setup') return body({ secret: 'JBSWY3DPEHPK3PXP', qr_code: 'data:image/png;base64,AA==' });
+      if (route === "/auth/2fa/setup")
+        return body({ secret: "JBSWY3DPEHPK3PXP", qr_code: "data:image/png;base64,AA==" });
       // A fresh array per call: dismissal empties the one it was handed.
-      if (route === '/auth/2fa/enable') return body({ message: '2FA enabled', recovery_codes: [...CODES] });
-      if (route === '/auth/2fa/recovery-codes') return body({ recovery_codes: [...NEW_CODES] });
+      if (route === "/auth/2fa/enable") return body({ message: "2FA enabled", recovery_codes: [...CODES] });
+      if (route === "/auth/2fa/recovery-codes") return body({ recovery_codes: [...NEW_CODES] });
       return body({});
     };
 
-    await import('../js/auth-ui.js');
-    auth = await import('../js/auth.js');
+    await import("../js/auth-ui.js");
+    auth = await import("../js/auth.js");
   });
 
   after(() => {
@@ -127,195 +141,212 @@ describe('2FA recovery codes UI', () => {
 
   async function enable() {
     await settle(async () => {
-      window.dispatchEvent(new window.Event('request-2fa-setup-modal'));
+      window.dispatchEvent(new window.Event("request-2fa-setup-modal"));
     });
-    type($('2fa-enable-password'), PASSWORD);
-    type($('2fa-enable-code'), '123456');
-    await submit('2fa-enable-form');
+    type($("2fa-enable-password"), PASSWORD);
+    type($("2fa-enable-code"), "123456");
+    await submit("2fa-enable-form");
   }
 
-  it('shows the codes once after enabling, as text, and focuses their heading', async () => {
+  it("shows the codes once after enabling, as text, and focuses their heading", async () => {
     await enable();
 
-    assert.ok(codesBox(), 'the code list should appear');
+    assert.ok(codesBox(), "the code list should appear");
     assert.deepEqual(shownCodes(), CODES);
-    assert.equal(codesBox().querySelector('img'), null, 'a code must never become markup');
+    assert.equal(codesBox().querySelector("img"), null, "a code must never become markup");
     assert.equal(window.__pwned, undefined);
-    assert.equal($('2fa-enable-form').hidden, true, 'the spent enrolment form steps aside');
-    assert.equal($('2fa-secret-text').textContent, '', 'the TOTP secret is spent and gone');
-    assert.equal(document.activeElement, codesBox().querySelector('h4'));
+    assert.equal($("2fa-enable-form").hidden, true, "the spent enrolment form steps aside");
+    assert.equal($("2fa-secret-text").textContent, "", "the TOTP secret is spent and gone");
+    assert.equal(document.activeElement, codesBox().querySelector("h4"));
   });
 
-  it('downloads every code as a Blob, with no network request', async () => {
+  it("downloads every code as a Blob, with no network request", async () => {
     let blob = null;
     const realCreate = URL.createObjectURL;
     const realRevoke = URL.revokeObjectURL;
     const realClick = window.HTMLAnchorElement.prototype.click;
     let download = null;
-    URL.createObjectURL = (b) => { blob = b; return 'blob:https://rjasti.com/x'; };
+    URL.createObjectURL = (b) => {
+      blob = b;
+      return "blob:https://rjasti.com/x";
+    };
     URL.revokeObjectURL = () => {};
-    window.HTMLAnchorElement.prototype.click = function click() { download = this.download; };
+    window.HTMLAnchorElement.prototype.click = function click() {
+      download = this.download;
+    };
     try {
-      buttonNamed('Download .txt').click();
+      buttonNamed("Download .txt").click();
     } finally {
       URL.createObjectURL = realCreate;
       URL.revokeObjectURL = realRevoke;
       window.HTMLAnchorElement.prototype.click = realClick;
     }
 
-    assert.ok(blob, 'a Blob should be handed to createObjectURL');
+    assert.ok(blob, "a Blob should be handed to createObjectURL");
     assert.match(download, /\.txt$/);
     const text = await blob.text();
     for (const code of CODES) assert.ok(text.includes(code), `missing ${code}`);
-    assert.equal(calls.length, 0, 'the download must not touch the network');
-    assert.equal(document.querySelector('a[href^="blob:"]'), null, 'the temporary link is removed');
+    assert.equal(calls.length, 0, "the download must not touch the network");
+    assert.equal(document.querySelector('a[href^="blob:"]'), null, "the temporary link is removed");
   });
 
   it('clears the codes from the DOM and memory after "I\'ve saved these"', async () => {
     await settle(async () => {
-      buttonNamed('I\'ve saved these').click();
+      buttonNamed("I've saved these").click();
     });
 
     assert.equal(codesBox(), null);
-    assert.equal(document.querySelectorAll('.twofa-codes-list code').length, 0);
-    assert.equal($('2fa-enable-form').hidden, false, 'the form is back for the next enrolment');
-    assert.equal($('auth-modal').classList.contains('hidden'), true, 'the post-enable flow closes the dialog');
+    assert.equal(document.querySelectorAll(".twofa-codes-list code").length, 0);
+    assert.equal($("2fa-enable-form").hidden, false, "the form is back for the next enrolment");
+    assert.equal($("auth-modal").classList.contains("hidden"), true, "the post-enable flow closes the dialog");
   });
 
-  it('accepts a TOTP or a recovery code at the client, mirroring the server', () => {
-    for (const ok of ['123456', 'ABCDE-FGH1J', ' abcde fgh1j ', 'oOiIl-abcde']) {
+  it("accepts a TOTP or a recovery code at the client, mirroring the server", () => {
+    for (const ok of ["123456", "ABCDE-FGH1J", " abcde fgh1j ", "oOiIl-abcde"]) {
       assert.equal(auth.isTwoFactorCode(ok), true, ok);
     }
-    for (const bad of ['12345', 'abc', '1234567', 'abcde-fghuj', '<script>', '']) {
+    for (const bad of ["12345", "abc", "1234567", "abcde-fghuj", "<script>", ""]) {
       assert.equal(auth.isTwoFactorCode(bad), false, bad);
     }
   });
 
-  it('blocks a malformed sign-in code before it spends the pre-auth token', async () => {
-    window.dispatchEvent(new window.Event('request-login-modal'));
-    $('2fa-pre-auth-token-input').value = 'live.pre.auth';
-    const input = $('2fa-verify-code');
-    assert.equal(input.getAttribute('maxlength'), '11');
-    assert.equal(input.getAttribute('autocomplete'), 'one-time-code');
-    assert.equal(input.hasAttribute('pattern'), false, 'a digits-only pattern would refuse a recovery code');
+  it("blocks a malformed sign-in code before it spends the pre-auth token", async () => {
+    window.dispatchEvent(new window.Event("request-login-modal"));
+    $("2fa-pre-auth-token-input").value = "live.pre.auth";
+    const input = $("2fa-verify-code");
+    assert.equal(input.getAttribute("maxlength"), "11");
+    assert.equal(input.getAttribute("autocomplete"), "one-time-code");
+    assert.equal(input.hasAttribute("pattern"), false, "a digits-only pattern would refuse a recovery code");
 
-    for (const bad of ['12345', 'abc']) {
+    for (const bad of ["12345", "abc"]) {
       type(input, bad);
-      await submit('2fa-verify-form');
-      assert.equal(calls.some((c) => c.route === '/auth/2fa/verify'), false, bad);
-      assert.equal(input.getAttribute('aria-invalid'), 'true');
-      assert.match($('2fa-verify-error').textContent, /recovery code/);
-      assert.equal($('2fa-pre-auth-token-input').value, 'live.pre.auth', 'the token is not spent');
+      await submit("2fa-verify-form");
+      assert.equal(
+        calls.some((c) => c.route === "/auth/2fa/verify"),
+        false,
+        bad,
+      );
+      assert.equal(input.getAttribute("aria-invalid"), "true");
+      assert.match($("2fa-verify-error").textContent, /recovery code/);
+      assert.equal($("2fa-pre-auth-token-input").value, "live.pre.auth", "the token is not spent");
     }
 
-    type(input, 'ABCDE-FGH1J');
-    await submit('2fa-verify-form');
-    const verify = calls.find((c) => c.route === '/auth/2fa/verify');
-    assert.ok(verify, 'a recovery-format code should reach the server');
-    assert.equal(JSON.parse(verify.options.body).code, 'ABCDE-FGH1J');
+    type(input, "ABCDE-FGH1J");
+    await submit("2fa-verify-form");
+    const verify = calls.find((c) => c.route === "/auth/2fa/verify");
+    assert.ok(verify, "a recovery-format code should reach the server");
+    assert.equal(JSON.parse(verify.options.body).code, "ABCDE-FGH1J");
   });
 
-  it('lets the disable form take a recovery code', async () => {
+  it("lets the disable form take a recovery code", async () => {
     await settle(async () => {
-      window.dispatchEvent(new window.Event('request-2fa-manage-modal'));
+      window.dispatchEvent(new window.Event("request-2fa-manage-modal"));
     });
-    type($('2fa-disable-password'), PASSWORD);
-    type($('2fa-disable-code'), 'abcde-fgh1j');
-    assert.equal($('2fa-disable-submit-btn').getAttribute('aria-disabled'), 'false');
-    type($('2fa-disable-code'), '12345');
-    assert.equal($('2fa-disable-submit-btn').getAttribute('aria-disabled'), 'true');
+    type($("2fa-disable-password"), PASSWORD);
+    type($("2fa-disable-code"), "abcde-fgh1j");
+    assert.equal($("2fa-disable-submit-btn").getAttribute("aria-disabled"), "false");
+    type($("2fa-disable-code"), "12345");
+    assert.equal($("2fa-disable-submit-btn").getAttribute("aria-disabled"), "true");
   });
 
-  it('regenerates with password and TOTP, then shows the new set the same way', async () => {
+  it("regenerates with password and TOTP, then shows the new set the same way", async () => {
     await settle(async () => {
-      window.dispatchEvent(new window.Event('request-2fa-manage-modal'));
+      window.dispatchEvent(new window.Event("request-2fa-manage-modal"));
     });
-    const toggle = $('2fa-regen-toggle');
+    const toggle = $("2fa-regen-toggle");
     toggle.click();
-    assert.equal($('2fa-regen-form').hidden, false);
-    assert.equal(toggle.getAttribute('aria-expanded'), 'true');
+    assert.equal($("2fa-regen-form").hidden, false);
+    assert.equal(toggle.getAttribute("aria-expanded"), "true");
 
-    type($('2fa-regen-password'), PASSWORD);
-    type($('2fa-regen-code'), 'abcde-fgh1j');
-    await submit('2fa-regen-form');
-    assert.equal(calls.some((c) => c.route === '/auth/2fa/recovery-codes'), false,
-      'a recovery code cannot mint new ones');
+    type($("2fa-regen-password"), PASSWORD);
+    type($("2fa-regen-code"), "abcde-fgh1j");
+    await submit("2fa-regen-form");
+    assert.equal(
+      calls.some((c) => c.route === "/auth/2fa/recovery-codes"),
+      false,
+      "a recovery code cannot mint new ones",
+    );
 
-    type($('2fa-regen-code'), '654321');
-    await submit('2fa-regen-form');
-    const regen = calls.find((c) => c.route === '/auth/2fa/recovery-codes');
+    type($("2fa-regen-code"), "654321");
+    await submit("2fa-regen-form");
+    const regen = calls.find((c) => c.route === "/auth/2fa/recovery-codes");
     assert.ok(regen);
-    assert.equal(regen.options.method, 'POST');
-    assert.deepEqual(JSON.parse(regen.options.body), { current_password: PASSWORD, code: '654321' });
+    assert.equal(regen.options.method, "POST");
+    assert.deepEqual(JSON.parse(regen.options.body), { current_password: PASSWORD, code: "654321" });
 
     assert.deepEqual(shownCodes(), NEW_CODES);
-    assert.equal($('2fa-regen').hidden, true);
+    assert.equal($("2fa-regen").hidden, true);
 
     await settle(async () => {
-      buttonNamed('I\'ve saved these').click();
+      buttonNamed("I've saved these").click();
     });
     assert.equal(codesBox(), null);
-    assert.equal($('2fa-regen').hidden, false);
-    assert.equal($('2fa-regen-form').hidden, true);
-    assert.equal(document.activeElement, toggle, 'focus returns to the control that started it');
+    assert.equal($("2fa-regen").hidden, false);
+    assert.equal($("2fa-regen-form").hidden, true);
+    assert.equal(document.activeElement, toggle, "focus returns to the control that started it");
   });
 
   // Weekly audit 20261122-C2: Escape and the close button went straight
   // through closeModal, whose onClose clears the one-time codes.
-  const confirmDialog = () => document.querySelector('.confirm-modal.active');
+  const confirmDialog = () => document.querySelector(".confirm-modal.active");
   const confirmButton = (cls) => confirmDialog().querySelector(cls);
-  const pressEscape = () => document.dispatchEvent(
-    new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
-  );
+  const pressEscape = () =>
+    document.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
 
-  it('asks before Escape closes over unsaved codes, and Cancel keeps them on screen', async () => {
+  it("asks before Escape closes over unsaved codes, and Cancel keeps them on screen", async () => {
     await enable();
     assert.ok(codesBox());
 
     pressEscape();
-    assert.ok(confirmDialog(), 'Escape asks first');
-    assert.deepEqual(shownCodes(), CODES, 'the codes are still on screen while it asks');
-    assert.equal($('auth-modal').classList.contains('hidden'), false);
+    assert.ok(confirmDialog(), "Escape asks first");
+    assert.deepEqual(shownCodes(), CODES, "the codes are still on screen while it asks");
+    assert.equal($("auth-modal").classList.contains("hidden"), false);
 
-    await settle(async () => { confirmButton('.confirm-modal-cancel').click(); });
+    await settle(async () => {
+      confirmButton(".confirm-modal-cancel").click();
+    });
     assert.equal(confirmDialog(), null);
-    assert.deepEqual(shownCodes(), CODES, 'Cancel keeps the codes');
-    assert.equal($('auth-modal').classList.contains('active'), true);
+    assert.deepEqual(shownCodes(), CODES, "Cancel keeps the codes");
+    assert.equal($("auth-modal").classList.contains("active"), true);
 
     // A second Escape on the question itself is a cancel, not a close.
     pressEscape();
     assert.ok(confirmDialog());
-    await settle(async () => { pressEscape(); });
+    await settle(async () => {
+      pressEscape();
+    });
     assert.equal(confirmDialog(), null);
     assert.deepEqual(shownCodes(), CODES);
   });
 
   it('asks before the close button closes over unsaved codes; "Close anyway" clears them', async () => {
-    assert.ok(codesBox(), 'the set from the previous case is still shown');
-    $('auth-modal-close').click();
-    assert.ok(confirmDialog(), 'the close button asks first');
+    assert.ok(codesBox(), "the set from the previous case is still shown");
+    $("auth-modal-close").click();
+    assert.ok(confirmDialog(), "the close button asks first");
     assert.deepEqual(shownCodes(), CODES);
 
-    await settle(async () => { confirmButton('.confirm-modal-confirm').click(); });
-    assert.equal(codesBox(), null, 'confirmed: the codes are gone');
-    assert.equal(document.querySelectorAll('.twofa-codes-list code').length, 0);
-    assert.equal($('auth-modal').classList.contains('hidden'), true);
+    await settle(async () => {
+      confirmButton(".confirm-modal-confirm").click();
+    });
+    assert.equal(codesBox(), null, "confirmed: the codes are gone");
+    assert.equal(document.querySelectorAll(".twofa-codes-list code").length, 0);
+    assert.equal($("auth-modal").classList.contains("hidden"), true);
   });
 
-  it('closes on Escape without asking when no codes are shown', async () => {
+  it("closes on Escape without asking when no codes are shown", async () => {
     await settle(async () => {
-      window.dispatchEvent(new window.Event('request-login-modal'));
+      window.dispatchEvent(new window.Event("request-login-modal"));
     });
-    assert.equal($('auth-modal').classList.contains('active'), true);
+    assert.equal($("auth-modal").classList.contains("active"), true);
     pressEscape();
     assert.equal(confirmDialog(), null);
-    assert.equal($('auth-modal').classList.contains('hidden'), true);
+    assert.equal($("auth-modal").classList.contains("hidden"), true);
   });
 
-  it('drops a shown set when the dialog closes without dismissal', async () => {
+  it("drops a shown set when the dialog closes without dismissal", async () => {
     await enable();
     assert.ok(codesBox());
-    window.dispatchEvent(new window.Event('request-sessions-modal'));
+    window.dispatchEvent(new window.Event("request-sessions-modal"));
     assert.equal(codesBox(), null);
   });
 });

@@ -1,11 +1,7 @@
 import { useEffect, useId, useMemo, useState } from "react";
 import { Lock, Plus, Search, X } from "lucide-react";
 import { quantSend } from "@/api/client";
-import type {
-  DeploymentOut,
-  PreregistrationIn,
-  PreregistrationRulesOut,
-} from "@/api/types";
+import type { DeploymentOut, PreregistrationIn, PreregistrationRulesOut } from "@/api/types";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { ConfirmDialog } from "@/components/ui/Dialog";
@@ -30,12 +26,10 @@ const ALL_B2_METRIC_OPTIONS = B2_SECTIONS.flatMap((section) =>
     path: field.path,
     label: field.label,
     sectionTitle: section.title,
-  }))
+  })),
 );
 
-const B2_LABEL_BY_PATH = new Map(
-  ALL_B2_METRIC_OPTIONS.map((opt) => [opt.path, opt.label])
-);
+const B2_LABEL_BY_PATH = new Map(ALL_B2_METRIC_OPTIONS.map((opt) => [opt.path, opt.label]));
 
 export function buildInitialPreregDraft(rules: PreregistrationRulesOut): PreregDraftState {
   return {
@@ -44,15 +38,13 @@ export function buildInitialPreregDraft(rules: PreregistrationRulesOut): PreregD
     maxDdText: "",
     publishedSharpeText: "",
     publishedSource: "",
-    gateDrafts: Object.fromEntries(
-      Object.entries(rules.gate_defaults).map(([k, v]) => [k, String(v)])
-    ),
+    gateDrafts: Object.fromEntries(Object.entries(rules.gate_defaults).map(([k, v]) => [k, String(v)])),
   };
 }
 
 export function isPreregDraftDirty(
   draft: PreregDraftState | null | undefined,
-  rules: PreregistrationRulesOut
+  rules: PreregistrationRulesOut,
 ): boolean {
   if (!draft) return false;
   if (draft.hypothesis.trim().length > 0) return true;
@@ -65,9 +57,7 @@ export function isPreregDraftDirty(
   ) {
     return true;
   }
-  return Object.entries(rules.gate_defaults).some(
-    ([k, v]) => (draft.gateDrafts[k] ?? String(v)).trim() !== String(v)
-  );
+  return Object.entries(rules.gate_defaults).some(([k, v]) => (draft.gateDrafts[k] ?? String(v)).trim() !== String(v));
 }
 
 export interface PreregistrationViewProps {
@@ -91,8 +81,8 @@ export function PreregistrationView({
   const existing = deployment.current_version.preregistration;
   const lockedAt = deployment.current_version.preregistered_at;
 
-  const [localDraft, setLocalDraft] = useState<PreregDraftState>(() =>
-    controlledDraft ?? buildInitialPreregDraft(rules)
+  const [localDraft, setLocalDraft] = useState<PreregDraftState>(
+    () => controlledDraft ?? buildInitialPreregDraft(rules),
   );
   const draft = controlledDraft ?? localDraft;
 
@@ -115,16 +105,14 @@ export function PreregistrationView({
 
   const matchingMetricOptions = useMemo(() => {
     const q = metricQuery.trim().toLowerCase();
-    const unselected = ALL_B2_METRIC_OPTIONS.filter(
-      (opt) => !draft.metrics.includes(opt.path)
-    );
+    const unselected = ALL_B2_METRIC_OPTIONS.filter((opt) => !draft.metrics.includes(opt.path));
     if (!q) return unselected.slice(0, 8);
     return unselected
       .filter(
         (opt) =>
           opt.label.toLowerCase().includes(q) ||
           opt.path.toLowerCase().includes(q) ||
-          opt.sectionTitle.toLowerCase().includes(q)
+          opt.sectionTitle.toLowerCase().includes(q),
       )
       .slice(0, 10);
   }, [draft.metrics, metricQuery]);
@@ -132,22 +120,16 @@ export function PreregistrationView({
   if (existing) {
     const metrics = Array.isArray(existing.metrics) ? (existing.metrics as string[]) : [];
     const gates =
-      existing.gates && typeof existing.gates === "object"
-        ? (existing.gates as Record<string, number>)
-        : {};
-    const maxDd =
-      typeof existing.max_drawdown_limit === "number" ? existing.max_drawdown_limit : null;
-    const pubSharpe =
-      typeof existing.published_sharpe === "number" ? existing.published_sharpe : null;
-    const pubSource =
-      typeof existing.published_source === "string" ? existing.published_source : null;
+      existing.gates && typeof existing.gates === "object" ? (existing.gates as Record<string, number>) : {};
+    const maxDd = typeof existing.max_drawdown_limit === "number" ? existing.max_drawdown_limit : null;
+    const pubSharpe = typeof existing.published_sharpe === "number" ? existing.published_sharpe : null;
+    const pubSource = typeof existing.published_source === "string" ? existing.published_source : null;
 
     return (
       <div className="space-y-4">
         <InlineAlert tone="positive" title="Pre-registration locked (write-once)">
           This version (v{deployment.current_version.version}) is pre-registered
-          {lockedAt ? ` as of ${fmtDate(lockedAt)}` : ""}. A pre-registration is written once and
-          can never be replaced.
+          {lockedAt ? ` as of ${fmtDate(lockedAt)}` : ""}. A pre-registration is written once and can never be replaced.
         </InlineAlert>
 
         <div className="space-y-3 rounded-[var(--q-radius-md)] border border-[var(--q-border-subtle)] bg-[var(--q-bg-surface)] p-4">
@@ -181,9 +163,7 @@ export function PreregistrationView({
               <p className="text-[11px] font-semibold uppercase tracking-[0.05em] text-[var(--q-text-muted)]">
                 Published source
               </p>
-              <p className="mt-0.5 text-sm text-[var(--q-text-primary)]">
-                {pubSource || "—"}
-              </p>
+              <p className="mt-0.5 text-sm text-[var(--q-text-primary)]">{pubSource || "—"}</p>
             </div>
           </div>
 
@@ -216,9 +196,7 @@ export function PreregistrationView({
                     className="flex items-center justify-between rounded-[var(--q-radius-sm)] bg-[var(--q-bg-inset)] px-2.5 py-1.5 text-xs"
                   >
                     <dt className="text-[var(--q-text-secondary)]">{humanize(key)}</dt>
-                    <dd className="q-num font-medium text-[var(--q-text-primary)]">
-                      {fmtNum(value, 3)}
-                    </dd>
+                    <dd className="q-num font-medium text-[var(--q-text-primary)]">{fmtNum(value, 3)}</dd>
                   </div>
                 ))}
               </dl>
@@ -248,13 +226,8 @@ export function PreregistrationView({
   const validateAndPrepare = () => {
     setError(null);
     const trimmedHyp = draft.hypothesis.trim();
-    if (
-      trimmedHyp.length < rules.hypothesis_min ||
-      draft.hypothesis.length > rules.hypothesis_max
-    ) {
-      setError(
-        `Write a hypothesis between ${rules.hypothesis_min} and ${rules.hypothesis_max} characters.`
-      );
+    if (trimmedHyp.length < rules.hypothesis_min || draft.hypothesis.length > rules.hypothesis_max) {
+      setError(`Write a hypothesis between ${rules.hypothesis_min} and ${rules.hypothesis_max} characters.`);
       return;
     }
 
@@ -263,13 +236,8 @@ export function PreregistrationView({
       setError(`Select 1 to ${rules.max_metrics} distinct metrics to judge.`);
       return;
     }
-    if (
-      metrics.some((m) => m.length > rules.metric_name_max) ||
-      new Set(metrics).size !== metrics.length
-    ) {
-      setError(
-        `Metric names must be distinct and at most ${rules.metric_name_max} characters each.`
-      );
+    if (metrics.some((m) => m.length > rules.metric_name_max) || new Set(metrics).size !== metrics.length) {
+      setError(`Metric names must be distinct and at most ${rules.metric_name_max} characters each.`);
       return;
     }
 
@@ -318,7 +286,7 @@ export function PreregistrationView({
         setError(
           direction === "min"
             ? `${humanize(key)} may only be tightened (at least ${fallback}).`
-            : `${humanize(key)} may only be tightened (at most ${fallback}).`
+            : `${humanize(key)} may only be tightened (at most ${fallback}).`,
         );
         return;
       }
@@ -332,9 +300,7 @@ export function PreregistrationView({
       metrics,
       gates: tightenedGates,
       max_drawdown_limit: ddRes.value,
-      ...(sharpeRes.value !== null
-        ? { published_sharpe: sharpeRes.value, published_source: cleanSource }
-        : {}),
+      ...(sharpeRes.value !== null ? { published_sharpe: sharpeRes.value, published_source: cleanSource } : {}),
     };
     setPendingPayload(payload);
   };
@@ -343,10 +309,10 @@ export function PreregistrationView({
     if (!pendingPayload) return;
     setSubmitting(true);
     setError(null);
-    const res = await quantSend<DeploymentOut>(
-      `/deployments/${encodeURIComponent(deployment.id)}/preregistration`,
-      { method: "PUT", json: pendingPayload }
-    );
+    const res = await quantSend<DeploymentOut>(`/deployments/${encodeURIComponent(deployment.id)}/preregistration`, {
+      method: "PUT",
+      json: pendingPayload,
+    });
     setSubmitting(false);
     setPendingPayload(null);
     if (!res.ok || !res.data) {
@@ -364,9 +330,8 @@ export function PreregistrationView({
   return (
     <div className="space-y-4">
       <InlineAlert tone="warning" title="Write once before your first backtest">
-        Commit your hypothesis, judged metrics, and max drawdown gate for v
-        {deployment.current_version.version}. Once saved, it is frozen on the server and can never
-        be overwritten.
+        Commit your hypothesis, judged metrics, and max drawdown gate for v{deployment.current_version.version}. Once
+        saved, it is frozen on the server and can never be overwritten.
       </InlineAlert>
 
       <div className="space-y-4 rounded-[var(--q-radius-md)] border border-[var(--q-border-subtle)] bg-[var(--q-bg-surface)] p-4">
@@ -389,8 +354,7 @@ export function PreregistrationView({
             className="w-full rounded-[var(--q-radius-sm)] border border-[var(--q-border-default)] bg-[var(--q-bg-inset)] p-2.5 text-sm text-[var(--q-text-primary)] placeholder:text-[var(--q-text-muted)]"
           />
           <p className="q-num text-[11px] text-[var(--q-text-muted)]">
-            {draft.hypothesis.trim().length} / {rules.hypothesis_max} chars (minimum{" "}
-            {rules.hypothesis_min})
+            {draft.hypothesis.trim().length} / {rules.hypothesis_max} chars (minimum {rules.hypothesis_min})
           </p>
         </div>
 
@@ -418,9 +382,7 @@ export function PreregistrationView({
                     className="inline-flex items-center gap-1.5 rounded-[var(--q-radius-full)] border border-[var(--q-accent-border)] bg-[var(--q-accent-soft)] px-2.5 py-1 text-xs text-[var(--q-text-primary)]"
                   >
                     {friendly && <span className="font-medium">{friendly}</span>}
-                    <span className="q-num text-[11px] text-[var(--q-text-secondary)]">
-                      {metric}
-                    </span>
+                    <span className="q-num text-[11px] text-[var(--q-text-secondary)]">{metric}</span>
                     {!disabled && (
                       <button
                         type="button"
@@ -494,10 +456,7 @@ export function PreregistrationView({
 
         <div className="grid gap-3.5 sm:grid-cols-3">
           <div className="space-y-1">
-            <label
-              htmlFor={`${idPrefix}-max-dd`}
-              className="block text-xs font-medium text-[var(--q-text-secondary)]"
-            >
+            <label htmlFor={`${idPrefix}-max-dd`} className="block text-xs font-medium text-[var(--q-text-secondary)]">
               Max drawdown limit (required)
             </label>
             <input
@@ -554,9 +513,7 @@ export function PreregistrationView({
               onChange={(e) => updateDraft({ publishedSource: e.target.value })}
               className="h-9 w-full rounded-[var(--q-radius-sm)] border border-[var(--q-border-default)] bg-[var(--q-bg-inset)] px-2.5 text-sm text-[var(--q-text-primary)]"
             />
-            <p className="text-[11px] text-[var(--q-text-muted)]">
-              Paper or book reporting the published Sharpe.
-            </p>
+            <p className="text-[11px] text-[var(--q-text-muted)]">Paper or book reporting the published Sharpe.</p>
           </div>
         </div>
 
@@ -565,8 +522,7 @@ export function PreregistrationView({
             Tighten validation gates (optional)
           </summary>
           <p className="mt-1 text-[11px] text-[var(--q-text-muted)]">
-            Gates may only be tightened beyond defaults (`min` gates may rise; `max` gates may
-            fall).
+            Gates may only be tightened beyond defaults (`min` gates may rise; `max` gates may fall).
           </p>
           <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {Object.entries(rules.gate_defaults).map(([key, fallback]) => {
@@ -574,10 +530,7 @@ export function PreregistrationView({
               const gateId = `${idPrefix}-gate-${key}`;
               return (
                 <div key={key} className="space-y-1">
-                  <label
-                    htmlFor={gateId}
-                    className="block text-xs font-medium text-[var(--q-text-secondary)]"
-                  >
+                  <label htmlFor={gateId} className="block text-xs font-medium text-[var(--q-text-secondary)]">
                     {humanize(key)}
                   </label>
                   <input
@@ -594,9 +547,7 @@ export function PreregistrationView({
                     className="q-num h-8 w-full rounded-[var(--q-radius-sm)] border border-[var(--q-border-default)] bg-[var(--q-bg-surface)] px-2 text-xs text-[var(--q-text-primary)]"
                   />
                   <p className="q-num text-[10px] text-[var(--q-text-muted)]">
-                    {dir === "max"
-                      ? `≤ ${fallback} (lower is tighter)`
-                      : `≥ ${fallback} (higher is tighter)`}
+                    {dir === "max" ? `≤ ${fallback} (lower is tighter)` : `≥ ${fallback} (higher is tighter)`}
                   </p>
                 </div>
               );

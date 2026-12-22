@@ -42,9 +42,7 @@ document.addEventListener("DOMContentLoaded", () => {
   /* --- theme ----------------------------------------------------------- */
 
   function systemTheme() {
-    return window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches
-      ? "dark"
-      : "light";
+    return window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
   }
 
   function syncThemeColor(theme) {
@@ -60,10 +58,7 @@ document.addEventListener("DOMContentLoaded", () => {
     if (themeToggle) {
       const icon = themeToggle.querySelector("i");
       if (icon) icon.className = theme === "dark" ? "fas fa-sun" : "fas fa-moon";
-      themeToggle.setAttribute(
-        "aria-label",
-        `Switch to ${theme === "dark" ? "light" : "dark"} theme`
-      );
+      themeToggle.setAttribute("aria-label", `Switch to ${theme === "dark" ? "light" : "dark"} theme`);
     }
   }
 
@@ -135,9 +130,7 @@ document.addEventListener("DOMContentLoaded", () => {
   /* --- tabs ------------------------------------------------------------ */
 
   const tabButtons = Array.from(document.querySelectorAll(".tab-btn[data-tab]"));
-  const panels = new Map(
-    VALID_TABS.map((tab) => [tab, document.getElementById(`panel-${tab}`)])
-  );
+  const panels = new Map(VALID_TABS.map((tab) => [tab, document.getElementById(`panel-${tab}`)]));
 
   function activate(tab, { updateHash = true } = {}) {
     if (!VALID_TABS.includes(tab)) return;

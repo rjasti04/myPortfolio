@@ -157,10 +157,7 @@ export function generateSecureToken(length = 32, type = "hex", passwordOptions =
     for (let i = 0; i < bytes.length; i++) {
       binary += String.fromCharCode(bytes[i]);
     }
-    const b64 = btoa(binary)
-      .replace(/\+/g, "-")
-      .replace(/\//g, "_")
-      .replace(/=/g, "");
+    const b64 = btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=/g, "");
     return b64.slice(0, safeLength);
   }
 

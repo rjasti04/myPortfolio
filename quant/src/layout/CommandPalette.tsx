@@ -10,13 +10,7 @@ import { NAV_ITEMS } from "./nav";
 
 const TICKER_QUERY_PATTERN = /^[A-Za-z0-9.-]{1,16}$/;
 
-export function CommandPalette({
-  open,
-  onOpenChange,
-}: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-}) {
+export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const navigate = useNavigate();
   const [query, setQuery] = useState("");
   const [debounced, setDebounced] = useState("");
@@ -66,7 +60,7 @@ export function CommandPalette({
       (item) =>
         item.label.toLowerCase().includes(q) ||
         item.group.toLowerCase().includes(q) ||
-        item.keywords.some((kw) => kw.includes(q))
+        item.keywords.some((kw) => kw.includes(q)),
     );
   }, [q]);
 
@@ -78,7 +72,7 @@ export function CommandPalette({
         (dep) =>
           dep.name.toLowerCase().includes(q) ||
           dep.template.toLowerCase().includes(q) ||
-          dep.template_label.toLowerCase().includes(q)
+          dep.template_label.toLowerCase().includes(q),
       )
       .slice(0, 6);
   }, [overviewQuery.data?.deployments, q]);
@@ -94,14 +88,14 @@ export function CommandPalette({
           (run.verdict ?? "").toLowerCase().includes(q) ||
           (run.mode ?? "").toLowerCase().includes(q) ||
           run.status.toLowerCase().includes(q) ||
-          `v${run.version}`.includes(q)
+          `v${run.version}`.includes(q),
       )
       .slice(0, 6);
   }, [backtestsQuery.data?.runs, q]);
 
   const tickerResults = useMemo(
     () => (canSearchTicker ? (tickerQuery.data?.results?.slice(0, 5) ?? []) : []),
-    [canSearchTicker, tickerQuery.data?.results]
+    [canSearchTicker, tickerQuery.data?.results],
   );
 
   const flatTargets = useMemo(() => {
@@ -213,12 +207,7 @@ export function CommandPalette({
         </div>
 
         <div className="max-h-80 space-y-4 overflow-y-auto pr-1">
-          <div
-            id="quant-cmd-listbox"
-            role="listbox"
-            aria-label="Quick jump results"
-            className="space-y-4"
-          >
+          <div id="quant-cmd-listbox" role="listbox" aria-label="Quick jump results" className="space-y-4">
             {matchingRoutes.length > 0 && (
               <div role="group" aria-labelledby="quant-cmd-grp-routes">
                 <div
@@ -248,7 +237,7 @@ export function CommandPalette({
                           "flex w-full items-center justify-between gap-2 rounded-[var(--q-radius-sm)] px-2.5 py-2 text-left text-sm text-[var(--q-text-primary)] transition-colors cursor-pointer",
                           active
                             ? "bg-[var(--q-accent-soft)] ring-1 ring-[var(--q-accent-border)]"
-                            : "hover:bg-[var(--q-bg-subtle)]"
+                            : "hover:bg-[var(--q-bg-subtle)]",
                         )}
                       >
                         <span className="flex items-center gap-2.5">
@@ -292,7 +281,7 @@ export function CommandPalette({
                           "flex w-full items-center justify-between gap-2 rounded-[var(--q-radius-sm)] px-2.5 py-2 text-left text-sm text-[var(--q-text-primary)] transition-colors cursor-pointer",
                           active
                             ? "bg-[var(--q-accent-soft)] ring-1 ring-[var(--q-accent-border)]"
-                            : "hover:bg-[var(--q-bg-subtle)]"
+                            : "hover:bg-[var(--q-bg-subtle)]",
                         )}
                       >
                         <span className="flex min-w-0 items-center gap-2">
@@ -338,14 +327,11 @@ export function CommandPalette({
                           "flex w-full items-center justify-between gap-2 rounded-[var(--q-radius-sm)] px-2.5 py-2 text-left text-sm text-[var(--q-text-primary)] transition-colors cursor-pointer",
                           active
                             ? "bg-[var(--q-accent-soft)] ring-1 ring-[var(--q-accent-border)]"
-                            : "hover:bg-[var(--q-bg-subtle)]"
+                            : "hover:bg-[var(--q-bg-subtle)]",
                         )}
                       >
                         <span className="flex min-w-0 items-center gap-2">
-                          <FlaskConical
-                            className="h-4 w-4 shrink-0 text-[var(--q-text-muted)]"
-                            aria-hidden="true"
-                          />
+                          <FlaskConical className="h-4 w-4 shrink-0 text-[var(--q-text-muted)]" aria-hidden="true" />
                           <span className="truncate font-medium">{run.deployment_name}</span>
                           <span className="q-num text-xs text-[var(--q-text-muted)]">
                             v{run.version} · {run.id.slice(0, 8)}
@@ -396,7 +382,7 @@ export function CommandPalette({
                           "flex w-full items-center justify-between gap-2 rounded-[var(--q-radius-sm)] px-2.5 py-2 text-left text-sm text-[var(--q-text-primary)] transition-colors cursor-pointer",
                           active
                             ? "bg-[var(--q-accent-soft)] ring-1 ring-[var(--q-accent-border)]"
-                            : "hover:bg-[var(--q-bg-subtle)]"
+                            : "hover:bg-[var(--q-bg-subtle)]",
                         )}
                       >
                         <span className="flex items-center gap-2">
@@ -418,15 +404,11 @@ export function CommandPalette({
           </div>
 
           {canSearchTicker && tickerQuery.isFetching && (
-            <p className="px-2.5 py-1.5 text-xs text-[var(--q-text-muted)]">
-              Searching instruments…
-            </p>
+            <p className="px-2.5 py-1.5 text-xs text-[var(--q-text-muted)]">Searching instruments…</p>
           )}
 
           {canSearchTicker && !tickerQuery.isFetching && tickerResults.length === 0 && (
-            <p className="px-2.5 py-1.5 text-xs text-[var(--q-text-muted)]">
-              No matching instruments in reference.
-            </p>
+            <p className="px-2.5 py-1.5 text-xs text-[var(--q-text-muted)]">No matching instruments in reference.</p>
           )}
 
           {matchingRoutes.length === 0 &&

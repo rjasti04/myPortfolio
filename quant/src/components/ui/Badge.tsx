@@ -29,19 +29,13 @@ export interface BadgeProps {
 }
 
 const TONE_CLASSES: Record<BadgeTone, string> = {
-  neutral:
-    "bg-[var(--q-bg-subtle)] text-[var(--q-text-secondary)] border-[var(--q-border-default)]",
-  accent:
-    "bg-[var(--q-accent-soft)] text-[var(--q-accent)] border-[var(--q-accent-border)]",
-  positive:
-    "bg-[var(--q-positive-soft)] text-[var(--q-positive)] border-[var(--q-positive-border)]",
-  negative:
-    "bg-[var(--q-negative-soft)] text-[var(--q-negative)] border-[var(--q-negative-border)]",
-  warning:
-    "bg-[var(--q-warning-soft)] text-[var(--q-warning)] border-[var(--q-warning-border)]",
+  neutral: "bg-[var(--q-bg-subtle)] text-[var(--q-text-secondary)] border-[var(--q-border-default)]",
+  accent: "bg-[var(--q-accent-soft)] text-[var(--q-accent)] border-[var(--q-accent-border)]",
+  positive: "bg-[var(--q-positive-soft)] text-[var(--q-positive)] border-[var(--q-positive-border)]",
+  negative: "bg-[var(--q-negative-soft)] text-[var(--q-negative)] border-[var(--q-negative-border)]",
+  warning: "bg-[var(--q-warning-soft)] text-[var(--q-warning)] border-[var(--q-warning-border)]",
   info: "bg-[var(--q-info-soft)] text-[var(--q-info)] border-[var(--q-info-border)]",
-  violet:
-    "bg-[var(--q-violet-soft)] text-[var(--q-violet)] border-[var(--q-violet-border)]",
+  violet: "bg-[var(--q-violet-soft)] text-[var(--q-violet)] border-[var(--q-violet-border)]",
 };
 
 export function Badge({ tone = "neutral", icon, title, children, className }: BadgeProps) {
@@ -51,7 +45,7 @@ export function Badge({ tone = "neutral", icon, title, children, className }: Ba
       className={cn(
         "inline-flex items-center gap-1.5 rounded-[var(--q-radius-full)] border px-2 py-0.5 text-xs font-medium leading-tight whitespace-nowrap",
         TONE_CLASSES[tone],
-        className
+        className,
       )}
     >
       {icon && (

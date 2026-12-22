@@ -16,8 +16,7 @@ function cspLoopbackPlugin(isDev: boolean): Plugin {
       // Production dist/index.html ships strict 'self' + first-party API origins only.
       return html.replace(
         /connect-src ([^;]+);/,
-        (_match, sources: string) =>
-          `connect-src ${sources}${DEV_LOOPBACK} ws://localhost:5173 ws://127.0.0.1:5173;`
+        (_match, sources: string) => `connect-src ${sources}${DEV_LOOPBACK} ws://localhost:5173 ws://127.0.0.1:5173;`,
       );
     },
   };
@@ -29,9 +28,7 @@ export default defineConfig(({ command }) => ({
   resolve: {
     alias: {
       "@": fileURLToPath(new URL("./src", import.meta.url)),
-      "react-style-singleton": fileURLToPath(
-        new URL("./src/lib/csp-style-singleton.ts", import.meta.url)
-      ),
+      "react-style-singleton": fileURLToPath(new URL("./src/lib/csp-style-singleton.ts", import.meta.url)),
     },
   },
   server: {

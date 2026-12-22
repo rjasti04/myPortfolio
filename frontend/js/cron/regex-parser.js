@@ -197,7 +197,10 @@ export function tokenizeRegex(pattern) {
 
     if (ch === "{") {
       const closeBrace = pattern.indexOf("}", i);
-      if (closeBrace !== -1 && /^\{\d+(?:,\d*)?\}\??$/.test(pattern.slice(i, closeBrace + (pattern[closeBrace + 1] === "?" ? 2 : 1)))) {
+      if (
+        closeBrace !== -1 &&
+        /^\{\d+(?:,\d*)?\}\??$/.test(pattern.slice(i, closeBrace + (pattern[closeBrace + 1] === "?" ? 2 : 1)))
+      ) {
         let quantText = pattern.slice(i, closeBrace + 1);
         let isLazy = false;
         if (closeBrace + 1 < len && pattern[closeBrace + 1] === "?") {
@@ -268,23 +271,34 @@ export function tokenizeRegex(pattern) {
 
 function describeShorthand(code) {
   switch (code) {
-    case "d": return "Any digit [0-9]";
-    case "D": return "Any non-digit [^0-9]";
-    case "w": return "Any word character [a-zA-Z0-9_]";
-    case "W": return "Any non-word character [^a-zA-Z0-9_]";
-    case "s": return "Any whitespace character [ \\t\\r\\n\\f]";
-    case "S": return "Any non-whitespace character";
-    default: return code;
+    case "d":
+      return "Any digit [0-9]";
+    case "D":
+      return "Any non-digit [^0-9]";
+    case "w":
+      return "Any word character [a-zA-Z0-9_]";
+    case "W":
+      return "Any non-word character [^a-zA-Z0-9_]";
+    case "s":
+      return "Any whitespace character [ \\t\\r\\n\\f]";
+    case "S":
+      return "Any non-whitespace character";
+    default:
+      return code;
   }
 }
 
 function describeQuantifier(ch, isLazy) {
   const lazySuffix = isLazy ? " (lazy / non-greedy)" : " (greedy)";
   switch (ch) {
-    case "*": return "Match 0 or more times" + lazySuffix;
-    case "+": return "Match 1 or more times" + lazySuffix;
-    case "?": return "Match 0 or 1 time" + lazySuffix;
-    default: return ch;
+    case "*":
+      return "Match 0 or more times" + lazySuffix;
+    case "+":
+      return "Match 1 or more times" + lazySuffix;
+    case "?":
+      return "Match 0 or 1 time" + lazySuffix;
+    default:
+      return ch;
   }
 }
 

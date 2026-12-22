@@ -6,8 +6,7 @@
  * "+" and negative values use a typographic minus "−".
  */
 
-const isFiniteNum = (value: unknown): value is number =>
-  typeof value === "number" && Number.isFinite(value);
+const isFiniteNum = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
 
 export function fmtMoney(value: number | null | undefined, decimals = 2): string {
   if (!isFiniteNum(value)) return "—";

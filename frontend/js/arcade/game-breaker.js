@@ -36,8 +36,7 @@ export const meta = {
   name: "Breaker",
   tagline: "Clear the wall. The angle is yours to pick.",
   controls: "Arrow keys, drag, or tap to serve",
-  rules:
-    "Every brick scores, and the deeper rows score more. Losing the ball ends the run — there are no spare lives.",
+  rules: "Every brick scores, and the deeper rows score more. Losing the ball ends the run — there are no spare lives.",
 };
 
 /**
@@ -72,14 +71,7 @@ const LIVES = 3;
 /** Top rows are worth more, which is the whole reason to dig a channel up one side. */
 const ROW_POINTS = [7, 6, 5, 3, 2, 1];
 /** Row colours, the page's own palette top to bottom. */
-const ROW_COLOURS = [
-  "#ff5f9c",
-  "#ff8a3d",
-  "#ffc933",
-  "#a5d94a",
-  "#2fd6c4",
-  "#56cbf5",
-];
+const ROW_COLOURS = ["#ff5f9c", "#ff8a3d", "#ffc933", "#a5d94a", "#2fd6c4", "#56cbf5"];
 
 /**
  * How far from straight up the paddle can throw the ball, in radians.
@@ -149,10 +141,8 @@ export function buildWall() {
  * sends the ball off along the row it just hit.
  */
 export function contactAxis(ball, rect) {
-  const depthX =
-    ball.r + rect.width / 2 - Math.abs(ball.x - (rect.x + rect.width / 2));
-  const depthY =
-    ball.r + rect.height / 2 - Math.abs(ball.y - (rect.y + rect.height / 2));
+  const depthX = ball.r + rect.width / 2 - Math.abs(ball.x - (rect.x + rect.width / 2));
+  const depthY = ball.r + rect.height / 2 - Math.abs(ball.y - (rect.y + rect.height / 2));
   if (depthX <= 0 || depthY <= 0) return null;
   return depthX < depthY ? "x" : "y";
 }
@@ -267,15 +257,9 @@ export function create({ mount, api }) {
     // Stepped clear of the brick along the axis it reflected on. Left inside,
     // the next step reads a second contact and reflects straight back in.
     if (axis === "x") {
-      ball.x =
-        ball.x < brick.x + brick.width / 2
-          ? brick.x - ball.r
-          : brick.x + brick.width + ball.r;
+      ball.x = ball.x < brick.x + brick.width / 2 ? brick.x - ball.r : brick.x + brick.width + ball.r;
     } else {
-      ball.y =
-        ball.y < brick.y + brick.height / 2
-          ? brick.y - ball.r
-          : brick.y + brick.height + ball.r;
+      ball.y = ball.y < brick.y + brick.height / 2 ? brick.y - ball.r : brick.y + brick.height + ball.r;
     }
 
     bricks.splice(index, 1);
@@ -333,10 +317,7 @@ export function create({ mount, api }) {
     if (finished) return;
 
     if (steer) {
-      paddle.x = clampPaddle(
-        paddle.x + steer * PADDLE_SPEED * dt,
-        paddle.width,
-      );
+      paddle.x = clampPaddle(paddle.x + steer * PADDLE_SPEED * dt, paddle.width);
     }
 
     if (!served) {
@@ -391,10 +372,7 @@ export function create({ mount, api }) {
     // A pointer is an absolute position, so it wins outright over a held key
     // rather than fighting it for the same pixel.
     steer = 0;
-    paddle.x = clampPaddle(
-      across * WORLD.width - paddle.width / 2,
-      paddle.width,
-    );
+    paddle.x = clampPaddle(across * WORLD.width - paddle.width / 2, paddle.width);
   });
   const releaseSwipe = bindSwipe(canvas, { onTap: serve, onSwipe: serve });
 
@@ -469,32 +447,12 @@ export function create({ mount, api }) {
     trail.forEach((point, index) => {
       ctx.fillStyle = `rgba(255, 233, 150, ${0.24 * (1 - index / trail.length)})`;
       ctx.beginPath();
-      ctx.arc(
-        point.x,
-        point.y,
-        ball.r * (1 - index / (trail.length * 1.6)),
-        0,
-        Math.PI * 2,
-      );
+      ctx.arc(point.x, point.y, ball.r * (1 - index / (trail.length * 1.6)), 0, Math.PI * 2);
       ctx.fill();
     });
 
-    drawRounded(
-      paddle.x,
-      paddle.y,
-      paddle.width,
-      paddle.height,
-      PADDLE_HEIGHT / 2,
-      "#ffc933",
-    );
-    drawRounded(
-      paddle.x + 6,
-      paddle.y + 3,
-      paddle.width - 12,
-      4,
-      2,
-      "rgba(255, 255, 255, 0.42)",
-    );
+    drawRounded(paddle.x, paddle.y, paddle.width, paddle.height, PADDLE_HEIGHT / 2, "#ffc933");
+    drawRounded(paddle.x + 6, paddle.y + 3, paddle.width - 12, 4, 2, "rgba(255, 255, 255, 0.42)");
 
     ctx.fillStyle = "#fffaf2";
     ctx.beginPath();

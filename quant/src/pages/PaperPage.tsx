@@ -2,16 +2,7 @@ import { useMemo } from "react";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import type { ColumnDef } from "@tanstack/react-table";
-import {
-  Activity,
-  ArrowDownUp,
-  Briefcase,
-  CheckCircle2,
-  Layers,
-  RefreshCw,
-  Send,
-  ShieldAlert,
-} from "lucide-react";
+import { Activity, ArrowDownUp, Briefcase, CheckCircle2, Layers, RefreshCw, Send, ShieldAlert } from "lucide-react";
 import { opsKeys, opsQueries } from "@/api/ops-queries";
 import { quantKeys, quantQueries } from "@/api/queries";
 import type { FillOut, OrderOut, PositionOut, TickerExposureOut } from "@/api/types";
@@ -34,21 +25,10 @@ import {
   TabsTrigger,
 } from "@/components/ui";
 import { isFiniteNumber } from "@/lib/analytics";
-import {
-  fmtDate,
-  fmtMoney,
-  fmtNum,
-  fmtPct,
-  fmtSignedPct,
-  humanize,
-} from "@/lib/format";
+import { fmtDate, fmtMoney, fmtNum, fmtPct, fmtSignedPct, humanize } from "@/lib/format";
 
 function sideBadge(side: "buy" | "sell") {
-  return (
-    <Badge tone={side === "buy" ? "positive" : "negative"}>
-      {side === "buy" ? "Buy" : "Sell"}
-    </Badge>
-  );
+  return <Badge tone={side === "buy" ? "positive" : "negative"}>{side === "buy" ? "Buy" : "Sell"}</Badge>;
 }
 
 function intentBadge(intent: OrderOut["intent"]) {
@@ -91,20 +71,12 @@ export function PaperPage() {
     queryFn: opsQueries.fills,
   });
 
-  const isLoading =
-    navQuery.isLoading ||
-    exposureQuery.isLoading ||
-    ordersQuery.isLoading ||
-    fillsQuery.isLoading;
+  const isLoading = navQuery.isLoading || exposureQuery.isLoading || ordersQuery.isLoading || fillsQuery.isLoading;
 
-  const firstError =
-    navQuery.error || exposureQuery.error || ordersQuery.error || fillsQuery.error;
+  const firstError = navQuery.error || exposureQuery.error || ordersQuery.error || fillsQuery.error;
 
   const isRefreshing =
-    navQuery.isFetching ||
-    exposureQuery.isFetching ||
-    ordersQuery.isFetching ||
-    fillsQuery.isFetching;
+    navQuery.isFetching || exposureQuery.isFetching || ordersQuery.isFetching || fillsQuery.isFetching;
 
   const refreshAll = () => {
     void Promise.all([
@@ -134,9 +106,7 @@ export function PaperPage() {
         accessorKey: "symbol",
         header: "Ticker",
         cell: ({ row }) => (
-          <span className="q-num font-semibold text-[var(--q-text-primary)]">
-            {row.original.symbol}
-          </span>
+          <span className="q-num font-semibold text-[var(--q-text-primary)]">{row.original.symbol}</span>
         ),
       },
       {
@@ -149,8 +119,7 @@ export function PaperPage() {
         accessorKey: "avg_cost",
         header: "Avg cost",
         meta: { align: "end" as const },
-        cell: ({ row }) =>
-          isFiniteNumber(row.original.avg_cost) ? fmtMoney(row.original.avg_cost) : "—",
+        cell: ({ row }) => (isFiniteNumber(row.original.avg_cost) ? fmtMoney(row.original.avg_cost) : "—"),
       },
       {
         accessorKey: "cost_basis",
@@ -159,7 +128,7 @@ export function PaperPage() {
         cell: ({ row }) => fmtMoney(row.original.cost_basis),
       },
     ],
-    []
+    [],
   );
 
   const exposureColumns = useMemo<ColumnDef<TickerExposureOut>[]>(
@@ -168,9 +137,7 @@ export function PaperPage() {
         accessorKey: "symbol",
         header: "Ticker",
         cell: ({ row }) => (
-          <span className="q-num font-semibold text-[var(--q-text-primary)]">
-            {row.original.symbol}
-          </span>
+          <span className="q-num font-semibold text-[var(--q-text-primary)]">{row.original.symbol}</span>
         ),
       },
       {
@@ -198,7 +165,7 @@ export function PaperPage() {
         cell: ({ row }) => fmtNum(row.original.deployments, 0),
       },
     ],
-    []
+    [],
   );
 
   const orderColumns = useMemo<ColumnDef<OrderOut>[]>(
@@ -207,18 +174,14 @@ export function PaperPage() {
         accessorKey: "created_at",
         header: "Created",
         cell: ({ row }) => (
-          <span className="q-num text-xs text-[var(--q-text-secondary)]">
-            {fmtDate(row.original.created_at)}
-          </span>
+          <span className="q-num text-xs text-[var(--q-text-secondary)]">{fmtDate(row.original.created_at)}</span>
         ),
       },
       {
         accessorKey: "symbol",
         header: "Ticker",
         cell: ({ row }) => (
-          <span className="q-num font-semibold text-[var(--q-text-primary)]">
-            {row.original.symbol}
-          </span>
+          <span className="q-num font-semibold text-[var(--q-text-primary)]">{row.original.symbol}</span>
         ),
       },
       {
@@ -256,17 +219,13 @@ export function PaperPage() {
         accessorKey: "limit_price",
         header: "Limit",
         meta: { align: "end" as const },
-        cell: ({ row }) =>
-          isFiniteNumber(row.original.limit_price) ? fmtMoney(row.original.limit_price) : "—",
+        cell: ({ row }) => (isFiniteNumber(row.original.limit_price) ? fmtMoney(row.original.limit_price) : "—"),
       },
       {
         accessorKey: "avg_fill_price",
         header: "Avg fill",
         meta: { align: "end" as const },
-        cell: ({ row }) =>
-          isFiniteNumber(row.original.avg_fill_price)
-            ? fmtMoney(row.original.avg_fill_price)
-            : "—",
+        cell: ({ row }) => (isFiniteNumber(row.original.avg_fill_price) ? fmtMoney(row.original.avg_fill_price) : "—"),
       },
       {
         accessorKey: "status",
@@ -274,7 +233,7 @@ export function PaperPage() {
         cell: ({ row }) => orderStatusBadge(row.original.status),
       },
     ],
-    []
+    [],
   );
 
   const fillColumns = useMemo<ColumnDef<FillOut>[]>(
@@ -283,27 +242,21 @@ export function PaperPage() {
         accessorKey: "filled_at",
         header: "Filled",
         cell: ({ row }) => (
-          <span className="q-num text-xs text-[var(--q-text-secondary)]">
-            {fmtDate(row.original.filled_at)}
-          </span>
+          <span className="q-num text-xs text-[var(--q-text-secondary)]">{fmtDate(row.original.filled_at)}</span>
         ),
       },
       {
         accessorKey: "session_date",
         header: "Session",
         cell: ({ row }) => (
-          <span className="q-num text-xs text-[var(--q-text-secondary)]">
-            {row.original.session_date}
-          </span>
+          <span className="q-num text-xs text-[var(--q-text-secondary)]">{row.original.session_date}</span>
         ),
       },
       {
         accessorKey: "symbol",
         header: "Ticker",
         cell: ({ row }) => (
-          <span className="q-num font-semibold text-[var(--q-text-primary)]">
-            {row.original.symbol}
-          </span>
+          <span className="q-num font-semibold text-[var(--q-text-primary)]">{row.original.symbol}</span>
         ),
       },
       {
@@ -340,7 +293,7 @@ export function PaperPage() {
         ),
       },
     ],
-    []
+    [],
   );
 
   if (isLoading) {
@@ -350,11 +303,7 @@ export function PaperPage() {
   if (firstError) {
     return (
       <ErrorState
-        message={
-          firstError instanceof Error
-            ? firstError.message
-            : "Could not load paper-trading ledgers."
-        }
+        message={firstError instanceof Error ? firstError.message : "Could not load paper-trading ledgers."}
         onRetry={refreshAll}
       />
     );
@@ -377,9 +326,7 @@ export function PaperPage() {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="space-y-1">
           <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-xl font-semibold tracking-[-0.02em] text-[var(--q-text-primary)]">
-              Paper Trading
-            </h1>
+            <h1 className="text-xl font-semibold tracking-[-0.02em] text-[var(--q-text-primary)]">Paper Trading</h1>
             <Badge tone="warning" icon={<ShieldAlert className="h-3 w-3" />}>
               Simulated Paper Ledger Only
             </Badge>
@@ -389,8 +336,8 @@ export function PaperPage() {
             {killEngaged && <Badge tone="negative">Kill switch engaged</Badge>}
           </div>
           <p className="text-xs text-[var(--q-text-secondary)]">
-            Alpaca paper account equity, netted ticker exposure, sub-ledger allocations, orders,
-            fills, and per-deployment NAV. No live trading capability exists in this platform.
+            Alpaca paper account equity, netted ticker exposure, sub-ledger allocations, orders, fills, and
+            per-deployment NAV. No live trading capability exists in this platform.
           </p>
         </div>
 
@@ -407,8 +354,8 @@ export function PaperPage() {
 
       {!paperArmed && (
         <InlineAlert tone="info" title="Paper trading is currently dark">
-          Orders are not routed to Alpaca Paper while <code>QUANT_PAPER_TRADING_ENABLED</code> is
-          off on either the API or the worker. Historical simulated ledgers below remain readable.
+          Orders are not routed to Alpaca Paper while <code>QUANT_PAPER_TRADING_ENABLED</code> is off on either the API
+          or the worker. Historical simulated ledgers below remain readable.
         </InlineAlert>
       )}
 
@@ -598,10 +545,7 @@ export function PaperPage() {
             />
             <CardContent>
               {fills.length === 0 ? (
-                <EmptyState
-                  title="No fills yet"
-                  description="Execution fills appear here once paper orders execute."
-                />
+                <EmptyState title="No fills yet" description="Execution fills appear here once paper orders execute." />
               ) : (
                 <DataTable
                   caption="Paper fills, newest first"
@@ -615,9 +559,8 @@ export function PaperPage() {
           </Card>
 
           <InlineAlert tone="info" title="Execution slippage">
-            Slippage against decision price is not computed until decision-price telemetry is
-            added to the fill ledger contract. Paper fills never calibrate backtest cost tables
-            (ADR-035).
+            Slippage against decision price is not computed until decision-price telemetry is added to the fill ledger
+            contract. Paper fills never calibrate backtest cost tables (ADR-035).
           </InlineAlert>
         </TabsContent>
 

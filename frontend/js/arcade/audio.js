@@ -47,10 +47,7 @@ export function createAudio() {
    * oscillator switched on and off clicks audibly at both ends, and six games
    * firing blips would turn that into a rattle.
    */
-  function tone(
-    hz,
-    { duration = 0.16, type = "square", gain = 0.06, delay = 0 } = {},
-  ) {
+  function tone(hz, { duration = 0.16, type = "square", gain = 0.06, delay = 0 } = {}) {
     const ctx = ensureContext();
     if (!ctx) return;
 

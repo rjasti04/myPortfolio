@@ -6,10 +6,7 @@
       http-equiv="Content-Security-Policy"
       content="default-src 'self'; base-uri 'self'; object-src 'none'; form-action 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'none';"
     />
-    <meta
-      name="viewport"
-      content="width=device-width, initial-scale=1.0, viewport-fit=cover"
-    />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta
       name="description"
       content="All-in-one client-side data transformation workbench. Real-time SHA-256/512/1 hashing, bidirectional Base64/Hex/URL encoding, RFC 9562 UUID v7 generator, and live Unix timestamp inspection."
@@ -22,36 +19,24 @@
     <meta property="og:site_name" content="Rajeev Jasti" />
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://rjasti.com/crypto" />
-    <meta
-      property="og:title"
-      content="Crypto &amp; Encoders — Data Transformation Workbench"
-    />
+    <meta property="og:title" content="Crypto &amp; Encoders — Data Transformation Workbench" />
     <meta
       property="og:description"
       content="Real-time SHA-256/512/1 hashing, bidirectional Base64/Hex/URL encoding, RFC 9562 UUID v7 generator, and live Unix timestamp inspection."
     />
     <meta property="og:image" content="https://rjasti.com/crypto-preview.png" />
-    <meta
-      property="og:image:secure_url"
-      content="https://rjasti.com/crypto-preview.png"
-    />
+    <meta property="og:image:secure_url" content="https://rjasti.com/crypto-preview.png" />
     <meta property="og:image:type" content="image/png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
     <meta property="og:image:alt" content="Crypto and Encoders preview card" />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta
-      name="twitter:title"
-      content="Crypto &amp; Encoders — Data Transformation Workbench"
-    />
+    <meta name="twitter:title" content="Crypto &amp; Encoders — Data Transformation Workbench" />
     <meta
       name="twitter:description"
       content="All-in-one client-side cryptographic and data transformation workbench."
     />
-    <meta
-      name="twitter:image"
-      content="https://rjasti.com/crypto-preview.png"
-    />
+    <meta name="twitter:image" content="https://rjasti.com/crypto-preview.png" />
     <meta name="twitter:image:alt" content="Crypto and Encoders preview card" />
     <link rel="icon" href="/favicon.ico" />
 
@@ -84,25 +69,13 @@
           </div>
 
           <div class="header-actions">
-            <a
-              href="/"
-              class="action-btn back-btn"
-              title="Back to portfolio"
-              aria-label="Back to portfolio"
-            >
+            <a href="/" class="action-btn back-btn" title="Back to portfolio" aria-label="Back to portfolio">
               <i class="fas fa-arrow-left" aria-hidden="true"></i>
               <span class="back-label"
-                ><span class="back-label-long">Portfolio</span
-                ><span class="back-label-short">Back</span></span
+                ><span class="back-label-long">Portfolio</span><span class="back-label-short">Back</span></span
               >
             </a>
-            <button
-              type="button"
-              id="share-link-btn"
-              class="action-btn"
-              title="Copy link"
-              aria-label="Share link"
-            >
+            <button type="button" id="share-link-btn" class="action-btn" title="Copy link" aria-label="Share link">
               <i class="fas fa-copy" aria-hidden="true"></i>
               <span class="action-label">Share</span>
             </button>
@@ -217,13 +190,7 @@
     <main id="main-content" class="main-content" tabindex="-1">
       <p class="visually-hidden" id="crypto-status" role="status" aria-live="polite"></p>
       <!-- 1. ENCODERS & DECODERS PANEL -->
-      <section
-        id="panel-encoders"
-        class="panel-container"
-        role="tabpanel"
-        aria-labelledby="tab-encoders"
-        tabindex="0"
-      >
+      <section id="panel-encoders" class="panel-container" role="tabpanel" aria-labelledby="tab-encoders" tabindex="0">
         <div class="card">
           <div class="card-header-row">
             <div class="card-head">
@@ -231,10 +198,7 @@
                 <i class="fas fa-code" aria-hidden="true"></i>
                 <span>Encode and decode</span>
               </h2>
-              <p class="card-hint">
-                Transforms as you type, in the direction you picked. Nothing
-                leaves the browser.
-              </p>
+              <p class="card-hint">Transforms as you type, in the direction you picked. Nothing leaves the browser.</p>
             </div>
             <div class="control-row">
               <label for="encoder-format" class="control-label">Format</label>
@@ -268,11 +232,7 @@
               ></textarea>
             </div>
 
-            <div
-              class="transform-rail"
-              role="group"
-              aria-label="Transform direction and actions"
-            >
+            <div class="transform-rail" role="group" aria-label="Transform direction and actions">
               <div class="direction-toggle">
                 <button
                   type="button"
@@ -306,12 +266,7 @@
                   <i class="fas fa-shuffle" aria-hidden="true"></i>
                   <span>Swap</span>
                 </button>
-                <button
-                  type="button"
-                  id="encoder-clear-btn"
-                  class="btn-sm btn-secondary"
-                  title="Clear both panes"
-                >
+                <button type="button" id="encoder-clear-btn" class="btn-sm btn-secondary" title="Clear both panes">
                   <i class="fas fa-trash-can" aria-hidden="true"></i>
                   <span>Clear</span>
                 </button>
@@ -359,12 +314,8 @@
             >
               <input type="file" id="file-input" class="visually-hidden" aria-hidden="true" tabindex="-1" />
               <i class="fas fa-file-lines dropzone-icon" aria-hidden="true"></i>
-              <p class="dropzone-text">
-                <strong>Choose a file</strong> or drop it here
-              </p>
-              <span class="dropzone-limit"
-                >5 MB limit &bull; Read locally, never uploaded</span
-              >
+              <p class="dropzone-text"><strong>Choose a file</strong> or drop it here</p>
+              <span class="dropzone-limit">5 MB limit &bull; Read locally, never uploaded</span>
               <div id="file-info" class="file-info-pill" aria-live="polite"></div>
             </div>
           </details>
@@ -479,12 +430,7 @@
                   <i class="fas fa-triangle-exclamation" aria-hidden="true"></i>
                   Legacy &mdash; verification only
                 </span>
-                <button
-                  type="button"
-                  class="btn-sm btn-secondary"
-                  data-copy-target="hash-sha1"
-                  title="Copy SHA-1 hash"
-                >
+                <button type="button" class="btn-sm btn-secondary" data-copy-target="hash-sha1" title="Copy SHA-1 hash">
                   <i class="fas fa-copy" aria-hidden="true"></i> Copy
                 </button>
               </div>
@@ -506,12 +452,7 @@
               <div class="hash-header">
                 <span class="hash-badge badge-hmac">HMAC</span>
                 <span class="hash-bits">Keyed digest</span>
-                <button
-                  type="button"
-                  class="btn-sm btn-secondary"
-                  data-copy-target="hmac-out"
-                  title="Copy HMAC digest"
-                >
+                <button type="button" class="btn-sm btn-secondary" data-copy-target="hmac-out" title="Copy HMAC digest">
                   <i class="fas fa-copy" aria-hidden="true"></i> Copy
                 </button>
               </div>
@@ -566,9 +507,7 @@
                 <i class="fas fa-key" aria-hidden="true"></i>
                 <span>Token &amp; UUID Generator</span>
               </h2>
-              <p class="card-hint">
-                Backed by <code>crypto.getRandomValues()</code>.
-              </p>
+              <p class="card-hint">Backed by <code>crypto.getRandomValues()</code>.</p>
             </div>
 
             <div class="gen-config-grid">
@@ -597,14 +536,7 @@
                 <label for="gen-length" class="config-label">
                   Length: <span id="gen-length-val" class="highlight-val">32</span> chars
                 </label>
-                <input
-                  type="range"
-                  id="gen-length"
-                  min="6"
-                  max="128"
-                  value="32"
-                  class="range-input"
-                />
+                <input type="range" id="gen-length" min="6" max="128" value="32" class="range-input" />
               </div>
             </div>
 
@@ -662,14 +594,7 @@
       </section>
 
       <!-- 4. TIME WORKBENCH PANEL -->
-      <section
-        id="panel-time"
-        class="panel-container"
-        role="tabpanel"
-        aria-labelledby="tab-time"
-        tabindex="0"
-        hidden
-      >
+      <section id="panel-time" class="panel-container" role="tabpanel" aria-labelledby="tab-time" tabindex="0" hidden>
         <!-- Live Reference Clock -->
         <div class="card live-clock-card">
           <div class="card-header-row">
@@ -678,10 +603,7 @@
                 <i class="fas fa-sync-alt" aria-hidden="true"></i>
                 <span>Live Reference Clock</span>
               </h2>
-              <p class="card-hint">
-                Ticking now &mdash; use it as the &ldquo;now&rdquo; for either
-                converter below.
-              </p>
+              <p class="card-hint">Ticking now &mdash; use it as the &ldquo;now&rdquo; for either converter below.</p>
             </div>
             <button
               type="button"
@@ -738,13 +660,7 @@
             <div class="time-results-stack">
               <div class="result-field">
                 <span class="result-label">ISO 8601</span>
-                <input
-                  type="text"
-                  id="time-epoch-iso-out"
-                  class="field-output"
-                  readonly
-                  aria-label="ISO 8601 result"
-                />
+                <input type="text" id="time-epoch-iso-out" class="field-output" readonly aria-label="ISO 8601 result" />
                 <button
                   type="button"
                   class="btn-sm btn-secondary btn-icon"
@@ -850,43 +766,28 @@
       </section>
 
       <!-- 5. JWT PANEL — decode only, and the panel says so. -->
-      <section
-        id="panel-jwt"
-        class="panel-container"
-        role="tabpanel"
-        aria-labelledby="tab-jwt"
-        tabindex="0"
-        hidden
-      >
+      <section id="panel-jwt" class="panel-container" role="tabpanel" aria-labelledby="tab-jwt" tabindex="0" hidden>
         <div class="card">
           <div class="card-head">
-            <h2 class="card-title">
-              <i class="fas fa-key" aria-hidden="true"></i>JSON Web Token
-            </h2>
+            <h2 class="card-title"><i class="fas fa-key" aria-hidden="true"></i>JSON Web Token</h2>
             <p class="card-subtitle">
-              Paste a token to read its header and claims. Decoding happens in this tab;
-              nothing is uploaded.
+              Paste a token to read its header and claims. Decoding happens in this tab; nothing is uploaded.
             </p>
           </div>
 
           <p class="jwt-notice">
             <i class="fas fa-triangle-exclamation" aria-hidden="true"></i>
             <span
-              ><strong>This does not verify the signature.</strong> Verification needs the
-              signing key, and a page that checks a key you pasted in beside the token has
-              told you nothing. Treat a decoded payload as a claim, never as proof.</span
+              ><strong>This does not verify the signature.</strong> Verification needs the signing key, and a page that
+              checks a key you pasted in beside the token has told you nothing. Treat a decoded payload as a claim,
+              never as proof.</span
             >
           </p>
 
           <div>
             <div class="io-header">
               <label class="io-label" for="jwt-input">Token</label>
-              <button
-                type="button"
-                id="jwt-clear-btn"
-                class="btn-sm btn-secondary"
-                title="Clear the token"
-              >
+              <button type="button" id="jwt-clear-btn" class="btn-sm btn-secondary" title="Clear the token">
                 <i class="fas fa-trash-can" aria-hidden="true"></i> Clear
               </button>
             </div>
@@ -929,75 +830,58 @@
       </section>
 
       <!-- 6. ABOUT PANEL -->
-      <section
-        id="panel-about"
-        class="panel-container"
-        role="tabpanel"
-        aria-labelledby="tab-about"
-        tabindex="0"
-        hidden
-      >
+      <section id="panel-about" class="panel-container" role="tabpanel" aria-labelledby="tab-about" tabindex="0" hidden>
         <div class="card prose-card">
           <h2 class="card-title">What this does, and where it stops</h2>
           <p>
             Every transform on this page runs in this tab. The document declares
-            <code>connect-src 'none'</code>, so it cannot make a network request even if
-            something in it tried to — no upload, no fetch, no analytics. That is the
-            point of it: people paste API keys, session tokens and customer records into
-            encoders, and sending any of that to someone else's server is a poor trade.
+            <code>connect-src 'none'</code>, so it cannot make a network request even if something in it tried to — no
+            upload, no fetch, no analytics. That is the point of it: people paste API keys, session tokens and customer
+            records into encoders, and sending any of that to someone else's server is a poor trade.
           </p>
 
           <h3 class="prose-heading">Hashing</h3>
           <p>
             SHA-256, SHA-512 and SHA-1 come from
-            <code>crypto.subtle.digest</code> — the browser's own implementation, not a
-            bundled copy of one. All three recompute on every keystroke because they are
-            fast enough that debouncing would cost more than it saved.
+            <code>crypto.subtle.digest</code> — the browser's own implementation, not a bundled copy of one. All three
+            recompute on every keystroke because they are fast enough that debouncing would cost more than it saved.
           </p>
           <p>
-            SHA-1 is here because real systems still emit it, and it is labelled
-            collision-broken because it is: do not use it to decide whether two things are
-            the same. <strong>HMAC</strong> answers a different question from the three
-            above — not "what is the fingerprint of this" but "was this written by someone
-            holding the key" — and is what a webhook signature actually asks.
+            SHA-1 is here because real systems still emit it, and it is labelled collision-broken because it is: do not
+            use it to decide whether two things are the same. <strong>HMAC</strong> answers a different question from
+            the three above — not "what is the fingerprint of this" but "was this written by someone holding the key" —
+            and is what a webhook signature actually asks.
           </p>
 
           <h3 class="prose-heading">JWT</h3>
           <p>
-            The decoder splits on <code>.</code>, Base64URL-decodes the first two
-            segments, and renders the claims with the three NumericDate ones
-            (<code>exp</code>, <code>iat</code>, <code>nbf</code>) resolved to a readable
-            time. It does not verify the signature, and it will not be changed to: see the
-            notice on that tab.
+            The decoder splits on <code>.</code>, Base64URL-decodes the first two segments, and renders the claims with
+            the three NumericDate ones (<code>exp</code>, <code>iat</code>, <code>nbf</code>) resolved to a readable
+            time. It does not verify the signature, and it will not be changed to: see the notice on that tab.
           </p>
 
           <h3 class="prose-heading">Generators</h3>
           <p>
             UUID v4 and v7 and the password generator all draw from
-            <code>crypto.getRandomValues</code>. UUID v7 is RFC 9562's time-ordered form,
-            so a batch sorts into creation order — the property that makes it a better
-            primary key than v4.
+            <code>crypto.getRandomValues</code>. UUID v7 is RFC 9562's time-ordered form, so a batch sorts into creation
+            order — the property that makes it a better primary key than v4.
           </p>
 
           <h3 class="prose-heading">Limits</h3>
           <ul class="prose-list">
+            <li>5 MB per file for Base64 encoding. Larger input is refused rather than silently truncated.</li>
             <li>
-              5 MB per file for Base64 encoding. Larger input is refused rather than
-              silently truncated.
-            </li>
-            <li>
-              No encryption or decryption. This is a workbench for transforms that are
-              reversible by anyone, plus digests that are not reversible at all — a page
-              that also held your keys would be a different and much riskier tool.
+              No encryption or decryption. This is a workbench for transforms that are reversible by anyone, plus
+              digests that are not reversible at all — a page that also held your keys would be a different and much
+              riskier tool.
             </li>
             <li>No signature verification, for the reason given on the JWT tab.</li>
             <li>
-              Hashing is over UTF-8 text. A file's digest is the digest of its decoded
-              text, not of its raw bytes.
+              Hashing is over UTF-8 text. A file's digest is the digest of its decoded text, not of its raw bytes.
             </li>
             <li>
-              Only the tab and a few display settings travel in a share link. Nothing you
-              type does — not the plaintext, not an HMAC key, not a token.
+              Only the tab and a few display settings travel in a share link. Nothing you type does — not the plaintext,
+              not an HMAC key, not a token.
             </li>
           </ul>
         </div>
@@ -1007,7 +891,12 @@
     <footer class="app-footer">
       <div class="footer-container">
         <p>100% Client-Side Evaluation &bull; Native Web Cryptography API &bull; Zero Network Egress</p>
-        <p><a href="/" class="footer-link">Rajeev Jasti &mdash; Portfolio</a> &bull; <a href="/#apps" class="footer-link">Apps</a> &bull; <a href="/cron" class="footer-link">Cron &amp; Regex Visualizer</a> &bull; <a href="/arcade" class="footer-link">Arcade</a></p>
+        <p>
+          <a href="/" class="footer-link">Rajeev Jasti &mdash; Portfolio</a> &bull;
+          <a href="/#apps" class="footer-link">Apps</a> &bull;
+          <a href="/cron" class="footer-link">Cron &amp; Regex Visualizer</a> &bull;
+          <a href="/arcade" class="footer-link">Arcade</a>
+        </p>
       </div>
     </footer>
 

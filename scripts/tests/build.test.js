@@ -23,15 +23,7 @@ const ROOT = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
 const DIST = join(ROOT, "dist");
 
 /** Extensions .htaccess is willing to mark immutable, and that the build hashes. */
-const HASHED_EXTENSIONS = new Set([
-  ".png",
-  ".jpg",
-  ".jpeg",
-  ".webp",
-  ".ico",
-  ".svg",
-  ".pdf",
-]);
+const HASHED_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".webp", ".ico", ".svg", ".pdf"]);
 
 /* The un-hashed copies the build ships on purpose (scripts/build.mjs,
    isStableAlias). Restated rather than imported: the test is the contract,
@@ -59,9 +51,7 @@ const readSw = () => {
   const text = readFileSync(join(DIST, "sw.js"), "utf8");
   return {
     cacheName: text.match(/const CACHE_NAME = '([^']*)';/)[1],
-    precache: JSON.parse(
-      text.match(/const PRECACHE_URLS = (\[[\s\S]*?\]);/)[1],
-    ),
+    precache: JSON.parse(text.match(/const PRECACHE_URLS = (\[[\s\S]*?\]);/)[1]),
   };
 };
 
@@ -83,20 +73,13 @@ describe("build: caching contract", () => {
     it("every precache URL resolves to a shipped file", () => {
       for (const url of sw.precache) {
         const target = url === "/" ? "index.html" : url.slice(1);
-        assert.ok(
-          existsSync(join(DIST, target)),
-          `precache URL ${url} has no file in dist/ (expected ${target})`,
-        );
+        assert.ok(existsSync(join(DIST, target)), `precache URL ${url} has no file in dist/ (expected ${target})`);
       }
     });
 
     it("precaches the hashed LCP image, not a bare filename", () => {
       const lcp = sw.precache.filter((u) => u.includes("profile-cutout-back-380"));
-      assert.strictEqual(
-        lcp.length,
-        1,
-        "expected exactly one profile-cutout-back-380 precache entry",
-      );
+      assert.strictEqual(lcp.length, 1, "expected exactly one profile-cutout-back-380 precache entry");
       assert.match(lcp[0], /^\/profile-cutout-back-380-[A-Za-z0-9_-]{8}\.webp$/);
     });
 
@@ -117,11 +100,7 @@ describe("build: caching contract", () => {
       const href = preload[0].match(/\shref="([^"]+)"/);
       assert.ok(href, "image preload has no href");
       const lcp = sw.precache.find((u) => u.includes("profile-cutout-back-380"));
-      assert.strictEqual(
-        `/${href[1]}`,
-        lcp,
-        `preload href ${href[1]} is not the precached ${lcp}`,
-      );
+      assert.strictEqual(`/${href[1]}`, lcp, `preload href ${href[1]} is not the precached ${lcp}`);
     });
   });
 
@@ -139,17 +118,8 @@ describe("build: caching contract", () => {
 
     it("only matches filenames carrying a content hash", () => {
       const immutable = immutablePattern();
-      for (const name of [
-        "manifest.json",
-        "robots.txt",
-        "sitemap.xml",
-        "sw.js",
-        "purify.min.js",
-      ]) {
-        assert.ok(
-          !immutable.test(name),
-          `${name} is not content-hashed but would be served immutable for a year`,
-        );
+      for (const name of ["manifest.json", "robots.txt", "sitemap.xml", "sw.js", "purify.min.js"]) {
+        assert.ok(!immutable.test(name), `${name} is not content-hashed but would be served immutable for a year`);
       }
     });
 
@@ -248,7 +218,9 @@ describe("build: caching contract", () => {
   // R28 (.claude/specs/2026-10-03-hunter.md): the staff-only Hunter page.
   describe("hunter page", () => {
     const hunterCsp = () =>
-      readFileSync(join(DIST, "hunter.html"), "utf8").match(/http-equiv="Content-Security-Policy"\s+content="([^"]+)"/)[1];
+      readFileSync(join(DIST, "hunter.html"), "utf8").match(
+        /http-equiv="Content-Security-Policy"\s+content="([^"]+)"/,
+      )[1];
 
     it("ships with its hashed entry point and its own stylesheet", () => {
       const html = readFileSync(join(DIST, "hunter.html"), "utf8");
@@ -268,19 +240,28 @@ describe("build: caching contract", () => {
     it("names no third-party origin in its CSP (ADR-016)", () => {
       const csp = hunterCsp();
       const firstParty = /^https:\/\/([a-z0-9-]+\.)*rjasti\.com$/;
-      for (const directive of csp.split(";").map((part) => part.trim()).filter(Boolean)) {
+      for (const directive of csp
+        .split(";")
+        .map((part) => part.trim())
+        .filter(Boolean)) {
         const [, ...sources] = directive.split(/\s+/);
         for (const source of sources) {
           if (/^'[^']+'$/.test(source) || source === "data:") continue;
           assert.match(source, firstParty, `${directive.split(" ")[0]} allows ${source}`);
         }
       }
-      const directive = (name) => csp.split(";").map((part) => part.trim()).find((part) => part.startsWith(`${name} `));
+      const directive = (name) =>
+        csp
+          .split(";")
+          .map((part) => part.trim())
+          .find((part) => part.startsWith(`${name} `));
       assert.equal(directive("script-src"), "script-src 'self'");
       assert.equal(directive("object-src"), "object-src 'none'");
       assert.equal(directive("form-action"), "form-action 'none'");
       assert.match(directive("connect-src"), /^connect-src 'self'/);
-      for (const tag of readFileSync(join(DIST, "hunter.html"), "utf8").matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)) {
+      for (const tag of readFileSync(join(DIST, "hunter.html"), "utf8").matchAll(
+        /<script\b([^>]*)>([\s\S]*?)<\/script>/g,
+      )) {
         assert.match(tag[1], /src="assets\//, `inline or unbuilt script: ${tag[0].slice(0, 80)}`);
         assert.equal(tag[2].trim(), "");
       }
@@ -304,7 +285,9 @@ describe("build: caching contract", () => {
       assert.equal(existsSync(join(DIST, "quant.html")), false, "legacy dist/quant.html must not ship");
       const quantAssets = readdirSync(join(DIST, "assets")).filter((name) => /^quant-/.test(name));
       assert.deepEqual(quantAssets, [], "portfolio build must not emit quant-* assets");
-      for (const name of readdirSync(join(DIST, "assets")).filter((file) => /^(styles|hunter|admin)-.*\.css$/.test(file))) {
+      for (const name of readdirSync(join(DIST, "assets")).filter((file) =>
+        /^(styles|hunter|admin)-.*\.css$/.test(file),
+      )) {
         const css = readFileSync(join(DIST, "assets", name), "utf8");
         assert.doesNotMatch(css, /\.quant-/, name);
         assert.doesNotMatch(css, /--q-[a-z0-9-]+/, name);
@@ -350,26 +333,18 @@ describe("build: caching contract", () => {
 
   describe("shipped references", () => {
     it("no page or manifest points at an un-hashed image or PDF", () => {
-      const pages = files.filter(
-        (f) => f.endsWith(".html") || f === "manifest.json",
-      );
+      const pages = files.filter((f) => f.endsWith(".html") || f === "manifest.json");
       assert.ok(pages.length > 0, "no shipped pages found");
 
       for (const rel of pages) {
         const text = readFileSync(join(DIST, rel), "utf8");
         // URL-bearing attributes only. `download="Rajeev_Jasti_Resume.pdf"` is a
         // save-as name, not a URL, and is deliberately left un-hashed.
-        const urls = [...text.matchAll(/(?:href|src|content)="([^"]+)"/g)].map(
-          (m) => m[1],
-        );
+        const urls = [...text.matchAll(/(?:href|src|content)="([^"]+)"/g)].map((m) => m[1]);
         for (const url of urls) {
           const ext = extname(url.split("?")[0]);
           if (!HASHED_EXTENSIONS.has(ext)) continue;
-          assert.match(
-            url,
-            /-[A-Za-z0-9_-]{8}\.[A-Za-z0-9]+$/,
-            `${rel} references un-hashed asset ${url}`,
-          );
+          assert.match(url, /-[A-Za-z0-9_-]{8}\.[A-Za-z0-9]+$/, `${rel} references un-hashed asset ${url}`);
         }
       }
     });
@@ -465,8 +440,7 @@ describe("build: caching contract", () => {
 
 describe("build: size budget", () => {
   const readBudgets = (name = "BUDGETS_KIB") =>
-    readFileSync(join(ROOT, "scripts", "build.mjs"), "utf8")
-      .match(new RegExp(`const ${name} = (\\{[^}]*\\});`))[1];
+    readFileSync(join(ROOT, "scripts", "build.mjs"), "utf8").match(new RegExp(`const ${name} = (\\{[^}]*\\});`))[1];
   const parseBudgets = (name) => JSON.parse(readBudgets(name).replace(/(\w+):/g, '"$1":'));
 
   // Hunter's assets (`hunter-*`) are budgeted on their own line, so the
@@ -490,10 +464,7 @@ describe("build: size budget", () => {
     for (const [kind, ceiling] of Object.entries(budgets)) {
       const used = shippedKib(`.${kind}`);
       assert.ok(used > 0, `no shipped .${kind} found under dist/assets`);
-      assert.ok(
-        used <= ceiling,
-        `${kind} is ${used.toFixed(1)} KiB, over its ${ceiling} KiB budget`,
-      );
+      assert.ok(used <= ceiling, `${kind} is ${used.toFixed(1)} KiB, over its ${ceiling} KiB budget`);
     }
   });
 
@@ -513,7 +484,10 @@ describe("build: size budget", () => {
     const source = join(ROOT, "scripts", "build.mjs");
     const original = readFileSync(source, "utf8");
     try {
-      writeFileSync(source, original.replace(/const BUDGETS_KIB = \{[^}]*\};/, "const BUDGETS_KIB = { js: 1, css: 1 };"));
+      writeFileSync(
+        source,
+        original.replace(/const BUDGETS_KIB = \{[^}]*\};/, "const BUDGETS_KIB = { js: 1, css: 1 };"),
+      );
       assert.throws(build, /Size budget exceeded/);
     } finally {
       writeFileSync(source, original);
@@ -524,8 +498,14 @@ describe("build: size budget", () => {
     const source = join(ROOT, "scripts", "build.mjs");
     const original = readFileSync(source, "utf8");
     try {
-      writeFileSync(source, original.replace(/const HUNTER_BUDGETS_KIB = \{[^}]*\};/, "const HUNTER_BUDGETS_KIB = { js: 1, css: 1 };"));
-      assert.throws(build, (error) => /Size budget exceeded/.test(String(error.stderr)) && /hunter js/.test(String(error.stderr)));
+      writeFileSync(
+        source,
+        original.replace(/const HUNTER_BUDGETS_KIB = \{[^}]*\};/, "const HUNTER_BUDGETS_KIB = { js: 1, css: 1 };"),
+      );
+      assert.throws(
+        build,
+        (error) => /Size budget exceeded/.test(String(error.stderr)) && /hunter js/.test(String(error.stderr)),
+      );
     } finally {
       writeFileSync(source, original);
     }
@@ -552,8 +532,14 @@ describe("build: size budget", () => {
     const source = join(ROOT, "scripts", "build.mjs");
     const original = readFileSync(source, "utf8");
     try {
-      writeFileSync(source, original.replace(/const CRITICAL_BUDGETS_KIB = \{[^}]*\};/, "const CRITICAL_BUDGETS_KIB = { js: 1, css: 1 };"));
-      assert.throws(build, (error) => /Size budget exceeded/.test(String(error.stderr)) && /critical js/.test(String(error.stderr)));
+      writeFileSync(
+        source,
+        original.replace(/const CRITICAL_BUDGETS_KIB = \{[^}]*\};/, "const CRITICAL_BUDGETS_KIB = { js: 1, css: 1 };"),
+      );
+      assert.throws(
+        build,
+        (error) => /Size budget exceeded/.test(String(error.stderr)) && /critical js/.test(String(error.stderr)),
+      );
     } finally {
       writeFileSync(source, original);
     }
@@ -573,8 +559,10 @@ describe("build: size budget", () => {
       );
     }
     const lazy = walk(join(DIST, "assets")).filter(
-      (rel) => rel.endsWith(".js") && !shellJs.includes(`/assets/${rel}`)
-        && readFileSync(join(DIST, "assets", rel), "utf8").includes(marker),
+      (rel) =>
+        rel.endsWith(".js") &&
+        !shellJs.includes(`/assets/${rel}`) &&
+        readFileSync(join(DIST, "assets", rel), "utf8").includes(marker),
     );
     assert.ok(lazy.length > 0, "the theme editor is not in any lazy chunk");
   });
@@ -592,7 +580,7 @@ describe("vendored libraries", () => {
     it(`${shipped} is byte-identical to ${source}`, () => {
       assert.ok(
         readFileSync(join(ROOT, shipped)).equals(readFileSync(join(ROOT, source))),
-        `${shipped} has drifted from ${source}: re-copy it (frontend/vendor/README.md)`
+        `${shipped} has drifted from ${source}: re-copy it (frontend/vendor/README.md)`,
       );
     });
   }
@@ -607,7 +595,10 @@ describe("build: shipped Content-Security-Policy", () => {
   const cspOf = (file) =>
     readFileSync(file, "utf8").match(/http-equiv="Content-Security-Policy"\s+content="([^"]*)"/)[1];
   const directive = (csp, name) =>
-    csp.split(";").map((part) => part.trim()).find((part) => part.startsWith(`${name} `)) || "";
+    csp
+      .split(";")
+      .map((part) => part.trim())
+      .find((part) => part.startsWith(`${name} `)) || "";
 
   let shipped;
   let source;
@@ -633,7 +624,9 @@ describe("build: shipped Content-Security-Policy", () => {
     // addresses - carries the same two origins in its source, and the strip
     // used to run for index.html only (20260928-S1).
     const pages = readdirSync(DIST).filter((name) => name.endsWith(".html"));
-    const withPolicy = pages.filter((name) => readFileSync(join(DIST, name), "utf8").includes("Content-Security-Policy"));
+    const withPolicy = pages.filter((name) =>
+      readFileSync(join(DIST, name), "utf8").includes("Content-Security-Policy"),
+    );
     assert.ok(withPolicy.includes("admin.html"), "the admin page ships a policy");
     for (const name of withPolicy) {
       assert.doesNotMatch(directive(cspOf(join(DIST, name)), "connect-src"), /localhost|127\.0\.0\.1/, name);
@@ -656,7 +649,10 @@ describe("build: shipped Content-Security-Policy", () => {
       assert.ok(tag, `${file} has no #contact-form`);
       return tag[0].match(/\baction="([^"]*)"/)[1];
     };
-    for (const [csp, file] of [[source, join(ROOT, "frontend", "index.html")], [shipped, join(DIST, "index.html")]]) {
+    for (const [csp, file] of [
+      [source, join(ROOT, "frontend", "index.html")],
+      [shipped, join(DIST, "index.html")],
+    ]) {
       const action = actionOf(file);
       assert.equal(action, "https://formsubmit.co/inboxtorj@gmail.com", file);
       assert.equal(directive(csp, "form-action"), `form-action ${action}`, file);

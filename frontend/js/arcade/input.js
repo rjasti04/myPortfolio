@@ -66,10 +66,7 @@ export function bindPointerTrack(element, onMove) {
     if (blocked) return;
     const rect = element.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
-    onMove(
-      (event.clientX - rect.left) / rect.width,
-      (event.clientY - rect.top) / rect.height,
-    );
+    onMove((event.clientX - rect.left) / rect.width, (event.clientY - rect.top) / rect.height);
   };
 
   // `pointerdown` as well as `pointermove`: a finger that taps without dragging

@@ -44,13 +44,14 @@ export function formatDate(value, { time = true, short = false } = {}) {
   // `short` drops the year: for a lock's end or a grant's start, which are
   // days away at most, the year only makes the line wrap.
   if (short) {
-    return date.toLocaleString(undefined, time
-      ? { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }
-      : { month: "short", day: "numeric", year: "numeric" });
+    return date.toLocaleString(
+      undefined,
+      time
+        ? { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }
+        : { month: "short", day: "numeric", year: "numeric" },
+    );
   }
-  return date.toLocaleString(undefined, time
-    ? { dateStyle: "medium", timeStyle: "short" }
-    : { dateStyle: "medium" });
+  return date.toLocaleString(undefined, time ? { dateStyle: "medium", timeStyle: "short" } : { dateStyle: "medium" });
 }
 
 /** "5 min ago", with the exact time kept for the title attribute. */
@@ -274,7 +275,7 @@ export function pager({ offset, limit, total, noun, onChange, compact = false })
   const range = el(
     "span",
     "admin-pager-range",
-    total ? `${formatNumber(first)}–${formatNumber(last)} of ${formatNumber(total)}` : `No ${noun}`
+    total ? `${formatNumber(first)}–${formatNumber(last)} of ${formatNumber(total)}` : `No ${noun}`,
   );
   if (compact) {
     const steps = el("span", "admin-pager-steps");

@@ -1,12 +1,7 @@
 import { describe, it, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
-import {
-  toIsoDate,
-  parseIsoDate,
-  formatRangeLabel,
-  createDateRangePicker,
-} from "../js/date-range-picker.js";
+import { toIsoDate, parseIsoDate, formatRangeLabel, createDateRangePicker } from "../js/date-range-picker.js";
 
 describe("date-range-picker helpers", () => {
   it("formats dates to ISO YYYY-MM-DD", () => {
@@ -39,7 +34,7 @@ describe("date-range-picker popover component", () => {
   let anchor;
 
   beforeEach(() => {
-    dom = new JSDOM("<!doctype html><html><body><button id=\"test-anchor\"><span>Custom</span></button></body></html>", {
+    dom = new JSDOM('<!doctype html><html><body><button id="test-anchor"><span>Custom</span></button></body></html>', {
       url: "https://rjasti.com/",
     });
     global.window = dom.window;
@@ -127,7 +122,9 @@ describe("date-range-picker popover component", () => {
     let applied = null;
     const picker = createDateRangePicker({
       anchor,
-      onApply: (range) => { applied = range; },
+      onApply: (range) => {
+        applied = range;
+      },
     });
     picker.open();
 
@@ -163,7 +160,9 @@ describe("date-range-picker popover component", () => {
     let resetCalled = false;
     const picker = createDateRangePicker({
       anchor,
-      onReset: () => { resetCalled = true; },
+      onReset: () => {
+        resetCalled = true;
+      },
     });
     picker.open();
 

@@ -18,13 +18,13 @@ window.addEventListener("error", (event) => {
 // console and from window.onerror. Nothing reports errors to the server either,
 // so production failures were invisible to everyone. Only suppress the case
 // actually handled here - the one that shows the user a toast.
-window.addEventListener('unhandledrejection', (event) => {
-  console.error('Unhandled promise rejection:', event.reason);
-  reportClientError(event.reason, { source: 'unhandledrejection' });
+window.addEventListener("unhandledrejection", (event) => {
+  console.error("Unhandled promise rejection:", event.reason);
+  reportClientError(event.reason, { source: "unhandledrejection" });
 
-  const message = String(event.reason?.message ?? event.reason ?? '');
+  const message = String(event.reason?.message ?? event.reason ?? "");
   if (/fetch|network/i.test(message)) {
-    showToast("Can't reach the server. Check your connection and try again.", 'error');
+    showToast("Can't reach the server. Check your connection and try again.", "error");
     event.preventDefault();
   }
 });
@@ -83,13 +83,16 @@ let chatModulePromise = null;
 function loadChatModule() {
   if (chatLoaded) return chatModulePromise;
   chatLoaded = true;
-  chatModulePromise = loadLazyModule(() => import("./chat.js"), (module) => {
-    module.initChat();
-    chatReady = true;
-  }).catch(err => {
+  chatModulePromise = loadLazyModule(
+    () => import("./chat.js"),
+    (module) => {
+      module.initChat();
+      chatReady = true;
+    },
+  ).catch((err) => {
     chatLoaded = false;
     chatModulePromise = null;
-    console.warn('Chat module failed to load:', err);
+    console.warn("Chat module failed to load:", err);
     return null;
   });
   return chatModulePromise;
@@ -104,12 +107,16 @@ function loadChatModule() {
  * one stays out of the way.
  */
 export function wireLazyChatToggle(toggle, loadChat, isReady) {
-  toggle?.addEventListener('click', () => {
-    if (isReady()) return;
-    void loadChat().then((module) => {
-      if (module && toggle.getAttribute('aria-expanded') !== 'true') toggle.click();
-    });
-  }, { once: true });
+  toggle?.addEventListener(
+    "click",
+    () => {
+      if (isReady()) return;
+      void loadChat().then((module) => {
+        if (module && toggle.getAttribute("aria-expanded") !== "true") toggle.click();
+      });
+    },
+    { once: true },
+  );
 }
 
 // Lazy-load activity dashboard when the user opens it
@@ -119,10 +126,13 @@ let activityModulePromise = null;
 function loadActivityModule() {
   if (activityLoaded) return activityModulePromise;
   activityLoaded = true;
-  activityModulePromise = loadLazyModule(() => import("./activity.js"), (module) => module.initActivity()).catch(err => {
+  activityModulePromise = loadLazyModule(
+    () => import("./activity.js"),
+    (module) => module.initActivity(),
+  ).catch((err) => {
     activityLoaded = false;
     activityModulePromise = null;
-    console.warn('Activity module failed to load:', err);
+    console.warn("Activity module failed to load:", err);
     return null;
   });
   return activityModulePromise;
@@ -138,10 +148,13 @@ let themeCustomizerPromise = null;
 function loadThemeCustomizer() {
   if (themeCustomizerLoaded) return themeCustomizerPromise;
   themeCustomizerLoaded = true;
-  themeCustomizerPromise = loadLazyModule(() => import("./theme-customizer.js"), () => {}).catch(err => {
+  themeCustomizerPromise = loadLazyModule(
+    () => import("./theme-customizer.js"),
+    () => {},
+  ).catch((err) => {
     themeCustomizerLoaded = false;
     themeCustomizerPromise = null;
-    console.warn('Theme customizer failed to load:', err);
+    console.warn("Theme customizer failed to load:", err);
     return null;
   });
   return themeCustomizerPromise;
@@ -184,22 +197,24 @@ document.addEventListener("DOMContentLoaded", () => {
   // The palette panel loads on first use. navigation.js opens the dropdown on
   // the click itself, synchronously; `openNow` then fills it once the module
   // has landed. Initialised at most once - a prefetch only imports.
-  const paletteToggle = document.getElementById('palette-toggle');
+  const paletteToggle = document.getElementById("palette-toggle");
   if (paletteToggle) {
-    const prefetchThemeCustomizer = () => { void loadThemeCustomizer(); };
-    paletteToggle.addEventListener('pointerenter', prefetchThemeCustomizer, { once: true });
-    paletteToggle.addEventListener('focus', prefetchThemeCustomizer, { once: true });
+    const prefetchThemeCustomizer = () => {
+      void loadThemeCustomizer();
+    };
+    paletteToggle.addEventListener("pointerenter", prefetchThemeCustomizer, { once: true });
+    paletteToggle.addEventListener("focus", prefetchThemeCustomizer, { once: true });
 
     let themeCustomizerStarted = false;
-    paletteToggle.addEventListener('click', () => {
+    paletteToggle.addEventListener("click", () => {
       if (themeCustomizerStarted) return;
       themeCustomizerStarted = true;
       // navigation.js has already opened the panel. If it cannot be wired up,
       // close it rather than leave controls on screen that do nothing.
       const closeUnwiredPanel = () => {
         themeCustomizerStarted = false;
-        document.getElementById('theme-customizer-dropdown')?.classList.remove('is-open');
-        paletteToggle.setAttribute('aria-expanded', 'false');
+        document.getElementById("theme-customizer-dropdown")?.classList.remove("is-open");
+        paletteToggle.setAttribute("aria-expanded", "false");
       };
       void loadThemeCustomizer().then((module) => {
         // A failed load clears the latch, so the next click retries it.
@@ -243,7 +258,7 @@ document.addEventListener("DOMContentLoaded", () => {
   //
   // Wired here rather than in chat.js because that module is lazy: a visitor
   // landing on /#ai can pull before their first click has loaded it.
-  const aiScroller = document.querySelector('#ai .ai-content-area');
+  const aiScroller = document.querySelector("#ai .ai-content-area");
   if (aiScroller) {
     new PullToRefresh(aiScroller, () => window.location.reload());
   }
@@ -254,46 +269,53 @@ document.addEventListener("DOMContentLoaded", () => {
   new PullToRefresh(pageScroller, () => window.location.reload());
 
   // Lazy-load chat on first interaction with chat widget or AI section
-  const chatToggle = document.getElementById('chat-toggle-btn');
-  const aiSection = document.getElementById('ai');
+  const chatToggle = document.getElementById("chat-toggle-btn");
+  const aiSection = document.getElementById("ai");
 
   // BUG FIX ROOT CAUSE: Lazy-loading click listeners on document run on every click event in the viewport forever.
   // We wrap them with AbortController signals to abort them once the respective module has loaded successfully.
   const chatClickController = new AbortController();
-  const loadChat = () => loadChatModule().then(module => {
-    if (module) {
-      try {
-        chatClickController.abort();
-      } catch (e) {}
-    }
-    return module;
-  });
+  const loadChat = () =>
+    loadChatModule().then((module) => {
+      if (module) {
+        try {
+          chatClickController.abort();
+        } catch (e) {}
+      }
+      return module;
+    });
 
   wireLazyChatToggle(chatToggle, loadChat, () => chatReady);
 
-  document.addEventListener('click', (event) => {
-    const target = event.target instanceof Element ? event.target : null;
-    if (target?.closest('[data-target="ai"], a[href="#ai"]')) {
-      void loadChat();
-    }
-  }, { capture: true, signal: chatClickController.signal });
+  document.addEventListener(
+    "click",
+    (event) => {
+      const target = event.target instanceof Element ? event.target : null;
+      if (target?.closest('[data-target="ai"], a[href="#ai"]')) {
+        void loadChat();
+      }
+    },
+    { capture: true, signal: chatClickController.signal },
+  );
 
   const ensureChatForActiveAiSection = () => {
-    if (aiSection?.classList.contains('active') || window.location.hash === '#ai') {
+    if (aiSection?.classList.contains("active") || window.location.hash === "#ai") {
       void loadChat();
     }
   };
 
   if (aiSection) {
-    new MutationObserver(ensureChatForActiveAiSection)
-      .observe(aiSection, { attributes: true, attributeFilter: ['class'] });
+    new MutationObserver(ensureChatForActiveAiSection).observe(aiSection, {
+      attributes: true,
+      attributeFilter: ["class"],
+    });
     ensureChatForActiveAiSection();
   }
 
-  const activitySection = document.getElementById('activity');
+  const activitySection = document.getElementById("activity");
   const activityClickController = new AbortController();
   const loadActivity = () => {
-    void loadActivityModule().then(module => {
+    void loadActivityModule().then((module) => {
       if (module) {
         try {
           activityClickController.abort();
@@ -302,31 +324,35 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   };
 
-  document.addEventListener('click', (event) => {
-    const target = event.target instanceof Element ? event.target : null;
-    if (target?.closest('[data-target="activity"], a[href="#activity"]')) {
-      loadActivity();
-    }
-  }, { capture: true, signal: activityClickController.signal });
+  document.addEventListener(
+    "click",
+    (event) => {
+      const target = event.target instanceof Element ? event.target : null;
+      if (target?.closest('[data-target="activity"], a[href="#activity"]')) {
+        loadActivity();
+      }
+    },
+    { capture: true, signal: activityClickController.signal },
+  );
 
   const ensureActivityForActiveSection = () => {
-    if (activitySection?.classList.contains('active') || window.location.hash === '#activity') {
+    if (activitySection?.classList.contains("active") || window.location.hash === "#activity") {
       loadActivity();
     }
   };
 
   if (activitySection) {
-    new MutationObserver(ensureActivityForActiveSection)
-      .observe(activitySection, { attributes: true, attributeFilter: ['class'] });
-    window.addEventListener('hashchange', ensureActivityForActiveSection, { passive: true });
+    new MutationObserver(ensureActivityForActiveSection).observe(activitySection, {
+      attributes: true,
+      attributeFilter: ["class"],
+    });
+    window.addEventListener("hashchange", ensureActivityForActiveSection, { passive: true });
     ensureActivityForActiveSection();
   }
 
   if ("serviceWorker" in navigator) {
     window.addEventListener("load", () => {
-      navigator.serviceWorker.register("/sw.js")
-        .then(watchServiceWorkerUpdates)
-        .catch(console.error);
+      navigator.serviceWorker.register("/sw.js").then(watchServiceWorkerUpdates).catch(console.error);
     });
   }
 });
@@ -373,11 +399,11 @@ export function watchServiceWorkerUpdates(registration) {
   });
 
   // Listen for updates
-  registration.addEventListener('updatefound', () => {
+  registration.addEventListener("updatefound", () => {
     const newWorker = registration.installing;
 
-    newWorker.addEventListener('statechange', () => {
-      if (newWorker.state === 'installed' && navigator.serviceWorker.controller) {
+    newWorker.addEventListener("statechange", () => {
+      if (newWorker.state === "installed" && navigator.serviceWorker.controller) {
         // New service worker available
         showUpdateNotification(registration);
       }
@@ -405,32 +431,32 @@ function showUpdateNotification(registration) {
   // banner went up - needs nothing re-pointed here.
   if (updateBanner) return;
 
-  updateBanner = document.createElement('div');
-  updateBanner.className = 'update-banner';
-  updateBanner.setAttribute('role', 'alert');
+  updateBanner = document.createElement("div");
+  updateBanner.className = "update-banner";
+  updateBanner.setAttribute("role", "alert");
 
-  const text = document.createElement('span');
+  const text = document.createElement("span");
   text.innerHTML = '<i class="fas fa-info-circle" aria-hidden="true"></i> A new version is available!';
 
-  const refreshBtn = document.createElement('button');
-  refreshBtn.type = 'button';
-  refreshBtn.className = 'update-refresh-btn';
+  const refreshBtn = document.createElement("button");
+  refreshBtn.type = "button";
+  refreshBtn.className = "update-refresh-btn";
   refreshBtn.innerHTML = '<i class="fas fa-sync-alt" aria-hidden="true"></i> Refresh';
 
   // The banner sits over the chat toggle at the bottom-right corner and used
   // to have no way out short of reloading - which is precisely the thing the
   // visitor was declining to do.
-  const dismissBtn = document.createElement('button');
-  dismissBtn.type = 'button';
-  dismissBtn.className = 'update-dismiss-btn';
-  dismissBtn.setAttribute('aria-label', 'Dismiss update notice');
+  const dismissBtn = document.createElement("button");
+  dismissBtn.type = "button";
+  dismissBtn.className = "update-dismiss-btn";
+  dismissBtn.setAttribute("aria-label", "Dismiss update notice");
   dismissBtn.innerHTML = '<i class="fas fa-times" aria-hidden="true"></i>';
 
   updateBanner.append(text, refreshBtn, dismissBtn);
   document.body.appendChild(updateBanner);
 
   // Bound to the element, not re-looked-up by id.
-  refreshBtn.addEventListener('click', () => {
+  refreshBtn.addEventListener("click", () => {
     // Tell the waiting worker to take over, then reload once it has. The worker
     // used to call skipWaiting() during install, so it activated before this
     // banner was ever shown and a plain reload could still land on the old
@@ -442,14 +468,14 @@ function showUpdateNotification(registration) {
     // worker and the new one stayed waiting (20261001-C2).
     const waiting = swRegistration?.waiting ?? registration?.waiting;
     if (waiting) {
-      navigator.serviceWorker.addEventListener('controllerchange', () => window.location.reload(), { once: true });
-      waiting.postMessage({ type: 'SKIP_WAITING' });
+      navigator.serviceWorker.addEventListener("controllerchange", () => window.location.reload(), { once: true });
+      waiting.postMessage({ type: "SKIP_WAITING" });
     } else {
       window.location.reload();
     }
   });
 
-  dismissBtn.addEventListener('click', () => {
+  dismissBtn.addEventListener("click", () => {
     updateBanner?.remove();
     updateBanner = null;
   });

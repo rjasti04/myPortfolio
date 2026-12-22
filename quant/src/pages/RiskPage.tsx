@@ -2,17 +2,7 @@ import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ColumnDef } from "@tanstack/react-table";
-import {
-  AlertTriangle,
-  Check,
-  Layers,
-  Lock,
-  RefreshCw,
-  RotateCcw,
-  Scale,
-  Shield,
-  Sliders,
-} from "lucide-react";
+import { AlertTriangle, Check, Layers, Lock, RefreshCw, RotateCcw, Scale, Shield, Sliders } from "lucide-react";
 import { quantSend } from "@/api/client";
 import { opsKeys, opsQueries } from "@/api/ops-queries";
 import { quantKeys, quantQueries } from "@/api/queries";
@@ -80,28 +70,16 @@ function GlobalLimitsPanel({
   const { notify } = useToast();
   const row = data.limits;
 
-  const [totalCap, setTotalCap] = useState(
-    row ? String(row.total_capital_cap) : ""
-  );
-  const [maxOrder, setMaxOrder] = useState(
-    row ? String(row.max_order_notional) : ""
-  );
-  const [maxDaily, setMaxDaily] = useState(
-    row ? String(row.max_daily_notional) : ""
-  );
-  const [maxActive, setMaxActive] = useState(
-    row ? String(row.max_active_deployments) : ""
-  );
-  const [volTarget, setVolTarget] = useState(
-    row ? String(row.account_vol_target) : "0.1"
-  );
+  const [totalCap, setTotalCap] = useState(row ? String(row.total_capital_cap) : "");
+  const [maxOrder, setMaxOrder] = useState(row ? String(row.max_order_notional) : "");
+  const [maxDaily, setMaxDaily] = useState(row ? String(row.max_daily_notional) : "");
+  const [maxActive, setMaxActive] = useState(row ? String(row.max_active_deployments) : "");
+  const [volTarget, setVolTarget] = useState(row ? String(row.account_vol_target) : "0.1");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const allocShare =
-    row && row.total_capital_cap > 0
-      ? Math.min(1, data.allocated_total / row.total_capital_cap)
-      : null;
+    row && row.total_capital_cap > 0 ? Math.min(1, data.allocated_total / row.total_capital_cap) : null;
 
   const save = async () => {
     setError(null);
@@ -148,9 +126,7 @@ function GlobalLimitsPanel({
     };
 
     setSaving(true);
-    const res = await withStepUp(() =>
-      quantSend<GlobalLimitsOut>("/limits", { method: "PUT", json: payload })
-    );
+    const res = await withStepUp(() => quantSend<GlobalLimitsOut>("/limits", { method: "PUT", json: payload }));
     setSaving(false);
     if (!res) return;
     if (!res.ok) {
@@ -206,10 +182,7 @@ function GlobalLimitsPanel({
 
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           <div className="space-y-1">
-            <label
-              htmlFor="gl-total-cap"
-              className="block text-xs font-medium text-[var(--q-text-secondary)]"
-            >
+            <label htmlFor="gl-total-cap" className="block text-xs font-medium text-[var(--q-text-secondary)]">
               Total capital cap ($)
             </label>
             <input
@@ -223,10 +196,7 @@ function GlobalLimitsPanel({
             />
           </div>
           <div className="space-y-1">
-            <label
-              htmlFor="gl-max-order"
-              className="block text-xs font-medium text-[var(--q-text-secondary)]"
-            >
+            <label htmlFor="gl-max-order" className="block text-xs font-medium text-[var(--q-text-secondary)]">
               Max per order ($)
             </label>
             <input
@@ -240,10 +210,7 @@ function GlobalLimitsPanel({
             />
           </div>
           <div className="space-y-1">
-            <label
-              htmlFor="gl-max-daily"
-              className="block text-xs font-medium text-[var(--q-text-secondary)]"
-            >
+            <label htmlFor="gl-max-daily" className="block text-xs font-medium text-[var(--q-text-secondary)]">
               Max traded per day ($)
             </label>
             <input
@@ -257,10 +224,7 @@ function GlobalLimitsPanel({
             />
           </div>
           <div className="space-y-1">
-            <label
-              htmlFor="gl-max-active"
-              className="block text-xs font-medium text-[var(--q-text-secondary)]"
-            >
+            <label htmlFor="gl-max-active" className="block text-xs font-medium text-[var(--q-text-secondary)]">
               Max active deployments
             </label>
             <input
@@ -274,10 +238,7 @@ function GlobalLimitsPanel({
             />
           </div>
           <div className="space-y-1">
-            <label
-              htmlFor="gl-vol-target"
-              className="block text-xs font-medium text-[var(--q-text-secondary)]"
-            >
+            <label htmlFor="gl-vol-target" className="block text-xs font-medium text-[var(--q-text-secondary)]">
               Account volatility target
             </label>
             <input
@@ -383,11 +344,8 @@ function PortfolioLimitsPanel({
   }, [rows]);
 
   const visibleRows = useMemo(
-    () =>
-      category === "all"
-        ? rows
-        : rows.filter((r) => categoryForLimitKey(r.limit_key) === category),
-    [category, rows]
+    () => (category === "all" ? rows : rows.filter((r) => categoryForLimitKey(r.limit_key) === category)),
+    [category, rows],
   );
 
   const resetUnsaved = () => {
@@ -436,7 +394,7 @@ function PortfolioLimitsPanel({
       quantSend<PortfolioLimitsOut>("/portfolio-limits", {
         method: "PUT",
         json: { limits: changed },
-      })
+      }),
     );
     setSaving(false);
     if (!res) return;
@@ -503,20 +461,31 @@ function PortfolioLimitsPanel({
             <caption className="sr-only">Portfolio risk limits matrix</caption>
             <thead className="bg-[var(--q-bg-inset)] text-[11px] uppercase tracking-[0.04em] text-[var(--q-text-muted)]">
               <tr className="border-b border-[var(--q-border-default)]">
-                <th scope="col" className="px-3 py-2">Limit</th>
-                <th scope="col" className="px-3 py-2">Direction</th>
-                <th scope="col" className="px-3 py-2">Soft</th>
-                <th scope="col" className="px-3 py-2">Hard</th>
-                <th scope="col" className="px-3 py-2">Default (loosest)</th>
-                <th scope="col" className="px-3 py-2">State</th>
+                <th scope="col" className="px-3 py-2">
+                  Limit
+                </th>
+                <th scope="col" className="px-3 py-2">
+                  Direction
+                </th>
+                <th scope="col" className="px-3 py-2">
+                  Soft
+                </th>
+                <th scope="col" className="px-3 py-2">
+                  Hard
+                </th>
+                <th scope="col" className="px-3 py-2">
+                  Default (loosest)
+                </th>
+                <th scope="col" className="px-3 py-2">
+                  State
+                </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[var(--q-border-subtle)]">
               {visibleRows.map((row) => {
                 const draft = drafts[row.limit_key] ?? { soft: "", hard: "" };
                 const rowErr = rowErrors[row.limit_key];
-                const isModified =
-                  dirtyChanges.some((c) => c.limit_key === row.limit_key) || Boolean(rowErr);
+                const isModified = dirtyChanges.some((c) => c.limit_key === row.limit_key) || Boolean(rowErr);
                 return (
                   <tr
                     key={row.limit_key}
@@ -530,11 +499,7 @@ function PortfolioLimitsPanel({
                   >
                     <th scope="row" className="px-3 py-2 font-medium text-[var(--q-text-primary)]">
                       <div>{humanize(row.limit_key)}</div>
-                      {rowErr && (
-                        <p className="mt-0.5 text-[11px] font-normal text-[var(--q-negative)]">
-                          {rowErr}
-                        </p>
-                      )}
+                      {rowErr && <p className="mt-0.5 text-[11px] font-normal text-[var(--q-negative)]">{rowErr}</p>}
                     </th>
                     <td className="px-3 py-2">
                       <Badge tone={row.direction === "loss" ? "warning" : "info"}>
@@ -645,22 +610,12 @@ function PortfolioLimitsPanel({
 
 // --- Sub-panel 3: Per-Deployment Risk Budgets ---
 
-function RiskBudgetsPanel({
-  data,
-  readOnly,
-  onSaved,
-}: {
-  data: BudgetsOut;
-  readOnly: boolean;
-  onSaved: () => void;
-}) {
+function RiskBudgetsPanel({ data, readOnly, onSaved }: { data: BudgetsOut; readOnly: boolean; onSaved: () => void }) {
   const { withStepUp } = useStepUp();
   const { notify } = useToast();
   const rows = data.budgets;
 
-  const [drafts, setDrafts] = useState<
-    Record<string, { vol: string; cluster: string }>
-  >(() => {
+  const [drafts, setDrafts] = useState<Record<string, { vol: string; cluster: string }>>(() => {
     const init: Record<string, { vol: string; cluster: string }> = {};
     for (const r of rows) {
       init[r.deployment_id] = {
@@ -713,7 +668,7 @@ function RiskBudgetsPanel({
 
     setSaving(true);
     const res = await withStepUp(() =>
-      quantSend<BudgetsOut>("/budgets", { method: "PUT", json: { budgets: changed } })
+      quantSend<BudgetsOut>("/budgets", { method: "PUT", json: { budgets: changed } }),
     );
     setSaving(false);
     if (!res) return;
@@ -841,8 +796,7 @@ function RiskBudgetsPanel({
               Save risk budgets
             </Button>
             <span className="text-[11px] text-[var(--q-text-muted)]">
-              Adding an override, raising volatility, moving clusters, or clearing back to default
-              requires Step-Up.
+              Adding an override, raising volatility, moving clusters, or clearing back to default requires Step-Up.
             </span>
           </div>
         )}
@@ -879,27 +833,15 @@ export function RiskPage() {
   });
 
   const isLoading =
-    limitsQuery.isLoading ||
-    portfolioQuery.isLoading ||
-    budgetsQuery.isLoading ||
-    eventsQuery.isLoading;
+    limitsQuery.isLoading || portfolioQuery.isLoading || budgetsQuery.isLoading || eventsQuery.isLoading;
 
-  const firstError =
-    limitsQuery.error || portfolioQuery.error || budgetsQuery.error || eventsQuery.error;
+  const firstError = limitsQuery.error || portfolioQuery.error || budgetsQuery.error || eventsQuery.error;
 
   const isFetching =
-    limitsQuery.isFetching ||
-    portfolioQuery.isFetching ||
-    budgetsQuery.isFetching ||
-    eventsQuery.isFetching;
+    limitsQuery.isFetching || portfolioQuery.isFetching || budgetsQuery.isFetching || eventsQuery.isFetching;
 
   const refreshAll = () => {
-    void Promise.all([
-      limitsQuery.refetch(),
-      portfolioQuery.refetch(),
-      budgetsQuery.refetch(),
-      eventsQuery.refetch(),
-    ]);
+    void Promise.all([limitsQuery.refetch(), portfolioQuery.refetch(), budgetsQuery.refetch(), eventsQuery.refetch()]);
   };
 
   const deploymentNameById = useMemo(() => {
@@ -919,18 +861,14 @@ export function RiskPage() {
         accessorKey: "occurred_at",
         header: "Occurred",
         cell: ({ row }) => (
-          <span className="q-num text-xs text-[var(--q-text-secondary)]">
-            {fmtDate(row.original.occurred_at)}
-          </span>
+          <span className="q-num text-xs text-[var(--q-text-secondary)]">{fmtDate(row.original.occurred_at)}</span>
         ),
       },
       {
         accessorKey: "session_date",
         header: "Session",
         cell: ({ row }) => (
-          <span className="q-num text-xs text-[var(--q-text-secondary)]">
-            {row.original.session_date ?? "—"}
-          </span>
+          <span className="q-num text-xs text-[var(--q-text-secondary)]">{row.original.session_date ?? "—"}</span>
         ),
       },
       {
@@ -942,9 +880,7 @@ export function RiskPage() {
         accessorKey: "kind",
         header: "Kind",
         cell: ({ row }) => (
-          <span className="font-medium text-[var(--q-text-primary)]">
-            {humanize(row.original.kind)}
-          </span>
+          <span className="font-medium text-[var(--q-text-primary)]">{humanize(row.original.kind)}</span>
         ),
       },
       {
@@ -1007,7 +943,7 @@ export function RiskPage() {
         },
       },
     ],
-    [deploymentNameById]
+    [deploymentNameById],
   );
 
   if (isLoading) {
@@ -1017,11 +953,7 @@ export function RiskPage() {
   if (firstError) {
     return (
       <ErrorState
-        message={
-          firstError instanceof Error
-            ? firstError.message
-            : "Could not load risk configuration."
-        }
+        message={firstError instanceof Error ? firstError.message : "Could not load risk configuration."}
         onRetry={refreshAll}
       />
     );
@@ -1047,9 +979,7 @@ export function RiskPage() {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="space-y-1">
           <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-xl font-semibold tracking-[-0.02em] text-[var(--q-text-primary)]">
-              Risk &amp; Limits
-            </h1>
+            <h1 className="text-xl font-semibold tracking-[-0.02em] text-[var(--q-text-primary)]">Risk &amp; Limits</h1>
             {isResearchOnly && (
               <Badge tone="info" icon={<Lock className="h-3 w-3" />}>
                 Read-only (ADR-037)
@@ -1057,8 +987,8 @@ export function RiskPage() {
             )}
           </div>
           <p className="text-xs text-[var(--q-text-secondary)]">
-            Account-wide dollar ceilings, 25-row portfolio risk matrix, per-deployment risk
-            budgets, and the 200-row risk events ledger.
+            Account-wide dollar ceilings, 25-row portfolio risk matrix, per-deployment risk budgets, and the 200-row
+            risk events ledger.
           </p>
         </div>
 
@@ -1075,8 +1005,8 @@ export function RiskPage() {
 
       {isResearchOnly && (
         <InlineAlert tone="info" title="Research access — read-only view">
-          Account limits, portfolio thresholds, and risk budgets can only be modified by the
-          admin. All rules and risk events remain inspectable below.
+          Account limits, portfolio thresholds, and risk budgets can only be modified by the admin. All rules and risk
+          events remain inspectable below.
         </InlineAlert>
       )}
 

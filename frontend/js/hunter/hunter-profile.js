@@ -100,7 +100,7 @@ const REGION_GROUPS = {
 export const REGION_CODES = [
   ...Object.keys(REGION_GROUPS),
   ..."AE AT AU BE BH BR CA CH CN DE DK ES FI FR GB HK IE IL IN IT JP KR KW LU NL NZ OM PH PL PT QA SA SE SG TR TW US ZA".split(
-    " "
+    " ",
   ),
 ];
 
@@ -355,7 +355,7 @@ export function createProfile(root, ctx = {}) {
         field("Skill", name, { className: "hunter-skill-name" }),
         field("Years", years, { className: "hunter-skill-years" }),
         field("Level", level, { className: "hunter-skill-level" }),
-        remove
+        remove,
       );
       sync();
       skillRows.push(entry);
@@ -374,7 +374,7 @@ export function createProfile(root, ctx = {}) {
     function skillsEditor(items) {
       const section = fieldset("Skills inventory", "hunter-skills");
       section.appendChild(
-        el("p", "hunter-hint", "The skills you have, with your years and level. Hunter tailors your resume from them.")
+        el("p", "hunter-hint", "The skills you have, with your years and level. Hunter tailors your resume from them."),
       );
       for (const item of items.slice(0, MAX_SKILLS)) skillRow(item);
       syncSkills();
@@ -416,19 +416,26 @@ export function createProfile(root, ctx = {}) {
     about.appendChild(
       field("Links", controls.links, {
         hint: "One per line, a name then the address, e.g. GitHub https://github.com/you. Up to 10.",
-      })
+      }),
     );
 
     const current = (profile.regions || []).map((code) => String(code).toUpperCase());
     const regions = fieldset("Where you apply", "hunter-regions");
     const regionsLegend = regions.querySelector("legend");
     regionsLegend.id = "hunter-regions-legend";
-    const regionsHint = el("p", "hunter-hint", `Decides which application questions Answers asks you. Up to ${MAX_REGIONS}.`);
+    const regionsHint = el(
+      "p",
+      "hunter-hint",
+      `Decides which application questions Answers asks you. Up to ${MAX_REGIONS}.`,
+    );
     regionsHint.id = "hunter-regions-hint";
     const offered = [...REGION_CODES, ...current.filter((code) => !REGION_CODES.includes(code))];
     controls.regions = multiSelect(
       [
-        { label: "Regions", options: offered.filter((code) => REGION_GROUPS[code]).map((code) => [code, placeName(code)]) },
+        {
+          label: "Regions",
+          options: offered.filter((code) => REGION_GROUPS[code]).map((code) => [code, placeName(code)]),
+        },
         { label: "Countries", options: byName(offered.filter((code) => !REGION_GROUPS[code])) },
       ],
       current,
@@ -439,7 +446,7 @@ export function createProfile(root, ctx = {}) {
         placeholder: "Choose places",
         searchLabel: "Search places by name or code",
         capHint: `You can choose up to ${MAX_REGIONS} places. Remove one to add another.`,
-      }
+      },
     );
     controls.regions.querySelector('[role="combobox"]').setAttribute("aria-describedby", regionsHint.id);
     regions.append(regionsHint, controls.regions);
@@ -463,15 +470,20 @@ export function createProfile(root, ctx = {}) {
       el(
         "span",
         "hunter-hint",
-        "When ON, Hunter monitors email alerts and searches for new postings. When OFF, automatic job checking is stopped."
-      )
+        "When ON, Hunter monitors email alerts and searches for new postings. When OFF, automatic job checking is stopped.",
+      ),
     );
     switchRow.append(controls.job_checking_enabled, switchLabel);
     masterSwitch.appendChild(switchRow);
     how.appendChild(masterSwitch);
 
     how.appendChild(
-      automationPanel(automation, profile, { onPause: pauseAll, onResume: resumeAll, onConfirm: confirmAgain }, discovery)
+      automationPanel(
+        automation,
+        profile,
+        { onPause: pauseAll, onResume: resumeAll, onConfirm: confirmAgain },
+        discovery,
+      ),
     );
     how.appendChild(modePicker(profile.apply_mode, profile.available_modes, autoOn));
     const howGrid = el("div", "hunter-grid");
@@ -480,7 +492,7 @@ export function createProfile(root, ctx = {}) {
     howGrid.appendChild(
       field("Rewrite level", controls.default_rewrite_level, {
         hint: "How far Hunter may change your resume for a posting.",
-      })
+      }),
     );
     const formats = [
       ["pdf", "PDF (ATS-friendly, recommended)"],
@@ -490,7 +502,7 @@ export function createProfile(root, ctx = {}) {
     howGrid.appendChild(
       field("Preferred resume format", controls.preferred_format, {
         hint: "Default format when generating tailored resumes.",
-      })
+      }),
     );
     if (profile.cover_letter_mode !== undefined) {
       controls.cover_letter_mode = select(COVER, profile.cover_letter_mode, { name: "cover_letter_mode" });
@@ -498,9 +510,13 @@ export function createProfile(root, ctx = {}) {
     }
     if (profile.auto_min_fit_score !== undefined) {
       howGrid.appendChild(
-        field("Minimum fit score for Auto (strong fits)", number("auto_min_fit_score", profile.auto_min_fit_score, 0, 100), {
-          hint: "0 to 100. Auto (strong fits) submits only jobs that score at least this.",
-        })
+        field(
+          "Minimum fit score for Auto (strong fits)",
+          number("auto_min_fit_score", profile.auto_min_fit_score, 0, 100),
+          {
+            hint: "0 to 100. Auto (strong fits) submits only jobs that score at least this.",
+          },
+        ),
       );
     }
     how.appendChild(howGrid);
@@ -517,7 +533,7 @@ export function createProfile(root, ctx = {}) {
       }),
       field("Auto-fill batch size", number("enrich_batch_size", profile.enrich_batch_size ?? 20, 1, 50), {
         hint: "How many applications the manual Auto-fill button processes per click.",
-      })
+      }),
     );
 
     const autoEnrichSwitch = el("div", "hunter-master-switch");
@@ -533,8 +549,8 @@ export function createProfile(root, ctx = {}) {
       el(
         "span",
         "hunter-hint",
-        "When ON, Hunter automatically queries LinkedIn for missing details right after capturing new postings, with periodic retries."
-      )
+        "When ON, Hunter automatically queries LinkedIn for missing details right after capturing new postings, with periodic retries.",
+      ),
     );
     autoEnrichRow.append(controls.auto_enrich_enabled, autoEnrichLabel);
     autoEnrichSwitch.appendChild(autoEnrichRow);
@@ -547,20 +563,23 @@ export function createProfile(root, ctx = {}) {
     now.append(
       field("Mark as no reply after (days)", number("ghost_after_days", profile.ghost_after_days, 7, 180), {
         hint: `An application with no answer after ${profile.ghost_after_days} days is marked as no reply. 7 to 180.`,
-      })
+      }),
     );
     if (profile.follow_up_after_days !== undefined) {
       now.appendChild(
         field("Suggest a follow-up after (days)", number("follow_up_after_days", profile.follow_up_after_days, 1, 60), {
           hint: "Home lists a follow-up draft this many days after you apply. 1 to 60.",
-        })
+        }),
       );
     }
     pace.appendChild(now);
 
     const later = fieldset("Pace and limits", "hunter-pace");
     const laterGrid = el("div", "hunter-grid");
-    controls.pace_active_start_min = input("time", { name: "pace_active_start_min", value: toClock(profile.pace_active_start_min) });
+    controls.pace_active_start_min = input("time", {
+      name: "pace_active_start_min",
+      value: toClock(profile.pace_active_start_min),
+    });
     controls.pace_active_end_min = input("time", {
       name: "pace_active_end_min",
       value: toClock(Math.min(profile.pace_active_end_min, 1439)),
@@ -569,21 +588,35 @@ export function createProfile(root, ctx = {}) {
     const zones = typeof Intl.supportedValuesOf === "function" ? Intl.supportedValuesOf("timeZone") : null;
     if (zones) {
       const listed = zones.includes("UTC") ? zones : ["UTC", ...zones];
-      controls.pace_timezone = select((listed.includes(zone) ? listed : [zone, ...listed]).map((z) => [z, z]), zone, {
-        name: "pace_timezone",
-      });
+      controls.pace_timezone = select(
+        (listed.includes(zone) ? listed : [zone, ...listed]).map((z) => [z, z]),
+        zone,
+        {
+          name: "pace_timezone",
+        },
+      );
     } else {
-      controls.pace_timezone = input("text", { name: "pace_timezone", value: zone, autocomplete: "off", spellcheck: "false" });
+      controls.pace_timezone = input("text", {
+        name: "pace_timezone",
+        value: zone,
+        autocomplete: "off",
+        spellcheck: "false",
+      });
     }
     laterGrid.append(
       field("Applications per day", number("pace_max_per_day", profile.pace_max_per_day, 1, 25)),
-      field("Minutes between applications", number("pace_min_interval_minutes", profile.pace_min_interval_minutes, 15, 1440)),
+      field(
+        "Minutes between applications",
+        number("pace_min_interval_minutes", profile.pace_min_interval_minutes, 15, 1440),
+      ),
       field("Active from", controls.pace_active_start_min),
       field("Active until", controls.pace_active_end_min),
-      field("Time zone", controls.pace_timezone, { hint: zones ? null : 'An IANA time zone, e.g. "America/New_York".' }),
+      field("Time zone", controls.pace_timezone, {
+        hint: zones ? null : 'An IANA time zone, e.g. "America/New_York".',
+      }),
       field("Applications per company in 30 days", number("per_company_cap_30d", profile.per_company_cap_30d, 1, 5)),
       field("Open applications per company", number("max_open_per_company", profile.max_open_per_company, 1, 10)),
-      field("Ready-to-submit backlog", number("max_ready_backlog", profile.max_ready_backlog, 1, 100))
+      field("Ready-to-submit backlog", number("max_ready_backlog", profile.max_ready_backlog, 1, 100)),
     );
     later.appendChild(laterGrid);
     const days = fieldset("Active days", "hunter-days");
@@ -622,9 +655,17 @@ export function createProfile(root, ctx = {}) {
       if (controls.preferred_format) data.preferred_format = controls.preferred_format.value;
       if (controls.cover_letter_mode) data.cover_letter_mode = controls.cover_letter_mode.value;
       for (const name of [
-        "auto_min_fit_score", "pace_max_per_day", "pace_min_interval_minutes", "per_company_cap_30d",
-        "max_open_per_company", "max_ready_backlog", "ghost_after_days", "follow_up_after_days",
-        "jobs_per_day_searches", "jobs_per_day_alerts", "enrich_batch_size",
+        "auto_min_fit_score",
+        "pace_max_per_day",
+        "pace_min_interval_minutes",
+        "per_company_cap_30d",
+        "max_open_per_company",
+        "max_ready_backlog",
+        "ghost_after_days",
+        "follow_up_after_days",
+        "jobs_per_day_searches",
+        "jobs_per_day_alerts",
+        "enrich_batch_size",
       ]) {
         if (controls[name] && controls[name].value !== "") data[name] = Number(controls[name].value);
       }
@@ -642,7 +683,7 @@ export function createProfile(root, ctx = {}) {
       data.pace_timezone = controls.pace_timezone.value.trim();
       data.pace_active_days = [...form.querySelectorAll('input[name="pace_active_days"]:checked')].reduce(
         (mask, box) => mask | Number(box.value),
-        0
+        0,
       );
       return data;
     }
@@ -666,7 +707,7 @@ export function createProfile(root, ctx = {}) {
       const request = () => send(`${API_BASE}/hunter/profile`, { method: "PUT", json: data, form });
       const mine = seq;
       const result = await busy(save, () =>
-        ack ? withStepUp(ctx.user, request, { current: () => mine === seq }) : request()
+        ack ? withStepUp(ctx.user, request, { current: () => mine === seq }) : request(),
       );
       if (mine !== seq) return false;
       if (result === null) {
@@ -768,7 +809,7 @@ export function createProfile(root, ctx = {}) {
       btn,
       slot,
       () => send(`${API_BASE}/hunter/automation/pause`, { method: "POST" }),
-      "Hunter is paused. Nothing is submitted until you resume."
+      "Hunter is paused. Nothing is submitted until you resume.",
     );
   }
 
@@ -781,7 +822,7 @@ export function createProfile(root, ctx = {}) {
         withStepUp(ctx.user, () => send(`${API_BASE}/hunter/automation/resume`, { method: "POST" }), {
           current: () => mine === seq,
         }),
-      "Hunter resumed."
+      "Hunter resumed.",
     );
   }
 
@@ -795,9 +836,9 @@ export function createProfile(root, ctx = {}) {
         withStepUp(
           ctx.user,
           () => send(`${API_BASE}/hunter/automation/confirm`, { method: "POST", json: { automation_terms_ack: true } }),
-          { current: () => mine === seq }
+          { current: () => mine === seq },
         ),
-      "Consent to automatic submission confirmed for another 30 days."
+      "Consent to automatic submission confirmed for another 30 days.",
     );
   }
 

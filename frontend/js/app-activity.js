@@ -69,12 +69,16 @@ function loadStyles() {
       clearTimeout(timer);
       resolve();
     };
-    link.addEventListener("load", () => {
-      try {
-        if (link.sheet) link.sheet.disabled = false;
-      } catch {}
-      done();
-    }, { once: true });
+    link.addEventListener(
+      "load",
+      () => {
+        try {
+          if (link.sheet) link.sheet.disabled = false;
+        } catch {}
+        done();
+      },
+      { once: true },
+    );
     link.addEventListener("error", done, { once: true });
     link.removeAttribute("disabled");
     link.disabled = false;
@@ -93,9 +97,7 @@ function loadStyles() {
 function showUpdated(at) {
   const node = $("app-act-updated");
   if (!node) return;
-  node.textContent = at
-    ? `Updated ${at.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`
-    : "";
+  node.textContent = at ? `Updated ${at.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}` : "";
 }
 
 function windowMatches(a, b) {

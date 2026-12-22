@@ -195,10 +195,7 @@ test("ROUND TRIP: applyPatch(a, writePatch(diff(a, b))) === b, over generated pa
   };
   const alphabet = ["alpha", "beta", "gamma", "delta", "epsilon", "", "  indented", "}"];
   const makeDoc = (count, trailingNewline) => {
-    const lines = Array.from(
-      { length: count },
-      () => alphabet[Math.floor(random() * alphabet.length)]
-    );
+    const lines = Array.from({ length: count }, () => alphabet[Math.floor(random() * alphabet.length)]);
     return lines.join("\n") + (trailingNewline ? "\n" : "");
   };
 

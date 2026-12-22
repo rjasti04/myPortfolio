@@ -2,13 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-import {
-  collapse,
-  move,
-  hasMoves,
-  spawn,
-  emptyGrid,
-} from "../js/arcade/game-2048.js";
+import { collapse, move, hasMoves, spawn, emptyGrid } from "../js/arcade/game-2048.js";
 import {
   rotateMatrix,
   collides,
@@ -20,14 +14,7 @@ import {
   COLUMNS,
   ROWS,
 } from "../js/arcade/game-tetris.js";
-import {
-  overlaps,
-  columnRects,
-  makeColumn,
-  WORLD,
-  GAP_HEIGHT,
-  COLUMN_WIDTH,
-} from "../js/arcade/game-flapper.js";
+import { overlaps, columnRects, makeColumn, WORLD, GAP_HEIGHT, COLUMN_WIDTH } from "../js/arcade/game-flapper.js";
 import { place, PERFECT_TOLERANCE, speedFor } from "../js/arcade/game-stack.js";
 import {
   step,
@@ -175,19 +162,12 @@ test("tetris: rotation against the left wall kicks inwards instead of failing", 
   // rather than refusing the turn.
   const shape = rotateMatrix(SHAPES.T, 1);
   const piece = { type: "T", shape, rotation: 1, x: -1, y: 5 };
-  assert.equal(
-    collides(board, shape, piece.x, piece.y),
-    false,
-    "start state must be legal",
-  );
+  assert.equal(collides(board, shape, piece.x, piece.y), false, "start state must be legal");
 
   const kicked = kickedRotation(board, piece, 1);
   assert.notEqual(kicked, null);
   assert.equal(collides(board, kicked.shape, kicked.x, kicked.y), false);
-  assert.ok(
-    kicked.x > piece.x,
-    "the piece should be pushed away from the wall",
-  );
+  assert.ok(kicked.x > piece.x, "the piece should be pushed away from the wall");
 });
 
 test("tetris: O never kicks, because it never changes shape", () => {
@@ -362,14 +342,8 @@ test("snake: the tail only stays put for the tick the food was taken", () => {
 test("snake: the walls are fatal on every side", () => {
   assert.equal(step([{ x: 0, y: 4 }], DIRECTIONS.left, null).dead, true);
   assert.equal(step([{ x: 4, y: 0 }], DIRECTIONS.up, null).dead, true);
-  assert.equal(
-    step([{ x: SNAKE_COLUMNS - 1, y: 4 }], DIRECTIONS.right, null).dead,
-    true,
-  );
-  assert.equal(
-    step([{ x: 4, y: SNAKE_ROWS - 1 }], DIRECTIONS.down, null).dead,
-    true,
-  );
+  assert.equal(step([{ x: SNAKE_COLUMNS - 1, y: 4 }], DIRECTIONS.right, null).dead, true);
+  assert.equal(step([{ x: 4, y: SNAKE_ROWS - 1 }], DIRECTIONS.down, null).dead, true);
 });
 
 test("snake: running into the body ends the run", () => {
@@ -404,10 +378,7 @@ test("snake: food never lands under the snake", () => {
 
 test("snake: the free list is the board minus the snake", () => {
   const body = startBody();
-  assert.equal(
-    freeCells(body).length,
-    SNAKE_COLUMNS * SNAKE_ROWS - body.length,
-  );
+  assert.equal(freeCells(body).length, SNAKE_COLUMNS * SNAKE_ROWS - body.length);
 });
 
 test("snake: a covered board has nowhere to put food, which is the win", () => {
@@ -490,10 +461,7 @@ test("breaker: the paddle never returns a ball downwards or sideways", () => {
 test("breaker: the wall is a full grid inside the world", () => {
   const wall = buildWall();
   assert.equal(wall.length, BREAKER_COLUMNS * BREAKER_ROWS);
-  assert.equal(
-    new Set(wall.map((cell) => `${cell.x},${cell.y}`)).size,
-    wall.length,
-  );
+  assert.equal(new Set(wall.map((cell) => `${cell.x},${cell.y}`)).size, wall.length);
   for (const cell of wall) {
     assert.ok(cell.x >= 0 && cell.x + cell.width <= BREAKER_WORLD.width);
     assert.ok(cell.row >= 0 && cell.row < BREAKER_ROWS);
@@ -537,7 +505,9 @@ test("breaker: no slice of a frame is longer than the ball is wide", () => {
 function fakeStorage(initial = {}) {
   const map = new Map(Object.entries(initial));
   return {
-    get length() { return map.size; },
+    get length() {
+      return map.size;
+    },
     key: (i) => [...map.keys()][i] ?? null,
     getItem: (k) => (map.has(k) ? map.get(k) : null),
     setItem: (k, v) => map.set(k, String(v)),
@@ -609,10 +579,18 @@ test("clearing an empty arcade says so rather than throwing", async () => {
 
 test("blocked storage degrades to no scores, as every other accessor does", async () => {
   const hostile = {
-    get length() { throw new Error("SecurityError"); },
-    key() { throw new Error("SecurityError"); },
-    getItem() { throw new Error("SecurityError"); },
-    removeItem() { throw new Error("SecurityError"); },
+    get length() {
+      throw new Error("SecurityError");
+    },
+    key() {
+      throw new Error("SecurityError");
+    },
+    getItem() {
+      throw new Error("SecurityError");
+    },
+    removeItem() {
+      throw new Error("SecurityError");
+    },
   };
   await withStorage(hostile, ({ readAllBests, clearAllBests }) => {
     assert.deepEqual(readAllBests(), {});

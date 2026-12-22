@@ -91,10 +91,9 @@ export function renderTimeline(root, buckets, { selected = null, label } = {}) {
       const stack = FAMILY_ORDER.filter((family) => bucket[family] > 0)
         .map(
           (family) =>
-            `<span class="act-tl-seg" data-fam="${family}" style="height: ${(
-              (bucket[family] / scale) *
-              100
-            ).toFixed(2)}%"></span>`,
+            `<span class="act-tl-seg" data-fam="${family}" style="height: ${((bucket[family] / scale) * 100).toFixed(
+              2,
+            )}%"></span>`,
         )
         .join("");
 

@@ -2,15 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import type { ColumnDef } from "@tanstack/react-table";
-import {
-  CheckCircle2,
-  Database,
-  RefreshCw,
-  Search,
-  Server,
-  Table2,
-  XCircle,
-} from "lucide-react";
+import { CheckCircle2, Database, RefreshCw, Search, Server, Table2, XCircle } from "lucide-react";
 import { issueSentence } from "@/api/messages";
 import { opsKeys, opsQueries } from "@/api/ops-queries";
 import { quantKeys, quantQueries } from "@/api/queries";
@@ -53,7 +45,7 @@ interface FormattedSnapshotIssue {
 
 function formatSnapshotIssues(
   issues: unknown,
-  tickerMap: Record<string, string> | undefined
+  tickerMap: Record<string, string> | undefined,
 ): FormattedSnapshotIssue[] | null {
   if (!Array.isArray(issues) || issues.length === 0) return null;
   const rows: FormattedSnapshotIssue[] = [];
@@ -134,8 +126,7 @@ export function DataPage() {
   const queryInvalid = trimmedInput.length > 0 && !TICKER_QUERY_RE.test(trimmedInput);
   const effectiveTemplate: TemplateKey | undefined =
     templateFilter !== "all" ? (templateFilter as TemplateKey) : undefined;
-  const canSearchTickers =
-    debouncedQuery.length > 0 && TICKER_QUERY_RE.test(debouncedQuery);
+  const canSearchTickers = debouncedQuery.length > 0 && TICKER_QUERY_RE.test(debouncedQuery);
 
   const tickerSearchQuery = useQuery({
     queryKey: quantKeys.tickerSearch(debouncedQuery, effectiveTemplate),
@@ -156,9 +147,7 @@ export function DataPage() {
         accessorKey: "session_date",
         header: "Session",
         cell: ({ row }) => (
-          <span className="q-num font-medium text-[var(--q-text-primary)]">
-            {row.original.session_date}
-          </span>
+          <span className="q-num font-medium text-[var(--q-text-primary)]">{row.original.session_date}</span>
         ),
       },
       {
@@ -191,13 +180,11 @@ export function DataPage() {
         accessorKey: "created_at",
         header: "Written",
         cell: ({ row }) => (
-          <span className="q-num text-xs text-[var(--q-text-secondary)]">
-            {fmtDate(row.original.created_at)}
-          </span>
+          <span className="q-num text-xs text-[var(--q-text-secondary)]">{fmtDate(row.original.created_at)}</span>
         ),
       },
     ],
-    []
+    [],
   );
 
   const tickerColumns = useMemo<ColumnDef<TickerOut>[]>(
@@ -208,9 +195,7 @@ export function DataPage() {
         cell: ({ row }) => (
           <div className="space-y-0.5">
             <div className="flex items-center gap-1.5">
-              <span className="q-num font-semibold text-[var(--q-text-primary)]">
-                {row.original.ticker}
-              </span>
+              <span className="q-num font-semibold text-[var(--q-text-primary)]">{row.original.ticker}</span>
               {row.original.is_delisted && <Badge tone="warning">Delisted</Badge>}
             </div>
             <span className="q-num text-[11px] text-[var(--q-text-muted)]">
@@ -240,9 +225,7 @@ export function DataPage() {
           <div className="text-xs text-[var(--q-text-secondary)]">
             <div>{row.original.sector || "—"}</div>
             {row.original.industry && (
-              <div className="text-[11px] text-[var(--q-text-muted)]">
-                {row.original.industry}
-              </div>
+              <div className="text-[11px] text-[var(--q-text-muted)]">{row.original.industry}</div>
             )}
           </div>
         ),
@@ -253,9 +236,7 @@ export function DataPage() {
         meta: { align: "end" as const },
         cell: ({ row }) => (
           <div className="q-num text-right text-xs">
-            <div className="font-medium text-[var(--q-text-primary)]">
-              {fmtNum(row.original.sessions, 0)} d
-            </div>
+            <div className="font-medium text-[var(--q-text-primary)]">{fmtNum(row.original.sessions, 0)} d</div>
             <div className="text-[11px] text-[var(--q-text-muted)]">
               {row.original.first_price_date ?? "—"} → {row.original.last_price_date ?? "—"}
             </div>
@@ -267,9 +248,7 @@ export function DataPage() {
         header: "63d Med $ Vol",
         meta: { align: "end" as const },
         cell: ({ row }) =>
-          row.original.median_dollar_volume !== null
-            ? fmtMoney(row.original.median_dollar_volume, 0)
-            : "—",
+          row.original.median_dollar_volume !== null ? fmtMoney(row.original.median_dollar_volume, 0) : "—",
       },
       {
         id: "alpaca",
@@ -309,11 +288,7 @@ export function DataPage() {
               {row.original.issues.map((issue, idx) => (
                 <li
                   key={`${issue.code}-${idx}`}
-                  className={
-                    issue.level === "refuse"
-                      ? "text-[var(--q-negative)]"
-                      : "text-[var(--q-warning)]"
-                  }
+                  className={issue.level === "refuse" ? "text-[var(--q-negative)]" : "text-[var(--q-warning)]"}
                 >
                   {issueSentence(issue)}
                 </li>
@@ -322,7 +297,7 @@ export function DataPage() {
           ),
       },
     ],
-    []
+    [],
   );
 
   if (healthQuery.isLoading) {
@@ -332,11 +307,7 @@ export function DataPage() {
   if (healthQuery.isError || !healthQuery.data) {
     return (
       <ErrorState
-        message={
-          healthQuery.error instanceof Error
-            ? healthQuery.error.message
-            : "Could not load data health."
-        }
+        message={healthQuery.error instanceof Error ? healthQuery.error.message : "Could not load data health."}
         onRetry={() => void healthQuery.refetch()}
       />
     );
@@ -375,8 +346,8 @@ export function DataPage() {
             Data &amp; Instruments
           </h1>
           <p className="text-xs text-[var(--q-text-secondary)]">
-            Sharadar point-in-time Parquet lake snapshots, Quant worker heartbeat telemetry, and
-            live instrument reference search.
+            Sharadar point-in-time Parquet lake snapshots, Quant worker heartbeat telemetry, and live instrument
+            reference search.
           </p>
         </div>
 
@@ -417,15 +388,11 @@ export function DataPage() {
                   </div>
                   <div>
                     <dt className="text-[var(--q-text-muted)]">Session</dt>
-                    <dd className="q-num mt-0.5 font-medium text-[var(--q-text-primary)]">
-                      {latest.session_date}
-                    </dd>
+                    <dd className="q-num mt-0.5 font-medium text-[var(--q-text-primary)]">{latest.session_date}</dd>
                   </div>
                   <div>
                     <dt className="text-[var(--q-text-muted)]">Kind</dt>
-                    <dd className="mt-0.5 text-[var(--q-text-primary)]">
-                      {humanize(latest.kind)}
-                    </dd>
+                    <dd className="mt-0.5 text-[var(--q-text-primary)]">{humanize(latest.kind)}</dd>
                   </div>
                   <div>
                     <dt className="text-[var(--q-text-muted)]">Issues</dt>
@@ -435,9 +402,7 @@ export function DataPage() {
                   </div>
                   <div className="col-span-2">
                     <dt className="text-[var(--q-text-muted)]">Written</dt>
-                    <dd className="q-num mt-0.5 text-[var(--q-text-secondary)]">
-                      {fmtDate(latest.created_at)}
-                    </dd>
+                    <dd className="q-num mt-0.5 text-[var(--q-text-secondary)]">{fmtDate(latest.created_at)}</dd>
                   </div>
                 </dl>
 
@@ -472,9 +437,7 @@ export function DataPage() {
                             className="rounded border border-[var(--q-border-subtle)] bg-[var(--q-bg-surface)] p-2"
                           >
                             <p className="font-medium text-[var(--q-text-primary)]">{item.title}</p>
-                            {item.detail && (
-                              <p className="mt-0.5 text-[var(--q-text-secondary)]">{item.detail}</p>
-                            )}
+                            {item.detail && <p className="mt-0.5 text-[var(--q-text-secondary)]">{item.detail}</p>}
                             {item.symbols.length > 0 && (
                               <div className="mt-1.5 flex flex-wrap items-center gap-1">
                                 <span className="text-[var(--q-text-muted)]">Examples:</span>
@@ -515,9 +478,7 @@ export function DataPage() {
             icon={<Server className="h-4 w-4" />}
             meta={
               heartbeat ? (
-                <Badge tone={heartbeatStale ? "warning" : "positive"}>
-                  {heartbeatStale ? "Stale" : "Online"}
-                </Badge>
+                <Badge tone={heartbeatStale ? "warning" : "positive"}>{heartbeatStale ? "Stale" : "Online"}</Badge>
               ) : (
                 <Badge tone="neutral">Offline</Badge>
               )
@@ -534,9 +495,7 @@ export function DataPage() {
                 <dl className="grid grid-cols-2 gap-2.5">
                   <div className="col-span-2">
                     <dt className="text-[var(--q-text-muted)]">Worker ID</dt>
-                    <dd className="q-num mt-0.5 font-medium text-[var(--q-text-primary)]">
-                      {heartbeat.worker_id}
-                    </dd>
+                    <dd className="q-num mt-0.5 font-medium text-[var(--q-text-primary)]">{heartbeat.worker_id}</dd>
                   </div>
                   <div>
                     <dt className="text-[var(--q-text-muted)]">Last beat</dt>
@@ -546,9 +505,7 @@ export function DataPage() {
                   </div>
                   <div>
                     <dt className="text-[var(--q-text-muted)]">Timestamp</dt>
-                    <dd className="q-num mt-0.5 text-[var(--q-text-secondary)]">
-                      {fmtDate(heartbeat.beat_at)}
-                    </dd>
+                    <dd className="q-num mt-0.5 text-[var(--q-text-secondary)]">{fmtDate(heartbeat.beat_at)}</dd>
                   </div>
                   <div>
                     <dt className="text-[var(--q-text-muted)]">Current job</dt>
@@ -556,9 +513,7 @@ export function DataPage() {
                       {heartbeat.running && heartbeat.running.length > 0
                         ? heartbeat.running
                             .map((j) =>
-                              j.deployment_name
-                                ? `${humanize(j.kind)} (${j.deployment_name})`
-                                : humanize(j.kind)
+                              j.deployment_name ? `${humanize(j.kind)} (${j.deployment_name})` : humanize(j.kind),
                             )
                             .join(", ")
                         : heartbeat.current_job_id
@@ -568,9 +523,7 @@ export function DataPage() {
                   </div>
                   <div>
                     <dt className="text-[var(--q-text-muted)]">Code version</dt>
-                    <dd className="q-num mt-0.5 text-[var(--q-text-secondary)]">
-                      {heartbeat.code_version || "—"}
-                    </dd>
+                    <dd className="q-num mt-0.5 text-[var(--q-text-secondary)]">{heartbeat.code_version || "—"}</dd>
                   </div>
                 </dl>
               </>
@@ -660,8 +613,7 @@ export function DataPage() {
 
           {queryInvalid && (
             <InlineAlert tone="warning">
-              Use 1–16 letters, digits, dots, or hyphens only (e.g. <code>SPY</code> or{" "}
-              <code>BRK.B</code>).
+              Use 1–16 letters, digits, dots, or hyphens only (e.g. <code>SPY</code> or <code>BRK.B</code>).
             </InlineAlert>
           )}
 

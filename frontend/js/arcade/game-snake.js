@@ -101,11 +101,7 @@ export function step(body, direction, food) {
   const ate = Boolean(food) && sameCell(head, food);
   const kept = ate ? body : body.slice(0, -1);
   const dead =
-    head.x < 0 ||
-    head.y < 0 ||
-    head.x >= COLUMNS ||
-    head.y >= ROWS ||
-    kept.some((cell) => sameCell(cell, head));
+    head.x < 0 || head.y < 0 || head.x >= COLUMNS || head.y >= ROWS || kept.some((cell) => sameCell(cell, head));
 
   return { body: [head, ...kept], ate, dead };
 }
@@ -246,13 +242,7 @@ export function create({ mount, api }) {
     ctx.fillStyle = "#15102e";
     for (const side of [-1, 1]) {
       ctx.beginPath();
-      ctx.arc(
-        cx + across.x * side * 4.5,
-        cy + across.y * side * 4.5,
-        2.4,
-        0,
-        Math.PI * 2,
-      );
+      ctx.arc(cx + across.x * side * 4.5, cy + across.y * side * 4.5, 2.4, 0, Math.PI * 2);
       ctx.fill();
     }
   }
@@ -327,8 +317,7 @@ export function create({ mount, api }) {
     ctx.restore();
 
     const length = tickFor(score);
-    const t =
-      finished || !started || reduceMotion ? 1 : Math.min(timer / length, 1);
+    const t = finished || !started || reduceMotion ? 1 : Math.min(timer / length, 1);
 
     // Back to front, so each segment's rounded corners sit under the one ahead
     // of it and the body reads as one piece rather than a row of tiles.
@@ -339,18 +328,9 @@ export function create({ mount, api }) {
       // walk has not yet separated them, and knowing which end is which is the
       // one thing the player cannot afford to work out late.
       const lightness = i === 0 ? 68 : 56;
-      ctx.fillStyle =
-        finished && i === 0
-          ? "#ff5f9c"
-          : `hsl(${hueAt(i)}, 78%, ${lightness}%)`;
+      ctx.fillStyle = finished && i === 0 ? "#ff5f9c" : `hsl(${hueAt(i)}, 78%, ${lightness}%)`;
       ctx.beginPath();
-      ctx.roundRect(
-        x + inset,
-        y + inset,
-        CELL - inset * 2,
-        CELL - inset * 2,
-        i === 0 ? 9 : 7,
-      );
+      ctx.roundRect(x + inset, y + inset, CELL - inset * 2, CELL - inset * 2, i === 0 ? 9 : 7);
       ctx.fill();
       ctx.fillStyle = "rgba(255, 255, 255, 0.22)";
       ctx.beginPath();

@@ -33,14 +33,22 @@ const OUT = join(ROOT, "dist");
 
 /** Files copied verbatim. Everything else is either built or deliberately skipped. */
 const COPY_EXTENSIONS = new Set([
-  ".png", ".jpg", ".jpeg", ".webp", ".ico", ".svg", ".pdf",
-  ".json", ".txt", ".xml", ".woff", ".woff2",
+  ".png",
+  ".jpg",
+  ".jpeg",
+  ".webp",
+  ".ico",
+  ".svg",
+  ".pdf",
+  ".json",
+  ".txt",
+  ".xml",
+  ".woff",
+  ".woff2",
 ]);
 
 /** Binary/static files whose URLs can safely carry content hashes. */
-const HASHED_COPY_EXTENSIONS = new Set([
-  ".png", ".jpg", ".jpeg", ".webp", ".ico", ".svg", ".pdf",
-]);
+const HASHED_COPY_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".webp", ".ico", ".svg", ".pdf"]);
 
 /* Files that also ship un-hashed, at the URL they have in frontend/.
 
@@ -469,8 +477,7 @@ const isHunterAsset = (rel) => /^hunter-/.test(rel);
    (ADR-038), built into dist/quant/ at deploy time and budgeted independently
    in quant/scripts/check-budget.mjs. */
 
-const hash8 = (contents) =>
-  createHash("sha256").update(contents).digest("base64url").slice(0, 8);
+const hash8 = (contents) => createHash("sha256").update(contents).digest("base64url").slice(0, 8);
 
 async function walk(dir, base = dir) {
   const out = [];
@@ -542,8 +549,7 @@ function stripHtmlComments(text) {
   // each cleaned slice is collapsed too - but ONLY the cleaned slices. Running
   // that over the whole result would reach inside the protected blocks and
   // reflow the inline scripts, which is exactly what their sha256 pins forbid.
-  const clean = (slice) =>
-    slice.replace(COMMENT, "").replace(/\n[ \t]*(?:\n[ \t]*)+/g, "\n");
+  const clean = (slice) => slice.replace(COMMENT, "").replace(/\n[ \t]*(?:\n[ \t]*)+/g, "\n");
 
   let result = "";
   let cursor = 0;
@@ -633,8 +639,14 @@ async function main() {
   // a separate, non-module file.
   const appLogic = await esbuild.build({
     entryPoints: [join(SRC, "js/app-logic.js")],
-    bundle: true, minify: true, sourcemap: true, format: "iife",
-    outdir: join(OUT, "assets"), entryNames: "[name]-[hash]", metafile: true, logLevel: "warning",
+    bundle: true,
+    minify: true,
+    sourcemap: true,
+    format: "iife",
+    outdir: join(OUT, "assets"),
+    entryNames: "[name]-[hash]",
+    metafile: true,
+    logLevel: "warning",
     // app-logic.js carries a `module.exports` block so the Node test runner can
     // require it. That is intentional, and harmless once wrapped in an IIFE.
     logOverride: { "commonjs-variable-in-esm": "silent" },
@@ -646,15 +658,17 @@ async function main() {
   // theme-bootstrap.js runs before first paint and is loaded as a plain script.
   const bootstrap = await esbuild.build({
     entryPoints: [join(SRC, "js/theme-bootstrap.js")],
-    bundle: true, minify: true, format: "iife",
-    outdir: join(OUT, "assets"), entryNames: "[name]-[hash]", metafile: true, logLevel: "warning",
+    bundle: true,
+    minify: true,
+    format: "iife",
+    outdir: join(OUT, "assets"),
+    entryNames: "[name]-[hash]",
+    metafile: true,
+    logLevel: "warning",
   });
   for (const [outPath, meta] of Object.entries(bootstrap.metafile.outputs)) {
     if (meta.entryPoint) {
-      rewrites.set(
-        "js/theme-bootstrap.js",
-        relative(OUT, join(ROOT, outPath)).replace(/\\/g, "/"),
-      );
+      rewrites.set("js/theme-bootstrap.js", relative(OUT, join(ROOT, outPath)).replace(/\\/g, "/"));
     }
   }
 
@@ -662,15 +676,17 @@ async function main() {
   // paint as a plain script, and their CSP allows no inline one.
   const prepaint = await esbuild.build({
     entryPoints: [join(SRC, "js/app-shared/theme-prepaint.js")],
-    bundle: true, minify: true, format: "iife",
-    outdir: join(OUT, "assets"), entryNames: "[name]-[hash]", metafile: true, logLevel: "warning",
+    bundle: true,
+    minify: true,
+    format: "iife",
+    outdir: join(OUT, "assets"),
+    entryNames: "[name]-[hash]",
+    metafile: true,
+    logLevel: "warning",
   });
   for (const [outPath, meta] of Object.entries(prepaint.metafile.outputs)) {
     if (meta.entryPoint) {
-      rewrites.set(
-        "js/app-shared/theme-prepaint.js",
-        relative(OUT, join(ROOT, outPath)).replace(/\\/g, "/"),
-      );
+      rewrites.set("js/app-shared/theme-prepaint.js", relative(OUT, join(ROOT, outPath)).replace(/\\/g, "/"));
     }
   }
 
@@ -745,12 +761,30 @@ async function main() {
 
   // --- CSS -----------------------------------------------------------------
   const cssAssets = new Set();
-  for (const css of ["styles.css", "auth-modal.css", "fonts.css", "admin.css", "privacy.css", "app-chrome.css", "app-shared.css", "arcade.css", "cron.css", "crypto.css", "json.css", "diff.css", "hunter.css"]) {
+  for (const css of [
+    "styles.css",
+    "auth-modal.css",
+    "fonts.css",
+    "admin.css",
+    "privacy.css",
+    "app-chrome.css",
+    "app-shared.css",
+    "arcade.css",
+    "cron.css",
+    "crypto.css",
+    "json.css",
+    "diff.css",
+    "hunter.css",
+  ]) {
     const result = await esbuild.build({
       entryPoints: [join(SRC, css)],
-      bundle: true, minify: true, sourcemap: true,
-      outdir: join(OUT, "assets"), entryNames: "[name]-[hash]",
-      metafile: true, logLevel: "warning",
+      bundle: true,
+      minify: true,
+      sourcemap: true,
+      outdir: join(OUT, "assets"),
+      entryNames: "[name]-[hash]",
+      metafile: true,
+      logLevel: "warning",
       loader: {
         ".woff2": "file",
         ".woff": "file",
@@ -896,9 +930,7 @@ async function main() {
   // Version the worker from the bytes of every generated shipped file. This
   // means a change to an un-hashed metadata file or vendored script bumps the
   // worker even when the precache URL list itself is unchanged.
-  const shippedFiles = (await walk(OUT))
-    .filter((rel) => rel !== "sw.js")
-    .sort();
+  const shippedFiles = (await walk(OUT)).filter((rel) => rel !== "sw.js").sort();
   const shippedFingerprints = [];
   for (const rel of shippedFiles) {
     const contents = await readFile(join(OUT, rel));
@@ -950,7 +982,7 @@ async function main() {
       const share = ((used / ceiling) * 100).toFixed(0);
       console.log(
         `  ${`${group}${kind}`.toUpperCase().padEnd(10)} ${used.toFixed(1).padStart(7)} KiB` +
-        ` of ${ceiling} KiB budget (${share}%)`
+          ` of ${ceiling} KiB budget (${share}%)`,
       );
       if (used > ceiling) overspent.push(`${group}${kind} is ${used.toFixed(1)} KiB, over its ${ceiling} KiB budget`);
     }
@@ -971,14 +1003,14 @@ async function main() {
     const share = ((used / ceiling) * 100).toFixed(0);
     console.log(
       `  ${`critical ${kind}`.toUpperCase().padEnd(12)} ${used.toFixed(1).padStart(7)} KiB` +
-      ` of ${ceiling} KiB budget (${share}%)`
+        ` of ${ceiling} KiB budget (${share}%)`,
     );
     if (used > ceiling) overspent.push(`critical ${kind} is ${used.toFixed(1)} KiB, over its ${ceiling} KiB budget`);
   }
   if (overspent.length > 0) {
     throw new Error(
       `Size budget exceeded:\n  ${overspent.join("\n  ")}\n` +
-      "Trim the bundle, or raise BUDGETS_KIB / HUNTER_BUDGETS_KIB / CRITICAL_BUDGETS_KIB in scripts/build.mjs and say why in the commit."
+        "Trim the bundle, or raise BUDGETS_KIB / HUNTER_BUDGETS_KIB / CRITICAL_BUDGETS_KIB in scripts/build.mjs and say why in the commit.",
     );
   }
 }

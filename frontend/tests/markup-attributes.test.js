@@ -16,9 +16,7 @@ const pages = fs.readdirSync(frontendDir).filter((name) => name.endsWith(".html"
 
 // Strip comments, scripts and styles so their contents are never read as tags.
 function tagsOf(source) {
-  const markup = source
-    .replace(/<!--[\s\S]*?-->/g, "")
-    .replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, "");
+  const markup = source.replace(/<!--[\s\S]*?-->/g, "").replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, "");
   return markup.match(/<[a-zA-Z][^>]*>/g) ?? [];
 }
 

@@ -163,7 +163,11 @@ function parseExpression(src, base, bareNames) {
     if (src[i] === '"' || src[i] === "'") return { type: "literal", value: readQuoted() };
 
     // Keywords before paths, so `true` is not read as a bare name.
-    for (const [word, value] of [["true", true], ["false", false], ["null", null]]) {
+    for (const [word, value] of [
+      ["true", true],
+      ["false", false],
+      ["null", null],
+    ]) {
       if (src.startsWith(word, i) && !/[A-Za-z0-9_$]/.test(src[i + word.length] ?? "")) {
         i += word.length;
         return { type: "literal", value };
@@ -182,7 +186,7 @@ function parseExpression(src, base, bareNames) {
     fail(
       src[i] === undefined
         ? "Unexpected end of filter expression"
-        : `Unexpected ${JSON.stringify(src[i])} in filter expression`
+        : `Unexpected ${JSON.stringify(src[i])} in filter expression`,
     );
     return null;
   }
@@ -288,9 +292,13 @@ function evaluateExpression(node, root, current) {
     case "not":
       return !truthy(evaluateExpression(node.operand, root, current));
     case "and":
-      return truthy(evaluateExpression(node.left, root, current)) && truthy(evaluateExpression(node.right, root, current));
+      return (
+        truthy(evaluateExpression(node.left, root, current)) && truthy(evaluateExpression(node.right, root, current))
+      );
     case "or":
-      return truthy(evaluateExpression(node.left, root, current)) || truthy(evaluateExpression(node.right, root, current));
+      return (
+        truthy(evaluateExpression(node.left, root, current)) || truthy(evaluateExpression(node.right, root, current))
+      );
     case "compare": {
       const left = evaluateExpression(node.left, root, current);
       const right = evaluateExpression(node.right, root, current);
@@ -594,11 +602,16 @@ export function evaluate(ast, root) {
           const step = segment.step ?? 1;
           if (step === 0) break;
           if (step > 0) {
-            const from = segment.start === null ? 0 : Math.max(0, segment.start < 0 ? length + segment.start : segment.start);
-            const to = segment.end === null ? length : Math.min(length, segment.end < 0 ? length + segment.end : segment.end);
+            const from =
+              segment.start === null ? 0 : Math.max(0, segment.start < 0 ? length + segment.start : segment.start);
+            const to =
+              segment.end === null ? length : Math.min(length, segment.end < 0 ? length + segment.end : segment.end);
             for (let k = from; k < to; k += step) next.push({ path: [...path, k], value: value[k] });
           } else {
-            const from = segment.start === null ? length - 1 : Math.min(length - 1, segment.start < 0 ? length + segment.start : segment.start);
+            const from =
+              segment.start === null
+                ? length - 1
+                : Math.min(length - 1, segment.start < 0 ? length + segment.start : segment.start);
             const to = segment.end === null ? -1 : Math.max(-1, segment.end < 0 ? length + segment.end : segment.end);
             for (let k = from; k > to; k += step) next.push({ path: [...path, k], value: value[k] });
           }
@@ -618,7 +631,8 @@ export function evaluate(ast, root) {
         }
         case "filter": {
           for (const [key, child] of childrenOf(value)) {
-            if (truthy(evaluateExpression(segment.expr, root, child))) next.push({ path: [...path, key], value: child });
+            if (truthy(evaluateExpression(segment.expr, root, child)))
+              next.push({ path: [...path, key], value: child });
           }
           break;
         }

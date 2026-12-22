@@ -132,9 +132,7 @@ describe("Quant 4-Step Creation Wizard (R16)", () => {
     expect(screen.getByText(/lookback_days = 63, crash_guard = true/i)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Create deployment" }));
 
-    expect(
-      await screen.findByRole("heading", { level: 1, name: "Custom Trend Basket" })
-    ).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "Custom Trend Basket" })).toBeInTheDocument();
     // R9: Newly created deployment lands directly on ?step=prereg (Pre-Registration step)
     expect(screen.getByLabelText("Hypothesis")).toBeInTheDocument();
     expect(postedBody).toEqual({
@@ -241,7 +239,7 @@ describe("Quant 4-Step Creation Wizard (R16)", () => {
             started_at: null,
             finished_at: null,
           },
-          202
+          202,
         );
       }
       if (url.endsWith("/quant/deployments/preview") && init?.method === "POST") {
@@ -259,10 +257,21 @@ describe("Quant 4-Step Creation Wizard (R16)", () => {
       }
       if (url.endsWith("/quant/deployments") && init?.method === "POST") {
         postedCreate = JSON.parse(String(init.body ?? "{}"));
-        return jsonResponse(makeDeploymentOut({ id: "dep-derived-1", name: "T1 Multi-Asset Time-Series Trend — Core 5-Asset ETF Basket" }), 201);
+        return jsonResponse(
+          makeDeploymentOut({
+            id: "dep-derived-1",
+            name: "T1 Multi-Asset Time-Series Trend — Core 5-Asset ETF Basket",
+          }),
+          201,
+        );
       }
       if (url.endsWith("/quant/deployments/dep-derived-1")) {
-        return jsonResponse(makeDeploymentOut({ id: "dep-derived-1", name: "T1 Multi-Asset Time-Series Trend — Core 5-Asset ETF Basket" }));
+        return jsonResponse(
+          makeDeploymentOut({
+            id: "dep-derived-1",
+            name: "T1 Multi-Asset Time-Series Trend — Core 5-Asset ETF Basket",
+          }),
+        );
       }
       return jsonResponse({}, 404);
     });
@@ -273,16 +282,14 @@ describe("Quant 4-Step Creation Wizard (R16)", () => {
     // Select T1, test dirty Start over confirmation -> cancel
     await user.click(screen.getByRole("radio", { name: /T1 · Multi-Asset Time-Series Trend/i }));
     await user.click(screen.getByRole("button", { name: "Start over" }));
-    expect(
-      await screen.findByRole("dialog", { name: /Discard draft and start over\?/i })
-    ).toBeInTheDocument();
+    expect(await screen.findByRole("dialog", { name: /Discard draft and start over\?/i })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Cancel" }));
 
     // Step 2: Use suggested name
     await user.click(screen.getByRole("button", { name: /Next: Parameters/i }));
     await user.click(screen.getByRole("button", { name: "Use suggested name" }));
     expect(screen.getByLabelText("Deployment name")).toHaveValue(
-      "T1 Multi-Asset Time-Series Trend — Core 5-Asset ETF Basket"
+      "T1 Multi-Asset Time-Series Trend — Core 5-Asset ETF Basket",
     );
     await user.click(screen.getByRole("button", { name: /Next: Universe/i }));
 
@@ -292,16 +299,12 @@ describe("Quant 4-Step Creation Wizard (R16)", () => {
     expect(brokerCalls).toBe(1);
     expect(await screen.findByText("Broker lookup queued")).toBeInTheDocument();
 
-    await user.click(
-      screen.getByRole("button", { name: /Use this preset without refused tickers/i })
-    );
+    await user.click(screen.getByRole("button", { name: /Use this preset without refused tickers/i }));
     expect(screen.getByText(/Derived \(1 dropped\)/i)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /Next: Review/i }));
 
     // Step 4: /deployments/preview duplicate configuration warning
-    expect(
-      await screen.findByText("This exact configuration already exists")
-    ).toBeInTheDocument();
+    expect(await screen.findByText("This exact configuration already exists")).toBeInTheDocument();
     expect(screen.getByText(/Existing Derived Trend/i)).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Create deployment" }));

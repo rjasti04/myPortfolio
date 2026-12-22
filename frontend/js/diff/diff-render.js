@@ -65,9 +65,7 @@ function paintCode(target, line, tokenSpans, refineSpans, refineClass) {
     boundaries.add(span.end);
   }
 
-  const points = [...boundaries]
-    .filter((point) => point >= 0 && point <= line.length)
-    .sort((a, b) => a - b);
+  const points = [...boundaries].filter((point) => point >= 0 && point <= line.length).sort((a, b) => a - b);
 
   let tokenIndex = 0;
   let refineIndex = 0;
@@ -79,9 +77,7 @@ function paintCode(target, line, tokenSpans, refineSpans, refineClass) {
 
     while (tokenIndex < tokenSpans.length && tokenSpans[tokenIndex].end <= start) tokenIndex++;
     const token =
-      tokenIndex < tokenSpans.length &&
-      tokenSpans[tokenIndex].start <= start &&
-      tokenSpans[tokenIndex].end >= end
+      tokenIndex < tokenSpans.length && tokenSpans[tokenIndex].start <= start && tokenSpans[tokenIndex].end >= end
         ? tokenSpans[tokenIndex]
         : null;
 
@@ -183,9 +179,7 @@ export function renderDiff(container, result, options = {}) {
   container.textContent = "";
 
   if (!result || result.hunks.length === 0) {
-    container.appendChild(
-      element("div", "diff-empty", options.emptyMessage ?? "No differences.")
-    );
+    container.appendChild(element("div", "diff-empty", options.emptyMessage ?? "No differences."));
     return { rows: [], truncated: false };
   }
 
@@ -253,11 +247,7 @@ export function renderDiff(container, result, options = {}) {
       for (let i = 0; i < count; i++) equalRow(leftFrom + i, rightFrom + i);
       return;
     }
-    const button = element(
-      "button",
-      "diff-expander",
-      `Show ${count} unchanged line${count === 1 ? "" : "s"}`
-    );
+    const button = element("button", "diff-expander", `Show ${count} unchanged line${count === 1 ? "" : "s"}`);
     button.type = "button";
     if (options.onExpand) {
       button.addEventListener("click", () => options.onExpand(index));
@@ -276,7 +266,7 @@ export function renderDiff(container, result, options = {}) {
       "diff-hunk-head",
       `@@ -${hunk.leftStart + 1},${hunk.leftCount} +${hunk.rightStart + 1},${hunk.rightCount} @@${
         hunk.header ? ` ${hunk.header}` : ""
-      }`
+      }`,
     );
     container.appendChild(head);
 
@@ -288,10 +278,7 @@ export function renderDiff(container, result, options = {}) {
         continue;
       }
 
-      const pairs =
-        change.type === "replace"
-          ? Math.min(change.leftLines.length, change.rightLines.length)
-          : 0;
+      const pairs = change.type === "replace" ? Math.min(change.leftLines.length, change.rightLines.length) : 0;
 
       if (unified) {
         change.leftLines.forEach((line, index) => {
@@ -333,8 +320,7 @@ export function renderDiff(container, result, options = {}) {
       for (let index = 0; index < rows; index++) {
         const leftLine = change.leftLines[index];
         const rightLine = change.rightLines[index];
-        const refine =
-          index < pairs ? (change.refine?.[index] ?? refineLinePair(leftLine, rightLine)) : null;
+        const refine = index < pairs ? (change.refine?.[index] ?? refineLinePair(leftLine, rightLine)) : null;
 
         const leftHalf =
           leftLine === undefined
@@ -373,8 +359,8 @@ export function renderDiff(container, result, options = {}) {
       element(
         "div",
         "diff-empty",
-        `Stopped after ${MAX_RENDER_ROWS.toLocaleString()} rows. The two documents differ too widely to draw in full — narrow them down, or download the patch instead.`
-      )
+        `Stopped after ${MAX_RENDER_ROWS.toLocaleString()} rows. The two documents differ too widely to draw in full — narrow them down, or download the patch instead.`,
+      ),
     );
   }
 

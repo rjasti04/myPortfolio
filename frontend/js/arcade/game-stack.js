@@ -74,9 +74,7 @@ export function place(base, moving, tolerance = PERFECT_TOLERANCE) {
   }
 
   const sliced =
-    delta > 0
-      ? { x: right, width: moving.x + moving.width - right }
-      : { x: moving.x, width: left - moving.x };
+    delta > 0 ? { x: right, width: moving.x + moving.width - right } : { x: moving.x, width: left - moving.x };
 
   return { x: left, width, sliced, perfect: false, missed: false };
 }
@@ -149,10 +147,7 @@ export function create({ mount, api }) {
       // run, not undo the trimming that makes the game a game.
       if (streak >= REWARD_AFTER) {
         result.width = Math.min(BASE_WIDTH, result.width + PERFECT_REWARD);
-        result.x = Math.max(
-          0,
-          Math.min(WORLD.width - result.width, result.x - PERFECT_REWARD / 2),
-        );
+        result.x = Math.max(0, Math.min(WORLD.width - result.width, result.x - PERFECT_REWARD / 2));
       }
     } else {
       streak = 0;
@@ -246,12 +241,7 @@ export function create({ mount, api }) {
     // against the cabinet.
     const bleedX = offsetX / scale;
     const bleedY = offsetY / scale;
-    const skyBox = [
-      -bleedX,
-      -bleedY,
-      WORLD.width + bleedX * 2,
-      WORLD.height + bleedY * 2,
-    ];
+    const skyBox = [-bleedX, -bleedY, WORLD.width + bleedX * 2, WORLD.height + bleedY * 2];
 
     ctx.clearRect(0, 0, width, height);
     ctx.save();
@@ -284,23 +274,11 @@ export function create({ mount, api }) {
     });
 
     debris.forEach((piece) => {
-      drawBlock(
-        piece.x,
-        rowOf(piece.y),
-        piece.width,
-        hueAt(Math.round(piece.y)),
-        0.65,
-        piece.spin,
-      );
+      drawBlock(piece.x, rowOf(piece.y), piece.width, hueAt(Math.round(piece.y)), 0.65, piece.spin);
     });
 
     if (moving) {
-      drawBlock(
-        moving.x,
-        rowOf(tower.length),
-        moving.width,
-        hueAt(tower.length),
-      );
+      drawBlock(moving.x, rowOf(tower.length), moving.width, hueAt(tower.length));
     }
 
     ctx.restore();

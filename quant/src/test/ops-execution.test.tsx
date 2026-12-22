@@ -3,11 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "@/App";
 import { AUTH_TOKEN_KEY } from "@/api/auth";
-import {
-  categoryForLimitKey,
-  PORTFOLIO_LIMIT_CATEGORIES,
-  validatePortfolioLimitRow,
-} from "@/lib/portfolio-limits";
+import { categoryForLimitKey, PORTFOLIO_LIMIT_CATEGORIES, validatePortfolioLimitRow } from "@/lib/portfolio-limits";
 import {
   jsonResponse,
   makeAdminUser,
@@ -69,7 +65,9 @@ describe("Quant PR 4 Paper Trading, Risk & Limits, Data & Instruments, and Alert
     expect(validatePortfolioLimitRow(intradayKill, "", "0").error).toMatch(/strictly negative/i);
     expect(validatePortfolioLimitRow(intradayKill, "", "0.05").error).toMatch(/strictly negative/i);
     // Looser than baseline default (-0.07) refused
-    expect(validatePortfolioLimitRow(intradayKill, "", "-0.09").error).toMatch(/cannot be looser than the baseline default/i);
+    expect(validatePortfolioLimitRow(intradayKill, "", "-0.09").error).toMatch(
+      /cannot be looser than the baseline default/i,
+    );
     // Soft looser than hard on loss (-0.06 < -0.05) refused
     expect(validatePortfolioLimitRow(intradayKill, "-0.06", "-0.05").error).toMatch(/soft limit must be tighter/i);
   });
@@ -170,9 +168,7 @@ describe("Quant PR 4 Paper Trading, Risk & Limits, Data & Instruments, and Alert
     await user.clear(orderInput);
     await user.type(orderInput, "999999");
     await user.click(screen.getByRole("button", { name: "Save account limits" }));
-    expect(
-      await screen.findByText(/The per-order cap cannot be above the daily cap/i)
-    ).toBeInTheDocument();
+    expect(await screen.findByText(/The per-order cap cannot be above the daily cap/i)).toBeInTheDocument();
 
     // 2. 25-row C2 Portfolio Matrix: catch directional error, then tighten + Step-Up save
     await user.click(screen.getByRole("tab", { name: /Portfolio Matrix \(25\)/i }));
@@ -180,9 +176,7 @@ describe("Quant PR 4 Paper Trading, Risk & Limits, Data & Instruments, and Alert
     await user.clear(grossSoft);
     await user.type(grossSoft, "1.25");
     await user.click(screen.getByRole("button", { name: /Save portfolio limits/i }));
-    expect(
-      await screen.findAllByText(/cannot exceed the baseline default/i)
-    ).not.toHaveLength(0);
+    expect(await screen.findAllByText(/cannot exceed the baseline default/i)).not.toHaveLength(0);
 
     await user.clear(grossSoft);
     await user.type(grossSoft, "0.85");
@@ -342,7 +336,7 @@ describe("Quant PR 4 Paper Trading, Risk & Limits, Data & Instruments, and Alert
           makeOverview({
             open_alerts: openAlerts.filter((a) => !a.acknowledged_at).length,
             open_p1_alerts: openAlerts.filter((a) => !a.acknowledged_at && a.severity === "P1").length,
-          })
+          }),
         );
       }
       if (url.includes("/quant/alerts?state=open")) {
@@ -386,9 +380,7 @@ describe("Quant PR 4 Paper Trading, Risk & Limits, Data & Instruments, and Alert
     await user.type(screen.getByLabelText(/Acknowledgement note/i), "Verified broker fill.");
     await user.click(screen.getByRole("button", { name: `Acknowledge: ${xssTitle}` }));
 
-    await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Open (1)" })).toBeInTheDocument()
-    );
+    await waitFor(() => expect(screen.getByRole("button", { name: "Open (1)" })).toBeInTheDocument());
     expect(ackPayloads).toEqual([{ note: "Verified broker fill." }]);
 
     // Switch to All -> acknowledged note is displayed cleanly

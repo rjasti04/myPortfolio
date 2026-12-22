@@ -98,15 +98,34 @@ const ACTORS = { user: "you", system: "Hunter", mail: "your email", worker: "Hun
 const OUTCOMES = ["responded", "interviewing", "offer", "rejected", "withdrawn"];
 const CONFIRMED_OUTCOMES = new Set(["rejected", "withdrawn"]);
 const OUTCOME_STATUSES = new Set(["submitted", "responded", "interviewing", "offer"]);
-const ACTION_ORDER = ["resolve_uncertain", "approve", "unschedule", "tailor", "applied", "outcome", "reopen", "undo", "skip"];
+const ACTION_ORDER = [
+  "resolve_uncertain",
+  "approve",
+  "unschedule",
+  "tailor",
+  "applied",
+  "outcome",
+  "reopen",
+  "undo",
+  "skip",
+];
 /* `ApplicationDetailOut.executor` values for which Hunter submits (R55). */
 const BOT_EXECUTORS = new Set(["form_bot", "portal_bot"]);
 /* Statuses where who submits is still ahead. */
 const BEFORE_SUBMIT = new Set([
-  "queued", "tailoring", "needs_input", "ready_for_review", "awaiting_submission", "scheduled", "submitting",
+  "queued",
+  "tailoring",
+  "needs_input",
+  "ready_for_review",
+  "awaiting_submission",
+  "scheduled",
+  "submitting",
   "awaiting_verification",
 ]);
-const REWRITE_OPTIONS = [["", "Profile default"], ...[0, 1, 2, 3].map((level) => [String(level), rewriteLevelLabel(level)])];
+const REWRITE_OPTIONS = [
+  ["", "Profile default"],
+  ...[0, 1, 2, 3].map((level) => [String(level), rewriteLevelLabel(level)]),
+];
 
 /** The posting's host without "www.", or "" for anything that is not http(s). */
 function hostOf(url) {
@@ -192,7 +211,11 @@ export function createReview(root, ctx) {
     close();
   });
 
-  if (typeof HTMLDialogElement === "undefined" || !("closedBy" in HTMLDialogElement.prototype) || root.tagName !== "DIALOG") {
+  if (
+    typeof HTMLDialogElement === "undefined" ||
+    !("closedBy" in HTMLDialogElement.prototype) ||
+    root.tagName !== "DIALOG"
+  ) {
     root.addEventListener("click", (event) => {
       if (event.target === root) {
         const jd = root.querySelector('textarea[name="jd_text"]');
@@ -207,7 +230,7 @@ export function createReview(root, ctx) {
 
   function returnFocus(id) {
     const matches = [...document.querySelectorAll("[data-application-id]")].filter(
-      (node) => node.dataset.applicationId === id && !node.closest("[hidden]")
+      (node) => node.dataset.applicationId === id && !node.closest("[hidden]"),
     );
     const target = matches.find((node) => node.className === originClass) || matches[0];
     if (target) {
@@ -262,8 +285,11 @@ export function createReview(root, ctx) {
   /** Loading and error both keep Close and offer Retry, which refetches. */
   function renderState(kind, text = "") {
     const id = currentId;
-    const { node, body, heading } = frame(kind === "loading" ? "Loading the application" : "Could not open this application");
-    if (kind === "loading") body.appendChild(el("p", "hunter-hint", "Loading the job, its resume changes and its answers."));
+    const { node, body, heading } = frame(
+      kind === "loading" ? "Loading the application" : "Could not open this application",
+    );
+    if (kind === "loading")
+      body.appendChild(el("p", "hunter-hint", "Loading the job, its resume changes and its answers."));
     else body.appendChild(message(text, "error"));
     const retry = button("Retry", { iconName: "rotate-right", label: "Retry loading the application" });
     retry.addEventListener("click", () => busy(retry, () => open(id)));
@@ -374,7 +400,7 @@ export function createReview(root, ctx) {
       const head = el("div", "hunter-diff-head");
       head.append(
         badge(label(DIFF_KINDS, item.kind), kind?.tone || "muted"),
-        el("span", "hunter-diff-section", item.section_label || item.section || "")
+        el("span", "hunter-diff-section", item.section_label || item.section || ""),
       );
       for (const flag of item.flags || []) head.appendChild(badge(flagLabel(flag), "warn"));
       row.appendChild(head);
@@ -386,7 +412,11 @@ export function createReview(root, ctx) {
       const now = el("p", "hunter-diff-text");
       if (item.kind === "removed") now.append(el("span", "sr-only", "Removed: "), el("del", "", item.text));
       else if (item.kind === "kept") now.textContent = item.text;
-      else now.append(el("span", "sr-only", item.kind === "added" ? "Added: " : "New wording: "), el("ins", "", item.text));
+      else
+        now.append(
+          el("span", "sr-only", item.kind === "added" ? "Added: " : "New wording: "),
+          el("ins", "", item.text),
+        );
       row.appendChild(now);
       list.appendChild(row);
     }
@@ -398,7 +428,7 @@ export function createReview(root, ctx) {
     const meta = el("div", "hunter-diff-meta");
     meta.append(
       el("h3", "hunter-subtitle", "Resume changes"),
-      el("p", "hunter-hint", `${pkg.filename} · ${rewriteLevelLabel(pkg.rewrite_level)}`)
+      el("p", "hunter-hint", `${pkg.filename} · ${rewriteLevelLabel(pkg.rewrite_level)}`),
     );
 
     if (pkg.target_title) {
@@ -446,21 +476,20 @@ export function createReview(root, ctx) {
         if (result.ok) downloadBlob(result.data, pkg.filename || "resume");
         else if (isDenied(result)) ctx.onDenied?.();
         else showMessage(messages, result.message, "error");
-      })
+      }),
     );
 
     const altBtn = button(`as ${altLabel}`, { iconName: "file-lines", tone: "ghost" });
     altBtn.title = `Download alternate format: ${altLabel}`;
     altBtn.addEventListener("click", () =>
       busy(altBtn, async () => {
-        const result = await send(
-          `${API_BASE}/hunter/documents/${pkg.document_id}/file?format=${altFormat}`,
-          { as: "blob" }
-        );
+        const result = await send(`${API_BASE}/hunter/documents/${pkg.document_id}/file?format=${altFormat}`, {
+          as: "blob",
+        });
         if (result.ok) downloadBlob(result.data, `${baseName}${altExt}`);
         else if (isDenied(result)) ctx.onDenied?.();
         else showMessage(messages, result.message, "error");
-      })
+      }),
     );
 
     downloadGroup.append(primaryBtn, altBtn);
@@ -477,7 +506,7 @@ export function createReview(root, ctx) {
     const reason = fallbackReasonLabel(tailoring.fallback_reason);
     return message(
       `You asked for L${requested}, but this resume is L${applied}, a reorder of your own bullets, because ${reason}. Re-tailor to try again.`,
-      "warn"
+      "warn",
     );
   }
 
@@ -486,7 +515,7 @@ export function createReview(root, ctx) {
     if (!pkg?.verification?.tailoring?.jd_truncated) return null;
     return message(
       "The job description exceeded 30,000 characters; tailoring used the first 30,000 characters.",
-      "warn"
+      "warn",
     );
   }
 
@@ -509,16 +538,13 @@ export function createReview(root, ctx) {
         el(
           "p",
           "hunter-coverage-line",
-          `Covers ${covered.length} of ${total} job requirements you have (${Math.round(ratio * 100)}%)`
-        )
+          `Covers ${covered.length} of ${total} job requirements you have (${Math.round(ratio * 100)}%)`,
+        ),
       );
       const list = el("ul", "hunter-coverage-missing");
       list.setAttribute("aria-label", "Requirements not in this resume");
       for (const term of missing) list.appendChild(el("li", "", String(term)));
-      section.append(
-        list,
-        el("p", "hunter-hint", "Add any you truly have to your skills inventory, then re-tailor.")
-      );
+      section.append(list, el("p", "hunter-hint", "Add any you truly have to your skills inventory, then re-tailor."));
     } else {
       section.appendChild(el("p", "hunter-coverage-line", `Covers all ${total} job requirements you have`));
     }
@@ -535,7 +561,7 @@ export function createReview(root, ctx) {
     const changedItems = diff.filter((item) => item.kind !== "kept");
     const kept = diff.filter((item) => item.kind === "kept");
     section.appendChild(
-      changedItems.length ? buildDiffList(changedItems) : el("p", "admin-muted", "No bullets changed.")
+      changedItems.length ? buildDiffList(changedItems) : el("p", "admin-muted", "No bullets changed."),
     );
     if (kept.length) {
       const details = el("details", "hunter-details hunter-diff-kept");
@@ -559,8 +585,8 @@ export function createReview(root, ctx) {
       el(
         "p",
         "hunter-hint",
-        "Hunter could not trace these to your base resume. Tick each one you can stand behind; Approve unlocks when all are ticked."
-      )
+        "Hunter could not trace these to your base resume. Tick each one you can stand behind; Approve unlocks when all are ticked.",
+      ),
     );
     const count = el("p", "hunter-claims-count");
     count.id = `hunter-claims-count-${detail.application.id}`;
@@ -631,7 +657,7 @@ export function createReview(root, ctx) {
         const items = (result.data?.items || []).filter((answer) => answer.question_key === row.question_key);
         const answer = items.find((item) => item.scope === "global") || items[0];
         reveal.replaceWith(shown(answer ? formatValue(answer.value) : "No saved answer"));
-      })
+      }),
     );
     return reveal;
   }
@@ -649,7 +675,7 @@ export function createReview(root, ctx) {
       const head = el("div", "hunter-answer-head");
       head.append(
         el("span", "hunter-answer-question", row.question_text),
-        badge(label(ANSWER_SOURCES, row.source), ANSWER_SOURCES[row.source]?.tone || "muted")
+        badge(label(ANSWER_SOURCES, row.source), ANSWER_SOURCES[row.source]?.tone || "muted"),
       );
       if (row.required) head.appendChild(badge("Required", "info"));
       item.appendChild(head);
@@ -691,7 +717,10 @@ export function createReview(root, ctx) {
     const regenBtn = button("Draft Outreach", "quiet", async () => {
       busy(regenBtn, true);
       try {
-        const updated = await send(`${API_BASE}/hunter/applications/${encodeURIComponent(appDetail.application.id)}/outreach`, { method: "POST" });
+        const updated = await send(
+          `${API_BASE}/hunter/applications/${encodeURIComponent(appDetail.application.id)}/outreach`,
+          { method: "POST" },
+        );
         appDetail.outreach_drafts = updated;
         section.replaceWith(renderOutreach(appDetail));
         announce("Outreach messages generated.");
@@ -706,7 +735,11 @@ export function createReview(root, ctx) {
 
     if (!drafts) {
       section.appendChild(
-        el("p", "admin-muted", "No outreach drafts generated yet. Click 'Draft Outreach' to generate tailored notes, LinkedIn DM, and cold email.")
+        el(
+          "p",
+          "admin-muted",
+          "No outreach drafts generated yet. Click 'Draft Outreach' to generate tailored notes, LinkedIn DM, and cold email.",
+        ),
       );
       return section;
     }
@@ -719,7 +752,7 @@ export function createReview(root, ctx) {
       const charCount = drafts.application_note.char_count ?? drafts.application_note.text.length;
       cHead.append(
         el("h4", "hunter-outreach-card-title", "Application Note / Why Us"),
-        badge(`${charCount} / 400 chars`, charCount <= 400 ? "ok" : "warn")
+        badge(`${charCount} / 400 chars`, charCount <= 400 ? "ok" : "warn"),
       );
       const textP = el("p", "hunter-outreach-text", drafts.application_note.text);
       const cActions = el("div", "hunter-outreach-card-actions");
@@ -735,7 +768,7 @@ export function createReview(root, ctx) {
       const wordCount = drafts.linkedin_dm.word_count ?? drafts.linkedin_dm.text.split(/\s+/).filter(Boolean).length;
       cHead.append(
         el("h4", "hunter-outreach-card-title", "LinkedIn Recruiter / Hiring Manager DM"),
-        badge(`${wordCount} words`, "info")
+        badge(`${wordCount} words`, "info"),
       );
       const textP = el("p", "hunter-outreach-text", drafts.linkedin_dm.text);
       const cActions = el("div", "hunter-outreach-card-actions");
@@ -751,7 +784,7 @@ export function createReview(root, ctx) {
       const wordCount = drafts.cold_email.word_count ?? drafts.cold_email.body.split(/\s+/).filter(Boolean).length;
       cHead.append(
         el("h4", "hunter-outreach-card-title", "Value-Driven Cold Email"),
-        badge(`${wordCount} words`, "info")
+        badge(`${wordCount} words`, "info"),
       );
       const subjEl = el("p", "hunter-outreach-subject");
       const subjStrong = el("strong", "", "Subject: ");
@@ -793,7 +826,9 @@ export function createReview(root, ctx) {
     if (BEFORE_SUBMIT.has(status)) {
       let who = "You submit this on the employer's site.";
       if (bot && detail.scheduled_at) who = `Hunter will submit this at ${formatDate(detail.scheduled_at)}.`;
-      else if (bot) who = status === "ready_for_review" ? "Hunter will submit this once you approve it." : "Hunter will submit this.";
+      else if (bot)
+        who =
+          status === "ready_for_review" ? "Hunter will submit this once you approve it." : "Hunter will submit this.";
       const line = el("p", "hunter-executor", who);
       line.dataset.executor = bot ? "hunter" : "user";
       section.appendChild(line);
@@ -821,7 +856,8 @@ export function createReview(root, ctx) {
           const left = claims.boxes.filter((box) => !box.checked).length;
           approve.disabled = left > 0;
           jump.hidden = left === 0;
-          jump.querySelector("span:last-child").textContent = `Confirm ${left} ${left === 1 ? "claim" : "claims"} first`;
+          jump.querySelector("span:last-child").textContent =
+            `Confirm ${left} ${left === 1 ? "claim" : "claims"} first`;
         };
         claims.boxes.forEach((box) => box.addEventListener("change", sync));
         sync();
@@ -836,8 +872,8 @@ export function createReview(root, ctx) {
             bot
               ? "Approved. Hunter will submit it at the next open slot."
               : "Approved. Submit it on the employer's site, then mark it applied.",
-            { btn: approve }
-          )
+            { btn: approve },
+          ),
         );
         if (!claims.boxes.length) return approve;
         const wrap = el("div", "hunter-action-row hunter-approve-row");
@@ -853,8 +889,8 @@ export function createReview(root, ctx) {
             `${API_BASE}/hunter/applications/${id}/unschedule`,
             { version },
             "Taken off the schedule. It is back in Ready for review.",
-            { btn: off }
-          )
+            { btn: off },
+          ),
         );
         return off;
       },
@@ -865,8 +901,8 @@ export function createReview(root, ctx) {
           el(
             "p",
             "hunter-hint",
-            "Look for a confirmation email from the employer, or sign in to their site, then say what happened. Hunter will not try again on its own."
-          )
+            "Look for a confirmation email from the employer, or sign in to their site, then say what happened. Hunter will not try again on its own.",
+          ),
         );
         const row = el("div", "hunter-action-row");
         const yes = button("It was submitted", { variant: "primary", iconName: "check" });
@@ -885,14 +921,14 @@ export function createReview(root, ctx) {
                   title: "Mark it as not submitted?",
                   body: "It goes back to Ready for review, so you can approve it again or submit it yourself.",
                   confirmLabel: "It was not submitted",
-                }
+                },
           );
           if (!ok) return;
           act(
             `${API_BASE}/hunter/applications/${id}/resolve-uncertain`,
             { outcome, version },
             submitted ? "Marked as submitted." : "Back in Ready for review.",
-            { btn }
+            { btn },
           );
         };
         yes.addEventListener("click", () => resolve(yes, "submitted"));
@@ -910,9 +946,12 @@ export function createReview(root, ctx) {
           // Always "" by default: the server picks the default resume, and the
           // body carries master_document_id only when the user chose one.
           base = select(
-            [["", "Default resume"], ...masters.map((doc) => [doc.id, `${doc.label || doc.filename}${doc.active ? " (default)" : ""}`])],
+            [
+              ["", "Default resume"],
+              ...masters.map((doc) => [doc.id, `${doc.label || doc.filename}${doc.active ? " (default)" : ""}`]),
+            ],
             "",
-            { name: "master_document_id" }
+            { name: "master_document_id" },
           );
           form.appendChild(field("Base resume", base));
         }
@@ -943,12 +982,10 @@ export function createReview(root, ctx) {
             autoBtn.id = "hunter-enrich-single-btn";
             autoBtn.classList.add("hunter-enrich-single-btn");
             autoBtn.addEventListener("click", () => {
-              act(
-                `${API_BASE}/hunter/enrich`,
-                { application_id: id },
-                "Job details fetched from LinkedIn.",
-                { btn: autoBtn, reload: true }
-              );
+              act(`${API_BASE}/hunter/enrich`, { application_id: id }, "Job details fetched from LinkedIn.", {
+                btn: autoBtn,
+                reload: true,
+              });
             });
           }
           const retryBtn = button("Retry Fetch", {
@@ -988,7 +1025,7 @@ export function createReview(root, ctx) {
               hint: isLinkedIn
                 ? "Hunter could not fetch this posting. Paste its description (50 characters or more), or auto-fill directly from LinkedIn."
                 : "Hunter could not fetch this posting. Paste its description (50 characters or more), or retry fetching from the job site.",
-            })
+            }),
           );
           const actionsRow = el("div", "hunter-action-row");
           actionsRow.appendChild(retryBtn);
@@ -1030,11 +1067,16 @@ export function createReview(root, ctx) {
             jd.removeAttribute("aria-invalid");
             body.jd_text = text;
           }
-          act(`${API_BASE}/hunter/applications/${id}/tailor`, body, "Tailoring started. The card updates when the package is ready.", {
-            form,
-            btn: submitBtn,
-            reload: true,
-          });
+          act(
+            `${API_BASE}/hunter/applications/${id}/tailor`,
+            body,
+            "Tailoring started. The card updates when the package is ready.",
+            {
+              form,
+              btn: submitBtn,
+              reload: true,
+            },
+          );
         });
         section.appendChild(form);
         return submitBtn;
@@ -1059,7 +1101,11 @@ export function createReview(root, ctx) {
         const values = Array.isArray(detail.allowed_outcomes) ? detail.allowed_outcomes : OUTCOMES;
         if (!values.length) return null;
         const form = el("form", "hunter-form hunter-form--inline hunter-outcome");
-        const outcome = select(values.map((value) => [value, statusLabel(value)]), values[0], { name: "outcome" });
+        const outcome = select(
+          values.map((value) => [value, statusLabel(value)]),
+          values[0],
+          { name: "outcome" },
+        );
         const record = button("Record outcome", { variant: variant("outcome"), iconName: "check", type: "submit" });
         form.append(field("Outcome", outcome), record);
         form.addEventListener("submit", async (event) => {
@@ -1074,10 +1120,15 @@ export function createReview(root, ctx) {
             });
             if (!ok) return;
           }
-          act(`${API_BASE}/hunter/applications/${id}/outcome`, { outcome: value, version }, `Outcome recorded: ${name}.`, {
-            form,
-            btn: record,
-          });
+          act(
+            `${API_BASE}/hunter/applications/${id}/outcome`,
+            { outcome: value, version },
+            `Outcome recorded: ${name}.`,
+            {
+              form,
+              btn: record,
+            },
+          );
         });
         return form;
       },
@@ -1086,7 +1137,11 @@ export function createReview(root, ctx) {
         const moves = Array.isArray(application.allowed_moves) ? application.allowed_moves : [];
         if (!moves.length) return null;
         const form = el("form", "hunter-form hunter-form--inline");
-        const target = select(moves.map((value) => [value, statusLabel(value)]), moves[0], { name: "to" });
+        const target = select(
+          moves.map((value) => [value, statusLabel(value)]),
+          moves[0],
+          { name: "to" },
+        );
         const go = button("Reopen", { variant: variant("reopen"), iconName: "rotate-right", type: "submit" });
         form.append(field("Reopen as", target), go);
         form.addEventListener("submit", (event) => {
@@ -1103,7 +1158,7 @@ export function createReview(root, ctx) {
       undo() {
         const undo = button("Undo last move", { iconName: "rotate-left" });
         undo.addEventListener("click", () =>
-          act(`${API_BASE}/hunter/applications/${id}/undo`, { version }, "Move undone.", { btn: undo })
+          act(`${API_BASE}/hunter/applications/${id}/undo`, { version }, "Move undone.", { btn: undo }),
         );
         return undo;
       },
@@ -1113,7 +1168,9 @@ export function createReview(root, ctx) {
         skip.addEventListener("click", async () => {
           const ok = await confirmFirst({ title: "Skip this job?", body: "It moves to Closed.", confirmLabel: "Skip" });
           if (!ok) return;
-          act(`${API_BASE}/hunter/applications/${id}/skip`, { version }, "Skipped. It is now under Closed.", { btn: skip });
+          act(`${API_BASE}/hunter/applications/${id}/skip`, { version }, "Skipped. It is now under Closed.", {
+            btn: skip,
+          });
         });
         return skip;
       },
@@ -1125,7 +1182,8 @@ export function createReview(root, ctx) {
       if (!allowed.includes(name)) continue;
       const node = builders[name]();
       if (!node) continue;
-      if ((name === primary && name !== "tailor") || node.tagName === "FORM" || node.tagName === "DIV") section.appendChild(node);
+      if ((name === primary && name !== "tailor") || node.tagName === "FORM" || node.tagName === "DIV")
+        section.appendChild(node);
       else row.appendChild(node);
     }
     // R14/R21: a late LinkedIn or Indeed job the employer match found on the
@@ -1135,7 +1193,11 @@ export function createReview(root, ctx) {
       const target = posting?.employer_target || application.employer_target;
       const where = target ? ` (${vendorLabel(target)})` : "";
       section.appendChild(
-        el("p", "hunter-hint", `This job is also on the employer's own site${where}. Switching moves it there and tailors it again.`)
+        el(
+          "p",
+          "hunter-hint",
+          `This job is also on the employer's own site${where}. Switching moves it there and tailors it again.`,
+        ),
       );
       const move = button("Switch to employer site", { iconName: "briefcase" });
       move.id = "hunter-employer-switch";
@@ -1144,8 +1206,8 @@ export function createReview(root, ctx) {
           `${API_BASE}/hunter/applications/${id}/employer-switch`,
           { version },
           "Switched to the employer's site. Hunter will tailor it again there.",
-          { btn: move, fromResult: true }
-        )
+          { btn: move, fromResult: true },
+        ),
       );
       row.appendChild(move);
     }
@@ -1166,13 +1228,13 @@ export function createReview(root, ctx) {
     const heading = el(
       "h3",
       "hunter-subtitle",
-      `Sent with ${claims.length} unconfirmed ${claims.length === 1 ? "claim" : "claims"}`
+      `Sent with ${claims.length} unconfirmed ${claims.length === 1 ? "claim" : "claims"}`,
     );
     heading.id = `hunter-sent-claims-${detail.application.id}`;
     section.setAttribute("aria-labelledby", heading.id);
     section.appendChild(heading);
     section.appendChild(
-      el("p", "hunter-hint", "Autonomous mode submitted these without your tick. Each is logged here as it was sent.")
+      el("p", "hunter-hint", "Autonomous mode submitted these without your tick. Each is logged here as it was sent."),
     );
     if (claims.length) {
       const list = el("ul", "hunter-sent-claims-list");
@@ -1220,7 +1282,8 @@ export function createReview(root, ctx) {
       const years = (data.imports || []).map((item) => item.fiscal_year);
       const sources = [...new Set((data.imports || []).map((item) => label(SPONSOR_SOURCES, item.source)))];
       if (!years.length) return "";
-      const span = Math.min(...years) === Math.max(...years) ? `FY${years[0]}` : `FY${Math.min(...years)}-FY${Math.max(...years)}`;
+      const span =
+        Math.min(...years) === Math.max(...years) ? `FY${years[0]}` : `FY${Math.min(...years)}-FY${Math.max(...years)}`;
       return `No match for ${data.company || "this company"} in ${sources.join(" and ")}, ${span}.`;
     }
     const parts = [];
@@ -1229,11 +1292,15 @@ export function createReview(root, ctx) {
     const lca = years.find((year) => year.source === "dol_lca");
     if (hub) {
       const approvals = Number(hub.initial_approvals || 0) + Number(hub.continuing_approvals || 0);
-      parts.push(`FY${hub.fiscal_year}: ${approvals.toLocaleString()} H-1B approval${approvals === 1 ? "" : "s"} (${label(SPONSOR_SOURCES, "uscis_hub")})`);
+      parts.push(
+        `FY${hub.fiscal_year}: ${approvals.toLocaleString()} H-1B approval${approvals === 1 ? "" : "s"} (${label(SPONSOR_SOURCES, "uscis_hub")})`,
+      );
     }
     if (lca) {
       const certified = Number(lca.lca_certified || 0);
-      parts.push(`FY${lca.fiscal_year}: ${certified.toLocaleString()} LCA${certified === 1 ? "" : "s"} certified (${label(SPONSOR_SOURCES, "dol_lca")})`);
+      parts.push(
+        `FY${lca.fiscal_year}: ${certified.toLocaleString()} LCA${certified === 1 ? "" : "s"} certified (${label(SPONSOR_SOURCES, "dol_lca")})`,
+      );
     }
     const name = `${employer.display_name}${employer.state ? ` (${employer.state})` : ""}`;
     return parts.length ? `${name}. ${parts.join("; ")}.` : `${name}.`;
@@ -1299,7 +1366,10 @@ export function createReview(root, ctx) {
 
   function render() {
     const { application, posting, package: pkg, answers_plan: plan = [], events = [] } = detail;
-    const href = safeHref(posting?.apply_url || application.apply_url) || safeHref(posting?.canonical_url) || safeHref(posting?.shared_url);
+    const href =
+      safeHref(posting?.apply_url || application.apply_url) ||
+      safeHref(posting?.canonical_url) ||
+      safeHref(posting?.shared_url);
     const host = hostOf(href);
     const title = posting?.title || application.title || (host ? `Job at ${host}` : "Untitled job");
     const { node, head, body } = frame(title);
@@ -1310,7 +1380,8 @@ export function createReview(root, ctx) {
     facts.appendChild(badge(statusLabel(application.status), statusTone(application.status)));
     // How the job came in ("Via job alert email"); the vendor stays its own span.
     const via = sourceLabel(posting || application);
-    if (via) facts.appendChild(el("span", "hunter-source admin-muted", `Via ${via.charAt(0).toLowerCase()}${via.slice(1)}`));
+    if (via)
+      facts.appendChild(el("span", "hunter-source admin-muted", `Via ${via.charAt(0).toLowerCase()}${via.slice(1)}`));
     if (application.target) facts.appendChild(el("span", "admin-muted", vendorLabel(application.target)));
     // Where the employer match took it: "LinkedIn → Greenhouse (employer site)".
     const employer = employerLabel(posting) || employerLabel(application);

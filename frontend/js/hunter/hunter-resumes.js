@@ -36,7 +36,8 @@ import { createTranslate } from "./hunter-translate.js";
 import { dismissibleNote } from "./hunter-ui.js";
 import { COPY_STATES, DELETE_BLOCKED, label, rewriteLevelLabel, statusLabel, statusTone } from "./hunter-labels.js";
 
-const ACCEPT = ".pdf,.docx,.PDF,.DOCX,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/octet-stream";
+const ACCEPT =
+  ".pdf,.docx,.PDF,.DOCX,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/octet-stream";
 const NAME_MAX = 120;
 
 function sizeText(bytes) {
@@ -72,8 +73,8 @@ export function createResumes(root, ctx) {
     el(
       "p",
       "hunter-note-text",
-      "Hunter tailors your default resume for each job. Keep a few base versions; tailored copies are listed under the one they came from."
-    )
+      "Hunter tailors your default resume for each job. Keep a few base versions; tailored copies are listed under the one they came from.",
+    ),
   );
   dismissibleNote(intro, "resumes");
   const notice = el("div", "hunter-msg-slot");
@@ -87,7 +88,8 @@ export function createResumes(root, ctx) {
   const translate = createTranslate({ onDenied });
 
   function mount() {
-    if (!root.contains(listHost)) root.replaceChildren(intro, notice, listHost, upload.node, experiments.node, translate.node);
+    if (!root.contains(listHost))
+      root.replaceChildren(intro, notice, listHost, upload.node, experiments.node, translate.node);
   }
 
   function changed(text, nextFocus = null) {
@@ -169,7 +171,12 @@ export function createResumes(root, ctx) {
       maxlength: NAME_MAX,
       autocomplete: "off",
     });
-    const save = button("Save", { variant: "primary", iconName: "check", type: "submit", label: `Save the new name for ${name}` });
+    const save = button("Save", {
+      variant: "primary",
+      iconName: "check",
+      type: "submit",
+      label: `Save the new name for ${name}`,
+    });
     const cancel = button("Cancel", { label: `Cancel renaming ${name}` });
     cancel.addEventListener("click", close);
     const errors = el("div", "hunter-msg-slot hunter-rename-error");
@@ -191,7 +198,7 @@ export function createResumes(root, ctx) {
       box.removeAttribute("aria-invalid");
       const result = await busy(
         save,
-        send(`${API_BASE}/hunter/documents/${doc.id}`, { method: "PATCH", json: { label: value }, form })
+        send(`${API_BASE}/hunter/documents/${doc.id}`, { method: "PATCH", json: { label: value }, form }),
       );
       if (isDenied(result)) return ctx.onDenied?.();
       if (!result.ok) return showMessage(errors, result.message, "error");
@@ -218,7 +225,8 @@ export function createResumes(root, ctx) {
     text.appendChild(head);
     const meta = [];
     if (copy.kind === "cover_letter" || !copy.application) meta.push(nameOf(copy));
-    if (copy.rewrite_level !== null && copy.rewrite_level !== undefined) meta.push(rewriteLevelLabel(copy.rewrite_level));
+    if (copy.rewrite_level !== null && copy.rewrite_level !== undefined)
+      meta.push(rewriteLevelLabel(copy.rewrite_level));
     if (copy.created_at) meta.push(`Made ${formatDate(copy.created_at, { time: false })}`);
     if (meta.length) text.appendChild(el("span", "hunter-hint", meta.join(" · ")));
 
@@ -232,7 +240,8 @@ export function createResumes(root, ctx) {
     }
     const get = button("Download", {
       iconName: "download",
-      label: copy.kind === "cover_letter" ? `Download cover letter ${nameOf(copy)}` : `Download tailored resume for ${job}`,
+      label:
+        copy.kind === "cover_letter" ? `Download cover letter ${nameOf(copy)}` : `Download tailored resume for ${job}`,
     });
     get.classList.add("admin-btn--sm");
     get.addEventListener("click", () => download(copy, slot, get));
@@ -277,7 +286,11 @@ export function createResumes(root, ctx) {
     titleWrap.append(
       title,
       el("span", "hunter-hint", meta.join(" · ")),
-      el("span", "hunter-resume-count", count ? plural(count, "tailored copy", "tailored copies") : "No tailored copies yet")
+      el(
+        "span",
+        "hunter-resume-count",
+        count ? plural(count, "tailored copy", "tailored copies") : "No tailored copies yet",
+      ),
     );
     header.append(titleWrap);
     if (chips.childNodes.length) header.appendChild(chips);
@@ -296,7 +309,11 @@ export function createResumes(root, ctx) {
     }
 
     if (doc.parsed === false) {
-      const retry = button("Retry reading", { variant: "outline", iconName: "rotate-right", label: `Retry reading: ${name}` });
+      const retry = button("Retry reading", {
+        variant: "outline",
+        iconName: "rotate-right",
+        label: `Retry reading: ${name}`,
+      });
       retry.classList.add("admin-btn--sm", "hunter-retry-parse");
       retry.addEventListener("click", () => retryParse(doc, slot, retry));
       actions.appendChild(retry);
@@ -355,10 +372,14 @@ export function createResumes(root, ctx) {
     notice.replaceChildren(
       masters.length && !masters.some((doc) => doc.active)
         ? message("Choose a default resume: Hunter tailors from it.", "warn")
-        : ""
+        : "",
     );
 
-    const { node, body } = card({ title: "Your base resumes", iconName: "file-lines", className: "hunter-resumes-card" });
+    const { node, body } = card({
+      title: "Your base resumes",
+      iconName: "file-lines",
+      className: "hunter-resumes-card",
+    });
     node.querySelector(".admin-card-title")?.classList.add("hunter-resumes-heading");
     node.querySelector(".admin-card-title")?.setAttribute("tabindex", "-1");
     if (!masters.length) {
@@ -373,7 +394,7 @@ export function createResumes(root, ctx) {
       other.append(
         el("h3", "hunter-resume-name", "Other tailored copies"),
         el("p", "hunter-hint", "Their base resume is gone."),
-        copiesGroup(`Other tailored copies (${orphans.length})`, orphans)
+        copiesGroup(`Other tailored copies (${orphans.length})`, orphans),
       );
       body.appendChild(other);
     }
@@ -386,7 +407,12 @@ export function createResumes(root, ctx) {
     form.id = "hunter-upload-form";
     form.noValidate = true;
     const file = input("file", { name: "file", accept: ACCEPT, required: true });
-    const name = input("text", { name: "label", maxlength: NAME_MAX, autocomplete: "off", placeholder: "Shown instead of the file name" });
+    const name = input("text", {
+      name: "label",
+      maxlength: NAME_MAX,
+      autocomplete: "off",
+      placeholder: "Shown instead of the file name",
+    });
     const activateBox = el("input");
     activateBox.type = "checkbox";
     activateBox.name = "activate";
@@ -398,12 +424,7 @@ export function createResumes(root, ctx) {
     check.append(activateBox, checkLabel);
     const submitBtn = button("Upload", { variant: "primary", iconName: "plus", type: "submit" });
     const errors = el("div", "hunter-msg-slot hunter-upload-error");
-    form.append(
-      field("File (PDF or Word)", file),
-      field("Name (optional)", name),
-      check,
-      submitBtn
-    );
+    form.append(field("File (PDF or Word)", file), field("Name (optional)", name), check, submitBtn);
     node.addEventListener("dragover", (event) => {
       event.preventDefault();
       node.classList.add("is-dragover");

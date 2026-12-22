@@ -96,8 +96,7 @@ function getTabs() {
         onOpenVisitors: () => selectTab("visitors", { focus: true }),
         // Only the panels this account holds are requested at all: the four
         // aggregates with owner analytics, the errors with the error report.
-        includePanel: (key) =>
-          holds(account, key === "errors" ? "client_errors" : "owner_analytics"),
+        includePanel: (key) => holds(account, key === "errors" ? "client_errors" : "owner_analytics"),
       }),
       visitors: createVisitors($("admin-panel-visitors"), { onDenied }),
       users: createUsers($("admin-panel-users"), { onDenied }),
@@ -214,7 +213,7 @@ function renderAccountMenu(user) {
     ...(holds(user, "hunter") ? [hunterLink] : []),
     ...(holds(user, "quant") ? [quantLink] : []),
     home,
-    logout
+    logout,
   );
   dropdown.appendChild(dropdownContainer);
   container.replaceChildren(button, dropdown);
@@ -267,7 +266,7 @@ function renderAccountMenu(user) {
     (event) => {
       if (!dropdown.contains(event.target) && !button.contains(event.target)) close();
     },
-    { signal }
+    { signal },
   );
   logout.addEventListener("click", async () => {
     close();
@@ -305,9 +304,7 @@ function showUpdated() {
   const node = $("admin-updated");
   if (!node) return;
   const at = loadedAt[activeTab];
-  node.textContent = at
-    ? `Updated ${at.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`
-    : "";
+  node.textContent = at ? `Updated ${at.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}` : "";
 }
 
 function windowMatches(a, b) {
@@ -482,7 +479,7 @@ function applyRole(user) {
   badge.className = `admin-badge admin-badge--${role}`;
   badge.replaceChildren(
     icon(role === "admin" ? "crown" : "shield-halved"),
-    el("span", "", role === "admin" ? "Admin" : "Superuser")
+    el("span", "", role === "admin" ? "Admin" : "Superuser"),
   );
   $("admin-who").textContent = `Signed in as ${user.username || user.email}`;
   // Hunter and Quant each show for an account holding that permission.
@@ -510,7 +507,7 @@ function showNothingHere(user) {
       link.href = href;
       link.append(icon(glyph), el("span", "", text));
       return link;
-    })
+    }),
   );
   showState("admin-state-empty");
 }

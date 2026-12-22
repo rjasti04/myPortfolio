@@ -48,7 +48,7 @@ capability token, and `trackEvent`. Anything talking to the API imports from it.
 
 ## Entry points
 
-### `main.js` (456 lines)
+### `main.js` (482 lines)
 
 Wires everything on `DOMContentLoaded` and owns the lazy-loading policy.
 
@@ -114,7 +114,7 @@ Wires everything on `DOMContentLoaded` and owns the lazy-loading policy.
   before `register()` resolves, and a handler holding that `null` reloaded
   under the old worker while the new one stayed waiting.
 
-### `auth-ui.js` (2,057 lines)
+### `auth-ui.js` (2,141 lines)
 
 `export const REGISTER_SENT_MESSAGE` — the register panel's success copy, the
 same for a new address and one that already has an account.
@@ -183,7 +183,7 @@ form; Escape and the close button are deliberate and still close.
 Loaded as its own esbuild entry so the account UI is available without waiting
 for `main.js`.
 
-### `admin.js` (595 lines)
+### `admin.js` (592 lines)
 
 The `/admin` page entry, its own esbuild entry point. `initAdminPage()` is the
 role gate: it asks `/auth/me` before requesting or showing anything, shows the
@@ -240,7 +240,7 @@ its width and the tab strip does not jump. The Overview gets
 `canOpenVisitors`/`onOpenVisitors`, so its Distinct IPs tile can switch to
 Visitors for a role that tab is shown to.
 
-### `admin-ui.js` (469 lines)
+### `admin-ui.js` (470 lines)
 
 DOM helpers shared by the three tabs: `el`, `icon`, `card`, `failureCard`,
 `statTile`, `barList`, `dataTable`, `pager`, `searchField`, `selectField`,
@@ -256,7 +256,7 @@ reaches the document through `textContent`; no admin module uses `innerHTML`.
 `dataTable` sets `data-label` on every cell, which `admin.css` prints above
 each value once the table reflows into cards below 640px.
 
-### `date-range-picker.js` (427 lines)
+### `date-range-picker.js` (431 lines)
 
 `createDateRangePicker({anchor, onApply, onReset, initialRange})` - interactive
 popover calendar for custom date range selection across App activity and the Admin
@@ -265,7 +265,7 @@ Supports two-click range selection (start, then end with hover preview), month n
 disallowing future dates and capping ranges at 365 days. Renders floating under the anchor
 on desktop and as an accessible modal sheet with backdrop on screens <= 640px.
 
-### `admin-overview.js` (872 lines)
+### `admin-overview.js` (878 lines)
 
 `createOverview(root, {onDenied, panels, includePanel})` - the Overview tab: headline tiles, an
 events-over-time column chart beside a stacked device split, then event mix,
@@ -319,7 +319,7 @@ tile is a button calling `onOpenVisitors()`; both default off, so the App
 activity mount gets a plain tile. Replaces `owner-analytics.js`; it no longer borrows
 `renderPaths`, whose path buttons are selection toggles that mean nothing here.
 
-### `admin-visitors.js` (269 lines)
+### `admin-visitors.js` (278 lines)
 
 `createVisitors(root, {onDenied})` - the Visitors tab, for the admin and
 superusers holding `visitor_ips`, over `GET /admin/analytics/ip-activity`: per address, its approximate
@@ -332,7 +332,7 @@ reading the figures sit in a `<details>` above the table, one of them that locat
 are approximate, looked up from GeoJS the first time an address appears there, and
 that private and proxy addresses have none.
 
-### `admin-users.js` (649 lines)
+### `admin-users.js` (668 lines)
 
 `createUsers(root, {onDenied})` - the admin-only Users tab over
 `GET /admin/users` and `PUT /admin/users/{id}/permissions` (ADR-037). The table
@@ -367,7 +367,7 @@ shows the saved state. Closing with unsaved changes asks to discard them. Above
 with `modal.js`'s layer stack (the existing 1200 z-index layer), with the page
 behind it inert and the scroll locked.
 
-### `admin-inbox.js` (320 lines)
+### `admin-inbox.js` (334 lines)
 
 `createInbox(root, {onDenied})` - the admin-only Inbox tab over
 `GET /admin/contact`: what visitors sent through the contact form, newest
@@ -393,7 +393,7 @@ the row is gone), and an emptied later page steps back to the last real one. A
 404 on a change means the row was already gone (another tab, or the retention
 purge), so the list repaints instead of erroring; a 401/403 calls `onDenied`.
 
-### `admin-theme.js` (546 lines)
+### `admin-theme.js` (543 lines)
 
 `createTheme(root, {onDenied})` - the admin-only Theme tab (ADR-033): the site
 default palette and light/dark mode every visitor wears until they choose their
@@ -429,7 +429,7 @@ announces `Loaded "<name>" — Save to publish it.` without sending anything. Af
 a Save or a Reset the library's "Live" badge is re-marked (`markLive`). Covered by
 `frontend/tests/admin-theme.test.js`.
 
-### `admin-theme-library.js` (390 lines)
+### `admin-theme-library.js` (393 lines)
 
 `createThemeLibrary({getDraft, loadDraft, getPublished, onDenied})` returns
 `{node, saveAs, load, clear, markLive}` - the Theme tab's saved themes, over the
@@ -460,7 +460,7 @@ reaches `style` only after `isHexColor` (a preset that fails it is dropped by
 `utils.js`, `theme-palette.js` and `admin-ui.js`. Covered by
 `frontend/tests/admin-theme.test.js`.
 
-### `admin-logs.js` (843 lines)
+### `admin-logs.js` (885 lines)
 
 `createLogs(panel, { onDenied, onUpdate })` returns `{ load, clear, hashSuffix }`:
 the admin-only Logs tab over `GET /admin/logs` (`docs/API.md` "Admin logs"), the
@@ -522,7 +522,7 @@ via `module.exports` so the Node test runner can `require` it.
 | `setActiveSection(target, sections, navLinks)` | Toggle `.active` and manage `aria-current` |
 | `getValidHashTarget(hash, getElementById, fallback = "about")` | Resolve a hash to a real section id |
 
-### `theme-bootstrap.js` (101 lines)
+### `theme-bootstrap.js` (112 lines)
 
 Classic script, external so it needs no CSP hash (loaded by `index.html`,
 `admin.html`, `hunter.html` and `privacy.html`). Replays a saved custom palette from
@@ -552,7 +552,7 @@ theme.
 
 ## Core services
 
-### `config.js` (56 lines)
+### `config.js` (54 lines)
 
 Media queries, the contact address, and the bridge from the CSS motion scale
 into JS. **Does not** hold `API_BASE`.
@@ -583,7 +583,7 @@ no storage, no request.
 | `permissionsOf(user)` | The held set in canonical order: all five for `role: "admin"`, the listed ones for a superuser, `[]` otherwise |
 | `holds(user, key)` · `holdsAny(user, keys)` | The page gates' and menus' question. They decide what is offered, never what is allowed - the server's `require_permission` is the control |
 
-### `analytics.js` (714 lines)
+### `analytics.js` (718 lines)
 
 API base resolution, session lifecycle, the event queue, and request telemetry.
 
@@ -635,7 +635,7 @@ stale session and starting a fresh one.
 count, reason, ok, at}` to `onTelemetry` subscribers. `serverMs` is parsed from
 the `Server-Timing: app;dur=…` header; `networkMs` is the remainder.
 
-### `auth.js` (621 lines)
+### `auth.js` (626 lines)
 
 Token storage and every authenticated call.
 
@@ -710,7 +710,7 @@ load. Note that the rate limiter buckets by the direct peer unless
 `TRUSTED_PROXY_IPS` names the reverse proxy, so behind Apache the whole site
 shares one budget — see `docs/CONFIGURATION.md`.
 
-### `utils.js` (228 lines)
+### `utils.js` (227 lines)
 
 | Export | Role |
 | :--- | :--- |
@@ -744,7 +744,7 @@ reset or magic-link token, and this payload is persisted.
 
 ## Feature modules
 
-### `chat.js` (2,889 lines, lazy)
+### `chat.js` (2,913 lines, lazy)
 
 `export function initChat({ apiConfigured = isApiConfigured } = {})` — one
 large initialiser driving **two surfaces** from the same state: the floating
@@ -787,7 +787,7 @@ Internals worth knowing:
 | Destructive actions | Deleting one conversation and clearing all history both go through `confirmAction` from `confirm-dialog.js`. Delete used to ask nothing while Clear All called the browser's blocking `confirm()` |
 | Accessibility | `announceToScreenReader` writes to the page's permanent `#route-announcer` (clearing it first, then setting the text on the next frame), and a finished reply is announced once as "Response received". A reply cut off at the server's ceiling says so in visible text ("Cut off at the length limit"), not in a tooltip. `syncChatStatus()` keeps both `#chat-status` and `#ai-topbar-status` synced to `Online`, `Offline` or `Unavailable` (`data-state` + label) from `navigator.onLine` and the injected `apiConfigured()`, updated on `online`/`offline`; a send whose request got no response also reads `Unavailable` until a later request gets any response or `online` fires. `syncWidgetStarters(hasMessages)` shows the widget's three `#chat-widget-starters` `.chat-widget-starter-chip` buttons (`data-prompt`) only when the thread is empty (clicking one submits via the widget composer), while `#widget-expand-ai-btn` closes the widget, calls `navigateToSection('ai')`, and focuses `#ai-page-input`. The conversation row `.session-dropdown-menu` carries `aria-haspopup`, a synced `aria-expanded`, `role="menu"`/`"menuitem"`, focus moved in on open, `ArrowDown`/`ArrowUp`/`Home`/`End` roving focus across `[role="menuitem"]` children (`A11Y-7`), and `Escape` returning focus |
 
-### `activity.js` (1,568 lines, lazy)
+### `activity.js` (1,555 lines, lazy)
 
 `initActivity()`, `loadActivity()`, `loadActivitySummary()`,
 `loadActivityFunnel()`.
@@ -840,7 +840,7 @@ grouped rows (`PAGE_SIZE = 20`), and the session bar's one layout decision:
 chain fits between the session pill and Refresh, and sets `data-chain-inline`
 so the chain drops to its own row below 1280px only when it does not.
 
-### `app-activity.js` (194 lines, lazy)
+### `app-activity.js` (196 lines, lazy)
 
 `showAppActivity()` - the Activity section's App activity tab: the admin page's
 Overview, mounted with `createOverview` over the `/analytics/app/*` routes,
@@ -856,7 +856,7 @@ a custom range is sent as it is and the card explains the refusal. `admin.css` i
 removes the attribute before the first paint - a visitor who never opens the tab
 never downloads it.
 
-### `activity-charts.js` (249 lines)
+### `activity-charts.js` (248 lines)
 
 Pure paint helpers — `activity.js` owns all state; every export here renders
 from a snapshot passed in.
@@ -877,7 +877,7 @@ a filter control that needs to be a real focusable, labelled element. Colours
 come from CSS custom properties, so both themes and any accent change flow
 through without touching this file.
 
-### `form.js` (483 lines)
+### `form.js` (473 lines)
 
 `export function initContactForm()` — the contact section.
 
@@ -898,7 +898,7 @@ used to detach "0 / 1200" permanently on the first error. Blur reports an
 every inline error and focuses the first bad one, rather than handing off to
 `reportValidity()` and its native bubble that no live region mirrors.
 
-### `resume-pdf.js` (169 lines)
+### `resume-pdf.js` (172 lines)
 
 `export function initResumePdf()` — the in-page preview for the resume PDF,
 opened from the Experience section.
@@ -939,7 +939,7 @@ highlighting library. Masked tokens are restored with a replacement
 `frontend/js/terminal/` — the interactive prompt in the About section, plus the
 `Ctrl+K` command palette. Seven modules.
 
-### `registry.js` (320 lines)
+### `registry.js` (325 lines)
 
 **Commands are data, not behaviour bolted onto a DOM closure.** Each descriptor
 carries everything three surfaces need — the terminal, the mobile chip row and
@@ -1041,7 +1041,7 @@ section headings read back out of `index.html`. Do not hand-edit:
 and intros are read from the page rather than duplicated into the source file,
 so a new section becomes searchable as soon as it is written.
 
-### `index.js` (331 lines)
+### `index.js` (326 lines)
 
 `initTerminal()` — owns all DOM wiring, the output log (capped at
 `MAX_BLOCKS = 200`, because unbounded output left hundreds of nodes under a
@@ -1054,7 +1054,7 @@ matrix toggle (`rj_terminal_matrix`), and the `ctx` object handed to commands
 
 ## UI and interaction
 
-### `navigation.js` (990 lines)
+### `navigation.js` (988 lines)
 
 `initNavigation()`, `initHeaderControls()`, `setActiveSection(target, options)`,
 `navigateToSection(target, {updateHash, onAfterRender, focusSection})`, `syncSectionWithHash(hash)`,
@@ -1150,7 +1150,7 @@ focus into `<main>` without navigating away from what the visitor was reading,
 and on the first sync the active section is already the one the pre-boot router
 chose — home included, since that is what the markup ships.
 
-### `modal.js` (322 lines)
+### `modal.js` (324 lines)
 
 `openModal(modal, {initialFocus, onClose, requestClose})` (`requestClose`, when given, answers Escape and swipe-dismiss instead of closing outright), `closeModal(modal, {restoreFocus})`,
 `restoreFocus(opener)`, `getFocusableElements(container)`,
@@ -1240,7 +1240,7 @@ single conversation and revoking a device session asked nothing at all.
 Callers: `chat.js` (delete one chat, clear all history) and `auth-ui.js`
 (revoke one session, log out all other devices).
 
-### `swipe-handler.js` (452 lines)
+### `swipe-handler.js` (446 lines)
 
 `SwipeHandler`, `PullToRefresh`, `ModalSwipeDismiss`. `SwipeHandler` records
 whether `touchstart` accepted the gesture, because `touchstart` and `touchend`
@@ -1278,7 +1278,7 @@ only for the length of a live pull — left bound on `document` it would make
 every touch scroll on the site wait for JS. It cancels only while a pull that
 started at `scrollTop === 0` is still heading down.
 
-### `apps-filter.js` (140 lines)
+### `apps-filter.js` (138 lines)
 
 `initAppsFilter()` — a category filter over the Apps shelf. The seven tiles
 already displayed a category eyebrow (Football, Games, Dev Tools, Security);
@@ -1326,7 +1326,7 @@ shipped `open`. The collapsing needs no JavaScript; this module adds only what
 
 This is also why the anchor id sits on the `<details>` rather than the `<h4>`.
 
-### `skills-carousel.js` (308 lines)
+### `skills-carousel.js` (311 lines)
 
 `initSkillsCarousel()` — a carousel below 640 px and a static grid above.
 Autoplay at 4.5 s, 40 px swipe threshold, dot navigation, paused under
@@ -1347,7 +1347,7 @@ layout), and a `keydown` listener on the dots container handles ArrowLeft /
 ArrowRight (wrapping) and Home / End, each selecting like a click (restarting
 autoplay) and focusing the new dot. Covered by `skills-carousel.test.js`.
 
-### `ripple.js` (31 lines)
+### `ripple.js` (35 lines)
 
 `initRipple()` — **one** delegated `pointerdown` listener on `document` for
 `.btn`, `.contact-copy-btn`, `.contact-prompt`. Binding per element was both
@@ -1359,7 +1359,7 @@ memory overhead and blind to dynamically created nodes.
 (hysteresis avoids flicker), and honours `prefers-reduced-motion` for the scroll
 itself.
 
-### `home-portrait.js` (64 lines)
+### `home-portrait.js` (62 lines)
 
 `initHomePortrait()` — the landing portrait's flip card. The rotation is
 entirely CSS; this module owns the two things CSS cannot do.
@@ -1382,7 +1382,7 @@ earliest honest signal that a click is coming.
 
 See [The flip card](FRONTEND.md#the-flip-card) for the markup and CSS contract.
 
-### `tilt.js` (97 lines)
+### `tilt.js` (101 lines)
 
 `initTilt()` — pointer-tracked 3D tilt on `.tilt-card`, `requestAnimationFrame`
 batched, and a complete no-op without hover support or with reduced motion.
@@ -1412,7 +1412,7 @@ between `"light"` and `"dark"`, keeping light as the default theme.
 The glyph names the mode in effect (`fas fa-sun` for light, `fas fa-moon` for dark),
 and the button's accessible name and tooltip indicate the current mode and next state.
 
-### `theme-palette.js` (591 lines)
+### `theme-palette.js` (643 lines)
 
 The palette engine, loaded eagerly: everything here runs on first paint
 (`theme.js` re-applies the palette, `site-theme.js` derives the admin default,
@@ -1509,7 +1509,7 @@ saturation to 58-88% and lightness to 42-58%. `hslToHex` is its inverse of
 the panel's MutationObserver restores what the panel opened showing unless Apply
 is pressed.
 
-### `theme-customizer.js` (960 lines)
+### `theme-customizer.js` (974 lines)
 
 The header palette panel's UI only: `initThemeCustomizer({ openNow = false } = {})`.
 The palette engine it sits on is `theme-palette.js`, which every caller of a
@@ -1588,7 +1588,7 @@ failure leaves the cache as it was, silently. Covered by
 
 ## Visual effects
 
-### `animations.js` (171 lines)
+### `animations.js` (191 lines)
 
 `initAnimations()` — scroll reveals via `IntersectionObserver` (all revealed
 immediately under reduced motion or without the API), animated stat counters,
@@ -1601,7 +1601,7 @@ it (ADR-025). The two constants that remain (`REVEAL_STAGGER_MS` and
 `STAT_COUNT_DURATION_MS`) have no counterpart in the stylesheet, so they stay
 constants.
 
-### `hero-title.js` (202 lines)
+### `hero-title.js` (201 lines)
 
 `initHeroTitle()` — tokenises the hero title into words and characters
 (preserving wrapping), plays a staggered 3D roll-up entrance, and adds a
@@ -1623,7 +1623,7 @@ under the CSS deadline.
 integrator that gives `animations.js` framework-quality motion without a
 framework.
 
-### `confetti.js` (150 lines)
+### `confetti.js` (153 lines)
 
 `triggerConfetti(options)` and `confettiPresets`. Canvas-based, self-removing,
 colours read from CSS custom properties so it matches the active accent. Returns
@@ -1652,7 +1652,7 @@ The build treats the six standalone-app entries as one esbuild `splitting`
 group, so `app-switcher.js` and `app-shortcuts.js` are emitted once and shared
 rather than inlined into each app's bundle.
 
-### `app-switcher.js` (147 lines)
+### `app-switcher.js` (145 lines)
 
 `bindSkipLink(doc)`, which `initAppSwitcher` calls first, makes each app's
 "Skip to main content" link move focus to `<main id="main-content">` without
@@ -1670,7 +1670,7 @@ clicking outside dismisses. The `APPS` array is the single list of what the
 shelf holds, and `app-shared.test.js` asserts it against `index.html` so the
 two cannot drift.
 
-### `app-shortcuts.js` (241 lines)
+### `app-shortcuts.js` (237 lines)
 
 Binds `?` (the sheet), `/` (focus the primary input) and `1`-`9` (switch tab),
 deduplicated per `document` via `WeakMap`, and builds the sheet **from the
@@ -1687,14 +1687,14 @@ the sheet is open, Tab and Shift+Tab stay inside it, which is what its
 `?` was pressed); the trap is local rather than `modal.js`'s,
 because that module belongs to the SPA's build group.
 
-### `predictor-chrome.js` (25 lines)
+### `predictor-chrome.js` (29 lines)
 
 `/ucl` and `/worldcup` keep everything else inline, so they have no module
 entry of their own to hang the two above on. This is it, and the only external
 script either page loads. Which app it is comes from the URL rather than a
 per-page parameter, so both pages load byte-identical script.
 
-### `theme-prepaint.js` (40 lines)
+### `theme-prepaint.js` (39 lines)
 
 A **classic script**, not a module, loaded blocking in the `<head>` of `/cron`,
 `/crypto`, `/json` and `/diff` ahead of their stylesheets. It sets
@@ -1741,7 +1741,7 @@ leaving the tab.
 The rules of each game are pure exported functions, tested directly in
 `arcade.test.js` without a canvas. Everything else in a game module is drawing.
 
-### `shell.js` (510 lines)
+### `shell.js` (494 lines)
 
 The page's entry point. Builds the launcher from each game module's own `meta`,
 so adding a game is an import and one array entry. Owns the game lifecycle, the
@@ -1770,7 +1770,7 @@ button into the play bar — the masthead it normally lives in is not on screen
 during a run, and two buttons kept in step is the version of this that goes
 wrong.
 
-### `engine.js` (123 lines)
+### `engine.js` (121 lines)
 
 The fixed-timestep loop and a display-density-aware canvas fit.
 
@@ -1789,7 +1789,7 @@ The fixed-timestep loop and a display-density-aware canvas fit.
   pause each game has to remember to implement is a pause that will eventually
   be missing from one of them.
 
-### `input.js` (138 lines)
+### `input.js` (135 lines)
 
 `bindKeys`, `bindSwipe` and `bindPointerTrack`, each returning its own teardown. That is the point:
 the shell destroys and recreates a game on every restart, and a listener left
@@ -1805,13 +1805,13 @@ while it is still moving and, on a mouse, before any button is pressed.
 each game instead is the check one game forgets, and the symptom is a piece
 that hard drops behind a pause panel.
 
-### `storage.js` (110 lines)
+### `storage.js` (107 lines)
 
 Best scores and the sound preference, every access wrapped. `localStorage` does
 not merely read empty in a private window — the accessor itself throws — and an
 arcade that refused to boot over a high score would be a poor trade.
 
-### `audio.js` (131 lines)
+### `audio.js` (128 lines)
 
 A Web Audio synth; the page ships no audio files. The context is created lazily
 on the first sound, because one built at import time is born outside a user
@@ -1819,14 +1819,14 @@ gesture and stays suspended — present, accepting `start()`, silent. Perfect
 Stack drops walk up a pentatonic scale, which is what turns a streak into an
 audible chord progression.
 
-### `game-2048.js` (337 lines)
+### `game-2048.js` (323 lines)
 
 `collapse` and `move` are the rules: a merged tile cannot merge again within
 the same move, and a move that changes nothing must not spawn. `move` also
 returns each tile's journey, which is what lets the renderer animate a slide
 rather than teleport tiles.
 
-### `game-tetris.js` (618 lines)
+### `game-tetris.js` (577 lines)
 
 Ten by twenty, seven-bag randomiser, SRS rotation with wall kicks. The kick
 tables are stored in the standard's own coordinates, where `+y` is up, and
@@ -1836,7 +1836,7 @@ refuses to turn against a wall, which reads as an unresponsive game rather than
 a rule. Seven-bag rather than uniform random because uniform produces droughts
 long enough that players reasonably believe the game is cheating.
 
-### `game-flapper.js` (283 lines)
+### `game-flapper.js` (259 lines)
 
 A flappy-style game with its own name and its own canvas-drawn art. Simulated
 in a fixed 400x600 space and scaled to the canvas, so it is not harder on a
@@ -1844,7 +1844,7 @@ tall phone than a short laptop window. The ceiling clamps rather than kills —
 every column reaches down from it, so hugging the roof is still paid for at the
 next gap.
 
-### `game-snake.js` (384 lines)
+### `game-snake.js` (364 lines)
 
 The hazard is the trail the player left, which is the one shape the other four
 do not have. `step` is where the game lives: the tail vacates its cell on the
@@ -1861,7 +1861,7 @@ bleed their sky to the canvas corners so a tall phone does not letterbox them;
 here the edge of the board *is* the hazard, and a field carried on past the
 last row would be painting open ground over a wall that kills.
 
-### `game-stack.js` (320 lines)
+### `game-stack.js` (298 lines)
 
 Flat 2D side view: blocks slide, a drop trims the overhang, and the trimmed
 width is what the next block inherits. `place()` holds that geometry. A drop
@@ -1869,7 +1869,7 @@ within a few units of flush snaps perfect, because without the tolerance
 "perfect" is unreachable on a touchscreen and the width reward that keeps long
 runs alive would be dead code.
 
-### `game-breaker.js` (533 lines)
+### `game-breaker.js` (491 lines)
 
 The only one of the six the player *aims*: `paddleBounce` takes the outgoing
 angle from where on the paddle the ball struck, not from the angle it arrived
@@ -1899,23 +1899,23 @@ resolved in as many slices as that takes.
 
 A standalone visual developer utility for back-end engineers and technical visitors. Like the Arcade, it lives on its own page (`frontend/cron.html`) with its own entry point (`js/cron/cron-main.js`), zero third-party assets (ADR-016), and pure vanilla ES modules (ADR-001).
 
-### `cron-main.js` (335 lines)
+### `cron-main.js` (331 lines)
 
 The application controller. Binds the tab switcher between Cron and Regex views, synchronizes state to the URL hash and query string (`#cron?expr=...` and `#regex?pattern=...&flags=...`), handles clipboard sharing with visual toast feedback, and persists user inputs in `localStorage`.
 
-### `cron-parser.js` (633 lines)
+### `cron-parser.js` (635 lines)
 
 Pure mathematical parser and validator for standard 5-part POSIX cron schedules (`minute hour day-of-month month day-of-week`). Evaluates step expressions, lists, ranges, and month/weekday names. Provides natural language translation (`translateCron`) and calculates the next sequential trigger timestamps (`getNextRuns`) with leap year and calendar edge awareness.
 
-### `cron-ui.js` (497 lines)
+### `cron-ui.js` (478 lines)
 
 DOM controller for the Cron Visualizer view. Renders quick-select preset chips, an interactive 5-part picker with synchronized dropdowns, real-time error banner, human translation card, and next-10 scheduled triggers timeline with relative countdown badges.
 
-### `regex-parser.js` (437 lines)
+### `regex-parser.js` (451 lines)
 
 Browser RegExp tokenizer and safe execution engine. Breaks regular expressions into semantic tokens (character classes, quantifiers, capturing groups, anchors, alternations, escapes, literals) for syntax highlighting. Evaluates matches with boundary indices and extracts numbered and named capture groups with zero-length match guards to prevent infinite loops and ReDoS.
 
-### `regex-ui.js` (417 lines)
+### `regex-ui.js` (418 lines)
 
 DOM controller for the Regex Visualizer view. Binds pattern input and flag toggles (`gimsuy`), renders a color-coded syntax token breakdown bar, manages mirrored backdrop match highlighting in the sample textarea, and displays match summary cards and capture group tables.
 
@@ -1925,11 +1925,11 @@ DOM controller for the Regex Visualizer view. Binds pattern input and flag toggl
 
 A standalone client-side cryptographic and data transformation workbench for software engineers and technical visitors. Like the Logic Inspector and Arcade, it lives on its own page (`frontend/crypto.html`) with its own entry point (`js/crypto/crypto-main.js`), zero third-party assets (ADR-016), and pure vanilla ES modules (ADR-001).
 
-### `crypto-main.js` (226 lines)
+### `crypto-main.js` (220 lines)
 
 The application controller. Manages tab switching across `#encoders`, `#hasher`, `#generators`, and `#time`, synchronizes state with the URL hash, handles dark/light theme toggling, provides shareable link copying, and initializes workbench UI handlers.
 
-### `crypto-ui.js` (744 lines)
+### `crypto-ui.js` (734 lines)
 
 DOM controller for the Crypto & Encoders workbench. Manages live text encoding/decoding, file drag-and-drop for Base64 Data URIs (enforcing the 5 MB limit), real-time cryptographic hash updates, generator controls with customizable character sets, live ticking clock, and the "Clear All" privacy wipe action. Results are announced through one polite `#crypto-status` region, on transitions only: an output entering or changing its error, a converted file, an explicit Generate - never each keystroke's live output.
 
@@ -1963,7 +1963,7 @@ generated secret. The allowlist is closed-set controls only (`<select>` and a
 range), and a value the page does not actually offer is dropped rather than
 assigned, since a `<select>` accepts an unknown value by going blank.
 
-### `generators.js` (256 lines)
+### `generators.js` (253 lines)
 
 Cryptographically secure random generators using `window.crypto.getRandomValues()` and `crypto.randomUUID()`. Generates RFC 4122 UUID v4, RFC 9562 time-ordered UUID v7 with millisecond precision, secure hex and Base64URL tokens, and customizable passwords with guaranteed character sets.
 
@@ -1985,11 +1985,11 @@ Two invariants hold across the whole directory. **No `eval` or `new Function`**:
 
 The application controller. Resolves the theme from the shared `theme` key before the panels render, manages the four deep-linkable tabs (`#format`, `#query`, `#tree`, `#convert`) with arrow-key roving tabindex and `hashchange` sync, persists preferences, and wraps startup in an error boundary. Document text is persisted **only** while the "Remember my document" switch is on, and that switch defaults to off.
 
-### `json-ui.js` (850 lines)
+### `json-ui.js` (884 lines)
 
 DOM controller for the workbench. Owns the source pane, the debounced parse, drag-and-drop with the 5 MB cap, the repair log, copy-and-download on every output, and the four panel renderers. Holds no parsing logic of its own. Its `writeJson()` colouriser appends `<span>` elements it creates itself, so JSON containing markup is coloured without ever becoming nodes.
 
-### `json-compare.js` (136 lines)
+### `json-compare.js` (135 lines)
 
 Structural JSON comparison, which closes the limitation `/diff`'s own About tab
 states about itself: "two JSON documents that differ just in key order are
@@ -2003,15 +2003,15 @@ and no diff-page state, so the alternative was a second copy of Myers in this
 folder. `compareRows` flattens the hunks for painting and caps the row count
 **per line**, not per change - a single `replace` can carry hundreds of lines.
 
-### `json-parser.js` (578 lines)
+### `json-parser.js` (599 lines)
 
 Strict parsing, error location and repair. `JSON.parse` decides validity so the module never disagrees with the platform about what JSON is; when it throws, a hand-written scanner re-reads the text to produce a stable `{ line, column, offset, message, excerpt }` that engine-specific `SyntaxError` messages cannot. A tolerant mode of the same scanner accepts trailing commas, unquoted and single-quoted keys, comments, smart quotes, Python literals, hex and leading-zero numbers, missing commas and trailing garbage — logging every accommodation. Repairs that change a value rather than syntax (`NaN`, `Infinity` and `undefined`, which JSON cannot represent, become `null`) are flagged `lossy` so the UI can mark them differently.
 
-### `json-query.js` (665 lines)
+### `json-query.js` (679 lines)
 
 The query engine, in three stages: a path parser, a precedence-climbing expression parser for filters, and an evaluator. Supports `$`, `.name`, `['name']`, `[n]`, `[-n]`, `[start:end:step]`, `[*]`, `..name`, `..*` and `[?(expr)]`, plus bare dot-notation and `filter(...)` sugar that also chains (`items.filter(price > 50)`). Filter operators are `||`, `&&`, `!`, `==`, `!=`, `<`, `<=`, `>`, `>=`, `contains`, `startsWith` and `endsWith`. Member access goes through a helper that reads own enumerable properties only, so `@.constructor` and `@.__proto__` resolve to Nothing rather than JavaScript internals. `formatPath()` renders a path as JSONPath, dot or bracket notation and is the single source of truth for path syntax on the page.
 
-### `json-tree.js` (247 lines)
+### `json-tree.js` (248 lines)
 
 The collapsible tree. Children are built on first expand and cached, collapsing hides rather than destroys, and a node renders at most `CHILD_PAGE_SIZE` (200) children before offering a "show more" control — without which a 5 MB document expanded whole would lock the tab. `expandAll()` refuses past 5,000 nodes and returns an explanation instead of hanging.
 
@@ -2019,7 +2019,7 @@ The collapsible tree. Children are built on first expand and cached, collapsing 
 
 `toYaml()` and `fromYaml()`. The emitter's real work is quoting: YAML 1.1 re-reads `no`, `off`, `~`, `0755` and `1:30` as non-strings, so any scalar that would change type is quoted — the "Norway problem". The parser covers block mappings and sequences, flow collections, the three scalar styles, `|` and `>` block scalars with chomping, comments and a leading `---`. Anchors, aliases, merge keys, tags, multi-document streams and complex `? ` keys are **refused by name with a line number** rather than guessed at.
 
-### `json-csv.js` (279 lines)
+### `json-csv.js` (286 lines)
 
 `toCsv()` and `fromCsv()`, to RFC 4180. The header is the union of every row's keys in first-seen order, so a ragged array does not shift columns; nested objects flatten to dotted paths and are rebuilt on the way back. An API envelope — `{ "data": [ ... ] }`, the shape most responses arrive in — is tabulated from its one array-of-objects property when there is exactly one, and the returned `sourceKey` names it so the panel can say so rather than unwrapping silently; two such properties is ambiguous and is refused. Type inference is opt-in and only converts a value that round-trips exactly, leaving `00123` and `+15551234567` as strings. CSV cannot distinguish `null` from `""` — both are an empty cell — and that asymmetry is stated in the panel rather than hidden.
 
@@ -2055,14 +2055,14 @@ that the visitor has asked to see rendered, which is the exact shape of a
 stored-XSS bug, so every segment is a `createElement` plus `textContent` and no
 sanitiser is needed — no HTML string is ever built.
 
-### `diff-main.js` (178 lines)
+### `diff-main.js` (171 lines)
 
 The application controller. Resolves the theme from the shared `theme` key,
 manages the three deep-linkable tabs (`#compare`, `#patch`, `#about`) with
 arrow-key roving tabindex and `hashchange` sync, and wraps startup in an error
 boundary.
 
-### `diff-ui.js` (638 lines)
+### `diff-ui.js` (623 lines)
 
 DOM controller. Owns both panes, the debounced recompute, drag-and-drop with the
 5 MB cap, the normalisation toggles, the split/unified switch, change navigation
@@ -2071,7 +2071,7 @@ emitted patch. Pane contents are persisted **only** while "Remember my panes" is
 on, that switch defaults to off, and switching it off deletes what was already
 stored rather than merely stopping future writes.
 
-### `diff-engine.js` (615 lines)
+### `diff-engine.js` (597 lines)
 
 Myers' O(ND) algorithm in its linear-space divide-and-conquer form, plus hunk
 assembly. Three layers keep a large paste from freezing the tab: the shared
@@ -2085,7 +2085,7 @@ with no newline after it carries a marker in its key, so it never compares equal
 to a terminated one — git agrees, and without it the emitted patch cannot
 round-trip.
 
-### `diff-patch.js` (413 lines)
+### `diff-patch.js` (412 lines)
 
 The unified patch writer and parser. The writer matches `git diff` byte for byte
 on hunk headers, single-line ranges written bare, zero-count ranges anchored on
@@ -2107,7 +2107,7 @@ whole, and a pair sharing less than `MIN_SIMILARITY` of its **non-whitespace**
 tokens is left as a plain red/green pair, because a confetti of alternating
 spans reads worse than a clean one.
 
-### `diff-tokenize.js` (186 lines)
+### `diff-tokenize.js` (299 lines)
 
 One generic syntax lexer, not a grammar per language. It handles the shapes
 rather than the languages — four comment dialects, three quote styles plus
@@ -2117,7 +2117,7 @@ reads well everywhere and is knowingly wrong about `#` where that is not a
 comment. Block-comment state is threaded between lines; an unterminated string
 stops at its own line end rather than repainting the rest of the document.
 
-### `diff-render.js` (382 lines)
+### `diff-render.js` (368 lines)
 
 Hunks to DOM, in split or unified layout. Syntax spans and refinement spans both
 want to wrap parts of the same line, so the two lists are merged into one set of
@@ -2159,7 +2159,7 @@ and `hunter-followups.js` hold the pieces Home draws. In the same way
 `hunter-insights.js` is a card Insights draws, and `hunter-ai-keys.js` is the
 "AI model" card Profile draws after its form.
 
-### `hunter.js` (669 lines)
+### `hunter.js` (660 lines)
 
 The page entry. `initHunterPage()` is `admin.js`'s gate, cloned: `/auth/me`
 first, the `admin` or a superuser holding `hunter` admitted (`canUseHunter`),
@@ -2214,7 +2214,7 @@ dismisses an open confirm (`dismissConfirm()`). After admission it consumes
 `?mail=` from the OAuth callback (opening Email) and then lets
 `hunter-share.js` post any link that arrived early.
 
-### `hunter-labels.js` (696 lines)
+### `hunter-labels.js` (774 lines)
 
 The one map from the server's codes to words (R36). Every key is a value the
 server sends, read from its own constants, and
@@ -2267,7 +2267,7 @@ else the `POSTING_SOURCES` word for `source`, else ""), `provenanceLabel(item)`
 `admin-badge--*` modifier. `humanize()` is only the fallback for a code the
 file has not learnt yet.
 
-### `hunter-api.js` (1,278 lines)
+### `hunter-api.js` (1,289 lines)
 
 Shared plumbing, so the tab modules never import each other. `send(url,
 {json, as, form})` wraps `authenticatedFetch`, never throws (a network failure
@@ -2330,7 +2330,7 @@ call site: `listAIKeys()`, `createAIKey(body, form)` (needs a fresh step-up; the
 key only ever travels in this body), `setActiveAIKey(keyId)` (`null` is the
 System key), `testAIKey(id)` and `deleteAIKey(id)`, each a `send()` result.
 
-### `hunter-stepup.js` (249 lines)
+### `hunter-stepup.js` (255 lines)
 
 Hunter's modal dialogs and the step-up they share. `createModal({id, title,
 onClose, className, canClose})` returns `{dialog, body, show, close, isOpen}`: a
@@ -2392,7 +2392,7 @@ Covered through the tabs that use it: `frontend/tests/hunter-home.test.js`,
   `<details>` and focuses its first field (else its summary). Searches,
   Network and Vault use it.
 
-### `hunter-pipeline.js` (1,227 lines)
+### `hunter-pipeline.js` (1,267 lines)
 
 `createPipeline(root, ctx)` - the Home tab, drawn top to bottom as the add-a-job
 intake (one compact row - link field, Paste, Add - with the "Add from your phone
@@ -2504,7 +2504,7 @@ The review card it builds gets `ctx.openNetwork` and `ctx.openPrep` as its
   On failure or refusal, selection is preserved and the error message appears in `undoSlot`
   (or calls `onDenied` on 401/403).
 
-### `hunter-board.js` (289 lines)
+### `hunter-board.js` (312 lines)
 
 Home's Board view and the applications export (R86), both drawn by
 `hunter-pipeline.js`. Covered by `frontend/tests/hunter-board.test.js`.
@@ -2546,7 +2546,7 @@ Home's Board view and the applications export (R86), both drawn by
   rows. Narrow it down to get the rest."; a refusal such as `export_limit` shows
   inline.
 
-### `hunter-filters.js` (424 lines)
+### `hunter-filters.js` (462 lines)
 
 The Home status board's client-side filters (spec 2026-10-29), drawn by
 `hunter-pipeline.js`. Every filter reads a field `GET /hunter/applications` already
@@ -2602,7 +2602,7 @@ returns, so filtering is in memory: no request, no query string. Covered by
   `textContent`; the search value is only compared, never rendered, and nothing is
   stored.
 
-### `hunter-followups.js` (184 lines)
+### `hunter-followups.js` (187 lines)
 
 Home's "Follow-ups due" card (R81, R86); `createFollowups(host, {announce,
 onDenied, onDue})` returns `{load, clear}`. `load()` resolves to the number of
@@ -2628,7 +2628,7 @@ A success closes the dialog, announces, and reloads the card; an error shows ins
 the dialog. Focus starts on the first control and, after an action removes the
 row, lands on the Draft button now where that one was, else on the card's place.
 
-### `hunter-review.js` (1,377 lines)
+### `hunter-review.js` (1,448 lines)
 
 `createReview(root, ctx)` - the approval card over `GET /hunter/applications/{id}`
 (spec R35). The heading is the job title (else "Job at {host}"), with the company,
@@ -2716,7 +2716,7 @@ event's `details.unconfirmed_claims` as a list - each claim's text, then its
 reasons in words - all through `textContent`, so a claim holding markup shows as
 literal text.
 
-### `hunter-profile.js` (842 lines)
+### `hunter-profile.js` (883 lines)
 
 `createProfile(root, ctx)` - `GET`/`PUT /hunter/profile` (R38), loaded together with
 `GET /hunter/automation/status` (R84) and `GET /hunter/discovery/status` (passed to
@@ -2783,7 +2783,7 @@ card of its own outside the form's payload and its unsaved-edits guard, sits the
 renders, loaded after the profile, and cleared with it. Covered by
 `frontend/tests/hunter-profile.test.js` and `hunter-automation.test.js`.
 
-### `hunter-ai-keys.js` (424 lines)
+### `hunter-ai-keys.js` (437 lines)
 
 The Profile tab's "AI model" card (ADR-030, spec 2026-10-22 R18): which Amazon
 Bedrock key Hunter's AI features run on. `createAIKeys(container, ctx)` returns
@@ -2812,7 +2812,7 @@ The System key keeps working.") and Retry.
   web storage, and `clear()` drops every loaded or typed value. Covered by
   `frontend/tests/hunter-ai-keys.test.js`.
 
-### `hunter-automation.js` (252 lines)
+### `hunter-automation.js` (274 lines)
 
 The automation pieces of the Profile tab (R84), drawn by `hunter-profile.js`. `status`
 is `GET /hunter/automation/status`, or null when it could not be read: then the auto
@@ -2857,7 +2857,7 @@ modes stay unavailable and only the profile's own pause is shown. Covered by
   settings.
 - `isAutoMode(mode)` and `AUTO_MODES` (`auto_strong`, `auto_all`).
 
-### `hunter-answers.js` (548 lines)
+### `hunter-answers.js` (591 lines)
 
 `createAnswers(root, ctx)` - the Answers tab (R37): `GET /hunter/catalog?regions=`
 plus `GET /hunter/answers`, each question saved with `PUT /hunter/answers/{question_key}`.
@@ -2881,7 +2881,7 @@ control `aria-invalid` with the error inline; success goes through `announce()`,
 re-renders that one question, and calls `ctx.invalidate("pipeline")`. Category names
 come from a local map, codes through `hunter-labels.js`.
 
-### `hunter-resumes.js` (498 lines)
+### `hunter-resumes.js` (519 lines)
 
 `createResumes(root, ctx)` - the Resumes tab (R31, R32). A purpose line (a
 `dismissibleNote`, key `resumes`), then each
@@ -2907,7 +2907,7 @@ fetched once; a denial in either clears the tab, an adopted winner is announced,
 invalidates Home and reloads the tab like any other change, and `clear()` clears
 both.
 
-### `hunter-experiments.js` (309 lines)
+### `hunter-experiments.js` (347 lines)
 
 Resumes' "Experiments" card (R105-R107, R124). `createExperiments({onDenied,
 onAdopted})` returns `{node, load(masters), clear}`; `load` takes the unarchived
@@ -2935,7 +2935,7 @@ minimum is marked `aria-invalid` and said inline before anything is sent, and `P
 `experiment_active` shows by it. Every server string is text. Covered by
 `frontend/tests/hunter-experiments.test.js`.
 
-### `hunter-translate.js` (329 lines)
+### `hunter-translate.js` (367 lines)
 
 Resumes' "Translate & LinkedIn" card (R119-R121, R124). `createTranslate({onDenied})`
 returns `{node, update(masters), clear}`; `update` redraws the forms only when the
@@ -2964,7 +2964,7 @@ Model output is only ever a textarea's value or `textContent`, and a server code
 such as `translation_limit` shows by its form. Covered by
 `frontend/tests/hunter-translate.test.js`.
 
-### `hunter-searches.js` (890 lines)
+### `hunter-searches.js` (990 lines)
 
 `createSearches(root, ctx)` - saved searches (R41, R87). A note (a
 `dismissibleNote`, key `searches`) says what a
@@ -3053,7 +3053,7 @@ under `busy()`, puts the returned board at the top (replacing a row with the sam
 id), clears the field and announces it; `unknown_board`, `boards_limit` and
 `too_many_boards` read from `MESSAGES`.
 
-### `hunter-vault.js` (546 lines)
+### `hunter-vault.js` (579 lines)
 
 `createVault(root, ctx)` - portal accounts under `/hunter/vault/*`, loaded together
 with `GET /hunter/automation/status` and drawn in this order: the server's
@@ -3083,7 +3083,7 @@ code (`EMAIL_CODE_VENDORS`): for them the import's label reads "Password
 sent as no `password` field rather than refused. Covered by
 `frontend/tests/hunter-vault.test.js` ("vault" and "Workday automation in the Vault").
 
-### `hunter-portal.js` (432 lines)
+### `hunter-portal.js` (435 lines)
 
 The Vault tab's portal-automation pieces (R69, R72, R74, R87; per vendor since
 R94, R125), drawn by `hunter-vault.js`. `createPortal({user, onDenied, current,
@@ -3158,7 +3158,7 @@ for the Autonomous switch, `frontend/tests/hunter-portal.test.js`.
   the switch back and shows the reason in the row's message slot, a success announces
   and `onUpdated(account, switchName)` redraws the row with focus on the same switch.
 
-### `hunter-mail.js` (595 lines)
+### `hunter-mail.js` (692 lines)
 
 `createMail(root, ctx, {navigate})` - `GET /hunter/mail` and `/hunter/mail/messages`.
 The operator access notice always comes first. `mailView(status)` picks one of four
@@ -3210,7 +3210,7 @@ return names no provider, so each of the server's 8 reasons is worded through
 `OAUTH_REASONS` for Google and Microsoft alike; an unknown one gets a generic line.
 Covered by `frontend/tests/hunter-mail.test.js` ("email settings" and "Microsoft mail").
 
-### `hunter-share.js` (340 lines)
+### `hunter-share.js` (357 lines)
 
 `createShare(ctx)` - every way a link gets in, all ending at `POST /hunter/links`:
 the paste form (`via: "paste"`, submitted through `busy()` with the form passed to
@@ -3224,7 +3224,7 @@ else "Job at {host}", never the raw `target`) and offers "Open it", which calls
 `ctx.openReview`. An error stays inline. An outcome that lands before the card is
 drawn waits for it, and `clear()` drops it.
 
-### `hunter-dashboard.js` (290 lines)
+### `hunter-dashboard.js` (299 lines)
 
 `createDashboard(root, ctx)` - Insights (R42), `GET /hunter/metrics?days=30|90|365`.
 With no submission in the window an empty state replaces the figures: on the longest
@@ -3239,7 +3239,7 @@ loaded with the tab but not on a window change, since it always covers the last 
 weeks; the dashboard passes it `onDenied` (which clears the tab), `openTab` and
 `invalidate`.
 
-### `hunter-insights.js` (187 lines)
+### `hunter-insights.js` (191 lines)
 
 Insights' "Retargeting suggestions" card (R108, R124). `createInsights({onDenied,
 openTab, invalidate})` returns `{node, load, clear}`. `load()` reads `GET
@@ -3261,7 +3261,7 @@ to suggest says so. Suggestion text comes from deterministic server rules and is
 written as text. Covered by "Hunter retargeting suggestions" in
 `frontend/tests/hunter-insights.test.js`.
 
-### `hunter-network.js` (743 lines)
+### `hunter-network.js` (819 lines)
 
 `createNetwork(root, ctx)` - the Network tab (R122, `#network`), the user's own
 contacts over `GET`/`POST /hunter/contacts` and `PATCH`/`DELETE
@@ -3310,7 +3310,7 @@ Every value reaches the page through `textContent`, a stale response is dropped 
 sequence number, a denial clears the tab, and nothing is stored in the browser.
 Covered by `frontend/tests/hunter-network.test.js`.
 
-### `hunter-prep.js` (747 lines)
+### `hunter-prep.js` (827 lines)
 
 `createPrep(root, ctx)` - the Prep tab (R123, `#prep`), interview practice and
 cited company briefs for one application; it returns `{load, clear, choose}`. A

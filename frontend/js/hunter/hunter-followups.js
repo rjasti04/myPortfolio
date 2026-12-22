@@ -39,8 +39,8 @@ export function createFollowups(host, ctx = {}) {
         verb === "sent"
           ? `${API_BASE}/hunter/follow-ups/${item.application_id}/sent`
           : `${API_BASE}/hunter/follow-ups/${item.application_id}/dismiss`,
-        { method: "POST" }
-      )
+        { method: "POST" },
+      ),
     );
     if (isDenied(result)) {
       clear();
@@ -60,7 +60,10 @@ export function createFollowups(host, ctx = {}) {
 
   function rowIndex(item) {
     const rows = [...host.querySelectorAll(".hunter-list-item")];
-    return Math.max(0, rows.findIndex((row) => row.dataset.applicationId === String(item.application_id)));
+    return Math.max(
+      0,
+      rows.findIndex((row) => row.dataset.applicationId === String(item.application_id)),
+    );
   }
 
   /** The list is redrawn after an action, which removes the button the user had: put focus on the
@@ -146,7 +149,7 @@ export function createFollowups(host, ctx = {}) {
       const count = Number(item.follow_up_count || 0);
       text.append(
         el("span", "hunter-list-title", name),
-        el("span", "hunter-hint", count ? `${when} · ${count} follow-up${count === 1 ? "" : "s"} sent` : when)
+        el("span", "hunter-hint", count ? `${when} · ${count} follow-up${count === 1 ? "" : "s"} sent` : when),
       );
       const draft = button("Draft", { iconName: "envelope", label: `Draft a follow-up for ${name}` });
       draft.addEventListener("click", () => openDraft(item));

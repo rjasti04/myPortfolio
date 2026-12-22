@@ -145,11 +145,7 @@ export function createThemeLibrary({ getDraft, loadDraft, getPublished, onDenied
     info.append(
       swatches,
       el("span", "admin-theme-preset-mode", MODE_LABELS[preset.mode || ""]),
-      el(
-        "span",
-        "sr-only",
-        `Primary ${preset.primary}, secondary ${preset.secondary}, accent ${preset.accent}.`
-      )
+      el("span", "sr-only", `Primary ${preset.primary}, secondary ${preset.secondary}, accent ${preset.accent}.`),
     );
 
     const actions = el("div", "admin-theme-preset-actions");
@@ -267,7 +263,13 @@ export function createThemeLibrary({ getDraft, loadDraft, getPublished, onDenied
     setNameError("");
     const draft = getDraft();
     if (!draft) return;
-    const body = { name, mode: draft.mode || null, primary: draft.primary, secondary: draft.secondary, accent: draft.accent };
+    const body = {
+      name,
+      mode: draft.mode || null,
+      primary: draft.primary,
+      secondary: draft.secondary,
+      accent: draft.accent,
+    };
     const started = epoch;
     // aria-busy rather than `disabled`, as the editor's Save: disabling the
     // focused button would drop keyboard focus to the page.
@@ -309,7 +311,8 @@ export function createThemeLibrary({ getDraft, loadDraft, getPublished, onDenied
           load();
           throw new Error("That saved theme no longer exists. Try saving again.");
         }
-        if (!response.ok) throw new Error(detailOf(await readJson(response), "Could not replace the theme. Try again."));
+        if (!response.ok)
+          throw new Error(detailOf(await readJson(response), "Could not replace the theme. Try again."));
         upsert(parsePreset(await readJson(response)) || { id: data.preset_id, ...body });
       } else {
         if (!response.ok) throw new Error(detailOf(await readJson(response), "Could not save the theme. Try again."));

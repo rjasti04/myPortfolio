@@ -33,9 +33,7 @@ describe("Quant auth token refresh & 2FA code validation (R9)", () => {
     const fetchMock = vi
       .spyOn(globalThis, "fetch")
       .mockResolvedValueOnce(jsonResponse({ detail: "expired" }, 401))
-      .mockResolvedValueOnce(
-        jsonResponse({ access_token: newAccess, refresh_token: "refresh-2" }, 200)
-      )
+      .mockResolvedValueOnce(jsonResponse({ access_token: newAccess, refresh_token: "refresh-2" }, 200))
       .mockResolvedValueOnce(jsonResponse({ ok: true }, 200));
 
     const res = await authenticatedFetch("http://localhost:5173/api/quant/overview");
