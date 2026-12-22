@@ -1085,7 +1085,7 @@ file from an unchanged one.
 | Static | Copied by extension allowlist; `tests/` skipped; `fonts/` and CSS assets skipped (the hashed copies come from the CSS build); vendor scripts, `.htaccess`, `worldcup.html`, `ucl.html` and `arcade.html` copied explicitly. Every other `.html` in `frontend/` (including `cron.html`, `crypto.html` and `json.html`) is discovered by the rewrite pass, so a new standalone page needs no registration here. Images and PDFs ship content-hashed and the pages point at the hashed name; `rjasti_resume.pdf`, `favicon.ico` and every root `*-preview.png` **also** ship un-hashed at their source path (`isStableAlias`), because bookmarks, crawlers and `sitemap.xml` hold those URLs and nothing can rewrite them. Shipped only hashed, all of them 404'd. `.htaccess` serves the aliases `max-age=3600, must-revalidate` |
 | `index.html` | Asset `src`/`href` attributes rewritten to hashed paths. **Inline `<script>` bodies are never touched.** Throws if no reference was rewritten |
 | `js/hunter/hunter.js` | Built separately as one ESM file with no splitting, so every byte `/hunter.html` ships is named `hunter-*` and counted against `HUNTER_BUDGETS_KIB` (**342 KiB JS / 60 KiB CSS**; measured **310.3 KiB JS / 59.6 KiB CSS**) instead of the SPA's `BUDGETS_KIB` (**506 KiB JS / 378 KiB CSS**; measured **504.9 KiB JS / 372.3 KiB CSS**). The build throws if `hunter.html`'s entry or stylesheet is left unrewritten |
-| `sw.js` | `CACHE_NAME` and `PRECACHE_URLS` rewritten from what was actually built. Throws if neither substitution matched |
+| `sw.js` | `CACHE_NAME` and `PRECACHE_URLS` rewritten from what was actually built. Throws naming the constant if either one cannot be rewritten |
 
 Two invariants the script protects:
 

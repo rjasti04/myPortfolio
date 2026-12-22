@@ -1,6 +1,6 @@
 # Prettier reformats the bodies of inline <script> blocks. index.html pins those
 # by sha256 hash in its Content-Security-Policy, so formatting it invalidates
-# both hashes and the browser then refuses to run them - silently. One of them is
+# every hash and the browser then refuses to run them - silently. One of them is
 # the theme bootstrap, so the visible symptom is the flash-of-wrong-theme it
 # exists to prevent, with nothing in the console to explain it.
 #
@@ -39,3 +39,21 @@ frontend/vendor/
 .claude/skills/accessibility/
 .claude/skills/context-budget/
 .claude/skills/fastapi-patterns/
+
+# Prettier pads table cells to line them up. scripts/check_docs.py matches tables
+# by their exact cell text, and Antigravity truncates AGENTS.md when it grows.
+*.md
+
+# Written by scripts/generate_resume.py; CI compares it byte for byte.
+frontend/js/search-index.js
+
+# Their header markup is held identical to index.html's, which is ignored above.
+frontend/admin.html
+frontend/hunter.html
+
+# Captured pages, golden data, a generated catalog and installer state: data, not
+# code. Formatting it would be about a third of the diff for no benefit.
+tests/backend/
+server/services/hunter/question_catalog.json
+.claude/ecc/
+.claude/specs/

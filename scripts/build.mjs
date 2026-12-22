@@ -906,13 +906,14 @@ async function main() {
   }
   const version = hash8(`${swSource}|${shippedFingerprints.join("|")}`).toLowerCase();
 
-  const sw = swSource
-    .replace(/const CACHE_NAME = '[^']*';/, `const CACHE_NAME = 'rj-portfolio-${version}';`)
-    .replace(
-      /const PRECACHE_URLS = \[[\s\S]*?\];/,
-      `const PRECACHE_URLS = ${JSON.stringify(shell, null, 2)};`
-    );
-  if (sw === swSource) throw new Error("sw.js: CACHE_NAME or PRECACHE_URLS was not rewritten");
+  // Each rewrite is checked on its own: a worker that ships its source
+  // CACHE_NAME never purges the caches of earlier deploys.
+  const rewriteSw = (text, pattern, name, value) => {
+    if (!pattern.test(text)) throw new Error(`sw.js: ${name} was not rewritten`);
+    return text.replace(pattern, () => `const ${name} = ${value};`);
+  };
+  let sw = rewriteSw(swSource, /const CACHE_NAME = (["'])[^"']*\1;/, "CACHE_NAME", `'rj-portfolio-${version}'`);
+  sw = rewriteSw(sw, /const PRECACHE_URLS = \[[\s\S]*?\];/, "PRECACHE_URLS", JSON.stringify(shell, null, 2));
   await writeFile(join(OUT, "sw.js"), sw);
 
   // --- Report --------------------------------------------------------------
