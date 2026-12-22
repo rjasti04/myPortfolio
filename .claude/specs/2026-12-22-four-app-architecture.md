@@ -1,0 +1,131 @@
+# Technical Specification: Four-application architecture, Portfolio first
+
+**Date**: 2026-12-22
+**Status**: Approved
+**Related Intent**: `.claude/intents/2026-12-22-four-app-architecture.md`
+**Target Audience**: Visitor / Recruiter, Work Sample
+
+---
+
+## Requirements & Acceptance Criteria
+
+| ID | Requirement | Deterministic check |
+| :--- | :--- | :--- |
+| R1 | The audit covers the current architecture, a feature inventory for all four apps, a dependency map, risks, the target and the plan | `docs/MIGRATION.md` has a section for each |
+| R2 | Production output is unchanged | `git diff origin/main -- frontend server quant scripts/build.mjs .github/workflows/deploy.yml` is empty |
+| R3 | `apps/portfolio` installs, type-checks, lints, tests and builds on its own | Its npm scripts pass with no root `node_modules` in the import graph |
+| R4 | `shared/` is framework-free, and no app imports another or `frontend/` | `check-boundaries` fails on a React import in `shared/` and on a cross-app import |
+| R5 | The prerendered page has the live page's structure: same elements, ids, classes, ARIA, text and links | `tests/parity.test.ts` compares it with `frontend/index.html`; every allowed difference is listed with its reason |
+| R6 | Title, description, Open Graph, Twitter, canonical, icons, manifest and JSON-LD match the live page | Same test, head part |
+| R7 | The CSP is the live policy and the three inline scripts are byte-identical | Same test recomputes the hashes on the built page |
+| R8 | Hash routes, titles, canonical, announcer, shortcuts, swipe, back and forward and direct loads behave as today | `navigation` tests; E2E deep link and reload for all eight sections |
+| R9 | Theme, palette, site default and the pre-paint bootstrap behave as today with the same storage keys | `theme` tests; E2E reload in dark |
+| R10 | Token keys, the `rj-auth-refresh` lock, refresh rotation and rejection rules match `frontend/js/auth.js` | `shared/auth` tests, including two concurrent refreshes and a network failure that keeps the session |
+| R11 | Every account flow works: register, verify, resend, log in, 2FA, recovery codes, magic link with confirmation, forgot and reset, username, password, sessions, delete, log out | `account` tests, one per flow |
+| R12 | Chat keeps its two surfaces, streaming and stop, history merge, summaries, cap, actions and sanitising | `chat` tests, including script, form and class-spoofing payloads |
+| R13 | Activity keeps its strip, filters, pages, live stream, failure states and the App activity tab | `activity` tests |
+| R14 | Contact sends first-party, falls back only when the API is unreachable or answers 502, and never sends twice on a timeout | `contact` tests |
+| R15 | Terminal, palette, carousel, app filter, experience groups, resume dialog, reveal, stats, pull to refresh and the hero behave as today | A test per module |
+| R16 | The service worker keeps its URL, cache-name scheme, strategies, `/api/` and `/quant` bypasses and update banner | `sw` test on the built worker |
+| R17 | Size stays bounded | `check-budget` fails above the recorded limits |
+| R18 | CI builds and tests the app only when it, `shared/` or its reference page changes, and required checks still report | `ci.yml` job; `tests/tooling` pass; actionlint |
+| R19 | Guard rails know the new paths | Risk paths, lockfile guard, autopilot policy and Dependabot list them; tooling tests |
+| R20 | E2E passes on desktop and phone with no console error, broken asset or serious axe finding | `npm run e2e` |
+| R21 | Each section looks the same as the live page | Pixel comparison of both builds, both themes, two widths, reported with numbers |
+| R22 | Documentation matches | `check_docs.py`, `check_agent_config.py`, `docs-reviewer` or verifier read |
+
+---
+
+## 1. Architectural Impact & Component Overview
+- **Impacted Layers**:
+  - [ ] Frontend SPA (`frontend/`): read only
+  - [x] `apps/portfolio/`, `shared/` (new)
+  - [ ] Backend API, Database Schema, Hunter worker
+  - [x] CI (`.github/workflows/ci.yml`); not `deploy.yml`
+  - [x] Docs & README
+  - [x] Agent config
+- **Components**:
+
+```text
+shared/api-client   base address, JSON request, readable errors
+shared/auth         token store, claims, refresh with the lock, auth events
+shared/types        wire types
+shared/utils        storage, clipboard, formatting
+apps/portfolio/
+  index.html        head, CSP, pinned inline scripts, <div id="root">
+  public/           static files, including .htaccess
+  scripts/          prerender, service worker, budget, boundaries
+  src/entry-*.tsx   client (hydrate) and server (prerender)
+  src/app/          shell: header, router, theme, dialogs, toasts
+  src/sections/     one folder per section
+  src/features/     account, chat, activity, terminal, contact
+  src/lib/          app-only TypeScript
+  src/styles/       copies of styles.css, auth-modal.css, admin.css, fonts.css
+```
+
+`#root` is `display: contents`, so `body` and `main > section` rules keep
+applying. The page hydrates in the state it was prerendered in (Home), then moves
+to the hash.
+
+---
+
+## 2. API Contract & Schemas
+None. No endpoint is added or changed. The app calls the endpoints
+`frontend/js/` calls today, with the same guards.
+
+---
+
+## 3. Database Schema & Migration Plan
+None.
+
+---
+
+## 4. Frontend Implementation & DOM Contract
+- **State**: React state and small external stores (`useSyncExternalStore`) for the
+  route, theme, auth and toasts. No state library.
+- **Sanitisation**: React text by default. One component may set HTML, the chat
+  reply, and only from `DOMPurify` output; ESLint bans it elsewhere.
+- **Styling**: the existing stylesheets and class names.
+- **Accessibility**: same roles, focus order and live regions; axe in E2E.
+- **On demand**: account dialog, chat, activity, customiser, command palette.
+
+---
+
+## 5. Security & Rate Limiting Review
+- [x] Rate limits: unchanged.
+- [x] No secrets logged; tokens stay in the two existing keys.
+- [x] Inline scripts byte-identical; hashes checked on the built page.
+- [x] `security-reviewer` scheduled.
+
+---
+
+## 6. Verification Map
+
+| ID | Test / gate | Command |
+| :--- | :--- | :--- |
+| R1, R22 | Docs checks | `python3 scripts/check_docs.py && python3 scripts/check_agent_config.py` |
+| R2 | Empty diff | `git diff --stat origin/main -- frontend server quant scripts/build.mjs .github/workflows/deploy.yml` |
+| R3, R9–R15 | Vitest, `tsc`, ESLint | `npm --prefix apps/portfolio run typecheck && npm --prefix apps/portfolio run lint && npm --prefix apps/portfolio test` |
+| R4 | Boundaries | `npm --prefix apps/portfolio run check:boundaries` |
+| R5–R7, R16 | Built-page tests | `npm --prefix apps/portfolio run build && npm --prefix apps/portfolio run test:dist` |
+| R8, R20 | Playwright | `npm --prefix apps/portfolio run e2e` |
+| R17 | Budget | `npm --prefix apps/portfolio run check:budget` |
+| R18, R19 | Tooling tests | `PYTHONPATH=. pytest tests/tooling` |
+| R21 | Pixel comparison | `node apps/portfolio/scripts/visual-parity.mjs` |
+
+---
+
+## 7. Delivery Plan
+
+| Step | Files | Owner | Closes |
+| :--- | :--- | :--- | :--- |
+| 1 | `docs/MIGRATION.md`, `docs/ADR.md`, intent, spec | orchestrator | R1 |
+| 2 | `apps/portfolio` scaffold, `shared/` | orchestrator | R3, R4, R10 |
+| 3 | Shell, static sections, router, theme, build scripts | orchestrator | R5–R9, R15–R17 |
+| 4 | Contact, terminal, account | orchestrator | R11, R14, R15 |
+| 5 | Chat | orchestrator | R12 |
+| 6 | Activity | orchestrator | R13 |
+| 7 | E2E and visual comparison | orchestrator | R20, R21 |
+| 8 | `ci.yml`, autopilot policy, Dependabot, hooks | orchestrator | R18, R19 |
+| 9 | `AGENTS.md`, `.claude/rules/`, docs, README | orchestrator / `docs-implementer` / `readme-implementer` | R22 |
+| 10 | — | `security-reviewer`, `performance-reviewer`, then `verifier` | all |

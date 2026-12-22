@@ -17,7 +17,7 @@ in order ("add or change an API endpoint" -> `API.md` -> `BACKEND.md` ->
 `SECURITY.md#checklist-for-changes`). The table below is for budgeting the read
 once you know which doc you want.
 
-**These docs are also too big to read whole.** Together they are ~450,500
+**These docs are also too big to read whole.** Together they are ~454,500
 tokens, and every one is cleanly sectioned. Get the heading map first, then
 pull only the section you need:
 
@@ -46,7 +46,8 @@ whole doc only when you genuinely need all of it.
 | `docs/QUANT_DESIGN.md` | ~2,500 | styling or designing UI/charts in `quant/` (`--q-*` tokens, Radix primitives, ECharts, WCAG 2.2 AA) | `grep -n '^#\{2,3\} '` (6 headings) |
 | `docs/QUANT_FRONTEND.md` | ~3,500 | changing `quant/` routes, auth/step-up, wire adapters, CSP, bundle budgets, or `dist/quant/` cutover | `grep -n '^#\{2,3\} '` (6 headings) |
 | `docs/AUTOPILOT.md` | ~6,500 | setting up, operating or recovering PR Autopilot, or changing its policy or workflows | `grep -n '^#\{2,3\} '` (13 headings) |
-| `docs/ADR.md` | ~26,000 | you want to know why a decision was made and whether it still holds | Read the status table at the top (lines 1-57) first, then `sed -n` the one ADR you need |
+| `docs/MIGRATION.md` | ~3,000 | touching `apps/` or `shared/`, or planning what the four-app migration does next (ADR-039) | `grep -n '^#\{2,3\} '` (12 headings) |
+| `docs/ADR.md` | ~27,000 | you want to know why a decision was made and whether it still holds | Read the status table at the top (lines 1-58) first, then `sed -n` the one ADR you need |
 | `docs/ECC.md` | ~3,000 | you are adding, upgrading or removing a vendored Everything Claude Code skill, or want to know why the rest of ECC was refused | `grep -n '^## '` (6 headings) |
 | `docs/COMMANDS.md` | ~2,500 | you need local development commands for running services, seeding data, or migrations | Small enough to read whole |
 | `docs/README.md` | ~1,500 | you want the doc index and a task-to-document map | Small enough to read whole |

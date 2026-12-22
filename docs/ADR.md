@@ -8,7 +8,7 @@ kept for history) · `Amended` (in force, with the correction noted) ·
 `Proposed` (not implemented).
 
 **Adding one:** take the next free number from the table below — currently
-**039** — append the record at the end of the file and add its row above. The
+**040** — append the record at the end of the file and add its row above. The
 shape is `## ADR-0NN: Title`, `**Status**:`, then `### Context` (the forces in
 play), `### Decision` (what was chosen, in the present tense), `### Rationale`
 (why — ideally with the measurement that settled it) and `### Consequences`
@@ -18,7 +18,7 @@ superseded` section, and cut the body back to a summary.
 
 | # | Decision | Status |
 | ---: | :--- | :--- |
-| 001 | Vanilla JavaScript over a framework | Amended (see ADR-038) |
+| 001 | Vanilla JavaScript over a framework | Amended (see ADR-038, ADR-039) |
 | 002 | Service worker for PWA | Superseded by ADR-018 |
 | 003 | FastAPI for the backend | Amended |
 | 004 | No ORM, raw SQL | Superseded by ADR-014 |
@@ -56,12 +56,13 @@ superseded` section, and cut the body back to a summary.
 | 036 | PR Autopilot: a deterministic orchestrator drives pull requests from task to merge, with agents that only write patches | Accepted |
 | 037 | Superuser access is an explicit set of per-area permissions | Accepted |
 | 038 | Quant uses an independent React, TypeScript, and Vite frontend isolated in `quant/` | Accepted |
+| 039 | Four React applications on one backend, migrated page by page | Accepted |
 
 ---
 
 ## ADR-001: Vanilla JavaScript over a framework
 
-**Status**: Amended (see ADR-038; vanilla ES modules remain the standard for `frontend/`, while `quant/` uses React + TypeScript + Vite)
+**Status**: Amended (see ADR-038 and ADR-039; `frontend/` stays vanilla ES modules until each page's React replacement is cut over)
 
 ### Context
 Choose between vanilla JavaScript and a framework (React, Vue) for the frontend.
@@ -1845,3 +1846,50 @@ requirements are `.claude/specs/2026-12-19-quant-ui-redesign.md`.
   stay strictly unaffected.
 - `frontend/sw.js` requires a 1-line `/quant` bypass at PR 4 cutover so the
   portfolio service worker never intercepts or caches Quant routes.
+
+---
+
+## ADR-039: Four React applications on one backend, migrated page by page
+
+**Status**: Accepted (amends ADR-001 and ADR-038)
+
+### Context
+The owner asked for the site to become four independently built applications -
+Portfolio, Quant, Hunter and Admin - in React, TypeScript and Vite, over the
+one FastAPI backend. ADR-001 kept `frontend/` on vanilla modules, and ADR-038
+made Quant the only exception. Portfolio, Hunter and Admin also share modules
+and stylesheets, and one merge to `main` deploys the whole tree, so replacing
+them in place would put half-finished pages in front of visitors.
+
+### Decision
+- **New apps live in `apps/<name>/`**, each with its own dependencies, build,
+  tests and budget. `apps/portfolio/` is first; Hunter and Admin follow. Quant
+  stays in `quant/` until a separate, mechanical move to `apps/quant/`.
+- **`frontend/` stays the production source until a cutover the owner
+  approves.** The new apps are built and tested in CI but are not part of the
+  release. No new feature goes into `frontend/` without the same change in the
+  app that replaces it; a parity test fails when the two drift.
+- **`shared/` holds framework-free TypeScript only**: the API client, the token
+  and refresh contract, wire types, small utilities. No React, no CSS, no UI.
+- **The Portfolio is prerendered to HTML and hydrated.** It keeps the existing
+  class names, stylesheets, URLs, pre-paint scripts and CSP.
+- **ADR-008, ADR-016, ADR-018, ADR-024 and ADR-033 stay in force** for the new
+  apps: runtime API address, no third-party asset origin, the caching
+  strategies, the design tokens and the site theme.
+
+### Rationale
+| Decision | Alternative rejected | Why |
+| :--- | :--- | :--- |
+| Build beside `frontend/`, then cut over | Convert `frontend/` in place | `main` auto-deploys, and Hunter and Admin still import the same modules |
+| Prerender and hydrate | Client-only React | First paint, search metadata and reading with scripts off are existing behaviour, and a client-only shell loses all three |
+| Keep hash routing without a router library | React Router | URLs must not change; all eight sections are in one document and the rules are a few hundred lines that already exist |
+| Keep `styles.css` and the class names | Tailwind, as in Quant | An exact visual match is a requirement, and a comparison against the live page can prove it |
+| `shared/` as aliased source | A published or workspace package | No release step and no version skew; each app compiles only what it imports |
+
+### Consequences
+- Two copies of the Portfolio exist until cutover. The parity test is what makes
+  that safe, and it is removed with the old copy.
+- React and React DOM add about 60 KiB gzipped to a page that had none. The
+  budget holds the rest down by loading account, chat, activity and the theme
+  customiser on demand.
+- A third Node package and lockfile, and one more CI job.
