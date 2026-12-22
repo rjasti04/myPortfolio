@@ -33,8 +33,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 # main()'s guard, so its failure is kept here and acted on there (20260928-CS3).
 try:
     from _bash_targets import (  # noqa: E402
-        REDIRECTS, _operands, _utility, normalize, parse, segments,
-        strip_heredocs, tokenize,
+        REDIRECTS, _operands, _utility, normalize, parse, segments, tokenize,
     )
     from _shell_rules import (  # noqa: E402
         glob_mentions, is_secret, live_migration, resolve_all, secret_exposure, secret_glob,
@@ -202,9 +201,7 @@ def check_venv_search(command: str, root: Path) -> None:
     # before the first turn, so there the rule applies.
     if not (root / "server" / ".venv").exists():
         return
-    # Heredoc bodies are text being written, not commands: once line breaks
-    # split segments, a body line reading `find . -name x` looked like a search.
-    for segment in segments(tokenize(strip_heredocs(command))):
+    for segment in segments(tokenize(command)):
         clean = [t for t in segment if t not in REDIRECTS]
         name, args = _utility(clean)
         if name not in SEARCHERS:

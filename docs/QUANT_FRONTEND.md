@@ -204,3 +204,8 @@ npm --prefix quant run check:budget
 npm --prefix quant run check:boundaries
 npm --prefix quant run test:e2e
 ```
+
+`typescript-language-server` is an exact dev dependency for editor diagnostics and
+ships in no bundle; a Claude Code cloud session installs Quant's packages and links
+it into `~/.local/bin` (`.claude/hooks/session-start.sh`) so TypeScript errors
+reach the agent.

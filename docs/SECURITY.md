@@ -682,6 +682,27 @@ with the repository's `.env` on disk. These hooks hold the line around it;
   guard, which has no documented "ask", denies with the reason. The offline
   `--sql` form, read-only subcommands and text that merely mentions the words
   pass. `readonly-bash.py` still refuses them to read-only agents.
+- **Read-only agents run only the repository's code.** `readonly-bash.py` lets the
+  verifier and the reviewers run `npm`, `node --test`, `pytest`, `python` and
+  `alembic` only from the repository root (Alembic also from `server/`), on
+  nothing outside it, and with no variable set that could load something else
+  (`NODE_OPTIONS`, `HOME`, `npm_config_*`). git reads this repository only. Such an
+  agent can redirect output to `/tmp` and nowhere else, so a tool pointed there would
+  run code nobody reviewed; the tools themselves write only their usual ignored
+  output (`dist/`, `.coverage`, caches). `xargs` feeds only tools that cannot write,
+  and a word that the shell still has to expand is refused where it could become an
+  option or a script. **This is not a sandbox**: an allowed `npm test` runs project
+  code, so what bounds a hostile agent is the session it runs in.
+- **The Bash guards split a command line where bash does.** They share one lexer
+  (`_bash_targets.py`), which `test_bash_lexer.py` compares with bash. Before it, a
+  comment with an apostrophe could hide the commands after it from every guard. In a
+  heredoc, a shell's script is read as commands, and another interpreter's or a patch
+  only for the paths it names. Code that bash runs while it evaluates a word, such as
+  arithmetic on a variable read from a file, is out of the lexer's sight.
+- **Unreviewed security code.** A turn that changes a security-sensitive path in
+  `.claude/hooks/_risk_paths.py`, or a page's CSP or anything above it, with no
+  `security-reviewer` run over that state of the code gets one reminder at the
+  end of the turn, verifier PASS or not. It reminds; it never blocks.
 - **MCP servers.** Every server in `.agents/**/mcp_config.json` or a root
   `.mcp.json` must be a loopback URL or be named in `PERMITTED_MCP_SERVERS` in
   `scripts/check_agent_config.py` (empty today). The one committed server is

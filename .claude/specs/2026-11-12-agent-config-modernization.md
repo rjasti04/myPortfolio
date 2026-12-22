@@ -2,7 +2,7 @@
 
 **Related Intent**: [`.claude/intents/2026-11-12-agent-config-modernization.md`](../intents/2026-11-12-agent-config-modernization.md)
 **Target Audience**: Work Sample / Owner
-**Status**: Phases 1 and 2 (R1-R17) delivered. Phase 3 (R18-R25) is in progress. Phases 4-5 add their requirements here when they start.
+**Status**: Phases 1 to 3 (R1-R25) delivered. Phase 4 (R26-R33) is in progress. Phase 5 adds its requirements here when it starts.
 
 ---
 
@@ -53,6 +53,19 @@ depends on them and configures Prettier. It reformats nothing.
 | R23 | The deprecated pointer files are gone and nothing current refers to them. | `check_no_deprecated_stubs`; `git grep` for the six names outside intents, specs and `docs/review/` finds only that check, its tests and the `.gitignore` entry for the IDE's own folder. |
 | R24 | Plugin agents use Antigravity 2.0's tool names, and a read-only agent has no tool that writes. | `check_plugin_agent_tools`, with a failing case for an old name and for a reviewer that can write. |
 | R25 | A repo-wide search skips history, and a search that names a history folder still works. | The validator checks the `.ignore` entries, and that no other folder holds an `.ignore` or `.rgignore`. Once by hand: `rg -l <word>` lists no file under the four folders, and `rg -l <word> .claude/specs` does. |
+
+## Requirements & Acceptance Criteria (Phase 4 - Hooks and guards, pull request 4)
+
+| ID | Requirement | Deterministic check |
+| :--- | :--- | :--- |
+| R26 | One module, `.claude/hooks/_risk_paths.py`, lists the high-risk and the security-sensitive paths. The three hooks that need them import it and none keeps its own list. | `check_risk_paths` in the validator, with a failing case for a missing module, a hook that does not import it and a hook that defines its own list. Tests assert that every listed path exists, and that every `server/` module is listed that imports a library to sign, encrypt, hash a password or make a token (not `hashlib`: most modules use it to name content by its hash), or uses one of the project's own functions that open a stored credential or check a password, a session or a step-up. |
+| R27 | A turn that changes security-sensitive code no `security-reviewer` run has read gets one reminder for that state of the code, whether or not a verifier PASS exists. | `test_workflow_gate.py`: reminded with no review; silent after one; reminded again after a sensitive edit; still silent after an unrelated edit; a review is not recorded when the sensitive code changed while it ran; in `quant/index.html` and the `frontend/` pages, only an edit to the policy or to what stands above it counts, so a policy that is commented out, moved or preceded by a script asks again. |
+| R28 | Autopilot needs the owner's approval for every security-sensitive path and every page that carries a CSP. | `test_pr_autopilot_guard.py` runs each path, and each page found in the tree, through Autopilot's own matcher. |
+| R29 | The first high-risk edit of a session that has written no intent or spec gets one reminder. No edit is ever blocked. | `test_plan_before_edit.py`: exit 0 in every case, `additionalContext` once a session, silence when a plan changed, for an ordinary path and inside a subagent. |
+| R30 | The gates in both tools treat TypeScript as code, Quant's tests as tests, and `quant/` with `server/` as a cross-layer change. | `test_workflow_gate.py`; `test_antigravity_hooks.py`. |
+| R31 | Read-only agents can run Quant's checks and nothing that writes to Quant's source or packages. The same extra arguments that write (`--fix`, `-u`) are refused on the root scripts. A tool that runs code (`npm`, `node`, `pytest`, `python`, `alembic`) runs only the repository's, from its root, with no variable set that could load something else. The Bash guards split a command line where bash does, so a comment, a quote or a heredoc hides nothing from them. A read-only agent redirects output only to `/dev/null` and `/tmp`, and no word that the shell or `xargs` has yet to fill in can become an option, a script or a second file. | `test_readonly_bash_guard.py`: an allowed and a refused table; a script in `quant/package.json` that is in neither set fails it. `test_bash_lexer.py` runs the same command lines through bash and compares. |
+| R32 | Both tools check the same files with the same linters after an edit, from one module, and report formatting without changing the file. | `test_edit_hooks.py` and `test_antigravity_hooks.py`: the linters each path gets, a badly formatted file reported and left as it was; `check_edit_checks` in the validator holds both hooks to the module. |
+| R33 | A new cloud session has Quant's packages and a working TypeScript language server. | `test_session_start.py`: the hook installs when the packages are missing, skips when present, and links the server. Where Quant's packages are installed, one test starts the linked server: it answers `initialize` and reports a type error in a file under `quant/src/`. |
 
 ---
 
@@ -115,6 +128,28 @@ depends on them and configures Prettier. It reformats nothing.
 | `.github/pr-autopilot.json` | `.ignore` and `.rgignore`, at any depth, need the owner's approval and are forbidden to both agents, because they decide what an agent sees. |
 | `scripts/check_agent_config.py` | The checks above. The mirrored-skill and stub checks go. |
 
+**Components, phase 4**
+
+| Component | Change |
+| :--- | :--- |
+| `.claude/hooks/_risk_paths.py` | New. `HIGH_RISK`, `SECURITY_SENSITIVE`, `CODE_SUFFIXES`, `PLAN_DIRS`, `is_test`, `is_code`, `risky_areas(paths)`, `cross_layer(paths)`, `is_security_sensitive(path)`, `may_carry_policy(path)`, `csp_policy(text)`. Stdlib only, no subprocess. |
+| `.claude/hooks/_workflow_state.py` | New. The Git and state helpers `workflow-gate.py` had, so the other two hooks share them: `git`, `state_dir`, `fingerprint`, `changed_paths`, `code_churn`, `session_base`, `first_time`, `prune`. |
+| `.claude/hooks/workflow-gate.py` | Records `security-reviewer` runs against a fingerprint of the sensitive code alone. The review check runs before the PASS shortcut. |
+| `.claude/hooks/plan-before-edit.py` | New `PreToolUse` hook on `Write\|Edit`. Adds context once; never blocks. |
+| `.claude/hooks/_edit_checks.py` | New. `linters(rel, root)`, `CSP_COVERED`, `DOCS_COVERED`. Both tools' post-edit hooks and `verify-bash-edits.py` read it. |
+| `.claude/hooks/auto-lint.py`, `.agents/hooks/post_tool_lint.py` | Run what `_edit_checks.py` returns: Ruff, the root ESLint, Quant's own ESLint, Stylelint, and `prettier --check`. Antigravity's also runs the CSP and docs checks, which Claude Code has in separate hooks. |
+| `.agents/hooks/stop_gate.py` | The shared lists; exact paths instead of `git status` lines, which collapse a new folder to its parent; notes under the Git directory instead of `/tmp`; no second reminder during a continuation and none after a cancellation, an error or a limit. |
+| `.agents/hooks/pre_invocation.py` | `systemMessage` in place of the undocumented `ephemeralMessage`. The branch and file names in it are quoted, cut short and introduced as data. |
+| `.claude/hooks/readonly-bash.py` | `npm --prefix quant` for seven scripts; `scripts/check_ui_standards.py`; `quant/node_modules/.bin/`. After the security reviews: a `Shell` that knows where a command may run and which variables hold a plain operand, `check_own_code`, `check_repository`, `check_variable`, `scratch`, scanners for `sed` scripts and `awk` programs, and exact option lists for `npm`, `node`, `awk` and `ruff`. |
+| `.claude/hooks/_bash_targets.py` | `lex` replaces `shlex` and the heredoc pattern: words, operators and the commands inside substitutions, with quoted characters marked. `tokenize` drops the marks for the other guards, and still splits at every blank what `lex` cannot follow. `parse` counts the paths in a script that an interpreter reads from a heredoc. |
+| `.claude/hooks/_shell_rules.py`, `.claude/hooks/protect-bash-writes.py` | Call the lexer on the command itself instead of on text with its heredocs cut out. |
+| `.claude/hooks/session-start.sh` | Installs Quant's packages when they are missing and links the TypeScript language server into `~/.local/bin`. |
+| `quant/package.json` and its lock file | One exact dev dependency, `typescript-language-server`. |
+| `.claude/settings.json` | Five more `Read` denials, the new hook, the wider subagent matchers, `typescript-lsp` on. |
+| `.claude/rules/navigation.md` | Loads for `quant/**`; five more files with a recipe or "never read". |
+| `.github/pr-autopilot.json` | The missing security-sensitive paths and CSP pages. |
+| `scripts/check_agent_config.py`, `scripts/check_docs.py` | The checks named above; the new recipes' hit counts. |
+
 ---
 
 ## 2. API Contract & Schemas
@@ -131,6 +166,25 @@ None. No route, schema or client call changes.
   confirmation is the last check to run.
 - `pre_tool_guard.py` (Antigravity): `{"decision": "deny", "reason": "..."}` for
   both new cases, as for its existing ones.
+
+- `plan-before-edit.py` (Claude, `PreToolUse`, `Write|Edit`): always exit 0. When it
+  has something to say, stdout is
+  `{"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": "..."}}`,
+  which Claude Code adds beside the tool's result. It carries no permission decision.
+- `readonly-bash.py` (Claude, `PreToolUse`, `Bash`): judges only the read-only agents.
+  Exit 2 refuses, with the reason on stderr. It reads the payload's `cwd`, because a
+  command that runs code must start at the repository root (a worktree's root counts).
+- `workflow-gate.py` (Claude): `SubagentStart` and `SubagentStop` also match
+  `security-reviewer`. A review needs no `Final status:` line. Notes are kept under
+  `<git-common-dir>/claude-workflow`: `reviews/<fingerprint>` beside `verdicts/<tree>`.
+- `stop_gate.py` (Antigravity): `{"decision": "continue", "reason": "..."}` once for
+  each state, else `{"decision": "allow"}`. Reads camelCase and snake_case names.
+- The three report-only Antigravity hooks work on the checkout they are in and ignore
+  the payload's `workspacePaths`, whose first entry can be another repository.
+- `pre_invocation.py` (Antigravity):
+  `{"injectSteps": [{"systemMessage": {"systemMessage": "..."}}]}`.
+- `post_tool_lint.py` (Antigravity): stdout is always `{}`. Findings go to stderr,
+  which Antigravity logs and does not document as reaching the agent.
 
 **Patterns** (`_secret_patterns.py`)
 
@@ -183,6 +237,20 @@ changes.
   High; all seven Medium and eight of the nine Low findings are addressed in this delivery
   (see "Security review" below).
 
+**Phase 4**
+
+- [x] The planning and review reminders fail open, like the gate they extend: an error
+  inside either exits 0. The guards that refuse (`readonly-bash.py`) still fail closed.
+- [x] `readonly-bash.py` gains commands, so each addition is an exact list: one prefix,
+  seven scripts, and for `test` and `test:e2e` a short list of extra arguments.
+- [x] The two worker-grants scripts are not added. They need a superuser
+  `DATABASE_URL`, and the Quant one inserts rows before it rolls back. CI runs both.
+- [x] The new package is a development dependency at an exact version, locked with its
+  integrity hash, and reaches no shipped bundle.
+- [x] `security-reviewer` ran on the diff before verification, three times. It found one
+  High this phase introduced and five that were there before; tracing them turned up
+  one more. All seven are fixed (see "Security review, phase 4" below).
+
 ---
 
 ## 6. Verification & Test Plan
@@ -214,6 +282,14 @@ changes.
 | R23 | `pytest tests/tooling/test_agent_config_check.py -k deprecated_stub`; the `git grep` in the R23 row |
 | R24 | `pytest tests/tooling/test_agent_config_check.py -k plugin_agent_tools` |
 | R25 | `pytest tests/tooling/test_agent_config_check.py -k search_ignore`; both searches, once |
+| R26 | `pytest tests/tooling/test_agent_config_check.py -k risk_paths`; `pytest tests/tooling/test_workflow_gate.py -k listed_path` |
+| R27 | `pytest tests/tooling/test_workflow_gate.py -k review` |
+| R28 | `pytest tests/tooling/test_pr_autopilot_guard.py -k security_sensitive` |
+| R29 | `pytest tests/tooling/test_plan_before_edit.py` |
+| R30 | `pytest tests/tooling/test_workflow_gate.py -k "typescript or quant"`; `pytest tests/tooling/test_antigravity_hooks.py -k stop` |
+| R31 | `pytest tests/tooling/test_readonly_bash_guard.py tests/tooling/test_bash_lexer.py`; `pytest tests/tooling/test_bash_write_guard.py -k immutable` |
+| R32 | `pytest tests/tooling/test_edit_hooks.py -k lint`; `pytest tests/tooling/test_antigravity_hooks.py -k lint`; `pytest tests/tooling/test_agent_config_check.py -k edit_checks` |
+| R33 | `pytest tests/tooling/test_session_start.py -rs` (nothing skipped where `quant/node_modules` exists); `npm --prefix quant ls typescript-language-server` |
 
 ```bash
 # Agent configuration, docs and hashes (non-mutating)
@@ -309,6 +385,34 @@ its hash does not exist before the merge.
 
 Steps 7 and 8 touch disjoint files and run in parallel.
 
+**Phase 4, pull request 4**
+
+| Step | Files | Owner | Closes |
+| :--- | :--- | :--- | :--- |
+| 1 | This spec and its intent | orchestrator | - |
+| 2 | `.claude/hooks/_risk_paths.py`, `_workflow_state.py`, `workflow-gate.py`, `plan-before-edit.py`; `.agents/hooks/stop_gate.py`, `pre_invocation.py`; `test_workflow_gate.py`, `test_plan_before_edit.py`, `test_antigravity_hooks.py` | orchestrator | R26, R27, R29, R30 |
+| 3 | `.claude/hooks/_edit_checks.py`, `auto-lint.py`, `verify-bash-edits.py`, `verify-docs.sh`; `.agents/hooks/post_tool_lint.py`; `test_edit_hooks.py` | orchestrator | R32 |
+| 4 | `.claude/hooks/_bash_targets.py`, `_shell_rules.py`, `protect-bash-writes.py`, `readonly-bash.py`; `test_bash_lexer.py`, `test_bash_write_guard.py`, `test_readonly_bash_guard.py`, `test_antigravity_guard.py` | orchestrator | R31 |
+| 5 | `.github/pr-autopilot.json`, `test_pr_autopilot_guard.py` | orchestrator | R28 |
+| 6 | `quant/package.json`, `quant/package-lock.json` (through `npm install`), `.claude/hooks/session-start.sh`, `test_session_start.py` | orchestrator | R33 |
+| 7 | `.claude/settings.json`, `.claude/rules/navigation.md`, `.claude/rules/orchestration.md`, `.claude/CLAUDE.md`, `.claude/skills/security-audit/SKILL.md`, `scripts/check_docs.py`, `scripts/check_agent_config.py`, `test_agent_config_check.py` | orchestrator | R26, R32, R33 |
+| 8 | `docs/*.md` | `docs-implementer` | R11 |
+| 9 | `README.md` | `readme-implementer` | R11 |
+| 10 | Gates, Quant's own among them because `quant/package.json` changes; `security-reviewer`; `verify` | orchestrator | R10, R26-R33 |
+
+Steps 8 and 9 touch disjoint files and run in parallel. The hooks run in the session
+that edits them, so steps 2 to 4 are built and tested in a clone and copied in whole.
+No `performance-reviewer` step: nothing that ships changes.
+
+**The owner's check before merging phase 4.** Only a live session can show these:
+
+1. In Antigravity, the session context message appears, and cancelling a turn is not
+   held up by the stop hook.
+2. In a fresh Claude Code session, editing a file in `server/auth/` with no intent
+   gives one planning reminder and the edit goes through.
+3. TypeScript diagnostics appear for a file in `quant/src/`. If they do not, set
+   `typescript-lsp@claude-plugins-official` back to `false` and merge the rest.
+
 **Where the cut facts live (R19).** What "Environment Context" said before this
 phase and no longer says, and the doc heading that holds it.
 
@@ -367,6 +471,92 @@ these, so they are not requirements above:
 
 If the skills manifest or the tool names do not work, that change comes out of the
 pull request and the rest merges.
+
+---
+
+## Security review, phase 4 (2026-12-22)
+
+`security-reviewer` found three High, all in `readonly-bash.py`, which holds the
+verifier and the reviewers to reading. Fixed in this delivery:
+
+| Finding | Severity | Fix |
+| :--- | :--- | :--- |
+| `npm -- install x` and `npm run -- format` passed: the check stopped reading at `--`, npm does not. Introduced by this phase | High | Words after `--` count as words; npm's options are an exact list |
+| `node --test /tmp/x`, `pytest /tmp/x` and `cd /tmp && npm test` ran code the agent had just written. Older than this phase | High | A tool that runs code starts at the repository root and names nothing outside it |
+| `NODE_OPTIONS=…`, `HOME=…` and `npm_config_*` in front of a command were never read. Older than this phase | High | Only a short list of variables may be set, in every form the shell has |
+| Commenting a CSP out, moving it to the body or adding a script above it left its text unchanged, so no review was asked for | Medium | The fingerprint covers the page down to the end of its last CSP tag |
+| `SECURITY_SENSITIVE` missed the admin, chat, Hunter and Quant routes, the vault, step-up and recovery code modules, both workers' boundaries and others | Medium | Added, and to Autopilot's approval list; two tests find a `server/` module that should be listed and is not (the R26 row) |
+| `cd quant && npm test -- -u` avoided the argument check | Medium | The same start-at-the-root rule |
+| `npm help` can start a browser of the caller's choice | Medium | Not a permitted command |
+| A file named like an option reached a linter as one | Low | `--` before every path |
+| Antigravity's hooks imported modules from the folder the payload names | Low | They use their own checkout |
+| Branch and file names went into a system message as they were | Low | Quoted, cut to 80 characters, introduced as data |
+| The setup script replaced a link it had not made | Low | It links only where nothing works already |
+| Attached and shortened options (`-c/tmp/x`, `sed --in-pl`), a `sed` `s\|a\|b\|w file`, `awk @include`, `sort --compress-program`, report pages from Quant's test runners | Low | Each refused, each with a case |
+
+A second run over the fixes found three more High, all older than this phase. Looking
+for their cause turned up a wider one, the first row here:
+
+| Finding | Severity | Fix |
+| :--- | :--- | :--- |
+| The parser all Bash guards share knew neither comments nor heredocs. Two comments with an apostrophe each hid every command between them, so any session could edit a committed migration unrefused | High | One lexer that splits where bash does, compared with bash in `test_bash_lexer.py` |
+| A redirect to a path with a variable or a glob in it was taken for one outside the repository | High | The target is written out in full |
+| A redirect could write any file outside the repository: `/root/.npmrc`, `~/.bashrc`, a program on `PATH` | High | Only `/dev/null` and `/tmp` |
+| `… \| xargs git` and `… \| xargs sed` took their options from standard input, which nothing reads | High | `xargs` feeds only tools that cannot write |
+| `sed '/x/ w file'`, `sed '/x/ e'` and an `awk` `print` spread over two lines passed the patterns meant to catch them | Medium | The scripts are scanned command by command |
+| `find -execdir` ran a tool in a directory the check had not seen | Medium | Refused; `-exec` does the same work |
+| `X=-i; sed $X …` edited in place, also with the value set later in a loop | Medium | A word that the shell still expands is refused where it could become an option |
+| git run in another repository runs the programs that one's configuration names | Medium | git reads this repository only |
+| `NODE_OPTIONS=…; npm test` was judged by the hook's own environment, not the shell's | Low | Names that steer a tool are refused either way |
+| `GITLEAKS_BIN` and `ACTIONLINT_BIN` accepted any program | Low | Only a program of that name |
+
+A third run found all of these closed, nothing Critical or High, and these:
+
+| Finding | Severity | Fix |
+| :--- | :--- | :--- |
+| A script that `python3` or `bash` reads from a heredoc could rewrite a committed migration unrefused. Older than this phase | Medium | A shell's script is read as commands; another interpreter's, and a patch, for the paths it names |
+| `$'\x24(…)'` spells a substitution that arithmetic then runs, and `${x@P}` runs one held in a variable | Low | Both refused to read-only agents |
+| `docs/SECURITY.md` said the guards read whatever bash runs, and that a read-only agent writes only to `/tmp` | Low | Both sentences now say what the code does |
+| `date -s` sets the clock | Low | Refused to read-only agents |
+
+Then `verify` noted that the test for unlisted `server/` modules left out `hashlib` and
+`secrets`, and a fourth review that it cannot see a module that reaches a credential
+through the project's own functions (Medium: `event_controller.py`, `portal_accounts.py`
+and `mail_sync.py`). The first search now covers `secrets`, and a second one reads the
+code for those functions. Together they added these, here and to Autopilot's list:
+
+- `event_controller.py`, `dev_routes.py`, `seeder.py`, `hibp_service.py` and
+  `notification_service.py`, which mails the sign-in and reset links;
+- Hunter's AI-key and automation routes, `answers.py`, `applications.py`, `budget.py`,
+  `mail_sync.py`, `portal_accounts.py`, `profile.py` and `searches.py`;
+- the whole Hunter worker, whose browser types the passwords in (Autopilot had it);
+- Quant's `deployments.py` and `limits.py`, which ask for a step-up.
+
+A fifth look found those complete and named one kind no search finds, a module that holds
+an outgoing key (Low: Quant's `data/fetch.py`). Reading the rest for that kind added
+Hunter's `fetch.py`, the guard on where the server may send a request, and
+`job_search_api.py`; `bedrock_service.py`; and `log_service.py` and Quant's `child.py`,
+which keep secrets out of logs. A new module of that kind has to be added by hand.
+
+Left as they are:
+
+- A review or verdict is still recorded when the agent's start was not. A resumed agent
+  can stop with no start event, and dropping its verdict would trap the turn.
+- The read-only guard is not a sandbox. An allowed `npm test` runs project code, and bash
+  evaluates more than its command line shows. What bounds a hostile agent is the session
+  it runs in. `docs/SECURITY.md` and the hook say so.
+- A last run found every fix in place and left two Low. `printf` can still build a
+  substitution that a later `[[ x -eq 0 ]]` runs. A Python script in a heredoc that puts
+  a protected path together from parts names no file the guard can see. Both take a
+  deliberate detour.
+- Antigravity's shell guard refuses a redirect into `server/alembic/versions/`, and never
+  did refuse `sed -i` on a committed migration. Not part of this phase.
+- The TypeScript server downloads type declarations from the npm registry for plain
+  `.js` files. They go to a user cache with install scripts off, and never run.
+- Not listed as security-sensitive: `frontend/js/form.js` (the CSP bounds where it can
+  post), `quant/public/quant-prepaint.js` (sets a theme) and
+  `server/quant_worker/broker_check.py` (reads, through the listed `broker/`).
+- The hooks' own list cannot see a policy set by the reverse proxy.
 
 ---
 

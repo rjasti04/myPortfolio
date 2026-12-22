@@ -9,11 +9,13 @@ checking. Spec R9.
 
 from __future__ import annotations
 
+import importlib.util
+import subprocess
+
 import pytest
 from autopilot_support import ROOT
 from pr_autopilot import config
-import subprocess
-
+from pr_autopilot.decide import glob_match
 from pr_autopilot.gitops import staged_view
 from pr_autopilot.guard import check_patch, check_with_config, glob_to_regex, parse_patch, unquote
 
@@ -232,3 +234,33 @@ def test_files_tools_load_by_convention_are_gated(path):
         result = check_with_config(diff(path, ["x"]), CFG, mode)
         assert any(v.startswith(f"{path}: forbidden") for v in result.violations), (mode, result.violations)
     assert any(glob_to_regex(p).fullmatch(path) for p in CFG.merge["approval_required_paths"])
+
+
+def load_risk_paths():
+    spec = importlib.util.spec_from_file_location("_risk_paths", ROOT / ".claude/hooks/_risk_paths.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def security_sensitive_files() -> list[str]:
+    """Every tracked file the hooks call security-sensitive, a new file in each listed
+    folder, and every page that declares a CSP."""
+    risk = load_risk_paths()
+    tracked = subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, capture_output=True, text=True,
+                             check=True).stdout.split("\0")
+    files = {p for p in tracked if p and risk.is_security_sensitive(p)}
+    files |= {f"{entry}new/file.py" for entry in risk.SECURITY_SENSITIVE if entry.endswith("/")}
+    files |= {p for p in tracked if risk.may_carry_policy(p)
+              and risk.csp_policy((ROOT / p).read_text(encoding="utf-8"))}
+    return sorted(files)
+
+
+def test_every_security_sensitive_path_needs_the_owners_approval():
+    """The hooks ask for a security review of these; Autopilot must not merge one alone
+    (2026-11-12-agent-config-modernization R28)."""
+    files = security_sensitive_files()
+    assert {"server/auth/dependencies.py", "frontend/index.html", "quant/index.html",
+            "frontend/admin.html"} <= set(files), "the lists were not read"
+    unguarded = [f for f in files if not any(glob_match(f, p) for p in CFG.merge["approval_required_paths"])]
+    assert not unguarded, f"approval_required_paths in .github/pr-autopilot.json misses {unguarded}"

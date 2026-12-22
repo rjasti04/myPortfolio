@@ -1,6 +1,6 @@
 # Intent: Agent Configuration Modernization (Claude Code + Antigravity)
 
-**Status**: Active (`2026-11-12`) - phases 1 and 2 of 5 delivered (pull requests 1 and 2 below, merged `2026-12-22`); phase 3 in progress (pull request 3); phases 4-5 not started
+**Status**: Active (`2026-11-12`) - phases 1 to 3 of 5 delivered (pull requests 1 to 3 below, merged `2026-12-22`); phase 4 in progress (pull request 4); phase 5 not started
 
 ## Goal
 
@@ -32,10 +32,13 @@ shippable alone.
   and Antigravity's `trigger:`/`globs:`; one manifest pointing Antigravity at the
   portable skills; dead stubs removed; a root `.ignore` that keeps finished intents
   and specs out of repo-wide searches.
-- **Phase 4 - Hygiene**: stale path references, `Read` deny rules for locks and
-  vendored code, a narrower design-system rule, `REVIEW.md` at the repository root.
+- **Phase 4 - Hooks and guards**: one list of high-risk and security-sensitive paths
+  for every hook; a reminder when security-sensitive code has had no review, and one
+  when a high-risk edit has no plan; Quant's checks in the read-only guard, the
+  post-edit linters and the cloud setup; `Read` deny rules for generated and vendored
+  code.
 - **Phase 5 - SDLC additions**: `test-authoring` and `ci-cd` skills, a read-only
-  `impact-reviewer`, a plan-before-edit gate, a `security-reviewer` gate.
+  `impact-reviewer`, `REVIEW.md` at the repository root.
 
 Phases 2-5 are recorded here so the pair is updated, not replaced, when each
 starts. Their requirements are added to the spec at that point.
@@ -119,6 +122,27 @@ and the Quant frontend (ADR-038).
    *Rejected*: per-item symlinks, which the first plan had: 15 links to keep in
    step with a folder that one path already names. The tier skills are excluded
    because the effort they set exists only in Claude Code.
+11. **The planning and security-review checks remind; they do not block.** Each fires
+   once for a state of the code. *Rejected*: refusing the edit or the stop until a
+   review exists. A one-line fix in `server/auth/` is common and legitimate, and a hook
+   that cannot tell it from a redesign would be switched off.
+12. **A review is tied to the sensitive code only, a verdict to the whole tree.** A
+   documentation edit after a security review does not make the review stale, so it
+   does not ask for another one. An edit after a PASS still voids the PASS.
+13. **Only a page's policy and what stands above it count as security-sensitive for the
+   reminder, and the whole page for Autopilot.** Two of the last eleven commits to
+   `index.html` touched the policy, so a reminder on every edit would mostly be noise.
+   Autopilot merges without a person, and its matcher sees paths, not text. *Rejected*:
+   the policy tag alone, which the first draft read: commenting the tag out or moving it
+   to the body switches it off and leaves its text as it was.
+14. **A read-only agent's tools run the repository's code from the repository's root, and
+   nothing else.** *Rejected*: listing the paths and variables that must not be used. The
+   security review found a way round each list the first draft had.
+15. **The Bash guards share one lexer that splits a command where bash does.** *Rejected*:
+   a rule for each way round the old parser, which was `shlex` plus a pattern for
+   heredocs. The second review's list had one cause, and a patch for each would have
+   left the next one. *Also rejected*: a shell-parsing package. A hook has to run on a
+   bare Python before anything is installed.
 
 ## Assumptions
 
@@ -133,6 +157,14 @@ and the Quant frontend (ADR-038).
   starts at the folder that holds `.agents/`, and `exclude` takes folder names. Only
   a live session can confirm these; the owner checks them before pull request 3
   merges.
+- Antigravity's `Stop` hook sends `continuationActive` and `terminationReason`. Sources
+  disagree on the reason's values, so the gate matches on the words in them (cancel,
+  error, a limit) and accepts both spellings of each name.
+- `PostToolUse` has no documented way to give an Antigravity agent text. The lint hook
+  writes to stderr, as it did, and the agent may not see it. CI runs the same checks.
+- Claude Code starts the `typescript-lsp` plugin's server from `PATH`, as it already
+  does for Python. This container runs the server; only a fresh session shows that
+  Claude Code does.
 - Codex reads `AGENTS.md` without its stub. Amazon Q's published defaults do not
   list `AGENTS.md`, so without its stub it may load nothing from this repository.
   Nobody is known to use it here.
@@ -199,6 +231,11 @@ Determine impacted layers and execute matching quality gates:
   would have shipped without a new cache name, leaving returning visitors on the
   previous deploy's caches. Pull request 1 makes the match independent of quotes
   and makes each miss fail the build.
+- **Reminders (phase 4)**: a reminder that fires too often is ignored. Each one fires
+  once for a state, the planning one once a session, and neither inside a subagent
+  that only follows its brief.
+- **Hooks that are live while being edited (phase 4)**: a broken guard would block the
+  session that broke it. They are built and tested in a clone and copied in whole.
 - **CI**: a false positive in the new job would redden pull requests. The baseline
   scan's 18 findings are all fixtures or catalog identifiers and are allowlisted by
   path in `.gitleaks.toml`; the job does not run on the deploy path.

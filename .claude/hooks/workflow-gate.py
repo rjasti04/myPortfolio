@@ -5,26 +5,35 @@ One script, registered under four events, dispatching on `hook_event_name`:
 
 SessionStart  Records HEAD as this session's base, once per session id, so "what
               this session changed" still includes work it has since committed.
-SubagentStart (matcher `verifier`) Records the working tree's fingerprint as the
-              verifier starts, so its verdict can be held to the tree it read.
-SubagentStop  (matcher `verifier`) Reads the verifier's final message, or the
-              report it handed back. A report with no `Final status: PASS|FAIL`
-              line is sent back once; a verdict is stored against the working
-              tree's fingerprint - unless the tree changed while it ran.
-Stop          When the session's changes touch a high-risk area, add an intent or
-              spec, span frontend and backend code, or change more than a trivial
-              amount of non-test code - and the current tree has no PASS - sends
-              the turn back once, saying what is missing.
+SubagentStart (matcher `verifier|security-reviewer`) Records a fingerprint as the
+              agent starts, so its answer can be held to the code it read: the
+              whole working tree for the verifier, the security-sensitive code
+              alone for the reviewer.
+SubagentStop  (same matcher) Reads the verifier's final message, or the report it
+              handed back. A report with no `Final status: PASS|FAIL` line is
+              sent back once; a verdict is stored against the working tree's
+              fingerprint. A security review has no verdict line: that it ran is
+              what is stored, against the sensitive code. Neither is stored when
+              its fingerprint changed while the agent ran.
+Stop          Sends the turn back once, saying what is missing, when either holds:
+              - the session changed security-sensitive code that no
+                `security-reviewer` run has read. This is asked first, because a
+                verifier PASS does not answer it;
+              - the session's changes touch a high-risk area, add an intent or
+                spec, span a frontend and the backend, or change more than a
+                trivial amount of non-test code - and the current tree has no PASS.
 
-The fingerprint is the git tree of the working directory, tracked and untracked
-files alike and ignored ones excluded, written through a throwaway index. So a
-verified tree keeps its PASS when it is committed, and any edit after the PASS -
-`check_docs.py --fix` included - voids it. State lives under the git directory,
-so the gate never dirties the diff it judges.
+The verifier's fingerprint is the git tree of the working directory, tracked and
+untracked files alike and ignored ones excluded, written through a throwaway
+index. So a verified tree keeps its PASS when it is committed, and any edit after
+the PASS - `check_docs.py --fix` included - voids it. The reviewer's covers the
+paths in _risk_paths.py and each page as far as its CSP tag, so an unrelated edit
+does not ask for a second review. State lives under the git directory, so the gate
+never dirties the diff it judges.
 
-It is a reminder with teeth, not a jail. Each (tree, verdict) pair is raised once
-per session, `stop_hook_active` is honoured, and an error inside the hook exits 0.
-The PreToolUse guards fail closed because a missed refusal is a bad write; a Stop
+It is a reminder with teeth, not a jail. Each state is raised once per session,
+`stop_hook_active` is honoured, and an error inside the hook exits 0. The
+PreToolUse guards fail closed because a missed refusal is a bad write; a Stop
 hook that failed closed would leave a session unable to end.
 
 It reads git state only and never runs a test suite: a session with no changes
@@ -35,115 +44,66 @@ Exit 2 returns stderr to the model.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
-import shutil
 import subprocess
 import sys
-import tempfile
-import time
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from _risk_paths import (  # noqa: E402
+    cross_layer, csp_policy, is_code, is_plan, is_security_sensitive, is_test, may_carry_policy,
+    risky_areas)
+from _workflow_state import (  # noqa: E402
+    changed_paths, code_churn, fingerprint, first_time, git, prune, safe, session_base, state_dir)
 
 # Changed lines of non-test code above which a change is not a TRIVIAL edit.
 TRIVIAL_CODE_LINES = 20
-
-# Areas AGENTS.md §2 puts in the COMPLEX column whatever tier was stated. A
-# prefix ending in "/" is a directory.
-HIGH_RISK = [
-    ("server/models/", "data model"),
-    ("server/alembic/", "schema migration"),
-    ("server/auth/", "authentication/authorization"),
-    (".github/workflows/", "CI/CD"),
-    (".claude/hooks/", "agent guardrails"),
-    (".claude/settings.json", "agent guardrails"),
-]
-PLAN_DIRS = (".claude/intents/", ".claude/specs/")
-
-CODE_SUFFIXES = {".py", ".js", ".mjs", ".cjs", ".sh"}
-VENDORED = ("frontend/vendor/",)
-TEST_DIRS = ("tests/", "frontend/tests/", "scripts/tests/")
+# Sensitive files a reminder names before it says how many more there are.
+NAMED_FILES = 5
 
 # The verifier's last line. Tolerates the markdown a model wraps around it.
 VERDICT = re.compile(r"^[\s>*_`#-]*Final status[\s*_`]*:[\s*_`]*(PASS|FAIL)\b", re.MULTILINE)
 
 VERIFIER = "verifier"
-PRUNE_AFTER_SECONDS = 30 * 24 * 3600
-
-
-def git(root: Path, *args: str, env: dict[str, str] | None = None) -> str:
-    out = subprocess.run(["git", *args], cwd=root, env=env, capture_output=True, check=True)
-    return out.stdout.decode("utf-8", "surrogateescape")
-
-
-def state_dir(root: Path) -> Path:
-    common = Path(git(root, "rev-parse", "--git-common-dir").strip())
-    d = (common if common.is_absolute() else root / common).resolve() / "claude-workflow"
-    (d / "verdicts").mkdir(parents=True, exist_ok=True)
-    return d
-
-
-def safe(session_id: object) -> str:
-    return re.sub(r"[^A-Za-z0-9_.-]", "_", str(session_id or "unknown"))[:128]
-
-
-def is_test(path: str) -> bool:
-    name = path.rsplit("/", 1)[-1]
-    return (path.startswith(TEST_DIRS) or "/tests/" in path
-            or (name.startswith("test_") and name.endswith(".py")) or name.endswith(".test.js"))
-
-
-def is_code(path: str) -> bool:
-    return (Path(path).suffix in CODE_SUFFIXES and not is_test(path)
-            and not path.startswith(VENDORED))
-
-
-def fingerprint(root: Path) -> str:
-    """The tree hash of the working directory, without touching the real index."""
-    index = Path(git(root, "rev-parse", "--git-path", "index").strip())
-    index = index if index.is_absolute() else root / index
-    with tempfile.TemporaryDirectory() as tmp:
-        scratch = Path(tmp) / "index"
-        if index.exists():
-            shutil.copyfile(index, scratch)  # keeps the stat cache: unchanged files are not rehashed
-        env = {**os.environ, "GIT_INDEX_FILE": str(scratch)}
-        git(root, "add", "-A", "--", ".", env=env)
-        return git(root, "write-tree", env=env).strip()
-
-
-def changed_paths(root: Path, base: str) -> tuple[set[str], set[str]]:
-    tracked = git(root, "diff", "--name-only", "--no-renames", "-z", base, "--").split("\0")
-    untracked = git(root, "ls-files", "--others", "--exclude-standard", "-z").split("\0")
-    return {p for p in tracked if p}, {p for p in untracked if p}
-
-
-def code_churn(root: Path, base: str, untracked: set[str]) -> int:
-    total = 0
-    for record in git(root, "diff", "--numstat", "--no-renames", "-z", base, "--").split("\0"):
-        parts = record.split("\t", 2)
-        if len(parts) == 3 and is_code(parts[2]) and parts[0].isdigit() and parts[1].isdigit():
-            total += int(parts[0]) + int(parts[1])
-    for path in untracked:
-        if is_code(path):
-            try:
-                with open(root / path, "rb") as fh:
-                    total += sum(1 for _ in fh)
-            except OSError:
-                pass
-    return total
+SECURITY_REVIEWER = "security-reviewer"
 
 
 def high_risk(paths: set[str]) -> list[str]:
-    reasons: list[str] = []
-    for prefix, label in HIGH_RISK:
-        if label not in reasons and any(p.startswith(prefix) for p in paths):
-            reasons.append(label)
-    if any(p.startswith(PLAN_DIRS) and not p.endswith(".gitkeep") for p in paths):
+    reasons = risky_areas(paths)
+    if any(is_plan(p) for p in paths):
         reasons.append("intent/spec written")
-    if (any(p.startswith("frontend/") and is_code(p) for p in paths)
-            and any(p.startswith("server/") and is_code(p) for p in paths)):
-        reasons.append("frontend + backend code")
-    return reasons
+    return reasons + cross_layer(paths)
+
+
+def policy_at(root: Path, revision: str, path: str) -> str:
+    """A page as far as its CSP tag, in a commit or tree; "" when the page is not there."""
+    try:
+        return csp_policy(git(root, "show", f"{revision}:{path}"))
+    except subprocess.CalledProcessError:
+        return ""
+
+
+def sensitive_changes(root: Path, base: str, tree: str, paths: set[str]) -> list[str]:
+    """The changed paths a security review has to read. A page counts only when it
+    changed at or above its policy."""
+    return sorted(p for p in paths if is_security_sensitive(p) or (
+        may_carry_policy(p) and policy_at(root, base, p) != policy_at(root, tree, p)))
+
+
+def sensitive_fingerprint(root: Path, tree: str) -> str:
+    """A hash of the security-sensitive code in `tree`, and of nothing else."""
+    digest = hashlib.sha256()
+    for entry in git(root, "ls-tree", "-r", "-z", tree).split("\0"):
+        path = entry.partition("\t")[2]
+        if is_security_sensitive(path):
+            digest.update(f"{entry}\0".encode("utf-8", "surrogateescape"))
+        elif may_carry_policy(path):
+            digest.update(f"{path}\t{policy_at(root, tree, path)}\0".encode("utf-8", "surrogateescape"))
+    return digest.hexdigest()
 
 
 def parse_verdict(text: object) -> str | None:
@@ -193,30 +153,6 @@ def transcript_verdict(transcript: object) -> str | None:
     return last
 
 
-def prune(state: Path) -> None:
-    cutoff = time.time() - PRUNE_AFTER_SECONDS
-    for path in [*state.glob("base-*"), *state.glob("raised-*"), *state.glob("started-*"),
-                 *(state / "verdicts").iterdir()]:
-        try:
-            if path.stat().st_mtime < cutoff:
-                path.unlink()
-        except OSError:
-            pass
-
-
-def fallback_base(root: Path) -> str:
-    """The base when SessionStart recorded none (the hook did not run, or the
-    session id changed after /clear). HEAD made work this session had already
-    committed count as no change at all (20261001-CS2); where the branch left
-    the default branch is the conservative stand-in."""
-    for ref in ("origin/HEAD", "origin/main", "main"):
-        try:
-            return git(root, "merge-base", "HEAD", ref).strip()
-        except subprocess.CalledProcessError:
-            continue
-    return "HEAD"
-
-
 def on_session_start(payload: dict, root: Path) -> int:
     state = state_dir(root)
     base = state / f"base-{safe(payload.get('session_id'))}"
@@ -230,16 +166,45 @@ def on_session_start(payload: dict, root: Path) -> int:
     return 0
 
 
+def judged(agent_type: object, root: Path) -> str | None:
+    """The fingerprint of what this agent's answer is about; None for other agents."""
+    if agent_type == VERIFIER:
+        return fingerprint(root)
+    if agent_type == SECURITY_REVIEWER:
+        return sensitive_fingerprint(root, fingerprint(root))
+    return None
+
+
 def on_subagent_start(payload: dict, root: Path) -> int:
-    if payload.get("agent_type") != VERIFIER or not payload.get("agent_id"):
+    if not payload.get("agent_id"):
         return 0
-    state = state_dir(root)
-    (state / f"started-{safe(payload['agent_id'])}").write_text(fingerprint(root) + "\n", encoding="utf-8")
+    current = judged(payload.get("agent_type"), root)
+    if current is not None:
+        started = state_dir(root) / f"started-{safe(payload['agent_id'])}"
+        started.write_text(current + "\n", encoding="utf-8")
     return 0
 
 
+def changed_since_start(payload: dict, state: Path, current: str) -> bool:
+    """Whether what the agent read moved under it; forgets the note it started with.
+
+    An agent runs in the background by default, and the tree can change while it
+    does. Its answer is about the code it started on: filed under a later state, a
+    PASS would clear work no verifier read (20261001-CS1).
+    """
+    started = state / f"started-{safe(payload.get('agent_id'))}"
+    if not payload.get("agent_id") or not started.exists():
+        return False
+    began = started.read_text(encoding="utf-8").strip()
+    started.unlink()
+    return began != current
+
+
 def on_subagent_stop(payload: dict, root: Path) -> int:
-    if payload.get("agent_type") != VERIFIER:
+    agent_type = payload.get("agent_type")
+    if agent_type == SECURITY_REVIEWER:
+        return record_review(payload, root)
+    if agent_type != VERIFIER:
         return 0
     status = (parse_verdict(payload.get("last_assistant_message"))
               or transcript_verdict(payload.get("agent_transcript_path")))
@@ -253,56 +218,54 @@ def on_subagent_stop(payload: dict, root: Path) -> int:
         return 2
     state = state_dir(root)
     tree = fingerprint(root)
-    # A verifier runs in the background by default, and the tree can change
-    # under it. Its verdict is about the tree it started on: filed under a
-    # later one, a PASS would clear work no verifier read (20261001-CS1).
-    started = state / f"started-{safe(payload.get('agent_id'))}"
-    if payload.get("agent_id") and started.exists():
-        began = started.read_text(encoding="utf-8").strip()
-        started.unlink()
-        if began != tree:
-            sys.stderr.write("workflow-gate: the working tree changed while the verifier ran, "
-                             "so its verdict is not recorded. Verify the current tree again.\n")
-            return 0
+    if changed_since_start(payload, state, tree):
+        sys.stderr.write("workflow-gate: the working tree changed while the verifier ran, "
+                         "so its verdict is not recorded. Verify the current tree again.\n")
+        return 0
     (state / "verdicts" / tree).write_text(status + "\n", encoding="utf-8")
     return 0
 
 
-def on_stop(payload: dict, root: Path) -> int:
-    if payload.get("stop_hook_active"):
-        return 0
+def record_review(payload: dict, root: Path) -> int:
+    """Note that this state of the sensitive code has been read. What the review
+    found is for the orchestrator to act on; a finding fixed there is a new state."""
     state = state_dir(root)
-    session = safe(payload.get("session_id"))
-    base_file = state / f"base-{session}"
-    base = base_file.read_text(encoding="utf-8").strip() if base_file.exists() else fallback_base(root)
-    try:
-        git(root, "rev-parse", "--verify", "--quiet", f"{base}^{{commit}}")
-    except subprocess.CalledProcessError:
-        base = "HEAD"
-
-    tracked, untracked = changed_paths(root, base)
-    paths = tracked | untracked
-    if not paths:
+    current = sensitive_fingerprint(root, fingerprint(root))
+    if changed_since_start(payload, state, current):
+        sys.stderr.write("workflow-gate: security-sensitive code changed while security-reviewer "
+                         "ran, so its review is not recorded. Run it again on the current code.\n")
         return 0
+    (state / "reviews" / current).write_text("reviewed\n", encoding="utf-8")
+    return 0
+
+
+def review_lines(root: Path, state: Path, raised: Path, tree: str, sensitive: list[str]) -> list[str]:
+    """What to say about a missing security review; [] when none is due or it was said."""
+    if not sensitive:
+        return []
+    current = sensitive_fingerprint(root, tree)
+    if (state / "reviews" / current).exists() or not first_time(raised, f"review:{current}"):
+        return []
+    named = ", ".join(sensitive[:NAMED_FILES])
+    if len(sensitive) > NAMED_FILES:
+        named += f" and {len(sensitive) - NAMED_FILES} more"
+    return [f"- No `security-reviewer` run has read this security-sensitive code: {named}. Run it "
+            "before `verify` and fix its Critical and High findings, or say why the change needs none."]
+
+
+def verification_lines(root: Path, state: Path, raised: Path, tree: str, base: str,
+                       paths: set[str], untracked: set[str]) -> list[str]:
+    """What to say about missing verification; [] when none is due or it was said."""
     reasons = high_risk(paths)
     churn = code_churn(root, base, untracked)
     if not reasons and churn <= TRIVIAL_CODE_LINES:
-        return 0
-
-    tree = fingerprint(root)
+        return []
     verdict_file = state / "verdicts" / tree
     verdict = verdict_file.read_text(encoding="utf-8").strip() if verdict_file.exists() else None
-    if verdict == "PASS":
-        return 0
+    if verdict == "PASS" or not first_time(raised, f"{tree}:{verdict or 'none'}"):
+        return []
 
-    key = f"{tree}:{verdict or 'none'}"
-    raised = state / f"raised-{session}"
-    if raised.exists() and key in raised.read_text(encoding="utf-8").split():
-        return 0
-    with raised.open("a", encoding="utf-8") as fh:
-        fh.write(key + "\n")
-
-    lines = ["workflow-gate (AGENTS.md §2): this session's changes are not independently verified."]
+    lines = ["- This session's changes are not independently verified."]
     if reasons:
         lines.append(f"- High-risk changes: {', '.join(reasons)}.")
     if churn > TRIVIAL_CODE_LINES:
@@ -313,14 +276,37 @@ def on_stop(payload: dict, root: Path) -> int:
     else:
         lines.append("- No verifier PASS exists for the current tree (an edit after a PASS "
                      "voids it). Run the `verify` skill.")
-    if reasons and not any(p.startswith(PLAN_DIRS) for p in paths):
+    if reasons and not any(is_plan(p) for p in paths):
         lines.append("- No intent or spec was written this session. These areas are COMPLEX "
                      "by default: write them, or say which existing spec covers this, or why "
                      "it is a SMALL fix inside an existing flow.")
     if any(is_code(p) for p in paths) and not any(is_test(p) for p in paths):
         lines.append("- No test file changed. Add one, or state why behaviour is unchanged.")
-    lines.append("If verification is blocked, or the task really is TRIVIAL, say so in your "
-                 "reply and end the turn: this check fires once per state of the tree.")
+    return lines
+
+
+def on_stop(payload: dict, root: Path) -> int:
+    if payload.get("stop_hook_active"):
+        return 0
+    state = state_dir(root)
+    session = payload.get("session_id")
+    base = session_base(root, state, session)
+    tracked, untracked = changed_paths(root, base)
+    paths = tracked | untracked
+    if not paths:
+        return 0
+
+    tree = fingerprint(root)
+    raised = state / f"raised-{safe(session)}"
+    # Both are asked every time. A PASS says the requirements are met, not that
+    # anyone read the change for security, so it must not end the turn on its own.
+    lines = (review_lines(root, state, raised, tree, sensitive_changes(root, base, tree, paths))
+             + verification_lines(root, state, raised, tree, base, paths, untracked))
+    if not lines:
+        return 0
+    lines.insert(0, "workflow-gate (AGENTS.md §2): the work is not finished.")
+    lines.append("If a step is blocked, or the task really is TRIVIAL, say so in your reply and "
+                 "end the turn: this check fires once per state of the code.")
     sys.stderr.write("\n".join(lines) + "\n")
     return 2
 

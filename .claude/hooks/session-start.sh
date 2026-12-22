@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# SessionStart hook: make the two test suites runnable from the first turn.
+# SessionStart hook: make the three test suites runnable from the first turn.
 #
 # Every Claude Code on the web session is a fresh clone with no node_modules and
 # no installed backend packages. AGENTS.md 6 used to carry this as a rule an
 # agent had to remember ("Install the dependencies before you judge a failure"),
-# because both suites fail with missing-module errors that read like broken code.
+# because they all fail with missing-module errors that read like broken code.
 # This turns that rule into a precondition.
 #
 # Never fails the session: a dependency install that cannot complete is reported
@@ -34,6 +34,27 @@ if [ -d node_modules ]; then
 elif [ -f package-lock.json ]; then
     note "session-start: installing npm dependencies..."
     npm ci --no-audit --no-fund >&2 || note "session-start: npm ci failed; run it by hand before judging a frontend failure."
+fi
+
+# Quant (ADR-038) has its own package.json and lock file. Tested on the language
+# server rather than on the folder: a cached container can hold packages from
+# before it was added, and `npm ci` replaces them.
+QUANT_LSP="$PROJECT_DIR/quant/node_modules/.bin/typescript-language-server"
+if [ -x "$QUANT_LSP" ]; then
+    note "session-start: quant/node_modules present, skipping npm ci."
+elif [ -f quant/package-lock.json ]; then
+    note "session-start: installing Quant's npm dependencies..."
+    npm --prefix quant ci --no-audit --no-fund >&2 || note "session-start: Quant's npm ci failed; run it by hand before judging a Quant failure."
+fi
+
+# The typescript-lsp plugin starts `typescript-language-server` from PATH. Linked,
+# not copied: the server finds TypeScript beside its own real location, which is the
+# version Quant pins. Only a missing server or a link that leads nowhere is replaced:
+# one that works was put there by somebody, or by the last run of this.
+LSP_LINK="$HOME/.local/bin/typescript-language-server"
+if [ -x "$QUANT_LSP" ] && [ ! -e "$LSP_LINK" ]; then
+    mkdir -p "$HOME/.local/bin" && ln -sfn "$QUANT_LSP" "$LSP_LINK" \
+        || note "session-start: could not link the TypeScript language server; its diagnostics will be missing."
 fi
 
 # Backend. The venv is what avoids installing hash-pinned requirements over a
