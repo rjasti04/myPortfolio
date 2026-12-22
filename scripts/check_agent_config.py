@@ -49,7 +49,7 @@ PROJECT_SKILLS = [
     "alembic-guard", "bedrock-eval", "frontend-module", "hunter-worker",
     "intent-planner", "kafka-stream", "security-audit", "testing", "review",
     "verify", "tier-trivial", "tier-small", "tier-complex", "systematic-debugging",
-    "pr-autopilot",
+    "pr-autopilot", "quant-worker", "test-authoring", "ci-cd",
 ]
 
 # ECC (github.com/affaan-m/ECC) is vendored deliberately narrowly: three skill
@@ -207,7 +207,7 @@ def check_skills(errors):
 # a second planner would arrive.
 EXPECTED_AGENTS = [
     "verifier", "security-reviewer", "frontend-reviewer", "backend-reviewer",
-    "docs-reviewer", "performance-reviewer", "backend-implementer",
+    "docs-reviewer", "performance-reviewer", "impact-reviewer", "backend-implementer",
     "frontend-implementer", "docs-implementer", "readme-implementer",
 ]
 
@@ -966,6 +966,110 @@ def check_plugin_agent_tools(errors):
             errors.append(f"{rel} tells the agent to use `{retired.group(1)}`, which Antigravity 2.0 does not have.")
 
 
+PLUGIN_AGENTS = ".agents/plugins/portfolio-agents/agents"
+
+
+def check_agent_counterparts(errors):
+    """Every agent exists in both tools: the contract in .claude/agents/, and the
+    Antigravity agent that links to it. One missing is a role only one tool has."""
+    contracts = {f.stem for f in (ROOT / ".claude" / "agents").glob("*.md")}
+    plugins = {f.stem for f in (ROOT / PLUGIN_AGENTS).glob("*.md")}
+    for name in sorted(contracts - plugins):
+        errors.append(f"{PLUGIN_AGENTS}/{name}.md is missing; Antigravity has no {name}.")
+    for name in sorted(plugins - contracts):
+        errors.append(f"{PLUGIN_AGENTS}/{name}.md has no contract in .claude/agents/.")
+
+
+# What each agent has to name, in both tools. Quant, its worker and Autopilot arrived
+# after most of these agents were written, so a review of `quant/` went to an agent whose
+# scope said `frontend/`. A name is all this can check: whether the text around it is
+# right is a reader's to judge.
+QUANT_GATES = ("npm --prefix quant run typecheck", "npm --prefix quant run lint", "npm --prefix quant test")
+AGENT_SCOPES = {
+    "frontend-implementer": ("quant/", "ADR-038"),
+    "frontend-reviewer": ("quant/", "ADR-038"),
+    "backend-implementer": ("server/quant_worker/", "ADR-035", "scripts/pr_autopilot/"),
+    "backend-reviewer": ("server/quant_worker/", "scripts/pr_autopilot/"),
+    "security-reviewer": ("quant/", "server/quant_worker/", "server/hunter_worker/", "scripts/pr_autopilot/"),
+    "performance-reviewer": ("quant/", "npm --prefix quant run check:budget"),
+    "docs-implementer": ("docs/QUANT.md", "docs/QUANT_FRONTEND.md", "docs/AUTOPILOT.md"),
+    "docs-reviewer": ("docs/QUANT.md", "docs/AUTOPILOT.md", "REVIEW.md"),
+    "readme-implementer": ("quant/", "docs/AUTOPILOT.md", "REVIEW.md"),
+    "verifier": ("npm run format:check", *QUANT_GATES),
+}
+
+
+def check_agent_scopes(errors):
+    for name, needed in AGENT_SCOPES.items():
+        for folder in (".claude/agents", PLUGIN_AGENTS):
+            path = ROOT / folder / f"{name}.md"
+            if not path.is_file():
+                continue  # check_agents and check_agent_counterparts report it.
+            text = path.read_text(encoding="utf-8")
+            missing = [word for word in needed if not re.search(rf"(?<![\w/-]){re.escape(word)}", text)]
+            if missing:
+                errors.append(f"{folder}/{name}.md does not name {', '.join(missing)} (AGENT_SCOPES).")
+
+
+REVIEW_POLICY = "REVIEW.md"
+OLD_REVIEW_POLICY = ".claude/REVIEW.md"
+REVIEW_POLICY_NAMES = ("ADR-001", "ADR-037", "ADR-038", "`quant/`")
+# Files that send a reader to the policy, beside the ones agent_config_files() finds.
+REVIEW_POLICY_READERS = ("README.md", "docs/*.md", "ai_prompts/*.txt")
+
+
+def check_review_policy(errors):
+    """One review policy, at the root, where every tool and person looks for it."""
+    if (ROOT / OLD_REVIEW_POLICY).exists():
+        errors.append(f"{OLD_REVIEW_POLICY} exists: a second review policy. The one policy is {REVIEW_POLICY}.")
+    policy = ROOT / REVIEW_POLICY
+    if not policy.is_file():
+        errors.append(f"{REVIEW_POLICY} is missing: the `review` skill and the reviewers read it.")
+    else:
+        text = policy.read_text(encoding="utf-8")
+        missing = [name for name in REVIEW_POLICY_NAMES if name not in text]
+        if missing:
+            errors.append(f"{REVIEW_POLICY} does not name {', '.join(missing)}. React is allowed in `quant/` "
+                          "alone (ADR-038), and access goes by permission (ADR-037).")
+    readers = [*agent_config_files(), *(f for pattern in REVIEW_POLICY_READERS for f in sorted(ROOT.glob(pattern)))]
+    for path in readers:
+        if OLD_REVIEW_POLICY in path.read_text(encoding="utf-8", errors="replace"):
+            errors.append(f"{path.relative_to(ROOT).as_posix()} names {OLD_REVIEW_POLICY}; "
+                          f"the policy is {REVIEW_POLICY}, at the root.")
+
+
+# A path in backticks that starts in one of these folders is a claim that it exists.
+PATH_ROOTS = ("server", "tests", "frontend", "quant", "extension", "scripts", "docs", "deploy", "content",
+              "ai_prompts", ".claude", ".agents", ".github")
+BACKTICKED = re.compile(r"`([^`\s]+)`")
+# A glob, a placeholder, an assignment or a call names no one file.
+NOT_ONE_PATH = re.compile(r"[*<>{}$()|=:]|YYYY|\.\.\.")
+# Made by a build, an install or a task, so absent from a fresh checkout.
+MADE_LATER = {".venv", "node_modules", "dist", "playwright-report", "test-results"}
+
+
+def check_instruction_paths(errors):
+    """A path an instruction gives is real. An agent told to read a file that moved
+    reports that it is missing, or carries on without what it says."""
+    for path in agent_config_files():
+        rel = path.relative_to(ROOT).as_posix()
+        # Not the vendored skills, which describe other repositories, nor the templates,
+        # which hold examples.
+        if path.suffix != ".md" or rel.startswith(".claude/templates/") or any(
+                rel.startswith(f".claude/skills/{name}/") for name in VENDORED_ECC_SKILLS):
+            continue
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            for token in BACKTICKED.findall(line):
+                target = token.split("#")[0].rstrip(".,;/")
+                parts = target.split("/")
+                if len(parts) < 2 or parts[0] not in PATH_ROOTS or NOT_ONE_PATH.search(token):
+                    continue
+                if MADE_LATER & set(parts) or target.startswith((".claude/intents/", ".claude/specs/")):
+                    continue
+                if not (ROOT / target).exists():
+                    errors.append(f"{rel}:{number} names `{token}`, which does not exist.")
+
+
 def check_plugins(errors):
     """Plugins enabled in .claude/settings.json must stay within the budgeted set.
 
@@ -1065,7 +1169,7 @@ def check_mcp_servers(errors):
 
 
 # `file://` and an absolute home directory name one machine. The ten Antigravity
-# plugin agents linked their contracts as file:///Users/<account>/myPortfolio/...,
+# plugin agents of the time linked their contracts as file:///Users/<account>/myPortfolio/...,
 # which resolved for exactly one checkout and published a local account name.
 MACHINE_PATH = re.compile(r"file://|(?<![\w.~-])/(?:Users|home)/[A-Za-z0-9._-]+/|[A-Za-z]:\\Users\\")
 
@@ -1074,7 +1178,7 @@ MACHINE_PATH = re.compile(r"file://|(?<![\w.~-])/(?:Users|home)/[A-Za-z0-9._-]+/
 AGENT_CONFIG_GLOBS = [
     "AGENTS.md",
     ".claude/CLAUDE.md",
-    ".claude/REVIEW.md",
+    "REVIEW.md",
     ".claude/settings.json",
     ".claude/agents/*.md",
     ".claude/rules/*.md",
@@ -1328,6 +1432,8 @@ def main():
     check_no_deprecated_stubs(errors)
     check_antigravity_config(errors)
     check_plugin_agent_tools(errors)
+    check_agent_counterparts(errors)
+    check_agent_scopes(errors)
     check_templates(errors)
     check_rules(errors)
     check_plugins(errors)
@@ -1340,6 +1446,8 @@ def main():
     check_secret_guard(errors)
     check_risk_paths(errors)
     check_edit_checks(errors)
+    check_review_policy(errors)
+    check_instruction_paths(errors)
 
     if errors:
         print("Agent configuration check failed with errors:", file=sys.stderr)

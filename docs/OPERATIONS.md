@@ -198,10 +198,10 @@ through `deploy.yml`.
 
 ## Quality gates
 
-All six jobs in `ci.yml` run on every pull request, in parallel. Five of them
+All seven jobs in `ci.yml` run on every pull request, in parallel. Six of them
 run again on a push to `main` unless [`pr-check`](#when-main-runs-the-checks-again)
 shows the pull request's run already covered that tree; `secret-scan` is the
-exception, pull requests only. The deploy needs the five green, in one run or
+exception, pull requests only. The deploy needs the six green, in one run or
 the other. Their job names are what branch protection matches, so they stay
 stable.
 
@@ -211,7 +211,10 @@ stable.
 `.claude/` and `.agents/` (skills and `.agents/skills.json`, agents, hooks,
 settings, rules and their `.agents/rules/` symlinks, MCP servers, `.ignore`),
 and the size of the entry points: `AGENTS.md` at most 21,000 bytes, and at most
-25,000 with `.claude/CLAUDE.md`.
+25,000 with `.claude/CLAUDE.md`. Every agent must exist in both tools and name
+the areas it covers, the one review policy is `REVIEW.md` at the root and
+nothing may name its old path, and a backticked repository path in an
+instruction file must exist.
 
 ### `workflow-lint` (5 min)
 
@@ -291,6 +294,22 @@ exempts every future line in it.
 The release the deploy ships is not this job's `dist/`: `deploy.yml`'s `build`
 job makes it, so it exists whether or not `ci.yml` ran on `main`. See
 [How the release is bound to its commit](#how-the-release-is-bound-to-its-commit).
+
+### `quant-frontend-check` (20 min, Node 22)
+
+Quant's own frontend (ADR-038), run from `quant/` against its own lockfile:
+
+1. `npm ci --no-audit --no-fund`
+2. `npm run typecheck` — TypeScript
+3. `npm run lint`
+4. `npm test` — Vitest: unit, RBAC, XSS and accessibility tests
+5. `npm run build` — the production bundle
+6. `npm run check:budget` — the bundle budget
+7. `npm run check:boundaries` — the product-separation and security boundaries
+8. `npx playwright install --with-deps chromium`, browsers cached on the lockfile
+   hash, then `npm run test:e2e` — Playwright against the production preview build
+9. `npm audit --omit=dev --audit-level=high` — **blocking**, over the packages
+   that ship. An unreachable advisory endpoint is a warning, not a failure
 
 ### `backend-check` (15 min, Python 3.11)
 

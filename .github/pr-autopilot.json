@@ -175,6 +175,18 @@
       "frontend/.htaccess",
       "frontend/js/auth.js",
       "frontend/js/auth-ui.js",
+      "frontend/js/activity-charts.js",
+      "frontend/js/activity.js",
+      "frontend/js/admin-inbox.js",
+      "frontend/js/admin-ui.js",
+      "frontend/js/chat.js",
+      "frontend/js/hunter/hunter-api.js",
+      "frontend/js/hunter/hunter-followups.js",
+      "frontend/js/hunter/hunter-network.js",
+      "frontend/js/hunter/hunter-prep.js",
+      "frontend/js/hunter/hunter-review.js",
+      "frontend/js/syntax-highlighter.js",
+      "frontend/js/utils.js",
       "frontend/sw.js",
       "quant/index.html",
       "quant/public/.htaccess",
@@ -187,6 +199,7 @@
       "extension/**",
       ".claude/**",
       ".agents/**",
+      "REVIEW.md",
       "docs/SECURITY.md",
       ".github/**",
       "scripts/pr_autopilot/**",
@@ -272,6 +285,7 @@
         "**/CLAUDE.md",
         "**/CLAUDE.local.md",
         "**/AGENTS.md",
+        "REVIEW.md",
         ".mcp.json"
       ],
       "develop": [
@@ -313,6 +327,7 @@
         "**/CLAUDE.md",
         "**/CLAUDE.local.md",
         "**/AGENTS.md",
+        "REVIEW.md",
         ".mcp.json"
       ]
     }

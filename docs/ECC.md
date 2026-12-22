@@ -41,7 +41,7 @@ Each of these was evaluated against the repository, not skipped by default.
 | `database-migrations` | Covers Prisma, Drizzle, Django and TypeORM, and contains no Alembic content. ADR-014 makes Alembic the only schema path; `alembic-guard` already covers it |
 | `frontend-patterns`, `frontend-a11y` | React/Next.js-centric. ADR-001 |
 | `security-review`, `security-scan` | Would be a second security checklist beside the `security-audit` skill and `docs/SECURITY.md`, whose version knows about the three guard tiers and the `router.add_api_route` registrations a `@router` grep misses |
-| `python-testing`, `verification-loop` | Duplicate authority for commands the `testing` and `verify` skills already own |
+| `python-testing`, `verification-loop` | Duplicate authority for what the `testing`, `test-authoring` and `verify` skills already own: which gates to run, how a test is written here, and the verdict |
 | `postgres-patterns` | Supabase/RLS-flavoured; `docs/DATABASE.md` is authoritative and wins per `AGENTS.md` |
 | `architecture-decision-records` | Maintains its own ADR log — a second store beside `docs/ADR.md` |
 | MCP configs, 10 doc locales, remaining ~280 skills | Not relevant to this stack, and every installed skill costs always-loaded description tokens |

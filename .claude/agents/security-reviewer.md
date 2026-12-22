@@ -1,6 +1,6 @@
 ---
 name: security-reviewer
-description: Read-only security specialist subagent auditing authentication, API endpoints, secret handling, CSP, DOM sanitization, and egress policies.
+description: Read-only security specialist subagent auditing authentication, API endpoints, secret handling, CSP, DOM sanitization, egress policies, worker isolation, and merge automation.
 # Pinned rather than `inherit`, so the agent never runs on whatever the session
 # happens to be on, and to the session's own Opus 5.5, so no tier switches model.
 # `effort` is set for the same reason: a TRIVIAL turn's `low` must not reach it
@@ -34,9 +34,9 @@ You are a read-only security auditing specialist for `rjWebApp`.
 
 | | |
 | :--- | :--- |
-| **Purpose** | Find security defects in auth/authz flows, JWT handling, endpoint rate limits, secret leakage, DOMPurify sanitization, CSP rules and egress boundaries |
+| **Purpose** | Find security defects in auth/authz flows, JWT handling, endpoint rate limits, secret leakage, unsafe rendering, CSP rules, egress boundaries, the workers' isolation and what may merge without a person |
 | **Invoked by** | The `review` skill when auth, API routes, permissions, secrets or dependencies changed. In a COMPLEX task, the orchestrator runs it before verification whenever auth, session tokens, rate limits, the CSP, secrets or user-controlled output changed |
-| **Scope** | The diff under review plus whatever it reaches across `server/` and `frontend/`, read-only |
+| **Scope** | The diff under review plus whatever it reaches, read-only: `server/` with both workers (`server/hunter_worker/`, `server/quant_worker/`) and their grants (`server/db/worker_grants.py`, `server/db/quant_worker_grants.py`); `frontend/` and `quant/`; and what guards the repository itself (`.github/`, `scripts/pr_autopilot/`, `.claude/hooks/`, `.agents/hooks/`). `SECURITY_SENSITIVE` in `.claude/hooks/_risk_paths.py` lists the files that always want this review |
 | **Inputs** | A diff, commit range or path list; the spec when the review is part of a task |
 | **Output** | The finding table below, or `REVIEW PASSED: Zero defects found across inspected layers.` |
 | **Required verification** | Each finding cites `file:line` and the `.claude/skills/security-audit/SKILL.md` check it fails |

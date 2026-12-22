@@ -88,12 +88,33 @@ minimum enforced by `server/config/settings.py`.
 - Vendored libraries (`DOMPurify` and `marked`) are strictly self-hosted; never import from CDNs.
   `scripts/tests/build.test.js` fails if a copy differs from the locked npm package.
   `permissions.deny` refuses reading them, and a repo-wide search skips them.
+- The SPA modules that do this work are on the security-sensitive list, so a change to
+  one asks for `security-reviewer`. A **new** sink elsewhere is not caught by any list:
+  look for it.
 
-## 4. Rate Limiting & Denial-of-Service Defense
+## 4. Quant (`quant/`, `server/quant_worker/`)
+- **CSP**: in `quant/index.html`, `script-src` and `style-src` are `'self'` alone, with no
+  inline `<script>` and no loopback origin in the build. Only `style-src-attr` allows
+  inline. `npm --prefix quant run check:boundaries` checks the source and the build.
+- **HTML sinks**: none at all. No `dangerouslySetInnerHTML`, `innerHTML`, `outerHTML`,
+  `insertAdjacentHTML`, `document.write` or `eval`; every string is a React text node.
+- **Trading controls**: a research-only superuser (ADR-037) never sees one, and the API
+  refuses the call anyway with `require_admin`. Check both halves.
+- **Worker environment**: `server/quant_worker/guard.py` refuses to start with exit 78
+  when a forbidden variable is set, before it opens a database connection, and prints
+  names only. A new credential anywhere in the project belongs on that list and on
+  Hunter's (`server/hunter_worker/config.py`).
+- **Database roles**: a new table or column has a decision in
+  `server/db/quant_worker_grants.py`, or `server/db/worker_grants.py` for Hunter.
+  Neither role reads an auth table.
+- **Paper only**: `BrokerHost` has one member, and the paper keys are in the worker's own
+  environment file only.
+
+## 5. Rate Limiting & Denial-of-Service Defense
 - All public endpoints must have rate-limiting middleware coverage (`server/middlewares/rate_limit.py`).
 - Request payloads must have strict Pydantic length limits (`max_length` on strings) to avoid CPU/memory exhaustion.
 
-## 5. Security Checklist
+## 6. Security Checklist
 - [ ] No hardcoded passwords, tokens, or private keys.
 - [ ] No third-party network egress added (only `formsubmit.co` contact form fallback is allowed).
 - [ ] No request schema accepts a model id, a system prompt or an inference setting from the client (ADR-023). `test_chat_request_carries_nothing_the_server_owns` pins the chat request's fields and roles.

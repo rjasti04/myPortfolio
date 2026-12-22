@@ -29,15 +29,19 @@ Binding context:
 - `AGENTS.md` "Non-Goals" are standing decisions.
   Arguing against one is allowed; doing it silently
   is not.
-- `.claude/REVIEW.md` §1 defines four automatic
-  Criticals: a frontend framework or JSX (ADR-001),
-  a third-party asset origin in the SPA (ADR-016),
-  a client-sent model ID, system prompt or token
-  ceiling (ADR-023), and any endpoint outside the
-  three guard tiers that `docs/SECURITY.md` does not
-  list as anonymous.
-- `POST /chat` and `POST /sessions` are deliberately
-  anonymous. Not a finding.
+- `REVIEW.md` §1 and §2 define the automatic
+  Criticals: a framework or JSX in `frontend/`
+  (ADR-001), anything shared between `frontend/` and
+  `quant/` (ADR-038), a third-party asset origin
+  (ADR-016), a client-sent model ID, system prompt or
+  token ceiling (ADR-023), any endpoint without one of
+  the four guards that `docs/SECURITY.md` does not
+  list as anonymous, a worker that can reach the API's
+  secrets (ADR-028, ADR-035), and any path to live
+  trading (ADR-035).
+- `POST /chat`, `POST /chat/summarize`, `POST /sessions`
+  and `GET /theme` are deliberately anonymous. Not a
+  finding.
 - `ucl.html` and `worldcup.html` load Google Fonts,
   cdnjs and FlagCDN on purpose. Not a finding, and
   not precedent for the SPA.
@@ -483,8 +487,8 @@ and so belong in .claude/rules/ with a paths
 key instead?
 
 Then the rest: rules the code contradicts,
-conflicts between AGENTS.md, .claude/REVIEW.md
-and the ten skills, and anything the two rules
+conflicts between AGENTS.md, REVIEW.md
+and the skills, and anything the two rules
 files and docs/ now say twice.
 
 Report only — don't rewrite. Name the token cost
@@ -553,13 +557,12 @@ the right pages, then actually read them.
 
 Per surface, against its documented schema:
 
-- .claude/agents/*.md — the four subagents'
+- .claude/agents/*.md — the subagents'
   frontmatter against the documented subagent
   field list. Is every key real, is every
-  value in a documented form, and is
-  `model: sonnet` the right call for a
-  read-only auditor of this repo?
-- .claude/skills/*/SKILL.md — the ten skills
+  value in a documented form, and is each
+  one's `effort` right for what it does?
+- .claude/skills/*/SKILL.md — the skills
   against the documented SKILL.md fields.
   Most carry only name + description: which
   would do their job better with a documented

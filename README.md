@@ -202,9 +202,9 @@ Instrument Explorer, and Alerts, deployed into `dist/quant/` with legacy
 ```text
 .
 ├── AGENTS.md                    # Single source of truth for AI-agent operating protocol (v2.0), personas, and rules
+├── REVIEW.md                    # The one review policy, for every tool and reviewer: automatic Criticals (ADRs, auth, worker isolation, paper trading), the repo's own guards, the output format (AGENTS.md §5)
 ├── .claude/                     # Claude Code configuration & agent orchestration
 │   ├── CLAUDE.md                # Claude Code entry point (imports @../AGENTS.md); Claude-only text: tier skills, model pin, hooks, vendored skills
-│   ├── REVIEW.md                # Multi-agent review protocol and structured findings criteria
 │   ├── settings.json            # Permissions deny-list, pinned model, hook wiring, enabled plugins
 │   ├── settings.local.json      # Per-machine overrides (enabled MCP servers)
 │   ├── agents/                  # Implementer, reviewer and verifier subagents (AGENTS.md §2 roles)
@@ -212,23 +212,27 @@ Instrument Explorer, and Alerts, deployed into `dist/quant/` with legacy
 │   │   ├── frontend-implementer.md # Delegated frontend step of a COMPLEX task
 │   │   ├── docs-implementer.md     # Audits and synchronizes docs/*.md (excluding docs/review/)
 │   │   ├── readme-implementer.md   # Audits and synchronizes README.md with codebase changes
-│   │   ├── backend-reviewer.md  # Python/FastAPI/SQLAlchemy expert reviewer
-│   │   ├── frontend-reviewer.md # Vanilla ES modules, CSS, and accessibility reviewer
+│   │   ├── backend-reviewer.md  # Python/FastAPI/SQLAlchemy expert reviewer, the Hunter and Quant workers and scripts/pr_autopilot/ included
+│   │   ├── frontend-reviewer.md # Vanilla ES modules and Quant's React/TypeScript app (quant/): CSP, sanitising, CSS and accessibility reviewer
 │   │   ├── docs-reviewer.md     # Documentation accuracy and navigation reviewer
+│   │   ├── impact-reviewer.md   # Blast radius of a change outside its diff: callers, consumers, contracts, tests
 │   │   ├── performance-reviewer.md # Core Web Vitals, payload size, and query efficiency reviewer
 │   │   ├── security-reviewer.md # Auth, CSP, rate-limit, and data-integrity auditor
 │   │   └── verifier.md          # Independent PASS/FAIL verdict against the request, spec and gates
 │   ├── skills/                  # Domain-specific agent skills (loaded on-demand)
 │   │   ├── alembic-guard/       # Migration safety rules, downgrade invariance, and drift checks
 │   │   ├── bedrock-eval/        # Bedrock chat evaluation, streaming checks, and guardrail tests
+│   │   ├── ci-cd/               # Pinned actions, least privilege, hash-pinned installs, the ci/deploy contract
 │   │   ├── frontend-module/     # Vanilla ES module rules & zero third-party asset constraints
 │   │   ├── hunter-worker/       # Hunter worker broker verification and Playwright procedures
 │   │   ├── intent-planner/      # COMPLEX route: interview, intent + spec, plan review
 │   │   ├── kafka-stream/        # Event streaming pipeline, batch flushing & in-memory queue fallback
 │   │   ├── pr-autopilot/        # Patch-only rules for PR Autopilot's development and CI remediation agents
+│   │   ├── quant-worker/        # Quant worker procedures: env scrub (exit 78), one worker, grants, paper only, memory caps
 │   │   ├── review/              # Orchestrator delegating to specialist reviewer subagents
 │   │   ├── security-audit/      # Security pre-merge verification checklist
 │   │   ├── systematic-debugging/ # Root-cause-first debugging protocol (adapted from Superpowers, MIT)
+│   │   ├── test-authoring/      # Writing tests: async pytest on SQLite, Node + jsdom, Vitest and Playwright in quant/, table-driven hook tests
 │   │   ├── testing/             # Canonical test-runner protocol across frontend/backend
 │   │   ├── tier-trivial/        # Effort level controller for TRIVIAL tasks (low effort)
 │   │   ├── tier-small/          # Effort level controller for SMALL tasks (medium effort)
@@ -278,7 +282,7 @@ Instrument Explorer, and Alerts, deployed into `dist/quant/` with legacy
 │       ├── verify-csp.sh        # Validates index.html inline script hashes
 │       ├── verify-docs.sh       # Verifies line counts and token metrics in docs
 │       └── workflow-gate.py     # Records verifier verdicts and security reviews; sends back unverified or unreviewed work
-├── .agents/                     # Antigravity workspace configuration (hooks.json, hooks/, rules/ symlinked to .claude/rules/, skills.json pointing at .claude/skills minus tier-*, plugins/ with subagents and the local Supabase MCP entry)
+├── .agents/                     # Antigravity workspace configuration (hooks.json, hooks/, rules/ symlinked to .claude/rules/, skills.json pointing at .claude/skills minus tier-*, plugins/ with a counterpart of every subagent and the local Supabase MCP entry)
 ├── .ignore                      # Repo-wide ripgrep skips .claude/intents, .claude/specs, docs/review, frontend/vendor
 ├── .git-blame-ignore-revs       # Prettier reformat commit, hidden from git blame
 ├── .gitleaks.toml               # gitleaks config for CI's pull-request secret scan
@@ -366,7 +370,7 @@ flowchart TD
     I1 --> G["testing skill: ruff · pytest · npm lint · npm test<br/>check_docs · check_csp_hashes"]
     I2 --> G
     I3 --> G
-    G --> SR{"Auth, CSP, secrets or<br/>rate limits touched?"}
+    G --> SR{"Auth, CSP, secrets, rate limits<br/>or outside-text handling touched?"}
     SR -->|yes| S1["security-reviewer (read-only)<br/>SubagentStart/Stop: workflow-gate.py<br/>stores the review against the sensitive code"]
     SR -->|no| V
     S1 --> V["verify skill briefs the verifier"]
@@ -669,7 +673,7 @@ All scripts live in `scripts/` and are maintenance steps, not part of the build.
 | :--- | :--- | :--- |
 | `build.mjs` | Produce `dist/` (invoked by `npm run build`) | esbuild |
 | `check_csp_hashes.py` | Verify inline `<script>` bodies against the CSP hashes | stdlib only |
-| `check_agent_config.py` | Verify agent models, tool permissions, and vendored ECC skill boundaries in CI | stdlib only |
+| `check_agent_config.py` | Verify agent models, tool permissions and vendored ECC skill boundaries; that each agent exists in both tools and names the areas it covers, that `REVIEW.md` is the one review policy, and that repository paths in instruction files exist (CI) | stdlib only |
 | `check_docs.py` | Verify line counts, grep yields, and token estimates across documentation (invoked by `npm run check:docs`) | stdlib only |
 | `check_quant_worker_grants.py` | Verify the `quant_worker` role holds exactly the matrix in `server/db/quant_worker_grants.py`, and prove the guard triggers and the single-worker lock (CI `migration-check`) | asyncpg, a migrated PostgreSQL with the `quant_worker` role |
 | `check_ui_standards.py` | Verify modern UI templates and CSS/JS adhere to design-system rules | stdlib only |

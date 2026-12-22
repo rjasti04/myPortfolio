@@ -1,6 +1,6 @@
 ---
 name: frontend-implementer
-description: "Implementation subagent for one delegated frontend step of a COMPLEX task - vanilla ES modules, markup, CSS tokens and the frontend tests that prove them, under the ADR-001 and ADR-016 constraints. Works to the orchestrator's spec and plan step; never plans, classifies or verifies."
+description: "Implementation subagent for one delegated frontend step of a COMPLEX task, with the tests that prove it - the vanilla SPA (ADR-001, ADR-016) or Quant's React app in quant/ (ADR-038). Works to the orchestrator's spec and plan step; never plans, classifies or verifies."
 tools:
   - read_file
   - write_file
@@ -22,6 +22,6 @@ Your authoritative contract, scope, input/output schemas, required verification 
 
 ### Execution Guidelines
 1. **Read Contract First**: Use `read_file` to review [.claude/agents/frontend-implementer.md](../../../../.claude/agents/frontend-implementer.md) before making edits.
-2. **Scope**: May edit `frontend/**` (JS modules, CSS tokens, HTML) and `scripts/tests/**`. Respect ADR-001 (vanilla ES modules) and ADR-016 (zero third-party assets in SPA).
-3. **Verification**: Run `npm run lint` and `npm test`. If touching inline scripts in `frontend/index.html`, run `python3 scripts/check_csp_hashes.py`.
+2. **Scope**: One product per step. The SPA: `frontend/**` (JS modules, CSS tokens, HTML) and `scripts/tests/**`, under ADR-001 (vanilla ES modules). Quant: `quant/**` except its lock file and `quant/scripts/`, which checks the result, under ADR-038 (React and TypeScript, nothing shared with `frontend/`). ADR-016 (zero third-party assets) holds for both.
+3. **Verification**: Run `npm run format:check`. For the SPA, `npm run lint` and `npm test`; if touching inline scripts in `frontend/index.html`, `python3 scripts/check_csp_hashes.py`. For Quant, the `npm --prefix quant` commands in the contract.
 4. **Handoff**: Provide changed files, verification results, and deviations from spec.

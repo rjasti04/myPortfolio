@@ -217,12 +217,13 @@ head commit**:
    convention (`.npmrc`, `sitecustomize.py`, `.coveragerc`, `.gitattributes`),
    files that hide code from a search (`.ignore`, `.rgignore`, at any depth),
    and agent instructions (`CLAUDE.md`, `AGENTS.md` at any depth,
-   `.mcp.json`). Both agents are forbidden all of these, except that the
+   `.mcp.json`) and the review policy (`REVIEW.md`). Both agents are forbidden all of these, except that the
    Development Agent may add a `conftest.py`, which then needs an approval.
    It also covers every security-sensitive path in
-   `.claude/hooks/_risk_paths.py` and every page that declares a CSP, which an
-   agent may change but not merge unapproved; `test_pr_autopilot_guard.py`
-   fails if either list drifts out of it.
+   `.claude/hooks/_risk_paths.py`, the SPA modules that sanitise, escape or
+   check outside text included, and every page that declares a CSP. An agent
+   may change these but not merge them unapproved; `test_pr_autopilot_guard.py`
+   fails if the review policy, `.ignore` or either list drifts out of it.
 7. `autopilot:merge` is applied by a trusted user and is on the pull request,
    and `autopilot:hold` is not.
 
@@ -319,7 +320,7 @@ state from GitHub's facts. Attempt counts restart, so the budget resets.
 
 | Key | Meaning |
 | :--- | :--- |
-| `required_checks` | Check names that must succeed on the head. Today the six CI job names |
+| `required_checks` | Check names that must succeed on the head. Today the seven CI job names |
 | `checks.<job>.validate` | Commands that prove a fix to that job locally. They run in the agent job, from main's copy of this file |
 | `checks.<job>.remediate` | `false` means that a failure of this job blocks and is never handed to an agent |
 | `step_categories` | Exact CI step name → category, so classification does not depend on log wording |

@@ -1,6 +1,6 @@
 ---
 name: performance-reviewer
-description: "Read-only performance auditor inspecting bundle sizes, CSS paint bottlenecks, memory leaks, and query latency in rjWebApp."
+description: "Read-only performance auditor inspecting bundle sizes (the SPA's and Quant's), CSS paint bottlenecks, memory use and leaks, and query latency in rjWebApp."
 tools:
   - read_file
   - run_command
@@ -21,4 +21,4 @@ Your authoritative contract, audit checklist, and reporting format are maintaine
 ### Execution Guidelines
 1. **Read Contract First**: Use `read_file` to review [.claude/agents/performance-reviewer.md](../../../../.claude/agents/performance-reviewer.md).
 2. **Read-Only**: Strictly read-only. Never modify code.
-3. **Audit Areas**: Frontend bundle size budgets (`scripts/tests/build.test.js`), LCP / layout shifts, database N+1 queries, memory leaks, async event loop blocking.
+3. **Audit Areas**: Frontend bundle size budgets (`scripts/tests/build.test.js`, and `npm --prefix quant run check:budget` for `quant/`), the Quant worker's memory caps, LCP / layout shifts, database N+1 queries, memory leaks, async event loop blocking.

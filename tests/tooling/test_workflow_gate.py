@@ -16,6 +16,7 @@ import ast
 import importlib.util
 import json
 import os
+import re
 import subprocess
 from pathlib import Path
 
@@ -672,6 +673,66 @@ def test_every_server_module_that_uses_a_credential_is_listed():
     assert CREDENTIAL_FUNCTIONS - defined == set(), "renamed or removed: nothing would look for it"
     assert [rel for rel, tree in trees.items()
             if not RISK.is_security_sensitive(rel) and names_in_code(tree) & CREDENTIAL_FUNCTIONS] == []
+
+
+# What the SPA puts between outside text and the page, and the module each one lives in.
+SANITISERS = {
+    "DOMPurify": None, "marked": None,  # vendored: frontend/vendor/
+    "escapeHTML": "frontend/js/utils.js", "highlightCode": "frontend/js/syntax-highlighter.js",
+    "safeHref": "frontend/js/hunter/hunter-api.js", "safeMailto": "frontend/js/hunter/hunter-followups.js",
+    "replyHref": "frontend/js/admin-inbox.js",
+}
+# `el()` builds the admin and Hunter pages, and writes every string through textContent. Its
+# callers only pass text to it, so its own module is the one that has to be listed.
+TEXT_HELPER = "frontend/js/admin-ui.js"
+
+
+def sanitisers_named(source: str) -> set[str]:
+    """The sanitisers a module's code calls, passes or imports. Not a line that is only a
+    comment, nor a sentence on the page: "rows are marked as no reply"."""
+    code = "\n".join(line for line in source.splitlines() if not line.lstrip().startswith(("//", "*", "/*")))
+    # `{ escapeHTML as esc }`, whichever way it goes.
+    renamed = set(re.findall(r"(\w+)\s+as\s", " ".join(re.findall(r"\b(?:im|ex)port\s*\{([^}]*)\}", code))))
+    return {name for name in SANITISERS
+            if name in renamed or re.search(rf"\b{name}\b\s*(?:\?\.|[.(,)}};\[\]])", code)}
+
+
+def test_every_spa_module_that_sanitises_outside_text_is_listed():
+    """`chat.js` puts a model's HTML on the page through DOMPurify, and a change to it asked
+    for no review. A module that names a sanitiser holds outside text, so dropping the call
+    is a hole. One that sets `innerHTML` and names none is not found here: most of those
+    write fixed markup, and no list of paths can tell the rest apart."""
+    modules = subprocess.run(["git", "ls-files", "--cached", "--others", "--exclude-standard", "--",
+                              "frontend/js/*.js"], cwd=ROOT, capture_output=True, text=True,
+                             check=True).stdout.splitlines()
+    modules = [rel for rel in modules if (ROOT / rel).is_file()]
+    named = {rel: sanitisers_named((ROOT / rel).read_text(encoding="utf-8")) for rel in modules}
+    assert set().union(*named.values()) == set(SANITISERS), "renamed or removed: nothing would look for it"
+    for name, home in SANITISERS.items():
+        if home:
+            assert f"export function {name}(" in (ROOT / home).read_text(encoding="utf-8"), name
+    assert [rel for rel, names in named.items() if names and not RISK.is_security_sensitive(rel)] == []
+    helper = (ROOT / TEXT_HELPER).read_text(encoding="utf-8")
+    assert "export function el(" in helper and "node.textContent = text" in helper
+    assert RISK.is_security_sensitive(TEXT_HELPER)
+
+
+@pytest.mark.parametrize("source,expected", [
+    ('import { escapeHTML } from "./utils.js";', {"escapeHTML"}),
+    ("import {\n  safeHref,\n} from './x.js';", {"safeHref"}),
+    ("rows.map(escapeHTML)", {"escapeHTML"}),
+    ("import { el, escapeHTML as esc } from './utils.js';", {"escapeHTML"}),
+    ("export { safeHref as link };", {"safeHref"}),
+    ("DOMPurify?.sanitize(x) || [escapeHTML]", {"DOMPurify", "escapeHTML"}),
+    ("DOMPurify['sanitize'](x)", {"DOMPurify"}),
+    ("root.innerHTML = DOMPurify.sanitize(marked.parse(text));", {"DOMPurify", "marked"}),
+    (" * no need for DOMPurify. or escapeHTML(x)", set()),
+    ("// escapeHTML(x)", set()),
+    ("unescapeHTML(x); el.dataset.marked_at", set()),
+    ("hint: `An application is marked as no reply.`", set()),
+])
+def test_sanitisers_named_reads_code_and_not_comments(source, expected):
+    assert sanitisers_named(source) == expected
 
 
 def test_the_policy_reader_finds_every_page_that_has_one():

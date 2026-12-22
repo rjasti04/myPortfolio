@@ -24,6 +24,7 @@ import subprocess
 import sys
 
 import pytest
+import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 CHECKER = ROOT / "scripts/check_agent_config.py"
@@ -90,6 +91,7 @@ def test_repository_passes_its_own_validator():
                  "check_settings", "check_readonly_guard", "check_workflow_gate", "check_model_pin",
                  "check_tier_skills", "check_rule_links", "check_skills_manifest",
                  "check_no_deprecated_stubs", "check_antigravity_config", "check_plugin_agent_tools",
+                 "check_agent_counterparts", "check_agent_scopes", "check_review_policy", "check_instruction_paths",
                  "check_templates", "check_rules", "check_plugins", "check_prohibited_config",
                  "check_vendored_ecc", "check_search_ignore"]:
         getattr(module, name)(errors)
@@ -1188,7 +1190,7 @@ def test_plugin_agent_contract_links_resolve_on_the_real_tree():
     module.check_machine_paths(errors)
     assert errors == []
     agents = sorted((ROOT / ".agents/plugins/portfolio-agents/agents").glob("*.md"))
-    assert len(agents) == 10
+    assert len(agents) == 11
     for agent in agents:
         assert f"../../../../.claude/agents/{agent.name}" in agent.read_text(encoding="utf-8")
 
@@ -1401,3 +1403,155 @@ def test_risk_paths_needs_the_planning_reminder_registered(checker, tmp_path, ma
     write_shared_hooks(tmp_path, matcher=matcher)
     errors = shared_hook_errors(checker)
     assert len(errors) == 1 and f"for {missing};" in errors[0]
+
+
+# --- agents in both tools, their scopes, the review policy, real paths --------
+#
+# .claude/specs/2026-11-12-agent-config-modernization.md (R34-R37).
+
+PLUGIN_AGENTS = ".agents/plugins/portfolio-agents/agents"
+
+
+def run_check(checker, name: str) -> list[str]:
+    errors = []
+    getattr(checker, name)(errors)
+    return errors
+
+
+def put(tmp_path: Path, rel: str, text: str = "x\n") -> Path:
+    path = tmp_path / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def test_every_agent_with_a_counterpart_passes(checker, tmp_path):
+    for folder in (".claude/agents", PLUGIN_AGENTS):
+        put(tmp_path, f"{folder}/impact-reviewer.md")
+    assert run_check(checker, "check_agent_counterparts") == []
+
+
+@pytest.mark.parametrize("present,expected", [
+    (".claude/agents", "Antigravity has no impact-reviewer"),
+    (PLUGIN_AGENTS, "has no contract in .claude/agents/"),
+])
+def test_an_agent_with_no_counterpart_is_rejected(checker, tmp_path, present, expected):
+    put(tmp_path, f"{present}/impact-reviewer.md")
+    errors = run_check(checker, "check_agent_counterparts")
+    assert len(errors) == 1 and expected in errors[0]
+
+
+AGENT_SCOPES = load_checker().AGENT_SCOPES
+
+
+@pytest.mark.parametrize("folder", [".claude/agents", PLUGIN_AGENTS])
+@pytest.mark.parametrize("name,dropped", [(name, word) for name, words in AGENT_SCOPES.items() for word in words])
+def test_agent_scope_missing_a_name_is_rejected(checker, tmp_path, folder, name, dropped):
+    """The real file with one name taken out, so this also shows that the real file has it."""
+    text = (ROOT / folder / f"{name}.md").read_text(encoding="utf-8")
+    put(tmp_path, f"{folder}/{name}.md", text)
+    assert run_check(checker, "check_agent_scopes") == []
+    put(tmp_path, f"{folder}/{name}.md", text.replace(dropped, "GONE"))
+    errors = run_check(checker, "check_agent_scopes")
+    assert len(errors) == 1 and f"{name}.md does not name" in errors[0] and dropped in errors[0]
+
+
+def test_agent_scope_is_not_satisfied_by_part_of_another_path(checker, tmp_path):
+    """`server/services/quant/` is not the `quant/` frontend."""
+    put(tmp_path, ".claude/agents/frontend-reviewer.md", "ADR-038, `server/services/quant/`\n")
+    errors = run_check(checker, "check_agent_scopes")
+    assert len(errors) == 1 and "quant/" in errors[0]
+
+
+# What CI runs that is not a gate a verifier repeats: installs, and audits that ask a
+# registry about the lock files rather than about the change.
+NOT_A_GATE = ("npm ci", "npm run audit", "npx playwright install", "pip-audit", "python -m pip")
+
+
+def ci_gates() -> list[str]:
+    """Each one-line check in ci.yml, as it is written from the repository's root."""
+    ci = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8"))
+    gates = []
+    for job in ci["jobs"].values():
+        folder = ((job.get("defaults") or {}).get("run") or {}).get("working-directory")
+        for step in job["steps"]:
+            command = (step.get("run") or "").strip()
+            if not command or "\n" in command or command.startswith(NOT_A_GATE):
+                continue
+            if folder == "quant":
+                command = command.replace("npm ", "npm --prefix quant ", 1)
+            if command.split()[0] in ("npm", "ruff", "pytest", "python", "python3") or "alembic check" in command:
+                # pytest's options differ on purpose: CI's are for its runner.
+                gates.append("PYTHONPATH=. pytest" if command.startswith("pytest ") else command)
+    return gates
+
+
+def test_verifier_lists_every_gate_ci_runs():
+    """A gate CI gained and the verifier did not is a PASS that CI then refuses."""
+    gates = ci_gates()
+    assert {"npm test", "npm --prefix quant test", "PYTHONPATH=. pytest", "PYTHONPATH=.. alembic check",
+            "python scripts/check_quant_worker_grants.py"} <= set(gates), "the workflow was not read"
+    text = (ROOT / ".claude/agents/verifier.md").read_text(encoding="utf-8")
+    # `npm test` runs the build, and the verifier's file says so.
+    assert "npm test already runs the esbuild bundle check" in text
+    assert [gate for gate in gates if gate not in text and gate != "npm run build"] == []
+
+
+POLICY = "ADR-001 ADR-037 ADR-038 `quant/`\n"
+
+
+def test_review_policy_at_the_root_passes(checker, tmp_path):
+    put(tmp_path, "REVIEW.md", POLICY)
+    put(tmp_path, "README.md", "See REVIEW.md\n")
+    assert run_check(checker, "check_review_policy") == []
+
+
+def test_review_policy_must_exist(checker):
+    errors = run_check(checker, "check_review_policy")
+    assert len(errors) == 1 and "REVIEW.md is missing" in errors[0]
+
+
+def test_a_second_review_policy_is_rejected(checker, tmp_path):
+    put(tmp_path, "REVIEW.md", POLICY)
+    put(tmp_path, ".claude/REVIEW.md", POLICY)
+    errors = run_check(checker, "check_review_policy")
+    assert len(errors) == 1 and "a second review policy" in errors[0]
+
+
+@pytest.mark.parametrize("name", ["ADR-001", "ADR-037", "ADR-038", "`quant/`"])
+def test_review_policy_must_name_what_it_allows(checker, tmp_path, name):
+    put(tmp_path, "REVIEW.md", POLICY.replace(name, ""))
+    errors = run_check(checker, "check_review_policy")
+    assert len(errors) == 1 and name in errors[0]
+
+
+@pytest.mark.parametrize("rel", ["README.md", "docs/OPERATIONS.md", "ai_prompts/code_review.txt",
+                                 ".claude/skills/review/SKILL.md", ".claude/agents/docs-reviewer.md"])
+def test_review_policy_named_at_its_old_path_is_rejected(checker, tmp_path, rel):
+    put(tmp_path, "REVIEW.md", POLICY)
+    put(tmp_path, rel, "Read `.claude/REVIEW.md` first.\n")
+    errors = run_check(checker, "check_review_policy")
+    assert len(errors) == 1 and errors[0].startswith(f"{rel} names .claude/REVIEW.md")
+
+
+@pytest.mark.parametrize("rel", [".claude/skills/ci-cd/SKILL.md", ".claude/agents/verifier.md",
+                                 ".claude/rules/navigation.md", "AGENTS.md", "REVIEW.md"])
+@pytest.mark.parametrize("token", ["server/gone.py", "docs/GONE.md#heading", "quant/src/gone/", ".github/gone.json"])
+def test_instruction_paths_that_do_not_exist_are_rejected(checker, tmp_path, rel, token):
+    put(tmp_path, rel, f"first\nRead `{token}`.\n")
+    errors = run_check(checker, "check_instruction_paths")
+    assert errors == [f"{rel}:2 names `{token}`, which does not exist."]
+
+
+def test_instruction_paths_that_exist_or_name_no_one_file_pass(checker, tmp_path):
+    put(tmp_path, "server/main.py")
+    put(tmp_path, ".claude/skills/ci-cd/SKILL.md", "\n".join([
+        "`server/main.py`, `server/`, `server/main.py`.",
+        "`server/**/*.py` `server/<name>.py` `scripts/{a,b}.py` `docs/YYYY-MM-DD.md`",
+        "`server/.venv/bin` `quant/dist/index.html` `quant/node_modules/.bin/`",
+        "`.claude/intents/2026-09-10-login-alerts.md`",
+        "`and/or` `owner/repo` `npm run build` `/api/theme`",
+    ]))
+    # Written for other repositories.
+    put(tmp_path, ".claude/skills/fastapi-patterns/SKILL.md", "`server/elsewhere.py`\n")
+    assert run_check(checker, "check_instruction_paths") == []

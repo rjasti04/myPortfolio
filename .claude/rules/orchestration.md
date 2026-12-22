@@ -39,19 +39,22 @@ implementer that finds a spec gap reports it back. Roles and contracts are in
 `.claude/agents/`:
 
 - `*-implementer` edits inside its area, for a delegated COMPLEX step:
-  - `backend-implementer`: models, migrations, and backend Python code;
-  - `frontend-implementer`: SPA components, DOM logic, styles, and accessibility;
+  - `backend-implementer`: models, migrations, and backend Python code, both workers
+    included;
+  - `frontend-implementer`: SPA components, DOM logic, styles, and accessibility, or
+    Quant's React app in `quant/` (ADR-038), one of the two per step;
   - `readme-implementer`: must be dispatched whenever implementation steps touch
     repository structure, styling line counts, migrations, npm scripts, or tooling,
     so `README.md` stays synchronized before verification;
   - `docs-implementer`: must be dispatched whenever changes alter API contracts,
     models, schemas, configuration, architecture, or test suites (`docs/*.md`).
 - `*-reviewer` is read-only and returns findings:
-  - `backend-reviewer`: routes, async correctness, SQLAlchemy ORM patterns, rate limiting, and Pydantic schemas;
-  - `frontend-reviewer`: vanilla ES modules, CSP compliance, DOM sanitization, CSS tokens, and performance;
-  - `security-reviewer`: authentication, API endpoints, secret handling, CSP, DOM sanitization, and egress policies;
+  - `backend-reviewer`: routes, async correctness, SQLAlchemy ORM patterns, rate limiting, Pydantic schemas, and the two workers;
+  - `frontend-reviewer`: the SPA and `quant/`: CSP compliance, DOM sanitization, design tokens, accessibility, and performance;
+  - `security-reviewer`: authentication, API endpoints, secret handling, CSP, DOM sanitization, egress policies, worker isolation, and merge automation;
+  - `impact-reviewer`: what a change breaks outside its own diff: callers, API clients, migrations and grants, settings, and names that other files repeat (dispatched when something is removed, renamed or moved, or a contract between layers changes);
   - `docs-reviewer`: documentation drift, dead links, formatting, and token budget invariants;
-  - `performance-reviewer`: bundle sizes, CSS paint bottlenecks, memory leaks, and query latency (dispatched on bundle size changes, heavy queries, caching, or latency optimizations);
+  - `performance-reviewer`: bundle sizes, CSS paint bottlenecks, memory use and leaks, and query latency (dispatched on bundle size changes, heavy queries, caching, or latency optimizations);
 - `verifier` is read-only and returns the verdict.
 
 There is no database or devops agent. Models and migrations belong to
@@ -78,6 +81,9 @@ orchestrator's own.
   It also sends a turn back once when no `security-reviewer` run has read the
   current state of the security-sensitive code (`SECURITY_SENSITIVE` in the same
   file). A PASS does not answer that, and an unrelated edit does not ask again.
+- **Planning reminder:** `.claude/hooks/plan-before-edit.py` speaks up once a session, at
+  the first edit in a high-risk area when no intent or spec was written or updated. It
+  never blocks. If the work is COMPLEX, stop and write the pair; if it is not, carry on.
 
 ## Gatekeeping and documents (COMPLEX)
 

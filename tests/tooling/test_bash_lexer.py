@@ -20,7 +20,9 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 BASH = shutil.which("bash")
-HANDLER = "command_not_found_handle() { builtin printf '%s\\0' \"$@\" $'\\1' >> log; }\n"
+# A file for each command, named by its process. The two sides of a pipe run at once, and
+# printf writes a word that holds a line break in pieces: in one file they mix.
+HANDLER = "command_not_found_handle() { builtin printf '%s\\0' \"$@\" >> \"log/$BASHPID\"; }\n"
 
 
 def load():
@@ -46,11 +48,11 @@ needs_bash = pytest.mark.skipif(not bash_is_current(), reason="needs bash 5")
 def ran(text: str, where: Path) -> list[list[str]]:
     """The commands bash runs, each as the words it got."""
     log = where / "log"
-    log.write_bytes(b"")
+    shutil.rmtree(log, ignore_errors=True)
+    log.mkdir()
     subprocess.run([BASH, "--noprofile", "--norc", "-c", HANDLER + text], cwd=where, capture_output=True,
                    stdin=subprocess.DEVNULL, env={"PATH": "/nonexistent"}, timeout=20)
-    records = log.read_bytes().decode("utf-8", "replace").split("\1\0")
-    return [record.split("\0")[:-1] for record in records if record]
+    return [record.read_bytes().decode("utf-8", "replace").split("\0")[:-1] for record in sorted(log.iterdir())]
 
 
 def seen(text: str) -> list[list[str]]:

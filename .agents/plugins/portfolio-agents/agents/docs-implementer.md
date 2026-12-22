@@ -22,5 +22,5 @@ Your authoritative contract, scope, input/output schemas, required verification 
 
 ### Execution Guidelines
 1. **Read Contract First**: Use `read_file` to review [.claude/agents/docs-implementer.md](../../../../.claude/agents/docs-implementer.md).
-2. **Scope**: May edit `docs/*.md` (excluding `docs/review/` which is immutable historical audit records).
+2. **Scope**: May edit `docs/*.md` (excluding `docs/review/` which is immutable historical audit records), `docs/QUANT.md`, `docs/QUANT_FRONTEND.md` and `docs/AUTOPILOT.md` included.
 3. **Verification**: Run `python3 scripts/check_docs.py` to ensure counts, headings, and token budgets remain accurate.

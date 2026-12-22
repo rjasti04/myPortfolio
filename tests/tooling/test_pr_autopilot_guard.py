@@ -256,6 +256,17 @@ def security_sensitive_files() -> list[str]:
     return sorted(files)
 
 
+@pytest.mark.parametrize("path", ["REVIEW.md", ".ignore"])
+def test_review_policy_and_search_ignore_need_the_owners_approval(path):
+    """What a reviewer looks for, and what an agent's search leaves out
+    (2026-11-12-agent-config-modernization R38). An agent may not touch either: it would be
+    choosing the rules its own patch is judged by."""
+    assert (ROOT / path).is_file()
+    assert any(glob_match(path, p) for p in CFG.merge["approval_required_paths"])
+    for mode, forbidden in CFG.guard["forbidden_paths"].items():
+        assert any(glob_match(path, p) for p in forbidden), mode
+
+
 def test_every_security_sensitive_path_needs_the_owners_approval():
     """The hooks ask for a security review of these; Autopilot must not merge one alone
     (2026-11-12-agent-config-modernization R28)."""
