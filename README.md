@@ -202,9 +202,8 @@ Instrument Explorer, and Alerts, deployed into `dist/quant/` with legacy
 ```text
 .
 ├── AGENTS.md                    # Single source of truth for AI-agent operating protocol (v2.0), personas, and rules
-├── AI_CONTEXT.md                # Deprecated pointer → AGENTS.md (anti-drift redirect)
 ├── .claude/                     # Claude Code configuration & agent orchestration
-│   ├── CLAUDE.md                # Claude Code entry point (imports @../AGENTS.md)
+│   ├── CLAUDE.md                # Claude Code entry point (imports @../AGENTS.md); Claude-only text: tier skills, model pin, hooks, vendored skills
 │   ├── REVIEW.md                # Multi-agent review protocol and structured findings criteria
 │   ├── settings.json            # Permissions deny-list, pinned model, hook wiring, enabled plugins
 │   ├── settings.local.json      # Per-machine overrides (enabled MCP servers)
@@ -226,7 +225,7 @@ Instrument Explorer, and Alerts, deployed into `dist/quant/` with legacy
 │   │   ├── hunter-worker/       # Hunter worker broker verification and Playwright procedures
 │   │   ├── intent-planner/      # COMPLEX route: interview, intent + spec, plan review
 │   │   ├── kafka-stream/        # Event streaming pipeline, batch flushing & in-memory queue fallback
-│   │   ├── pr-autopilot/        # Patch-only rules for PR Autopilot's development and CI remediation agents (mirrored in .agents/skills/)
+│   │   ├── pr-autopilot/        # Patch-only rules for PR Autopilot's development and CI remediation agents
 │   │   ├── review/              # Orchestrator delegating to specialist reviewer subagents
 │   │   ├── security-audit/      # Security pre-merge verification checklist
 │   │   ├── systematic-debugging/ # Root-cause-first debugging protocol (adapted from Superpowers, MIT)
@@ -241,11 +240,13 @@ Instrument Explorer, and Alerts, deployed into `dist/quant/` with legacy
 │   ├── rules/                   # On-demand path-scoped agent rules
 │   │   ├── database.md          # PostgreSQL table schemas, migration invariants, and worker grants
 │   │   ├── design-system.md     # Design token rules and styling constraints
+│   │   ├── frontend-js-ui.md    # Component helpers, sanitising and breakpoints for UI in frontend/js/
 │   │   ├── hunter-worker.md     # Hunter browser worker broker security and secret isolation
 │   │   ├── navigation.md        # Context-efficient navigation and large-file grep map
 │   │   ├── orchestration.md     # COMPLEX task routing, subagent roster, and verification loop
 │   │   ├── python-async.md      # Structured async concurrency, session lifecycle, and cancellation safety
-│   │   ├── quant-frontend.md    # Quant rules (ADR-038; mirrored in .agents/rules/)
+│   │   ├── quant-frontend.md    # Quant rules (ADR-038)
+│   │   ├── quant-worker.md      # Quant worker and API: exit codes, import boundaries, role grants, paper trading only
 │   │   └── reference-docs.md    # Documentation token costs and heading map
 │   ├── templates/               # Standardized templates for feature development
 │   │   ├── intent.md            # Feature requirements capture template
@@ -273,10 +274,9 @@ Instrument Explorer, and Alerts, deployed into `dist/quant/` with legacy
 │       ├── verify-csp.sh        # Validates index.html inline script hashes
 │       ├── verify-docs.sh       # Verifies line counts and token metrics in docs
 │       └── workflow-gate.py     # Records verifier verdicts; sends back unverified high-risk work
-├── .agents/                     # Antigravity workspace configuration (hooks.json, hooks/, mirrored rules/ & skills/, plugins/ with subagents and the local Supabase MCP entry)
-├── .antigravity/                # Google Antigravity IDE setup (instructions & architecture stubs → AGENTS.md)
-├── .amazonq/                    # Amazon Q developer configuration (rules/AMAZONQ.md → AGENTS.md)
-├── .codex/                      # OpenAI Codex CLI configuration (AGENTS.md → ../AGENTS.md)
+├── .agents/                     # Antigravity workspace configuration (hooks.json, hooks/, rules/ symlinked to .claude/rules/, skills.json pointing at .claude/skills minus tier-*, plugins/ with subagents and the local Supabase MCP entry)
+├── .ignore                      # Repo-wide ripgrep skips .claude/intents, .claude/specs, docs/review, frontend/vendor
+├── .git-blame-ignore-revs       # Prettier reformat commit, hidden from git blame
 ├── .gitleaks.toml               # gitleaks config for CI's pull-request secret scan
 ├── ai_prompts/                  # Operational prompt blueprints (sdlc.txt, code_review.txt, to_do.txt)
 └── docs/review/                 # Consolidated specialist subagent review findings
@@ -381,7 +381,7 @@ flowchart TD
 - `protect-secrets.py` refuses a Write, Edit or NotebookEdit that puts a credential-shaped value (the shapes in `_secret_patterns.py`) into a tracked file outside the test directories; `protect-bash-writes.py` refuses the same in a command that writes a non-test tracked file or publishes its own text (a commit message, a `gh` body, a diff handed to `git apply`), and answers `alembic upgrade|downgrade|stamp` with an "ask" decision so the owner confirms a live migration (the offline `--sql` form runs unprompted). Both shell rules live in `_shell_rules.py`, which Antigravity's guard imports too.
 - `PreCompact` runs `pre-compact.py`, which snapshots the branch, tier and active intent/spec to `.claude/scratch/compact-state.md` before the context is compacted.
 - `rj-mods` (`~/claude-mods/rj-mods`) adds blast radius, secret scrubber, Cache Tax, read guard, CSP helper, `/gates` and a gate ledger. The official plugins (`playwright`, `pyright-lsp`, `code-simplifier`, `frontend-design`, `session-report`) act only when invoked.
-- Antigravity runs `.agents/hooks.json` plus mirrored `.agents/rules/` and `.agents/skills/`; its guard (`.agents/hooks/pre_tool_guard.py`) reads the same credential patterns for file edits and denies live `alembic upgrade|downgrade|stamp` with a reason. Codex and Amazon Q read `AGENTS.md` directly.
+- Antigravity runs `.agents/hooks.json`, reads `.agents/rules/` (symlinks to `.claude/rules/`) and loads `.claude/skills/` minus the `tier-*` skills through `.agents/skills.json`; its guard (`.agents/hooks/pre_tool_guard.py`) reads the same credential patterns for file edits and denies live `alembic upgrade|downgrade|stamp` with a reason. Codex reads `AGENTS.md` directly.
 
 ---
 

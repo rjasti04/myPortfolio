@@ -34,8 +34,7 @@ id_ed25519*
 dist/
 
 # Per-session working files the Antigravity IDE writes into the project. One
-# task list was committed from here and outlived the code it described. The
-# .antigravity/ stubs that point at AGENTS.md stay tracked.
+# task list was committed from here and outlived the code it described.
 .antigravity/antigravity-ide/
 .claude/scratch/
 

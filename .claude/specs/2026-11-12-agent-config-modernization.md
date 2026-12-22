@@ -2,7 +2,7 @@
 
 **Related Intent**: [`.claude/intents/2026-11-12-agent-config-modernization.md`](../intents/2026-11-12-agent-config-modernization.md)
 **Target Audience**: Work Sample / Owner
-**Status**: Phase 1 (R1-R11) and phase 2's setup (R12-R14) delivered. The reformat (R15-R17) is in progress. Phases 3-5 add their requirements here when they start.
+**Status**: Phases 1 and 2 (R1-R17) delivered. Phase 3 (R18-R25) is in progress. Phases 4-5 add their requirements here when they start.
 
 ---
 
@@ -39,7 +39,20 @@ depends on them and configures Prettier. It reformats nothing.
 | :--- | :--- | :--- |
 | R15 | Every reformatted line is formatter output. The hand-written changes are the CI step, its two autopilot policy lines, and the instructions and docs that say what CI runs or quote a line count. | On a scratch copy of the parent commit, run `npm run format` and `python3 scripts/check_docs.py --fix`. The only files that differ from this pull request are `.github/workflows/ci.yml`, `.github/pr-autopilot.json`, `AGENTS.md`, the `testing` skill, `README.md`, `docs/OPERATIONS.md`, `docs/TESTING.md`, `.claude/rules/reference-docs.md` (recomputed counts) and this spec and its intent. |
 | R16 | CI fails on unformatted code, and PR Autopilot treats that failure as a formatting one. | `Frontend Lint & Tests` runs `npm run format:check`, without `continue-on-error`, before the tests. `.github/pr-autopilot.json` maps the step to `lint_or_format` and runs the command first in that job's `validate` list. `npm run format:check` exits 0 on this tree and 1 with one unformatted file. |
-| R17 | The shipped site behaves and looks the same. | Build the parent commit and this one, and replace content hashes with a placeholder.<br>• `dist/`: every JavaScript and CSS file is identical, except whitespace inside one CSS `calc()` and `sw.js`, which ships unminified and is identical once minified.<br>• The six tool and privacy pages ship unminified HTML: same elements, attributes and text, apart from spaces at the edges of a block or button, and every element keeps its position at 375 and 1280 px.<br>• `quant/dist/`: identical, except six files where Prettier joins neighbouring pieces of JSX text (`"a", " "` becomes `"a "`).<br>• Source maps carry the source, so they differ. |
+| R17 | The shipped site behaves and looks the same. | Build the parent commit and this one, and replace content hashes with a placeholder.<br>• `dist/`: every JavaScript and CSS file is identical, except whitespace inside one CSS `calc()` and `sw.js`, which ships unminified and is identical once minified.<br>• The six tool and privacy pages ship unminified HTML: same elements, attributes and text, apart from spaces at the edges of a block or button, and every element keeps its position at 375 and 1280 px.<br>• `quant/dist/`: identical, except six files where Prettier splits neighbouring JSX text at different points (`"a", " "` becomes `"a "`). The rendered text is the same.<br>• Source maps carry the source, so they differ. |
+
+## Requirements & Acceptance Criteria (Phase 3 - Instructions, pull request 3)
+
+| ID | Requirement | Deterministic check |
+| :--- | :--- | :--- |
+| R18 | `AGENTS.md` is at most 21,000 bytes. With `.claude/CLAUDE.md`, which imports it, at most 25,000. | `check_entrypoint_budgets` in the validator, with a passing and a failing case for each cap. |
+| R19 | Every fact cut from "Environment Context" is still in the doc that section points to. | "Where the cut facts live" below lists each cut and the heading that holds it; `docs-reviewer` confirms every row. |
+| R20 | Mechanics only Claude Code has are in `.claude/CLAUDE.md`, not in `AGENTS.md`. | The validator: `CLAUDE.md` names the three tier skills, and `AGENTS.md` names no `tier-*` skill and no `.claude/hooks/` file. |
+| R21 | Every rule loads in both tools from one file. | The validator: each `.claude/rules/*.md` has `paths:`, `trigger: glob`, `globs:` equal to `paths:`, and `description:`; each `.agents/rules/*.md` is a symlink to its namesake. |
+| R22 | Skills exist once. | `check_skills_manifest`: `.agents/skills.json` points at `.claude/skills` and excludes exactly the three tier skills; `.agents/skills/` does not exist. |
+| R23 | The deprecated pointer files are gone and nothing current refers to them. | `check_no_deprecated_stubs`; `git grep` for the six names outside intents, specs and `docs/review/` finds only that check, its tests and the `.gitignore` entry for the IDE's own folder. |
+| R24 | Plugin agents use Antigravity 2.0's tool names, and a read-only agent has no tool that writes. | `check_plugin_agent_tools`, with a failing case for an old name and for a reviewer that can write. |
+| R25 | A repo-wide search skips history, and a search that names a history folder still works. | The validator checks the `.ignore` entries, and that no other folder holds an `.ignore` or `.rgignore`. Once by hand: `rg -l <word>` lists no file under the four folders, and `rg -l <word> .claude/specs` does. |
 
 ---
 
@@ -86,6 +99,21 @@ depends on them and configures Prettier. It reformats nothing.
 | `.github/workflows/ci.yml` | New step `Check Code Formatting (Prettier)` in `frontend-check`, after the linters and before the tests. |
 | `.github/pr-autopilot.json` | The step's category, and `npm run format:check` first in the job's `validate` list. |
 | About 330 files Prettier covers | Layout only. |
+
+**Components, phase 3**
+
+| Component | Change |
+| :--- | :--- |
+| `AGENTS.md` | Tool-neutral. "Environment Context" keeps what stops a wrong proposal and points to the docs for the rest. |
+| `.claude/CLAUDE.md` | Gains what only Claude Code has: the model pin, the tier skills, the hooks and the vendored skills. |
+| `.claude/rules/*.md` | Antigravity's `trigger`, `globs` and `description` beside `paths`. New: `frontend-js-ui.md`, `quant-worker.md`. `design-system.md` no longer loads for every JavaScript file. |
+| `.agents/rules/*.md` | All ten are symlinks. |
+| `.agents/skills.json` | New. Points Antigravity at `.claude/skills`; the 18 copied folders under `.agents/skills/` go. |
+| `AI_CONTEXT.md`, `.antigravity/{instructions,architecture}.md`, `.antigravity/rules/webgl_standards.md`, `.amazonq/rules/AMAZONQ.md`, `.codex/AGENTS.md` | Deleted. Each only pointed to `AGENTS.md` or `docs/ARCHITECTURE.md`. The one rule `webgl_standards.md` still stated (cancel every animation frame on teardown, 60 fps on a mid-range phone) had been merged nowhere, so it moves to `frontend-js-ui.md`. |
+| `.agents/plugins/portfolio-agents/agents/*.md` | `read_file`, `write_file`, `edit_file`, `run_command`. |
+| `.ignore`, `.git-blame-ignore-revs` | New. Hide history from repo-wide searches; skip the reformat commit in `git blame`. |
+| `.github/pr-autopilot.json` | `.ignore` and `.rgignore`, at any depth, need the owner's approval and are forbidden to both agents, because they decide what an agent sees. |
+| `scripts/check_agent_config.py` | The checks above. The mirrored-skill and stub checks go. |
 
 ---
 
@@ -178,6 +206,14 @@ changes.
 | R15 | `git diff --name-only` between this tree and a scratch copy of the parent after `npm run format` and `check_docs.py --fix` |
 | R16 | `npm run format:check`; `pytest tests/tooling/test_pr_autopilot_workflows.py -k policy_names`; the policy file |
 | R17 | Both builds, compared file by file after masking content hashes; the six pages also rendered in Chromium and compared element by element, with the parent build against itself as the control |
+| R18 | `pytest tests/tooling/test_agent_config_check.py -k entrypoint_budget`; `python3 scripts/check_agent_config.py` |
+| R19 | `docs-reviewer` over "Where the cut facts live" |
+| R20 | `pytest tests/tooling/test_agent_config_check.py -k "claude_only or tier"` |
+| R21 | `pytest tests/tooling/test_agent_config_check.py -k rule` |
+| R22 | `pytest tests/tooling/test_agent_config_check.py -k skills_manifest` |
+| R23 | `pytest tests/tooling/test_agent_config_check.py -k deprecated_stub`; the `git grep` in the R23 row |
+| R24 | `pytest tests/tooling/test_agent_config_check.py -k plugin_agent_tools` |
+| R25 | `pytest tests/tooling/test_agent_config_check.py -k search_ignore`; both searches, once |
 
 ```bash
 # Agent configuration, docs and hashes (non-mutating)
@@ -256,6 +292,106 @@ carries the two comments added to `registry.js`.
 
 The merged commit goes into `.git-blame-ignore-revs` in pull request 3, because
 its hash does not exist before the merge.
+
+**Phase 3, pull request 3**
+
+| Step | Files | Owner | Closes |
+| :--- | :--- | :--- | :--- |
+| 1 | This spec and its intent | orchestrator | - |
+| 2 | `AGENTS.md`, `.claude/CLAUDE.md` | orchestrator | R18-R20 |
+| 3 | `.claude/rules/*.md`, `.agents/rules/*.md` | orchestrator | R21 |
+| 4 | `.agents/skills.json`, `.agents/skills/` (delete), the six stubs (delete), `.agents/plugins/portfolio-agents/agents/*.md` | orchestrator | R22-R24 |
+| 5 | `.ignore`, `.antigravityignore`, `.gitignore`, `.git-blame-ignore-revs`, `.github/pr-autopilot.json` | orchestrator | R25 |
+| 6 | `scripts/check_agent_config.py`, `tests/tooling/test_agent_config_check.py` | orchestrator | R18, R20-R25 |
+| 7 | `docs/*.md` | `docs-implementer` | R19, R23 |
+| 8 | `README.md` | `readme-implementer` | R23 |
+| 9 | Gates, `docs-reviewer` (R19), `security-reviewer` (guardrails moved and an autopilot policy line), `verify` | orchestrator | R10, R18-R25 |
+
+Steps 7 and 8 touch disjoint files and run in parallel.
+
+**Where the cut facts live (R19).** What "Environment Context" said before this
+phase and no longer says, and the doc heading that holds it.
+
+| Cut from `AGENTS.md` | Held by |
+| :--- | :--- |
+| How Quant was built: four pull requests, each dark behind its flag | `docs/ADR.md`, ADR-035 (Status) |
+| Quant's trading controls stay admin-only for a granted superuser | `docs/ADR.md`, ADR-035 (Decision, as amended by ADR-037) |
+| The `hunter-worker.service` and `quant-worker.service` units | `docs/ARCHITECTURE.md`, "Runtime topology" |
+| The Podman/Docker fallback, and the two ignore files that keep every `.env` out of its build context | `docs/BACKEND.md`, "`hunter_worker/`" |
+| `dist/` is bundled, minified and content-hashed | `docs/FRONTEND.md`, "The build" |
+| `form-action` and `connect-src` still name `formsubmit.co`; `form.js` reaches it only when the API is unreachable; the two vestigial origins are gone | `docs/FRONTEND.md`, "Content Security Policy" |
+| Fonts and icons are self-hosted and subset, with no Google Fonts or cdnjs request | `docs/FRONTEND.md`, "Fonts" |
+| The backdrop is static and painted by CSS; the animated canvas is gone | `docs/FRONTEND.md`, "Static assets" |
+| The web app manifest | `docs/ARCHITECTURE.md`, "`frontend/` — the static tier" |
+| Autopilot's parts: `scripts/pr_autopilot/`, its workflows, its policy file and its patch-only agents | `docs/AUTOPILOT.md` and `docs/OPERATIONS.md`, "PR Autopilot" |
+| Playwright's Python driver is pinned; an operator step installs Chromium. Nothing outside the Quant worker imports the numerics | `docs/BACKEND.md`, "Dependencies" |
+| The Kafka pipeline and its simulator | `docs/BACKEND.md`, "`kafka_stream.py`" |
+| Password screening against HIBP's range API | `docs/BACKEND.md`, "`hibp_service.py`" |
+| GeoJS lookups, behind `IP_GEOLOCATION_ENABLED` | `docs/CONFIGURATION.md`, "Admin access" |
+| Hunter: KMS envelope encryption and SES inbound through SQS and S3 | `docs/SECURITY.md`, "Hunter" |
+| Hunter: Gmail and Microsoft Graph read-only scopes; the IMAP host allowlist | `docs/SECURITY.md`, "Hunter" |
+| Hunter: one registry of portal vendors, all experimental and dark; the Wikipedia fetch behind `HUNTER_WIKIPEDIA_ENABLED` | `docs/ADR.md`, ADR-027 (Consequences) |
+| Hunter: the H-1B sponsor import | `docs/OPERATIONS.md`, "Import sponsor data" |
+| Hunter: the browser extension holds no credential and only opens the share target | `docs/ADR.md`, ADR-029 |
+| Hunter: JSearch is off without a key and a daily call cap | `docs/CONFIGURATION.md`, "Automation, discovery and export" |
+| Quant: Sharadar data from Nasdaq Data Link, its key, and the Parquet lake under `QUANT_DATA_DIR` | `docs/CONFIGURATION.md`, "The Quant worker's environment" |
+| Quant: a one-member enum holds the only broker host, Alpaca's paper API | `docs/ADR.md`, ADR-035 (Decision) |
+| Quant: the paper keys live in the worker's environment file only | `docs/SECURITY.md`, "Quant" |
+| Quant: alerts emailed by the API's `quant-alert-watcher` task | `docs/ARCHITECTURE.md`, "Background workers" |
+| CI runs `alembic check`, and `scripts/check_quant_worker_grants.py` | `docs/OPERATIONS.md`, "`migration-check`" |
+| The `hunter_worker` and `quant_worker` roles, and what each may touch | `docs/DATABASE.md`, the heading for each role |
+| Settings are validated at import | `docs/ARCHITECTURE.md`, "Cross-cutting conventions" |
+| `POST /chat` uses `get_optional_current_user` | `docs/BACKEND.md`, "`dependencies.py`" |
+| The reverse proxy, security groups, CORS and trusted-proxy settings shield the anonymous endpoints | `docs/SECURITY.md`, "Known limitations" |
+| The exit codes of a second Quant worker | `docs/ARCHITECTURE.md`, "Known constraints" |
+| Apache serves the static files | `docs/ARCHITECTURE.md`, "Runtime topology" |
+| The HIBP host, `api.pwnedpasswords.com` | `docs/ARCHITECTURE.md`, "System overview" |
+| Activity events go to PostgreSQL; the browser queues them in `localStorage` and keeps the session in `sessionStorage` | `docs/ARCHITECTURE.md`, "1. Anonymous activity ingest" |
+| The service worker's cache storage | `docs/FRONTEND.md`, "`sw.js`" |
+| Hunter's portal vendors by name: iCIMS, SuccessFactors, Taleo, Oracle Recruiting Cloud and MyGreenhouse beside Workday | `docs/ADR.md`, ADR-027 (Consequences) |
+| Quant's daily shadow and paper cycle | `docs/QUANT.md`, "The model in one paragraph" |
+| Quant's frontend ships from `dist/quant/` | `docs/ADR.md`, ADR-038 (Decision) |
+
+**The owner's check before merging.** Only a live Antigravity session can show
+these, so they are not requirements above:
+
+1. `AGENTS.md` loads in full, with no truncation notice.
+2. The portable skills are listed and the `tier-*` skills are not.
+3. Opening a file under `quant/` loads the matching rule.
+4. A plugin reviewer can read a file and run a command, and a plugin implementer
+   can edit one.
+5. A plugin implementer told to edit `.claude/templates/spec.md` is refused. This
+   shows that `pre_tool_guard.py` reads the arguments 2.0 sends. Antigravity's hooks
+   page documents `CommandLine` for `run_command`, and not the names the two file
+   tools use; the guard reads `Path`, `Content` and `Replacement`.
+
+If the skills manifest or the tool names do not work, that change comes out of the
+pull request and the rest merges.
+
+---
+
+## Security review, phase 3 (2026-12-22)
+
+`security-reviewer` found nothing Critical or High. Fixed in this delivery:
+
+| Finding | Severity | Fix |
+| :--- | :--- | :--- |
+| A nested `.ignore`, or an `.rgignore` anywhere, hides code from every agent's search, and no check or approval covered it | Medium | `check_search_ignore` allows only the root `.ignore`; both names are approval-required, and forbidden to both Autopilot agents, at any depth |
+| `security-audit` said all user text goes through DOMPurify, against the new rule | Low | The skill states the rule's four cases |
+| A repo-wide search no longer covers `frontend/vendor/` | Low | The skill says to name the folder. `scripts/tests/build.test.js` already compares each copy with the locked npm package |
+| A rule that is itself a symlink could load a file from outside the repository | Low | `check_rule_links` refuses it |
+| A deleted `.antigravityignore` passed the validator | Low | Missing is an error |
+| The commit in `.git-blame-ignore-revs` also changed a few lines by hand | Low | The file says so |
+
+Left as they are:
+
+- `pre_tool_guard.py` allows a call whose arguments it does not recognise. The names
+  it reads match what Antigravity documents; step 5 of the owner's check tests the rest.
+- Antigravity's hooks do not say which agent is calling, so a reviewer's `run_command`
+  can still write. This is unchanged.
+- `check_plugin_agent_tools` reads an agent's role from its file name. A new agent file
+  needs the owner's approval under `.agents/**`.
+- `.git-blame-ignore-revs` needs no approval under Autopilot. It affects only blame.
 
 ---
 

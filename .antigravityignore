@@ -14,11 +14,14 @@ dist/
 build/
 out/
 
-# Ignore other AI tools' stubs to avoid context confusion. .claude/ is not one of
-# them: .agents/rules links into it, the plugin agents read their contracts from
-# it, and the guards read .claude/hooks/.
-.amazonq/
-.codex/
+# Quant's test output. Its build output, quant/dist/, is covered by dist/ above.
+quant/playwright-report/
+quant/test-results/
+
+# .claude/ is not listed: .agents/rules links into it, .agents/skills.json reads its
+# skills, the plugin agents read their contracts from it, and the guards read
+# .claude/hooks/. Nor are the history folders in .ignore: a file listed here may
+# not open at all, and the active spec is in one of them.
 
 # Ignore Media and Binary Files (Saves Tokens)
 *.png

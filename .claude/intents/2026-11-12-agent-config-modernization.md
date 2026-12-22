@@ -1,6 +1,6 @@
 # Intent: Agent Configuration Modernization (Claude Code + Antigravity)
 
-**Status**: Active (`2026-11-12`) - phase 1 of 5 delivered; phase 2 in progress (`2026-12-22`, pull request 1 of 5 below merged, 2 in progress); phases 3-5 not started
+**Status**: Active (`2026-11-12`) - phases 1 and 2 of 5 delivered (pull requests 1 and 2 below, merged `2026-12-22`); phase 3 in progress (pull request 3); phases 4-5 not started
 
 ## Goal
 
@@ -29,11 +29,11 @@ shippable alone.
   in CI and a check-only step in both tools' post-edit hooks.
 - **Phase 3 - Single source of truth**: tool-neutral `AGENTS.md`; Claude-only
   mechanics behind the import in `.claude/CLAUDE.md`; rules carrying both `paths:`
-  and Antigravity's `trigger:`/`globs:`; per-item symlinks for portable skills; the
-  Antigravity guard importing the shared shell parser; dead stubs removed.
+  and Antigravity's `trigger:`/`globs:`; one manifest pointing Antigravity at the
+  portable skills; dead stubs removed; a root `.ignore` that keeps finished intents
+  and specs out of repo-wide searches.
 - **Phase 4 - Hygiene**: stale path references, `Read` deny rules for locks and
-  vendored code, an archive folder plus `.ignore` for finished intents and specs, a
-  narrower design-system rule, `REVIEW.md` at the repository root.
+  vendored code, a narrower design-system rule, `REVIEW.md` at the repository root.
 - **Phase 5 - SDLC additions**: `test-authoring` and `ci-cd` skills, a read-only
   `impact-reviewer`, a plan-before-edit gate, a `security-reviewer` gate.
 
@@ -91,10 +91,9 @@ and the Quant frontend (ADR-038).
    credential, and gating the deploy on a third-party module proxy buys nothing.
    It runs with `--ignore-gitleaks-allow`; a reviewed exception is a fingerprint
    in `.gitleaksignore` or a path in `.gitleaks.toml`.
-5. **`.antigravityignore` keeps its role as a context boundary** for the other
-   tools' stubs (`.amazonq/`, `.codex/`) but no longer lists `.claude/`: the rule
-   symlinks, the plugin agents' contracts, the mirrored skills' templates and the
-   egress allowlist all live there.
+5. **`.antigravityignore` no longer lists `.claude/`**: the rule symlinks, the
+   plugin agents' contracts, the skills and the egress allowlist all live there.
+   Phase 3 deletes the other tools' stubs, so its entries for them go too.
 6. **Prettier formats code and config, not Markdown or data.** Prettier pads table
    cells, `check_docs.py` matches exact table text, and Antigravity truncates
    `AGENTS.md` when it grows. Formatting the backend fixtures and the question
@@ -107,6 +106,19 @@ and the Quant frontend (ADR-038).
    share its commit, and `git blame` could not skip one and keep the other.
    *Rejected*: one pull request for phases 2-5, which this intent's "each shippable
    alone" and "its own pull request" both rule out.
+8. **Finished intents and specs stay where they are; a root `.ignore` hides them
+   from repo-wide searches.** *Rejected*: the archive folder this intent first
+   planned. Moving them would leave about 130 path references stale, 26 of them in
+   Alembic migrations that must not be edited, and archiving on
+   `Status: Implemented` would run before the verifier has passed. They are not in
+   `.antigravityignore` either: Antigravity may refuse to open a file listed there,
+   the active spec included.
+9. **Two size caps, not one.** Claude Code loads `AGENTS.md` and `.claude/CLAUDE.md`
+   together, so capping only the first would let text move across and save nothing.
+10. **Antigravity reads the skills through a manifest, not through copies.**
+   *Rejected*: per-item symlinks, which the first plan had: 15 links to keep in
+   step with a folder that one path already names. The tier skills are excluded
+   because the effort they set exists only in Claude Code.
 
 ## Assumptions
 
@@ -114,6 +126,16 @@ and the Quant frontend (ADR-038).
   `mcp_config.json`. This comes from migration guides, not from the official page,
   which was unreachable; the owner confirms it in the smoke check below.
 - Antigravity's `.antigravityignore` uses gitignore syntax, including `!` negation.
+- Antigravity 2.0 reads `.agents/skills.json` with `entries`, `path` and `exclude`,
+  names its file tools `read_file`, `write_file` and `edit_file`, and loads a rule
+  on `trigger: glob` with a comma-separated `globs`. Its documentation describes
+  the manifest (https://antigravity.google/docs/customization-discovery/): `path`
+  starts at the folder that holds `.agents/`, and `exclude` takes folder names. Only
+  a live session can confirm these; the owner checks them before pull request 3
+  merges.
+- Codex reads `AGENTS.md` without its stub. Amazon Q's published defaults do not
+  list `AGENTS.md`, so without its stub it may load nothing from this repository.
+  Nobody is known to use it here.
 - The owner's local database is the Supabase CLI stack described in
   `docs/COMMANDS.md`.
 - Owner smoke check after merge (cannot be run from a cloud session): the

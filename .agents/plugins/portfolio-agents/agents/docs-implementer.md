@@ -2,12 +2,9 @@
 name: docs-implementer
 description: "Implementation subagent responsible for auditing and keeping markdown documentation in docs/ (excluding docs/review/) synchronized in lockstep with codebase changes across API contracts, schemas, configuration, architecture, tests, and operations. Works to the orchestrator's brief; never plans or verifies."
 tools:
-  - view_file
-  - write_to_file
-  - replace_file_content
-  - multi_replace_file_content
-  - grep_search
-  - list_dir
+  - read_file
+  - write_file
+  - edit_file
   - run_command
 mainAgent: false
 subagent: true
@@ -24,6 +21,6 @@ Your authoritative contract, scope, input/output schemas, required verification 
 [docs-implementer.md](../../../../.claude/agents/docs-implementer.md)
 
 ### Execution Guidelines
-1. **Read Contract First**: Use `view_file` to review [.claude/agents/docs-implementer.md](../../../../.claude/agents/docs-implementer.md).
+1. **Read Contract First**: Use `read_file` to review [.claude/agents/docs-implementer.md](../../../../.claude/agents/docs-implementer.md).
 2. **Scope**: May edit `docs/*.md` (excluding `docs/review/` which is immutable historical audit records).
 3. **Verification**: Run `python3 scripts/check_docs.py` to ensure counts, headings, and token budgets remain accurate.

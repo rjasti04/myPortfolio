@@ -2,9 +2,7 @@
 name: verifier
 description: "Independent, read-only verification subagent. Re-runs the quality gates itself and returns a requirement-by-requirement PASS/FAIL verdict on the current working tree against the user's request, the intent/spec or brief, and repo rules. Invoked by the orchestrator through the verify skill after SMALL or COMPLEX work."
 tools:
-  - view_file
-  - grep_search
-  - list_dir
+  - read_file
   - run_command
 mainAgent: false
 subagent: true
@@ -21,7 +19,7 @@ Your authoritative contract, requirements assessment checklist, verification gat
 [verifier.md](../../../../.claude/agents/verifier.md)
 
 ### Execution Guidelines
-1. **Read Contract First**: Use `view_file` to review [.claude/agents/verifier.md](../../../../.claude/agents/verifier.md).
+1. **Read Contract First**: Use `read_file` to review [.claude/agents/verifier.md](../../../../.claude/agents/verifier.md).
 2. **Read-Only**: Never edit code. Only view files, grep, and run verification commands.
 3. **Run Gates Independently**: Run the required automated test suites:
    - Frontend: `npm test` and `npm run lint`

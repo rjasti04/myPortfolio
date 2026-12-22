@@ -1,0 +1,1 @@
+../../.claude/rules/frontend-js-ui.md

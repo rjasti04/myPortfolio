@@ -1,4 +1,7 @@
 ---
+trigger: glob
+globs: "quant/**"
+description: "Quant's separate design system, CSP and RBAC rules for quant/."
 paths:
   - quant/**
 ---

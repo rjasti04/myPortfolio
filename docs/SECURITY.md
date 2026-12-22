@@ -1937,6 +1937,7 @@ database; there is no KMS envelope for them (ADR-035).
 | :--- | :--- | :--- |
 | In-memory rate limiting | Budgets are per process; N instances means N× the limit | Redis-backed limiter (ADR-012) |
 | `POST /sessions` is unauthenticated | Session tokens are free to mint; each costs a row | Acceptable — the stream cap and chat budgets bound what a token is worth |
+| `POST /chat`, `POST /chat/summarize` and `POST /sessions` take no login | Outside the application, the reverse proxy, the host's security groups, CORS and the trusted-proxy setting (`TRUSTED_PROXY_IPS`) are what shield them | Acceptable — inside the application, the per-IP rate limits, the free-message and conversation caps and the stream limits are the guard |
 | `GET /api/theme` is unauthenticated | Deliberately anonymous (ADR-033): read-only, non-sensitive config every visitor needs before they could sign in; one primary-key read per call | Acceptable — `Cache-Control: public, max-age=300` and the general per-IP rate limit bound it; the writes (`PUT`/`DELETE /api/admin/theme`) and the saved-theme library (`/api/admin/theme/presets`, which never changes what `GET /api/theme` serves) take `require_admin` |
 | A Quant superuser can spend a deployment's single-use holdout, and queue backtests without a per-account cap | The holdout run counts as research (ADR-037), so a superuser granted Quant can use up the owner's one out-of-sample look at a deployment; backtest and sensitivity jobs queue on the shared worker with no per-account quota. Each request is audited under the caller's id | Accepted - the admin revokes Quant from the Users tab; add a per-account job cap if a grantee floods the queue |
 | Editing a live deployment still rewrites its universe row fields | An edit to a deployment that is already shadow or paper rewrites `universe_kind` / `universe_preset` on its row. Those fields feed only the research `family_key` (how trials are grouped), never trading targets, which come from the pinned `active_version` | Accepted - freeze the fields once a deployment leaves research if the family grouping ever matters for a live one |
@@ -2105,7 +2106,9 @@ Before merging anything that touches these areas:
       API's `.env`; a new outbound host is added to the fetcher's
       `ALLOWED_HOSTS` and to the egress table above.
 - [ ] **New or changed `/api/quant` route?** It inherits the router's
-      `quant_enabled` and `require_admin`; anything that raises risk spends a
+      `quant_enabled` and `require_quant` (the admin, or a superuser granted
+      Quant); a trading control, or anything that can move money, adds a
+      route-level `require_admin` itself; anything that raises risk spends a
       step-up (after validation, before the write) and anything that lowers
       it never does; a route that always needs one uses
       `require_step_up(action, gate=require_admin)`. Write an `audit_events`

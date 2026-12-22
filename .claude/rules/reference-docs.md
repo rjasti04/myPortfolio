@@ -1,4 +1,7 @@
 ---
+trigger: glob
+globs: "docs/**/*.md, frontend/**, server/**, scripts/**"
+description: "Token cost of each doc and the heading-map recipe for reading one section."
 paths:
   - docs/**/*.md
   - frontend/**

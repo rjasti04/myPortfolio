@@ -1022,7 +1022,8 @@ is suppressed with `from None` so parser internals never reach an
 unauthenticated caller; the cause is logged instead.
 
 `get_optional_current_user` — same, but returns `None` instead of raising. This
-is what makes `/chat/stream` work for both anonymous and signed-in callers.
+is what makes `POST /chat` (also served as `/chat/stream`) and
+`POST /chat/summarize` work for both anonymous and signed-in callers.
 
 `resolve_role(user)` - `admin` for the verified `ADMIN_EMAIL` account,
 `superuser` for a `superuser_granted_at` row, else `user`; everyone is `user`

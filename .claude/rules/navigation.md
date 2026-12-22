@@ -1,4 +1,7 @@
 ---
+trigger: glob
+globs: "frontend/**, server/**, scripts/**"
+description: "The files never to read end to end, and the grep recipe that replaces each one."
 paths:
   # package-lock.json is deliberately absent: a path-scoped rule loads when
   # Claude reads a matching file, and `Read(./package-lock.json)` is in

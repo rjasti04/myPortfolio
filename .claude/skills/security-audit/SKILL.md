@@ -81,8 +81,13 @@ minimum enforced by `server/config/settings.py`.
   If it fails, copy the exact computed `sha256-...` hash from the output and update the `script-src` directive in `frontend/index.html`.
 
 ## 3. DOM Injection & XSS Prevention
-- All user-controlled text or dynamic AI output rendered into the DOM must pass through `DOMPurify.sanitize()`.
+- Anything a user or the model wrote reaches the DOM one of four ways
+  (`.claude/rules/frontend-js-ui.md`, "Text goes in as text"): as text through
+  `textContent`; through `escapeHTML()` inside a template string; through
+  `DOMPurify.sanitize()` when it is HTML; and through `safeHref()` when it is a URL.
 - Vendored libraries (`DOMPurify` and `marked`) are strictly self-hosted; never import from CDNs.
+  `scripts/tests/build.test.js` fails if a copy differs from the locked npm package.
+  A repo-wide search skips them (`.ignore`), so name `frontend/vendor` to search it.
 
 ## 4. Rate Limiting & Denial-of-Service Defense
 - All public endpoints must have rate-limiting middleware coverage (`server/middlewares/rate_limit.py`).

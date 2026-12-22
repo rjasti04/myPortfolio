@@ -7,7 +7,7 @@ effort: xhigh
 # COMPLEX Tier
 
 Invoking this skill set this turn's effort to `xhigh`, the level ultracode itself runs
-at. The model stays Opus 5.5: a tier changes effort, never the model (`AGENTS.md` §2).
+at. The model stays Opus 5.5: a tier changes effort, never the model (`.claude/CLAUDE.md`).
 
 **Next:** the COMPLEX row of `AGENTS.md` §2. `intent-planner` for the one intent and
 spec, then implement, run the `testing` gates, `security-reviewer` when auth, session

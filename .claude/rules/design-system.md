@@ -1,8 +1,10 @@
 ---
+trigger: glob
+globs: "frontend/**/*.css, frontend/**/*.html, docs/DESIGN.md, docs/design-system.md"
+description: "Tokens, surfaces and component specs for the CSS and markup in frontend/."
 paths:
   - frontend/**/*.css
   - frontend/**/*.html
-  - frontend/js/**/*.js
   - docs/DESIGN.md
   - docs/design-system.md
 ---
@@ -31,17 +33,8 @@ proposals: never `@import` it.
 | Motion | `--motion-fast`/`--motion-medium`/`--motion-slow` + `--ease-standard`/`--ease-spring`/`--ease-enter`/`--ease-out-smooth`; JS uses `motionMs()` | non-existent `--trans-fast`; `ease`, raw ms |
 | Layer | an existing layer (`docs/design-system.md#layering`) | a new z-index number |
 
-## Dynamic DOM & JavaScript UI Guidelines
-
-When building or updating UI through JavaScript modules (`frontend/js/**/*.js`):
-1. **Reuse Component Factories**: Do not build ad-hoc DOM structures. Use established component helpers:
-   - **Dropdowns / Selects**: `select(options, value, { name })` in `hunter-api.js`, `selectField(id, label, options, current)` in `admin-ui.js`, or the `.admin-combo` pattern in `admin-theme.js`.
-   - **Form Fields**: `field(label, control, { hint, action })` in `hunter-api.js`, `textField()` / `selectField()` in `admin-ui.js`, or paired `<label for="...">` structures.
-   - **Buttons**: Standard button helpers (`btn()` in `admin-ui.js`, `button()` in `hunter-api.js`) or `.btn`, `.btn.btn-outline`, `.home-btn--solid`, `.home-btn--outline`, `.admin-btn`, `.hunter-btn` classes with minimum `44px` (`var(--min-touch-target)`) touch targets.
-   - **Cards & Notifications**: `card()`, `message()`, `announce()` in `hunter-api.js` or standard `.admin-card` / `.act-card` containers.
-2. **Prohibit Unstyled Native Selects**: Never render an unstyled native `<select>` dropdown in user-facing UI. Any user-facing dropdown must be a custom Liquid Glass combobox (`.hunter-select-wrap` or `.admin-combo`) with an anchored floating listbox popover.
-   - The native `<select>` must exist solely as an accessible, hidden form control (`class="hunter-input sr-only"` or `class="admin-select sr-only"`), maintaining strict two-way value and `change` event synchronization. `scripts/check_ui_standards.py` fails CI on any `<select>` without `sr-only`.
-3. **DOM Sanitization (ADR-001)**: User-controlled or API data injected into the DOM must pass through `DOMPurify.sanitize()`.
+UI built in JavaScript has its own rule, `frontend-js-ui.md`: the helpers to call
+and how text and HTML may be inserted.
 
 ## Component Specifications
 
@@ -66,8 +59,6 @@ Never apply `backdrop-filter` indiscriminately. `frontend/tests/liquid-glass.tes
   - **Never put `--glass-sheen` on a single-line pill** (at `<=44px` height, a `38%` gradient stop reads as a horizontal split line through the label).
 - **Always-Dark Surfaces (`A2` — `.glass-dark`, `.terminal-panel`, `.cmd-palette-box`, `.terminal-chip`)**:
   - Must use `--glass-rim-dark`, `--glass-sheen-dark`, `--glass-dark-bg`, and `--terminal-*` ink tokens — never light-theme `--glass-rim`, `--glass-sheen`, or `--text`.
-- **Spacing Scale**:
-  - Use T-shirt tokens: `--space-3xs` (`2px`), `--space-2xs` (`4px`), `--space-xs` (`6px`), `--space-sm` (`8px`), `--space-md` (`12px`), `--space-lg` (`16px`), `--space-xl` (`24px`), `--space-2xl` (`32px`).
 
 ### 2. Dropdowns & Comboboxes (Liquid Glass Combobox)
 - **Wrapper (`.hunter-select-wrap` / `.admin-combo`)**: Encapsulates the component with `position: relative`.
@@ -81,29 +72,25 @@ Never apply `backdrop-filter` indiscriminately. `frontend/tests/liquid-glass.tes
 - **Options (`[role="option"]`)**:
   - Hover and keyboard focus states use `background: var(--wash-raise)`, plus `outline: 2px solid var(--focus-ring); outline-offset: -2px` on `:focus-visible`.
   - Active selection marked with `aria-selected="true"` (and `.is-selected`).
-- **Two-Way Synchronization**:
-  - Hidden native `<select class="sr-only">` sharing the base `id` and `name`.
-  - Value changes in either the custom menu or the native select must trigger bidirectional synchronization and dispatch `change` events.
-- **Keyboard Navigation**:
-  - Trigger: `Enter`, `Space`, `ArrowDown`, `ArrowUp` opens the menu and focuses/moves the active item.
-  - Menu: `ArrowDown`/`ArrowUp` cycle through options; `Home`/`End` jump to start/end.
-  - Dismissal: `Escape` closes the menu and restores focus to the trigger; clicking outside dismisses cleanly.
+- **Native twin and keys**: a hidden `<select class="sr-only">` shares the `id` and
+  `name` and stays in step both ways through `change` events. `Enter`, `Space` and the
+  arrows open the menu, arrows cycle, `Home`/`End` jump, and `Escape` or an outside
+  click closes it and restores focus. The helpers in `frontend-js-ui.md` do all of it.
 
 ### 3. Buttons & Interactive Controls
-- **Touch Target**: Minimum `44px` touch height and width (`min-height: var(--min-touch-target)`).
-- **Variants**: `.btn` (solid accent fill + `--on-accent`), `.btn.btn-outline` (edge with `--control-accent-border`), `.home-btn--solid`, `.home-btn--outline`, `.admin-btn`, `.hunter-btn` (plus `.hunter-btn-ghost`).
+- **Touch Target**: `min-height: var(--min-touch-target)`, never a literal `44px`.
+- **Variants**: `docs/design-system.md#buttons` lists every family with its tokens and
+  states. Reuse one: `.btn`, `.btn.btn-outline`, `.home-btn`, `.admin-btn`, `.hunter-btn`.
 - **Disabled Guard**: Scope hover transforms/shadows with `:not(:disabled):not([aria-disabled="true"])` so disabled buttons never lift or glow on hover.
 - **Focus Ring**: `3px solid var(--focus-ring)`, offset `3px` (`-2px` or `-3px` inside clipped overflow containers). Never `outline: none` without a replacement that survives `forced-colors: active` (`outline: 2px solid transparent` alongside `box-shadow: var(--focus-glow)`).
 
 ### 4. Form Fields & Inputs
-- **Touch Font Floor**: `16px` (`--text-base`) minimum font size under `@media (pointer: coarse)` to prevent mobile iOS auto-zoom on input focus.
 - **Labels**: Every input/control must have an associated `<label for="[id]">` or wrapping `<label>`.
 - **Validation**: Visual error border using `--color-error` and `aria-invalid="true"`.
 
 ### 5. Floating Popovers & Pickers
-- Custom pickers (e.g. `.admin-calendar-popover`, `.custom-color-popover`) must include:
-  - `background: var(--glass-sheen), var(--glass-dense)` and `backdrop-filter: var(--glass-filter); -webkit-backdrop-filter: var(--glass-filter)`.
-  - Click-outside (`pointerdown` / `click`) and `Escape` key dismissal with focus restoration.
+- Tier C material, plus click-outside (`pointerdown` / `click`) and `Escape` dismissal
+  with focus restoration.
 
 ## Placement
 

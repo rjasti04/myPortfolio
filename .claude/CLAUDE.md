@@ -6,6 +6,40 @@
 Do not duplicate its rules here.
 
 Use this project's Skills and Subagents when their descriptions match the task.
+This file holds only what Claude Code has and other tools do not.
+
+## Tier Skills and the Model
+
+- **Effort follows the tier (`AGENTS.md` §2); the model never changes.** Straight
+  after the classification line, before any other tool call, invoke the tier's
+  skill. Its `effort` lasts one turn, so invoke it again first on each later turn
+  that continues the task; `.claude/hooks/tier-carry.py` reminds you.
+
+  | Tier | Skill | Effort |
+  | :--- | :--- | :--- |
+  | TRIVIAL | `tier-trivial` | `low` |
+  | SMALL | `tier-small` | `medium` |
+  | COMPLEX | `tier-complex` | `xhigh` |
+
+- Raising a tier means invoking the higher tier's skill. Everything runs on Opus
+  5.5 (detail in `.claude/rules/orchestration.md`).
+
+## Hooks
+
+- `workflow-gate.py` holds §2's verification loop to recorded state: a turn that
+  ends with high-risk or non-trivial code changes, and no verifier PASS on the
+  current tree, is sent back once.
+- `PostToolUse` hooks run `check_docs.py` and `check_csp_hashes.py` after every
+  `Write`, `Edit` or `Bash` that touches a covered file. They only report, after
+  the write has landed. The repair is yours.
+- On Claude Code web, `session-start.sh` installs both dependency sets before your
+  first turn. A missing-module error there is a real failure: read the hook's
+  stderr before re-running anything.
+
+## Vendored Skills
+
+`fastapi-patterns`, `accessibility` and `context-budget` come from ECC and are
+never hand-edited. `docs/ECC.md` says why each is here and how to upgrade one.
 
 ## When Compacting This Conversation
 

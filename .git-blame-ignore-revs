@@ -1,0 +1,6 @@
+# Commits that reformatted the code. GitHub's blame view skips them by itself; for
+# `git blame`, run once: git config blame.ignoreRevsFile .git-blame-ignore-revs
+
+# Reformat with Prettier (2026-12-22). It also changed a few lines by hand: the
+# format check in ci.yml and pr-autopilot.json, and the docs that mention it.
+8d92867e3898566aeb8938648399c87b61118fd4

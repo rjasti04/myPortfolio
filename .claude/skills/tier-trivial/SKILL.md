@@ -7,7 +7,7 @@ effort: low
 # TRIVIAL Tier
 
 Invoking this skill set this turn's effort to `low`. The model stays Opus 5.5: a tier
-changes effort, never the model (`AGENTS.md` §2).
+changes effort, never the model (`.claude/CLAUDE.md`).
 
 **Next:** the TRIVIAL row of `AGENTS.md` §2. Edit directly, then run §6's lightweight
 pass. No intent, no spec, no verifier.

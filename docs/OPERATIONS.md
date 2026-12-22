@@ -208,7 +208,10 @@ stable.
 ### `agent-config-check` (5 min)
 
 `python3 scripts/check_agent_config.py`: the agent configuration under
-`.claude/` and `.agents/` (skills and their mirrors, agents, hooks, rules).
+`.claude/` and `.agents/` (skills and `.agents/skills.json`, agents, hooks,
+settings, rules and their `.agents/rules/` symlinks, MCP servers, `.ignore`),
+and the size of the entry points: `AGENTS.md` at most 21,000 bytes, and at most
+25,000 with `.claude/CLAUDE.md`.
 
 ### `workflow-lint` (5 min)
 
