@@ -43,11 +43,13 @@ jobs:
           npm audit --omit=dev --audit-level=high
           npm run lint
 
+      # The pip-audit command is ci.yml's, including its one ignored advisory;
+      # the reason, and when to remove it, are on that step.
       - name: Install Backend Dependencies, Audit & Lint
         run: |
           python -m pip install --upgrade pip
           pip install --require-hashes -r server/requirements-dev.txt
-          pip-audit -r server/requirements.txt --require-hashes --disable-pip --progress-spinner off
+          pip-audit -r server/requirements.txt --require-hashes --disable-pip --progress-spinner off --ignore-vuln CVE-2026-137940
           ruff check server tests
 
       # Serial on purpose, unlike ci.yml's `-n auto`. Between them the two
