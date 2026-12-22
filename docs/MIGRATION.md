@@ -31,7 +31,8 @@ the spec.
 | :--- | :--- |
 | Page, metadata, structured data, policy, section switching, lazy loading | Done |
 | Navigation (menu, swipe, shortcuts, titles, announcer, transitions), toasts, offline banner, theme and palette | Done |
-| Reveals, stats, hero, carousel, filters, résumé dialog, pull to refresh, analytics, error reporting, service worker | To do |
+| Reveals, stats, hero, carousel, app filter, experience groups, résumé dialog, ripple, tilt, spring hover | Done |
+| Pull to refresh, analytics, error reporting, service worker | To do |
 | Contact, terminal, account | To do |
 | Chat | To do |
 | Activity | To do |

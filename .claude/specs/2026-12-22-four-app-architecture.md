@@ -104,6 +104,12 @@ port. `frontend/` is not changed: the owner is told about each.
 | R9 | The palette's hex field expands the first three digits typed, and then has no room for the rest. Left empty, it stays empty | Takes six digits, and shows the colour again when left |
 | R9 | The theme button moves on from the stored mode. Where that is not the one on screen (changed in another tab, or storage is blocked) a press does nothing | Always switches what is on screen |
 | R9 | With storage blocked, colours that were applied are lost at the next change between light and dark | They last until the page is closed |
+| R15 | The first mouse press on a closed experience group does nothing: focus opens it and the click closes it | Opens at the first press. Reaching a heading with the Tab key still opens its group |
+| R15 | The skills carousel's pause button is never visible, because `.js-only` hides it later in the cascade | Shown on phones, as WCAG 2.2.2 asks of anything that moves by itself |
+| R15 | The carousel cuts a card off when About is not the first section opened, grows with every resize, and leaves cards invisible when the window widens again | As tall as its tallest card, and every card shows |
+| R15 | The résumé preview's "taking longer than usual" note stays over a file that comes late | Goes away with the file |
+| R15 | On a slow load the stylesheet shows the hero's name after 1.5 seconds. The script then blanks it and rolls it in | A name that already shows stays. Otherwise it rolls in as on the live page |
+| R15 | Reveals start with the page's own script, before the first section is seen | They start after it shows, so what is already on screen stays instead of fading in again |
 
 ## 5. Security & Rate Limiting Review
 - [x] Rate limits: unchanged.

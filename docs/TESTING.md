@@ -254,11 +254,13 @@ them; `apps/portfolio`'s `typecheck` and `lint` cover these files.
 | :--- | :--- |
 | `tests/unit/navigation.test.tsx` (Vitest, jsdom, as the rest of `tests/unit/`) | Which section a fragment shows, its title and address, focus, the slide between sections, the menu, swipes, shortcuts and their overlay |
 | `tests/unit/theme/` | The pre-paint script, derived and random colours, saved themes, the site default, light and dark, and the palette panel |
+| `tests/unit/sections/` | One file per section: the app filter and its address, experience groups, the skills carousel, the figures that count up, the hero's name and portrait, the résumé dialog |
+| `tests/unit/effects.test.ts` | Reveals, ripple, spring hover and tilt, and that each stays still for a visitor who asks for less motion |
 | `tests/unit/toasts.test.tsx`, `boundaries.test.ts` | Notifications; what `check:boundaries` refuses |
 | `tests/built/parity.test.ts` | The built page against `frontend/index.html`: every element, attribute, text and link, the head and the structured data. Each allowed difference is listed with its reason, and a listed difference that is gone fails |
 | `tests/built/csp.test.ts` | The live policy without the loopback API; inline scripts byte-identical and matching their hashes |
 | `tests/built/bundle.test.ts` | Every referenced file exists; the chat persona is in no script |
-| `e2e/` (Playwright, desktop and phone) | Each section opened directly and reloaded with no console error or missing file, axe, back and forward, moving by header and keyboard, the shortcuts overlay, a chosen theme before the app's code, the palette panel's layout, hydration that keeps the prerendered markup, the page without JavaScript |
+| `e2e/` (Playwright, desktop and phone) | Each section opened directly and reloaded with no console error or missing file, axe, back and forward, moving by header and keyboard, the shortcuts overlay, a chosen theme before the app's code, the palette panel's layout, the carousel, app filter, experience groups, résumé preview and reveals in a real layout, hydration that keeps the prerendered markup, the page without JavaScript |
 
 Browser tests refuse every request outside the preview server: with no local API
 the site falls back to production. `e2e/support.ts` does that, and answers for the
