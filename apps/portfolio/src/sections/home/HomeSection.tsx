@@ -1,10 +1,14 @@
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { Disciplines } from "@/components/Disciplines";
 import { Icon } from "@/components/Icon";
 import { SectionLink } from "@/components/SectionLink";
 import { GITHUB_URL, LINKEDIN_URL, RESUME_FILENAME, RESUME_PDF } from "@/content/profile";
-import { Portrait } from "./Portrait";
 
+// Prerendered, so the first paint waits for neither. Their code can come after it.
+const HeroName = lazy(() => import("./HeroName"));
+const Portrait = lazy(() => import("./Portrait"));
+
+/** Stateless, like App: rendering it again before those two have loaded would drop their markup. */
 export function HomeSection() {
   return (
     <>
@@ -12,10 +16,14 @@ export function HomeSection() {
         <div className="home-hero-ambient" aria-hidden="true" />
         <div className="home-hero-beam" aria-hidden="true" />
         <div className="home-hero-shimmer" aria-hidden="true" />
-        <Portrait />
+        <Suspense fallback={null}>
+          <Portrait />
+        </Suspense>
         <div className="home-intro">
           <p className="home-greeting">Hello, I'm</p>
-          <h1 className="home-name">Rajeev Jasti</h1>
+          <Suspense fallback={null}>
+            <HeroName />
+          </Suspense>
           <p className="home-role">Principal Data Engineer</p>
           <Disciplines className="home-kicker" />
           <div className="home-actions">

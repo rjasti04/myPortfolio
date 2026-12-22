@@ -48,4 +48,4 @@ export const hydrated = (page: Page, selector: string) =>
     selector,
   );
 
-export { expect };
+export { expect, type Page };

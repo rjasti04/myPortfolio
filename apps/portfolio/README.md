@@ -53,3 +53,16 @@ The live page is the reference for behaviour. These are corrections:
   closed instead of until the next change between light and dark.
 - **The desktop navigation** stays readable to screen readers after moving between
   sections. The live page hides it from them.
+- **An experience group** opens at the first press. On the live page the press
+  focuses the heading, which opens the group, and then closes it again. Reaching a
+  heading with the Tab key opens its group on both.
+- **The name on Home** stays when it already shows. On a slow load the stylesheet
+  shows it after 1.5 seconds, and the live page then blanks it to roll it in.
+- **The skills carousel** has a pause button, which the live stylesheet hides by
+  mistake. It is as tall as its tallest card, where the live one cuts a card off
+  when About is not the first section opened, and grows each time the page is
+  resized. Its cards stay visible when the window widens again.
+- **The résumé preview** takes its "taking longer than usual" note away once the
+  file has come.
+- **What is already on screen** when the reveals start stays there. They start later
+  than on the live page, and hiding it to fade it back in would be a flash.

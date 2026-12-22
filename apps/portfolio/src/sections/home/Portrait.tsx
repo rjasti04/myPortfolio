@@ -8,6 +8,8 @@ import back497Png from "@site/profile-cutout-back.png";
 import back497 from "@site/profile-cutout-back.webp";
 import front900Png from "@site/profile-cutout.png";
 import front900 from "@site/profile-cutout.webp";
+import { useState } from "react";
+import { useIsHydrated } from "@/lib/hydrated";
 
 /** The preload in index.html repeats this. */
 const SIZES = "(width <= 900px) min(72vw, 450px), clamp(375px, 40.5vw, 450px)";
@@ -15,18 +17,26 @@ const SIZES = "(width <= 900px) min(72vw, 450px), clamp(375px, 40.5vw, 450px)";
 /**
  * A photo that turns over. The studio shot (`--back`) is the resting face at
  * every width and the page's largest paint, so it loads first; the outdoor shot
- * waits. Neither photo adds anything to the name beside it, hence the empty alt.
+ * waits. Neither photo adds anything to the name beside it, hence the empty alt,
+ * and a status line for what a turn shows.
  */
-export function Portrait() {
+export default function Portrait() {
+  const isHydrated = useIsHydrated();
+  /** Null until the first turn. */
+  const [isTurned, setIsTurned] = useState<boolean | null>(null);
+  const [isWanted, setIsWanted] = useState(false);
   return (
     <div className="home-portrait">
       <button
         type="button"
         id="home-portrait-flip"
         className="home-portrait-flip"
-        aria-pressed="false"
+        aria-pressed={isTurned === true}
         aria-label="Show a different photo of Rajeev Jasti"
-        disabled
+        disabled={!isHydrated}
+        onPointerEnter={() => setIsWanted(true)}
+        onFocus={() => setIsWanted(true)}
+        onClick={() => setIsTurned(!isTurned)}
       >
         <span className="home-portrait-card">
           <span className="home-portrait-face home-portrait-face--front">
@@ -40,7 +50,7 @@ export function Portrait() {
                 className="home-portrait-img"
                 width={900}
                 height={931}
-                fetchPriority="low"
+                fetchPriority={isWanted ? "high" : "low"}
                 loading="lazy"
                 decoding="async"
               />
@@ -64,7 +74,9 @@ export function Portrait() {
           </span>
         </span>
       </button>
-      <p className="sr-only" role="status" id="home-portrait-status" />
+      <p className="sr-only" role="status" id="home-portrait-status">
+        {isTurned !== null && (isTurned ? "Showing the outdoor photo." : "Showing the studio photo.")}
+      </p>
     </div>
   );
 }

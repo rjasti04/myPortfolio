@@ -9,7 +9,11 @@ for (const { id } of SECTIONS) {
   }) => {
     await page.goto(`/#${id}`);
     for (const visit of ["first load", "reload"]) {
-      if (visit === "reload") await page.reload();
+      if (visit === "reload") {
+        // For the check below: a colour caught halfway through a fade is not the one that stays.
+        await page.emulateMedia({ reducedMotion: "reduce" });
+        await page.reload();
+      }
       await hydrated(page, `#${id} h1, #${id} h2`);
       await hydrated(page, "#keyboard-overlay");
       await expect(page.locator("main > section:visible")).toHaveCount(1);

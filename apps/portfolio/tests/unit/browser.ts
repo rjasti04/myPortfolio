@@ -2,7 +2,7 @@ import { act } from "@testing-library/react";
 import { vi } from "vitest";
 import { type MediaName, QUERIES } from "@/lib/media";
 
-/** Stand-ins for what jsdom leaves out: media queries, layout and scrolling. */
+/** Stand-ins for what jsdom leaves out: media queries, layout, scrolling and the observers. */
 
 const lists = new Map<string, MediaQueryList & { matches: boolean }>();
 
@@ -24,9 +24,47 @@ export function setMedia(name: MediaName, matches: boolean): void {
   });
 }
 
+const observers = new Set<FakeObserver>();
+
+class FakeObserver {
+  readonly targets = new Set<Element>();
+  constructor(readonly notify: (entries: unknown[], observer: unknown) => void) {
+    observers.add(this);
+  }
+  observe(target: Element): void {
+    this.targets.add(target);
+  }
+  unobserve(target: Element): void {
+    this.targets.delete(target);
+  }
+  disconnect(): void {
+    observers.delete(this);
+  }
+}
+
+/** Two classes, so that a test can tell which kind watches an element. */
+class FakeIntersectionObserver extends FakeObserver {}
+class FakeResizeObserver extends FakeObserver {}
+
+function notify(kind: typeof FakeObserver, target: Element, entry: object): void {
+  act(() => {
+    for (const observer of [...observers]) {
+      if (observer instanceof kind && observer.targets.has(target)) observer.notify([{ target, ...entry }], observer);
+    }
+  });
+}
+
+/** Brings an element onto the screen, or takes it off, for whatever watches it. */
+export const scrollTo = (target: Element, isIntersecting = true): void =>
+  notify(FakeIntersectionObserver, target, { isIntersecting });
+export const resize = (target: Element): void => notify(FakeResizeObserver, target, {});
+
 export function installBrowser(): void {
   lists.clear();
+  observers.clear();
   window.matchMedia = listFor;
+  Object.assign(window, { IntersectionObserver: FakeIntersectionObserver, ResizeObserver: FakeResizeObserver });
+  Object.defineProperty(document, "fonts", { configurable: true, value: { ready: Promise.resolve() } });
   window.scrollTo = vi.fn();
   Element.prototype.getClientRects = function getClientRects() {
     const isHidden = this.closest("[hidden]") !== null;

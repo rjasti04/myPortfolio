@@ -1,24 +1,36 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { Icon } from "@/components/Icon";
+import { useIsHydrated } from "@/lib/hydrated";
 import { matches, useMedia } from "@/lib/media";
 import { readStorage, writeStorage } from "@/lib/storage";
 import { onHorizontalSwipe } from "@/lib/swipe";
+import { startPointerEffects } from "./pointer-effects";
+import { startReveals } from "./reveals";
 import { navigateBy, useView } from "./route";
 import { startShortcuts } from "./shortcuts";
+import { showToast } from "./toasts";
 
-const never = () => () => {};
+/** A download fires no event a page can see, so the click is what gets an answer. */
+function announceDownloads(): () => void {
+  const onClick = ({ target }: MouseEvent) => {
+    if (target instanceof Element && target.closest("#resume-pdf-download, #home-resume-download")) {
+      showToast("Downloading the resume…", "success");
+    }
+  };
+  document.addEventListener("click", onClick);
+  return () => document.removeEventListener("click", onClick);
+}
 
 /** What the page can be read without: gestures, shortcuts and the controls that float over it. */
 export default function AfterLoad() {
   const isPhone = useMedia("phone");
-  /** None of this is in the prerendered page: without JavaScript it would do nothing. */
-  const isHydrated = useSyncExternalStore(
-    never,
-    () => true,
-    () => false,
-  );
+  const isHydrated = useIsHydrated();
   useEffect(startShortcuts, []);
+  useEffect(startReveals, []);
+  useEffect(startPointerEffects, []);
+  useEffect(announceDownloads, []);
   useEffect(() => (isPhone ? onHorizontalSwipe(navigateBy) : undefined), [isPhone]);
+  // None of this is in the prerendered page: without JavaScript it would do nothing.
   if (!isHydrated) return null;
   return (
     <>
@@ -107,7 +119,12 @@ function ScrollToTop() {
       id="scroll-to-top"
       className={isVisible ? "scroll-to-top js-only visible" : "scroll-to-top js-only"}
       aria-label="Scroll to top"
-      onClick={() => window.scrollTo({ top: 0, behavior: matches("reducedMotion") ? "auto" : "smooth" })}
+      onClick={() =>
+        window.scrollTo({
+          top: 0,
+          behavior: matches("reducedMotion") ? "auto" : "smooth",
+        })
+      }
     >
       <Icon name="arrow-up" />
     </button>

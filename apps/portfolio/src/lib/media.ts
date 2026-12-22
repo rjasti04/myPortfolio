@@ -7,6 +7,8 @@ export const QUERIES = {
   highContrast: "(prefers-contrast: more), (prefers-contrast: high)",
   /** The header collapses into a menu. */
   compact: "(max-width: 1150px)",
+  /** The skills become a carousel. */
+  narrow: "(max-width: 640px)",
   hover: "(hover: hover) and (pointer: fine)",
   /** Touch as well as narrow: a small laptop window is not a phone. */
   phone: "(pointer: coarse) and (max-width: 768px)",

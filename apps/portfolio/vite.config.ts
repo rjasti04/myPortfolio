@@ -15,6 +15,9 @@ export const alias = {
   "@content": here("../../content"),
 };
 
+/** The aliases above lead out of this folder. */
+export const fs = { allow: [here("../..")] };
+
 /** Writes the JSON-LD block from content/resume.json, as the live page does. */
 function jsonLd(): Plugin {
   return {
@@ -46,7 +49,7 @@ export default defineConfig(({ isSsrBuild }) => ({
   base: "/",
   plugins: [react(), jsonLd(), noPolicyInDev()],
   resolve: { alias },
-  server: { port: 5174, strictPort: true, fs: { allow: [here("../..")] } },
+  server: { port: 5174, strictPort: true, fs },
   build: {
     outDir: "dist",
     sourcemap: true,

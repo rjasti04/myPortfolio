@@ -1,4 +1,4 @@
-import { act, waitFor } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { derivePalette, SITE_DEFAULT_KEY } from "@/lib/theme/palette";
 import { setMedia } from "../browser";
@@ -49,6 +49,12 @@ describe("light and dark", () => {
     expect(document.body).toHaveClass("dark-theme");
     await user.click(await themeToggle());
     expect(document.body).not.toHaveClass("dark-theme");
+
+    await user.click(screen.getByRole("button", { name: "Customize theme" }));
+    await user.click(screen.getByRole("button", { name: "Matrix" }));
+    await user.click(screen.getByRole("button", { name: "Apply" }));
+    await user.click(await themeToggle());
+    expect(painted()).toBe(derivePalette(MATRIX).dark["--accent-fill"]);
     vi.restoreAllMocks();
   });
 });
