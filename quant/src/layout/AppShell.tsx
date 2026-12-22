@@ -477,16 +477,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
         {/* Below-Header Workspace Row */}
         <div className="relative flex min-h-[calc(100vh-3.5rem)] flex-1">
-          {/* In-flow Desktop Rail Spacer — stays w-14 in 'collapsed' & 'hover' so main content never reflows (R3) */}
-          <div
-            aria-hidden="true"
-            className={cn(
-              "hidden lg:block lg:shrink-0 transition-[width] duration-[var(--q-duration-base)]",
-              sidebarMode === "expanded" ? "w-60" : "w-14",
-            )}
-          />
-
-          {/* Desktop Sidebar Panel */}
+          {/* Desktop sidebar stays in flow so the main column tracks its width (R3). */}
           <aside
             data-sidebar-mode={sidebarMode}
             data-sidebar-expanded={visuallyCollapsed ? "false" : "true"}
@@ -505,7 +496,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               }
             }}
             className={cn(
-              "hidden lg:flex lg:flex-col fixed left-0 top-14 bottom-0 z-[var(--q-z-sidebar)] border-r bg-[var(--q-bg-surface)] transition-[width,box-shadow] duration-[var(--q-duration-base)]",
+              "hidden lg:sticky lg:top-14 lg:flex lg:h-[calc(100vh-3.5rem)] lg:flex-col lg:shrink-0 z-[var(--q-z-sidebar)] border-r bg-[var(--q-bg-surface)] transition-[width,box-shadow] duration-[var(--q-duration-base)]",
               visuallyCollapsed ? "w-14" : "w-60",
               isHoverOverlayOpen
                 ? "border-[var(--q-border-default)] shadow-[var(--q-shadow-lg)]"
