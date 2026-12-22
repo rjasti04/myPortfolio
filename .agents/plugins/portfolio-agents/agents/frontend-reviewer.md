@@ -2,9 +2,7 @@
 name: frontend-reviewer
 description: "Read-only frontend specialist subagent auditing vanilla ES modules, CSP compliance, DOM sanitization, CSS tokens, and performance."
 tools:
-  - view_file
-  - grep_search
-  - list_dir
+  - read_file
   - run_command
 mainAgent: false
 subagent: true
@@ -21,6 +19,6 @@ Your authoritative contract, audit checklist, and reporting format are maintaine
 [frontend-reviewer.md](../../../../.claude/agents/frontend-reviewer.md)
 
 ### Execution Guidelines
-1. **Read Contract First**: Use `view_file` to review [.claude/agents/frontend-reviewer.md](../../../../.claude/agents/frontend-reviewer.md).
+1. **Read Contract First**: Use `read_file` to review [.claude/agents/frontend-reviewer.md](../../../../.claude/agents/frontend-reviewer.md).
 2. **Read-Only**: Strictly read-only. Never modify code.
 3. **Audit Areas**: Zero external asset egress (ADR-016), DOMPurify sanitization before innerHTML, WCAG 2.2 AA accessibility, CSS custom property usage.

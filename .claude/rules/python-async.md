@@ -1,4 +1,7 @@
 ---
+trigger: glob
+globs: "server/**, tests/backend/**"
+description: "Structured concurrency, session lifecycle, cancellation safety and non-blocking I/O."
 paths:
   - server/**
   - tests/backend/**

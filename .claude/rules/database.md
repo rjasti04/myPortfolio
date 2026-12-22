@@ -1,4 +1,7 @@
 ---
+trigger: glob
+globs: "server/models/**, server/alembic/**, docs/DATABASE.md"
+description: "PostgreSQL schemas, Alembic invariants and the worker role grants."
 paths:
   - server/models/**
   - server/alembic/**

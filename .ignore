@@ -1,0 +1,6 @@
+# History, not reference. A repo-wide search skips these folders. To search one,
+# give it as the path. Reading and listing files are unaffected.
+/.claude/intents/
+/.claude/specs/
+/docs/review/
+/frontend/vendor/

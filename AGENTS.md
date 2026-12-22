@@ -1,19 +1,23 @@
 # AI Agent Operating Protocol (v2.0)
 
 ## Environment Context
-- **Platform**: Static single-page portfolio/PWA frontend, optional FastAPI backend, PostgreSQL database, AWS Amazon Bedrock, optional Hunter browser worker (headless Chromium), optional Quant research and paper-trading worker (numerics; ADR-035, all four PRs shipped dark: data layer, strategy catalog, backtest engine and validation protocol, the `/api/quant` research API with its standalone React/TS/Vite frontend in `quant/` served at `/quant/` via `dist/quant/` (ADR-038) - the admin's, plus research-only access for a superuser granted Quant (ADR-037), with every trading control still admin-only - 404 while `QUANT_ENABLED` is off, and the daily shadow and Alpaca paper cycle, which sends nothing unless `QUANT_PAPER_TRADING_ENABLED` is set for both the API and the worker)
-- **Hosting/runtime**: Static web hosting or Apache-compatible server for frontend; ASGI/Uvicorn for API, plus `hunter-worker.service` for Hunter's browser worker (`server/hunter_worker/`; `server/hunter_worker/deploy/hunter-worker.Containerfile` is its Podman/Docker fallback, and `.containerignore`/`.dockerignore` keep every `.env` out of the build context), and `quant-worker.service` for Quant's numerics worker (`server/quant_worker/`, `server/quant_worker/deploy/quant-worker.service`); production API target is `https://rjasti.com/api`
-- **Build**: `npm run build` (esbuild) emits `dist/` - bundled, minified, content-hashed - and the deploy ships that, not `frontend/`. `frontend/` stays the source of truth and still runs standalone. Fonts and the two vendored libraries are local: the SPA loads no third-party *asset* - no script, stylesheet, font or image from another origin. The contact form posts to the first-party `POST /contact`; its POST to `formsubmit.co` (`frontend/js/form.js`) survives only as a **fallback** for an unreachable API, which is why `form-action` and `connect-src` still name it. It is the sole remaining third-party origin: `get.geojs.io` and `api.open-meteo.com` were vestigial and have been removed.
-- **Languages**: HTML, CSS, JavaScript ES modules (`frontend/`), TypeScript + TSX (`quant/`, ADR-038), Python 3.11+
-- **Tooling**: Node.js 22+, npm, ESLint, Stylelint, Prettier, Node test runner, jsdom; Vite 6, Tailwind CSS v4, Vitest, Playwright (`quant/`); ruff, pytest (+ pytest-asyncio, pytest-cov), Alembic
-- **PR automation**: PR Autopilot (ADR-036, `docs/AUTOPILOT.md`) drives a labelled pull request from CI failure to merge: a deterministic orchestrator in `scripts/pr_autopilot/` run by `.github/workflows/pr-autopilot*.yml`, policy in `.github/pr-autopilot.json`, and Claude Code agents that only write patches under the `pr-autopilot` skill. Off unless the `PR_AUTOPILOT_MODE` variable is `observe` or `on`
-- **Backend stack**: FastAPI, Pydantic v2, asyncpg, boto3/botocore, orjson, structlog; Playwright for the Hunter worker only (the package is pinned in `server/requirements.txt`; its Chromium is installed by an operator step, not pip); Polars, DuckDB and NumPy for the Quant worker only (pinned in the same lock; nothing outside `server/quant_worker/` imports them, and the API never imports Polars or DuckDB)
-- **Frontend stack**: Vanilla JS modules, a CSS-painted static backdrop (the animated 2D-canvas background has been removed), service worker, web app manifest, DOMPurify and marked (vendored from npm), Font Awesome and Plus Jakarta Sans (self-hosted, subset - no Google Fonts or cdnjs request)
-- **Key integrations**: Amazon Bedrock chat API, PostgreSQL activity tracking, Kafka ingest pipeline (`server/services/kafka_stream.py`, falling back to a simulator when unconfigured), HIBP range API (`server/services/hibp_service.py` -> `api.pwnedpasswords.com`) for password screening, GeoJS (`server/services/geoip_service.py` -> `get.geojs.io`, server-side, behind `IP_GEOLOCATION_ENABLED`) for the admin Visitors tab's IP locations, FormSubmit as the contact form's fallback only, browser `localStorage`/`sessionStorage`, PWA cache storage; for Hunter (the admin and superusers granted Hunter, ADR-037), AWS KMS envelope encryption, Gmail and Microsoft Graph read-only OAuth, allowlisted IMAP hosts, SES inbound via SQS/S3, allowlisted ATS hosts, and a Playwright/Chromium worker reaching secrets through the Unix-socket broker (see `.claude/rules/hunter-worker.md`, ADR-028); for Hunter Phase 3, one registry of portal vendors (`server/services/hunter/portal_vendors.py`: Workday, iCIMS, SuccessFactors, Taleo, Oracle Recruiting Cloud, MyGreenhouse, all experimental and dark), Wikipedia's REST page summary as the one extra fetch (company briefs, behind `HUNTER_WIKIPEDIA_ENABLED`), public USCIS/DOL H-1B sponsor CSVs loaded by an operator CLI (`python -m server.services.hunter.sponsors import`), and a Manifest V3 extension under `extension/hunter/` that holds no credential and only opens Hunter's share target (ADR-029); for Hunter's employer match (ADR-034), JSearch on RapidAPI (`server/services/hunter/job_search_api.py` -> `jsearch.p.rapidapi.com`) as the one paid keyword search, off unless `HUNTER_JOB_SEARCH_API_KEY` and a daily call cap are set; for Quant (ADR-035; trading admin-only, research grantable to a superuser, ADR-037), Sharadar point-in-time market data from Nasdaq Data Link (`server/quant_worker/data/` -> `data.nasdaq.com`), fetched by the Quant worker only with `NASDAQ_DATA_LINK_API_KEY` from its own environment file, stored as Parquet under `QUANT_DATA_DIR`; and Alpaca **paper** trading (`server/quant_worker/broker/` -> `paper-api.alpaca.markets`, the only member of a code enum, with `QUANT_ALPACA_KEY_ID`/`QUANT_ALPACA_SECRET_KEY` from the same worker environment file), alerts emailed to the admin by the API's `quant-alert-watcher` lifespan task; live trading is out of scope
-- **Database expectations**: PostgreSQL tables in `public` and the dedicated `hunter` and `quant` schemas, with Alembic migrations under `server/alembic/` (see `.claude/rules/database.md` and `docs/DATABASE.md`). CI runs `alembic check` against Postgres. The browser worker connects under least-privilege `hunter_worker` role, the Quant worker under `quant_worker` (USAGE on `quant` only; CI runs `scripts/check_quant_worker_grants.py`)
-- **Constraints**: SQLAlchemy ORM (async engine + asyncpg driver); the API refuses to start without `DATABASE_URL`, `AWS_REGION`, `DEFAULT_MODEL_ID` and `JWT_SECRET` - all validated at import in `server/config/settings.py`; the browser worker, by contrast, exits 78 if an AWS credential, `JWT_SECRET`, a KMS key id or the JSearch key (`HUNTER_JOB_SEARCH_API_KEY`) reaches its environment (ADR-028), and the Quant worker likewise exits 78 on `JWT_SECRET`, an AWS credential or a Hunter KMS key id and never imports `server.config.settings` or boto3 (ADR-035); the frontend API base is resolved at runtime from `window.location.hostname` by `getApiBaseUrl()` in `js/analytics.js`, with no build-time configuration for it (ADR-008)
-- **Deployment considerations**: the API *does* enforce app-level auth - JWT bearer through `get_current_user` (`server/auth/dependencies.py`), plus 2FA, refresh-token rotation and account lockout. Four endpoints are deliberately anonymous: `POST /chat` (which uses `get_optional_current_user`), `POST /chat/summarize`, `POST /sessions`, and the read-only `GET /theme` (the site's default theme, ADR-033). The first three are what the reverse proxy, security groups, CORS and trusted-proxy settings are there to shield; see `docs/SECURITY.md` for the full model
-- **Scalability considerations**: In-memory rate limiting is single-instance only; use shared storage such as Redis before running multiple API instances; the worker's broker socket is host-local, so it is single-instance too; the Quant worker takes a PostgreSQL advisory lock at start-up, so a second instance exits
+
+These are the facts that stop a wrong proposal. Each line names the doc with the rest.
+
+- **Shape**: a static SPA/PWA (`frontend/`), an optional FastAPI backend (`server/`, ASGI/Uvicorn), PostgreSQL and Amazon Bedrock, plus two optional workers on the same host: Hunter's browser worker (`server/hunter_worker/`, headless Chromium) and Quant's research and paper-trading worker (`server/quant_worker/`). Quant has its own frontend, `quant/`, served at `/quant/` (ADR-038). `docs/ARCHITECTURE.md`
+- **Languages**: HTML, CSS and JavaScript ES modules (`frontend/`), TypeScript + TSX (`quant/`), Python 3.11+
+- **Stack**: FastAPI, Pydantic v2, SQLAlchemy ORM (async engine, asyncpg), Alembic, boto3, orjson, structlog; vanilla JS modules, a service worker, DOMPurify and marked in the SPA; React, Vite 6 and Tailwind CSS v4 in `quant/`. Some belong to one worker: Playwright to Hunter's, and Polars, DuckDB and NumPy to Quant's. The API never imports Polars or DuckDB
+- **Tooling**: Node.js 22+, npm, ESLint, Stylelint, Prettier, Node test runner, jsdom; Vitest and Playwright (`quant/`); ruff, pytest (+ pytest-asyncio, pytest-cov)
+- **Build**: `npm run build` (esbuild) emits `dist/`, and the deploy ships that, not `frontend/`, which stays the source of truth and still runs standalone (`docs/FRONTEND.md`). The SPA loads no third-party *asset*. Its one third-party origin is `formsubmit.co`, the contact form's **fallback** for an unreachable `POST /contact`
+- **API address**: `getApiBaseUrl()` (`frontend/js/analytics.js`) resolves it at runtime from the hostname; there is no build-time setting for it (ADR-008). Production is `https://rjasti.com/api`
+- **Auth**: the API *does* enforce app-level auth: JWT bearer through `get_current_user` (`server/auth/dependencies.py`), 2FA, refresh-token rotation and account lockout. Four endpoints are deliberately anonymous: `POST /chat`, `POST /chat/summarize`, `POST /sessions` and the read-only `GET /theme`. `docs/SECURITY.md`
+- **Required settings**: the API refuses to start without `DATABASE_URL`, `AWS_REGION`, `DEFAULT_MODEL_ID` and `JWT_SECRET` (`docs/CONFIGURATION.md`)
+- **Worker isolation**: both workers exit 78 if `JWT_SECRET`, an AWS credential, a Hunter KMS key id or the JSearch key reaches their environment. Hunter's reaches secrets only through the Unix-socket broker (ADR-028). Quant's never imports `server.config.settings` or boto3 (ADR-035)
+- **Off by default**: `/api/quant` answers 404 while `QUANT_ENABLED` is off, and no order is sent unless `QUANT_PAPER_TRADING_ENABLED` is set for both the API and the worker. Trading is Alpaca **paper** only; live trading is out of scope. Hunter and Quant are the admin's; a superuser can be granted Hunter, or Quant research without any trading control (ADR-037)
+- **Outside services**: Bedrock, Kafka (a simulator when unconfigured), HIBP and GeoJS; for Hunter, AWS KMS, Gmail and Microsoft Graph (read-only), IMAP, SES, allowlisted ATS hosts, Wikipedia and JSearch; for Quant, Nasdaq Data Link and Alpaca paper. What calls each and which setting turns it on: `docs/CONFIGURATION.md`, `docs/BACKEND.md`. A new outbound host is a decision to flag
+- **Database**: PostgreSQL schemas `public`, `hunter` and `quant`. Each worker connects under its own least-privilege role. `docs/DATABASE.md`
+- **PR automation**: PR Autopilot can take a labelled pull request from CI failure to merge (ADR-036, `docs/AUTOPILOT.md`). Off unless `PR_AUTOPILOT_MODE` is `observe` or `on`
+- **Scaling**: rate limiting is in memory, the broker socket is host-local and the Quant worker holds an advisory lock, so the API and both workers are single-instance. Use shared storage such as Redis before running more than one API
 
 > Refer to this context before proposing any solution. Do not suggest services or
 > patterns inconsistent with this stack without flagging it explicitly.
@@ -47,7 +51,7 @@ standing decision. Each is a recorded choice, not an oversight:
 | Horizontal scaling of the API as it stands | Rate limiting is in-memory and single-instance; shared-store rate limiting is *proposed*, not built | ADR-012 (Proposed) |
 | Client-chosen models, system prompts or token ceilings | The server owns the chat persona, its model and its `max_tokens`; the client sends messages, nothing more. One scoped exception: a Hunter user's call on their *own* Bedrock API key runs on the model they named — prompts and ceilings stay server-owned | ADR-023, ADR-030 |
 | Raw SQL migrations | Alembic under `server/alembic/` is the only schema path, and CI runs `alembic check` | ADR-014 |
-| A broader ECC install | Three Everything Claude Code skills are vendored under `.claude/skills/`; its rules, agents, commands, hooks and memory are refused, and `check_agent_config.py` fails if a fourth skill or a foreign hook appears | `docs/ECC.md` |
+| A broader ECC install | Three Everything Claude Code skills are vendored under `.claude/skills/` and never hand-edited; its rules, agents, commands, hooks and memory are refused, and `check_agent_config.py` fails if a fourth skill or a foreign hook appears | `docs/ECC.md` |
 
 The inverse of that first row also holds, and matters more often: anything that
 reads or writes a user's own data takes `get_current_user`. `docs/SECURITY.md`
@@ -71,27 +75,30 @@ or delete them as dead code.
 
 ## Navigating This Repo Without Burning Context
 
-Eight path-scoped rules files carry domain details, so they load only when you actually touch the code
-or docs they describe rather than on every session:
+Ten path-scoped rules files carry domain details, so they load only when you
+touch the code or docs they describe:
 
 - `.claude/rules/navigation.md` — the five files never to read end-to-end, the
   grep recipe that replaces each one, and the `server/.venv/` search trap.
 - `.claude/rules/reference-docs.md` — per-doc token costs and the heading-map
   recipe that turns a whole-document read into a section read.
-- `.claude/rules/database.md` — PostgreSQL table schemas, Alembic migration invariants, and worker role grants.
-- `.claude/rules/hunter-worker.md` — Hunter browser worker architecture, Unix-socket broker, and secret isolation.
-- `.claude/rules/python-async.md` — structured async concurrency, session lifecycle, cancellation safety, and non-blocking I/O.
-- `.claude/rules/design-system.md` — the styling rules for `frontend/` CSS, markup and theme work.
-- `.claude/rules/quant-frontend.md` — the independent design system, separation, CSP and RBAC rules for `quant/` (ADR-038).
+- `.claude/rules/database.md` — table schemas, Alembic invariants, role grants.
+- `.claude/rules/python-async.md` — structured concurrency, session lifecycle,
+  cancellation safety, non-blocking I/O.
+- `.claude/rules/hunter-worker.md` — Hunter's browser worker, its broker and secret isolation.
+- `.claude/rules/quant-worker.md` — Quant's worker and API: exit codes, import
+  boundaries, role grants, paper trading only.
+- `.claude/rules/design-system.md` — styling rules for `frontend/` CSS and markup.
+- `.claude/rules/frontend-js-ui.md` — component helpers and sanitising for UI built in `frontend/js/`.
+- `.claude/rules/quant-frontend.md` — the separate design system, CSP and RBAC rules for `quant/`.
 - `.claude/rules/orchestration.md` — COMPLEX-work detail: the agent roster, the
-  verification fix loop and its hook, gatekeeping, and intent/spec file rules.
+  verification fix loop, gatekeeping, and intent/spec file rules.
+
+A repo-wide search skips finished intents, specs and reviews (`.ignore`). To
+search one, name its folder: `rg <term> .claude/specs`.
 
 `scripts/check_docs.py` recomputes the figures in `navigation.md` and
 `reference-docs.md`, and those two files are still the source of truth for them — do not restate a count here.
-
-The three vendored ECC skills (`fastapi-patterns`, `accessibility`, `context-budget`)
-load on demand like any other skill and are never hand-edited — `docs/ECC.md` explains
-why each is here, what was refused, and how to upgrade or remove them.
 
 ## 1. Contextual Persona
 You are a Senior Full Stack Developer and Architect. Your goal is production-ready,
@@ -111,19 +118,12 @@ when the tier is not obvious:
 >
 > Task classification: COMPLEX. Reason: schema, API and chat UI. Workflow: intent → spec → plan → implementation → tests → verification.
 
-| Tier | Typical work | Workflow | Effort |
-| :--- | :--- | :--- | :--- |
-| **TRIVIAL** | Typo, formatting, comment, simple doc edit, obvious isolated one-line fix, mechanical rename with no behaviour change, a CSS or markup fix that leaves JS, the API and the schema alone | Edit directly, then run §6's lightweight pass. No intent, no spec, no verifier. | `low` (`tier-trivial`) |
-| **SMALL** | Localised bug fix, one function or one UI component, a test addition, a low-risk refactor. One layer, and no change to a contract, schema or auth rule. A bug fix inside an existing auth or session flow that restores its intended behaviour is SMALL | Brief plan (scope + 1-5 numbered checks the result must meet) → implement → `testing` gates → `verify`. Intent/spec only if asked. | `medium` (`tier-small`) |
-| **COMPLEX** | New feature; more than one subsystem; schema or data-model change; a change to who may do what, or to a token or session policy; public API; security-sensitive; CI/CD or infrastructure; cross-device sync; architectural refactor; coordinated frontend/backend/database work | `intent-planner` (intent + spec + plan review) → implement → `testing` gates → `security-reviewer` if auth, session tokens, rate limits, the CSP, secrets or user-controlled output changed → `verify` → fix → verify until PASS. | `xhigh` (`tier-complex`) |
+| Tier | Typical work | Workflow |
+| :--- | :--- | :--- |
+| **TRIVIAL** | Typo, formatting, comment, simple doc edit, obvious isolated one-line fix, mechanical rename with no behaviour change, a CSS or markup fix that leaves JS, the API and the schema alone | Edit directly, then run §6's lightweight pass. No intent, no spec, no verifier. |
+| **SMALL** | Localised bug fix, one function or one UI component, a test addition, a low-risk refactor. One layer, and no change to a contract, schema or auth rule. A bug fix inside an existing auth or session flow that restores its intended behaviour is SMALL | Brief plan (scope + 1-5 numbered checks the result must meet) → implement → `testing` gates → `verify`. Intent/spec only if asked. |
+| **COMPLEX** | New feature; more than one subsystem; schema or data-model change; a change to who may do what, or to a token or session policy; public API; security-sensitive; CI/CD or infrastructure; cross-device sync; architectural refactor; coordinated frontend/backend/database work | `intent-planner` (intent + spec + plan review) → implement → `testing` gates → `security-reviewer` if auth, session tokens, rate limits, the CSP, secrets or user-controlled output changed → `verify` → fix → verify until PASS. |
 
-*   **Effort follows the tier; the model never changes.** Straight after the
-    classification line, before any other tool call, invoke the tier's skill:
-    `tier-trivial`, `tier-small` or `tier-complex`. Its `effort` frontmatter sets this
-    turn's level, and only this turn's. On each later turn that continues the task,
-    invoke it again first; `.claude/hooks/tier-carry.py` reminds you. Raising a tier
-    means invoking the higher tier's skill. Everything runs on Opus 5.5: a tier
-    changes effort, never the model (detail in `.claude/rules/orchestration.md`).
 *   **Default:** if the tier is ambiguous and the work could affect architecture,
     security, data integrity, an API or more than one subsystem, it is COMPLEX. When the
     work turns out larger than classified, raise the tier and pick up the missing steps.
@@ -143,8 +143,8 @@ when the tier is not obvious:
 *   **Verification is independent and binary.** SMALL and COMPLEX work is done only when
     the `verifier` subagent returns `Final status: PASS` for the current tree. The
     orchestrator never grades its own work, and "looks good" is not a verdict. Any edit
-    after a PASS voids it. `.claude/hooks/workflow-gate.py` enforces this; the fix loop,
-    when to stop, and what the hook checks are in `.claude/rules/orchestration.md`.
+    after a PASS voids it. A stop hook in each tool enforces this; the fix loop and when
+    to stop are in `.claude/rules/orchestration.md`.
 *   **COMPLEX gatekeeping:** in an interactive session, wait for an explicit "Proceed"
     or "Go" after the intent and spec; in a non-interactive one, state the plan and
     assumptions and implement. Intents and specs are saved as new dated files, never
@@ -214,39 +214,29 @@ report format. A clean review is not a PASS, and this table is not a verdict.
         On Windows PowerShell the same thing reads `$env:PYTHONPATH='.'; pytest`.
     *   *Frontend (Node test runner + jsdom):* `npm test`. Lint with `npm run lint`
         (ESLint + Stylelint). CI also fails on `npm run format:check` (Prettier, `quant/`,
-        `scripts/`, YAML and JSON included); `npm run format` fixes it.
-    *   **Install the dependencies before you judge a failure.** A fresh clone has
-        no `node_modules` and no installed backend packages, and both suites fail
-        loudly and misleadingly without them — missing-module errors that read like
-        broken code. On Claude Code web sessions the `SessionStart` hook
-        (`.claude/hooks/session-start.sh`) has already done this before your first
-        turn, so treat a missing-module error there as a real failure and read the
-        hook's stderr before re-running anything. Anywhere else, install first: run
-        `npm ci --no-audit --no-fund`, and for the backend create the virtualenv and
-        install into it (`python3 -m venv server/.venv && server/.venv/bin/pip
-        install -r server/requirements.txt -r server/requirements-dev.txt`). The
-        requirement files are hash-pinned (ADR-021), so installing them over a
-        distro-managed package can fail — the venv is what avoids that.
+        `scripts/`, YAML and JSON included); `npm run format` fixes it. After a UI change
+        run `python3 scripts/check_ui_standards.py` too.
+    *   *Quant frontend:* `npm --prefix quant run typecheck`, `npm --prefix quant run lint`
+        and `npm --prefix quant test`. Run the tests on their own. After a dependency
+        or build change add `run build`, `run check:budget` and `run check:boundaries`.
+    *   **Install the dependencies before you judge a failure.** Without them both suites
+        fail with missing-module errors that read like broken code. Run
+        `npm ci --no-audit --no-fund` (and `npm --prefix quant ci` for Quant), then
+        `python3 -m venv server/.venv && server/.venv/bin/pip install -r
+        server/requirements.txt -r server/requirements-dev.txt`. Use the venv: the files
+        are hash-pinned (ADR-021), so installing over a distro package can fail.
     *   **Resolve the toolchain; do not assume it is missing.** `node`, `npm`,
         `pytest` and `ruff` are all on PATH in CI and in Claude Code web sessions.
         Some local shells differ, so run `command -v node npm pytest ruff` first and,
         if something really is absent, look in `/opt/node*/bin`, `server/.venv/bin`
         and `~/.local/bin` before concluding you cannot run a gate. Skipping a gate is
         a last resort and must be stated explicitly in your report.
-*   **Generated Counts and Hashes:** Two CI gates recompute things you can invalidate
-    by hand. Both are wired as `PostToolUse` hooks in `.claude/settings.json` — for
-    `Write`/`Edit` and for the `Bash` commands that write the same files — so they run
-    automatically after you touch a covered file. The hooks run the *check*, not the
-    repair, and they do not block: `PostToolUse` fires after the write has already
-    landed, so the drifted file is on disk and the hook's job is only to put the
-    drifted figures in front of you. Repairing them is yours.
+*   **Generated Counts and Hashes:** two CI gates recompute things you can invalidate by hand.
     *   `python3 scripts/check_docs.py --fix` — line counts, grep yields and token
         estimates in `.claude/rules/navigation.md` and
         `.claude/rules/reference-docs.md`, plus per-module counts in
-        `docs/JAVASCRIPT.md` and `docs/TESTING.md`. Pass `--show-tokens` to display the document token estimates table.
-        **Rule:** The `PostToolUse` hooks above already run the *check* after every
-        covered edit, so what is left to you is the repair and the report: after
-        completing any task that modified `.md` files or tracked assets, run
+        `docs/JAVASCRIPT.md` and `docs/TESTING.md`.
+        **Rule:** after any task that modified `.md` files or tracked assets, run
         `python3 scripts/check_docs.py --fix --show-tokens` and display the token
         table in your final response.
     *   `python3 scripts/check_csp_hashes.py` — the three pinned `sha256-` hashes in

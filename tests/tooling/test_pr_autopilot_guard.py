@@ -220,6 +220,7 @@ def test_the_staged_view_reports_modes_and_binaries(tmp_path):
     ".npmrc", "frontend/.npmrc", "sitecustomize.py", "usercustomize.py", ".coveragerc", "server/.coveragerc",
     ".gitattributes", "CLAUDE.md", "server/CLAUDE.md", "CLAUDE.local.md", "AGENTS.md", "frontend/AGENTS.md",
     ".mcp.json", "server/ruff.toml", "pyproject.toml", "frontend/.eslintrc.json", "tests/backend/conftest.py",
+    ".ignore", "server/routes/.ignore", "frontend/js/.rgignore",
 ])
 def test_files_tools_load_by_convention_are_gated(path):
     """Config a tool picks up without being named can disable a gate or steer a later agent.

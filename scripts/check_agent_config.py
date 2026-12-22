@@ -3,8 +3,8 @@
 scripts/check_agent_config.py
 
 Validator for AI agent configuration across .claude/, .agents/, and related CI workflows.
-Ensures entrypoints, skills, agents, settings, permissions, templates, mirror drift, and
-the vendored-ECC boundary comply with repository standards.
+Ensures entrypoints, skills, agents, settings, permissions, templates, the rules and
+skills both tools share, and the vendored-ECC boundary comply with repository standards.
 """
 
 import fnmatch
@@ -43,7 +43,8 @@ VALID_HOOK_EVENTS = {
 
 ROOT = Path(__file__).resolve().parent.parent
 
-# The skills this repository authors and mirrors into .agents/skills/.
+# The skills this repository authors. Antigravity reads the same folder through
+# .agents/skills.json (check_skills_manifest).
 PROJECT_SKILLS = [
     "alembic-guard", "bedrock-eval", "frontend-module", "hunter-worker",
     "intent-planner", "kafka-stream", "security-audit", "testing", "review",
@@ -84,6 +85,49 @@ def check_entrypoint(errors):
         agents_len = len(agents_md.read_text(encoding="utf-8"))
         if len(content) > agents_len * 0.5:
             errors.append(".claude/CLAUDE.md appears to be a bulk copy of AGENTS.md rather than a minimal entrypoint.")
+
+
+# Both files are in context on every turn. Claude Code loads the pair (CLAUDE.md
+# imports AGENTS.md), so one cap covers the pair: capping AGENTS.md alone would let
+# text move across and save nothing. Over the cap, move detail into a path-scoped
+# rule or a doc rather than raising the number.
+AGENTS_MD_MAX_BYTES = 21_000
+ENTRYPOINT_MAX_BYTES = 25_000
+
+
+def check_entrypoint_budgets(errors):
+    agents_md = ROOT / "AGENTS.md"
+    claude_md = ROOT / ".claude" / "CLAUDE.md"
+    agents_size = agents_md.stat().st_size if agents_md.exists() else 0
+    claude_size = claude_md.stat().st_size if claude_md.exists() else 0
+    if agents_size > AGENTS_MD_MAX_BYTES:
+        errors.append(
+            f"AGENTS.md is {agents_size:,} bytes, over its {AGENTS_MD_MAX_BYTES:,}-byte cap. "
+            "Move detail into .claude/rules/ or docs/, not into .claude/CLAUDE.md."
+        )
+    if agents_size + claude_size > ENTRYPOINT_MAX_BYTES:
+        errors.append(
+            f"AGENTS.md and .claude/CLAUDE.md are {agents_size + claude_size:,} bytes together, "
+            f"over the {ENTRYPOINT_MAX_BYTES:,}-byte cap. Claude Code loads both on every turn."
+        )
+
+
+# What only Claude Code has. Antigravity reads AGENTS.md too, where an instruction
+# to invoke a skill it cannot see, or a hook it does not run, is at best noise.
+CLAUDE_ONLY_TEXT = re.compile(r"\btier-(?:trivial|small|complex|carry)\b|\.claude/hooks/")
+
+
+def check_claude_only_text(errors):
+    agents_md = ROOT / "AGENTS.md"
+    if not agents_md.exists():
+        return  # check_entrypoint already reported it.
+    for number, line in enumerate(agents_md.read_text(encoding="utf-8").splitlines(), 1):
+        match = CLAUDE_ONLY_TEXT.search(line)
+        if match:
+            errors.append(
+                f"AGENTS.md:{number} names '{match.group()}', which only Claude Code has. "
+                "Put it in .claude/CLAUDE.md."
+            )
 
 
 def parse_frontmatter(file_path):
@@ -491,7 +535,7 @@ def check_workflow_gate(errors):
             )
 
 
-# AGENTS.md §2: a task's tier sets the effort it runs at, and nothing switches the
+# .claude/CLAUDE.md: a task's tier sets the effort it runs at, and nothing switches the
 # model. Each model keeps its own prompt cache, so a mid-turn switch re-reads the
 # whole conversation uncached, while an effort change on Opus 5.5 keeps it. The
 # session pins the model in settings.json, every agent pins the same one rather
@@ -517,7 +561,7 @@ def check_model_pin(errors):
     if isinstance(data, dict) and data.get("model") != PINNED_MODEL:
         errors.append(
             f".claude/settings.json sets model {data.get('model')!r}, not {PINNED_MODEL!r}. "
-            "AGENTS.md §2 pins the session so a tier changes effort, never the model."
+            ".claude/CLAUDE.md pins the session so a tier changes effort, never the model."
         )
 
     agents_dir = ROOT / ".claude" / "agents"
@@ -549,7 +593,7 @@ def check_tier_skills(errors):
         fm, _body = parse_frontmatter(skill_file)
         if fm.get("effort") != effort:
             errors.append(
-                f"Skill {name} sets effort {fm.get('effort')!r}; AGENTS.md §2 gives "
+                f"Skill {name} sets effort {fm.get('effort')!r}; .claude/CLAUDE.md gives "
                 f"its tier {effort!r}."
             )
         if "model" in fm:
@@ -558,12 +602,12 @@ def check_tier_skills(errors):
                 "switch re-reads the whole conversation uncached, every turn."
             )
 
-    agents_md = ROOT / "AGENTS.md"
-    if agents_md.exists():
-        text = agents_md.read_text(encoding="utf-8")
+    claude_md = ROOT / ".claude" / "CLAUDE.md"
+    if claude_md.exists():
+        text = claude_md.read_text(encoding="utf-8")
         for name in TIER_EFFORT:
             if f"`{name}`" not in text:
-                errors.append(f"AGENTS.md does not name the tier skill `{name}`.")
+                errors.append(f".claude/CLAUDE.md does not name the tier skill `{name}`.")
 
     try:
         data = json.loads((ROOT / ".claude" / "settings.json").read_text(encoding="utf-8"))
@@ -578,47 +622,80 @@ def check_tier_skills(errors):
     )
 
 
-def check_mirror_drift(errors):
-    claude_skills = ROOT / ".claude" / "skills"
-    agents_skills = ROOT / ".agents" / "skills"
+def check_rule_links(errors):
+    """Each rule is one file that both tools load.
 
-    # Derived, not hand-listed. The literal list named four of the seven
-    # mirrored skills, so review/, testing/ and verify/ could drift apart
-    # silently - the exact failure this check exists to prevent.
-    mirrored_skills = sorted(
-        d.name for d in agents_skills.iterdir()
-        if d.is_dir() and (d / "SKILL.md").exists()
-    ) if agents_skills.is_dir() else []
-    if not mirrored_skills:
-        errors.append(f"No mirrored skills found under {agents_skills}.")
-    for name in mirrored_skills:
-        c_file = claude_skills / name / "SKILL.md"
-        a_file = agents_skills / name / "SKILL.md"
-
-        if not c_file.exists():
-            errors.append(f".claude skill missing for mirror check: {c_file}")
-            continue
-        if not a_file.exists():
-            errors.append(f".agents skill missing for mirror check: {a_file}")
-            continue
-
-        if c_file.read_bytes() != a_file.read_bytes():
-            errors.append(f"Mirror drift detected: {c_file} and {a_file} are not byte-identical.")
-
+    Antigravity looks in .agents/rules/, so every rule has a symlink there. Two of
+    them were regular files, byte-identical on the day they were made: a copy is
+    drift that has not happened yet, so a copy is an error even while it matches.
+    """
     claude_rules = ROOT / ".claude" / "rules"
     agents_rules = ROOT / ".agents" / "rules"
-    if claude_rules.is_dir() and agents_rules.is_dir():
-        c_rules = sorted(f.name for f in claude_rules.glob("*.md") if f.is_file())
-        a_rules = sorted(f.name for f in agents_rules.glob("*.md") if f.is_file())
-        for missing in sorted(set(c_rules) - set(a_rules)):
-            errors.append(f".agents/rules missing mirrored rule file: {agents_rules / missing}")
-        for extra in sorted(set(a_rules) - set(c_rules)):
-            errors.append(f"Unrecognised rule file in .agents/rules not in .claude/rules: {agents_rules / extra}")
-        for name in sorted(set(c_rules) & set(a_rules)):
-            c_rule = claude_rules / name
-            a_rule = agents_rules / name
-            if c_rule.read_bytes() != a_rule.read_bytes():
-                errors.append(f"Rule mirror drift detected: {c_rule} and {a_rule} are not byte-identical.")
+    if not claude_rules.is_dir():
+        return  # check_rules already reported it.
+    names = {f.name for f in claude_rules.glob("*.md")}
+    linked = {f.name for f in agents_rules.glob("*.md")} if agents_rules.is_dir() else set()
+    for name in sorted(names - linked):
+        errors.append(f".agents/rules/{name} is missing. Link it: ln -s ../../.claude/rules/{name}")
+    for name in sorted(linked - names):
+        errors.append(f".agents/rules/{name} has no rule of that name in .claude/rules/.")
+    for name in sorted(names):
+        # A linked rule could load a file from outside the repository, unreviewed.
+        if (claude_rules / name).is_symlink():
+            errors.append(f".claude/rules/{name} is a symlink. The rule itself has to be the file.")
+    for name in sorted(names & linked):
+        link = agents_rules / name
+        if not link.is_symlink() or link.resolve() != (claude_rules / name).resolve():
+            errors.append(f".agents/rules/{name} is not a symlink to .claude/rules/{name}.")
+
+
+# Antigravity finds skills through this manifest. The tier skills are left out
+# because the effort they set exists only in Claude Code.
+SKILLS_MANIFEST = ".agents/skills.json"
+
+
+def check_skills_manifest(errors):
+    """Skills exist once, in .claude/skills/. Eighteen of them used to exist twice."""
+    if (ROOT / ".agents" / "skills").exists():
+        errors.append(
+            f".agents/skills/ exists: a second copy of .claude/skills/. {SKILLS_MANIFEST} "
+            "already points Antigravity at the originals. Delete the copy."
+        )
+    manifest = ROOT / SKILLS_MANIFEST
+    if not manifest.exists():
+        errors.append(f"{SKILLS_MANIFEST} is missing; Antigravity finds no skill without it.")
+        return
+    try:
+        data = json.loads(manifest.read_text(encoding="utf-8"))
+    except Exception as e:
+        errors.append(f"{SKILLS_MANIFEST} is invalid JSON: {e}")
+        return
+    entries = data.get("entries") if isinstance(data, dict) else None
+    entry = entries[0] if isinstance(entries, list) and len(entries) == 1 else None
+    if not isinstance(entry, dict) or entry.get("path") != ".claude/skills":
+        errors.append(f"{SKILLS_MANIFEST} must hold one entry, with the path '.claude/skills'.")
+        return
+    exclude = entry.get("exclude")
+    if not isinstance(exclude, list) or sorted(map(str, exclude)) != sorted(TIER_EFFORT):
+        errors.append(f"{SKILLS_MANIFEST} must exclude exactly {', '.join(sorted(TIER_EFFORT))}.")
+
+
+# Pointers to AGENTS.md or docs/ARCHITECTURE.md that nothing kept current.
+# Files, not folders: the Antigravity IDE still writes into .antigravity/.
+DEPRECATED_STUBS = (
+    "AI_CONTEXT.md",
+    ".antigravity/instructions.md",
+    ".antigravity/architecture.md",
+    ".antigravity/rules/webgl_standards.md",
+    ".amazonq/rules/AMAZONQ.md",
+    ".codex/AGENTS.md",
+)
+
+
+def check_no_deprecated_stubs(errors):
+    for rel in DEPRECATED_STUBS:
+        if (ROOT / rel).exists():
+            errors.append(f"{rel} is a deprecated pointer file. AGENTS.md is the one entry point; delete it.")
 
 
 def check_templates(errors):
@@ -639,10 +716,11 @@ def check_templates(errors):
 def check_rules(errors):
     """.claude/rules/ holds the path-scoped tables AGENTS.md delegates to.
 
-    They are loaded only when Claude touches a matching file, so each one has to
-    declare a 'paths' frontmatter list - without it the file either never loads
-    or loads on every session, and the token budget AGENTS.md 'Navigating This
-    Repo' relies on is gone either way.
+    They are loaded only when the agent touches a matching file, so each one has to
+    declare which. Claude Code reads the 'paths' list, and Antigravity reads
+    'trigger: glob' with the same patterns in 'globs', one comma-separated string.
+    Without them the file either never loads or loads on every session, and the
+    token budget AGENTS.md 'Navigating This Repo' relies on is gone either way.
     """
     rules_dir = ROOT / ".claude" / "rules"
     if not rules_dir.is_dir():
@@ -656,21 +734,33 @@ def check_rules(errors):
         "hunter-worker.md",
         "python-async.md",
         "design-system.md",
+        "frontend-js-ui.md",
         "quant-frontend.md",
+        "quant-worker.md",
         "orchestration.md",
     ]
     for name in expected_rules:
-        rule_file = rules_dir / name
-        if not rule_file.exists():
-            errors.append(f"Expected rules file missing: {rule_file}")
-            continue
+        if not (rules_dir / name).exists():
+            errors.append(f"Expected rules file missing: {rules_dir / name}")
 
+    for rule_file in sorted(rules_dir.glob("*.md")):
         fm, body = parse_frontmatter(rule_file)
         paths = fm.get("paths", [])
         if isinstance(paths, str):
             paths = [paths]
         if not paths:
             errors.append(f"Rules file {rule_file} does not declare a non-empty 'paths' frontmatter list.")
+            continue
+        if fm.get("trigger") != "glob":
+            errors.append(f"Rules file {rule_file} needs 'trigger: glob', or Antigravity does not load it by path.")
+        globs = str(fm.get("globs") or "").strip("\"'")
+        if [g.strip() for g in globs.split(",")] != paths:
+            errors.append(
+                f"Rules file {rule_file}: 'globs' and 'paths' differ, so the two tools load it "
+                f"for different files. Set globs: \"{', '.join(paths)}\""
+            )
+        if not str(fm.get("description") or "").strip("\"'"):
+            errors.append(f"Rules file {rule_file} has no 'description'.")
 
 
 def check_prohibited_config(errors):
@@ -785,7 +875,7 @@ VALID_ANTIGRAVITY_HOOK_EVENTS = {
 
 
 def check_antigravity_config(errors):
-    """Validate .agents/hooks.json and .antigravity/ stubs.
+    """Validate .agents/hooks.json.
 
     Antigravity executes hooks defined in .agents/hooks.json with cwd set to
     .agents/. A command written as `python3 .agents/hooks/x.py` doubles the
@@ -841,15 +931,35 @@ def check_antigravity_config(errors):
                                         f"does not resolve relative to .agents/: missing {resolved}"
                                     )
 
-    for stub, target_ref in (
-        ("instructions.md", "AGENTS.md"),
-        ("architecture.md", "docs/ARCHITECTURE.md"),
-    ):
-        stub_path = ROOT / ".antigravity" / stub
-        if not stub_path.exists():
-            errors.append(f".antigravity/{stub} missing.")
-        elif target_ref not in stub_path.read_text(encoding="utf-8"):
-            errors.append(f".antigravity/{stub} does not reference {target_ref}.")
+
+# Antigravity 2.0's tool names. A plugin agent that lists a 1.x name (`view_file`,
+# `replace_file_content`) is started without that tool.
+READER_TOOLS = {"read_file", "run_command"}
+IMPLEMENTER_TOOLS = READER_TOOLS | {"write_file", "edit_file"}
+RETIRED_TOOLS = re.compile(
+    r"`(view_file|write_to_file|replace_file_content|multi_replace_file_content|grep_search|list_dir)`"
+)
+
+
+def check_plugin_agent_tools(errors):
+    """Each plugin agent holds exactly the tools of its role: only an implementer writes."""
+    plugins_dir = ROOT / ".agents" / "plugins"
+    if not plugins_dir.is_dir():
+        return
+    for agent_file in sorted(plugins_dir.glob("*/agents/*.md")):
+        rel = agent_file.relative_to(ROOT).as_posix()
+        fm, body = parse_frontmatter(agent_file)
+        tools = fm.get("tools") or []
+        tools = {tools} if isinstance(tools, str) else set(tools)
+        expected = IMPLEMENTER_TOOLS if agent_file.stem.endswith("-implementer") else READER_TOOLS
+        if tools != expected:
+            errors.append(
+                f"{rel} lists the tools {', '.join(sorted(tools)) or 'none'}; its role takes "
+                f"exactly {', '.join(sorted(expected))}."
+            )
+        retired = RETIRED_TOOLS.search(body)
+        if retired:
+            errors.append(f"{rel} tells the agent to use `{retired.group(1)}`, which Antigravity 2.0 does not have.")
 
 
 def check_plugins(errors):
@@ -969,9 +1079,6 @@ AGENT_CONFIG_GLOBS = [
     ".agents/**/*.md",
     ".agents/**/*.json",
     ".agents/**/*.py",
-    ".antigravity/**/*.md",
-    ".codex/**/*.md",
-    ".amazonq/**/*.md",
 ]
 
 
@@ -1019,6 +1126,7 @@ def check_antigravityignore(errors):
     """
     path = ROOT / ".antigravityignore"
     if not path.exists():
+        errors.append(".antigravityignore is missing; every .env file is open to Antigravity's `read_file`.")
         return
     entries = [
         line.strip() for line in path.read_text(encoding="utf-8").splitlines()
@@ -1038,6 +1146,42 @@ def check_antigravityignore(errors):
         errors.append(
             ".antigravityignore ignores '.env*' and nothing carves the tracked "
             ".env.example back out. Add '!.env.example' after it."
+        )
+
+
+# History, and vendored code: a repo-wide search over them returns answers that are
+# out of date or not ours. Folder patterns, not file patterns: ripgrep still searches
+# an ignored folder that is named on the command line, but not a file matched inside
+# it. Exactly these, because an agent cannot see what a search silently left out.
+SEARCH_IGNORE = {"/.claude/intents/", "/.claude/specs/", "/docs/review/", "/frontend/vendor/"}
+# ripgrep obeys both names in every folder, so `server/.rgignore` hides code too.
+SEARCH_IGNORE_FILES = {".ignore", ".rgignore"}
+# Dependencies and build output, and worktrees, which carry a root .ignore of their own.
+UNTRACKED_DIRS = {".git", ".venv", "node_modules", "dist", "__pycache__", "worktrees"}
+
+
+def check_search_ignore(errors):
+    for folder, dirs, files in os.walk(ROOT):
+        dirs[:] = sorted(d for d in dirs if d not in UNTRACKED_DIRS)
+        for name in sorted(SEARCH_IGNORE_FILES.intersection(files)):
+            rel = (Path(folder) / name).relative_to(ROOT).as_posix()
+            if rel != ".ignore":
+                errors.append(f"{rel} hides files from every search an agent runs. Only the root .ignore may.")
+
+    path = ROOT / ".ignore"
+    if not path.exists():
+        errors.append(".ignore is missing; repo-wide searches return finished intents, specs and reviews.")
+        return
+    entries = {
+        line.strip() for line in path.read_text(encoding="utf-8").splitlines()
+        if line.strip() and not line.strip().startswith("#")
+    }
+    for entry in sorted(SEARCH_IGNORE - entries):
+        errors.append(f".ignore does not list '{entry}'.")
+    for entry in sorted(entries - SEARCH_IGNORE):
+        errors.append(
+            f".ignore hides '{entry}' from every search an agent runs. Add it to SEARCH_IGNORE "
+            "in scripts/check_agent_config.py on purpose, or remove it."
         )
 
 
@@ -1105,6 +1249,8 @@ def check_secret_guard(errors):
 def main():
     errors = []
     check_entrypoint(errors)
+    check_entrypoint_budgets(errors)
+    check_claude_only_text(errors)
     check_skills(errors)
     check_agents(errors)
     check_settings(errors)
@@ -1113,8 +1259,11 @@ def main():
     check_workflow_gate(errors)
     check_model_pin(errors)
     check_tier_skills(errors)
-    check_mirror_drift(errors)
+    check_rule_links(errors)
+    check_skills_manifest(errors)
+    check_no_deprecated_stubs(errors)
     check_antigravity_config(errors)
+    check_plugin_agent_tools(errors)
     check_templates(errors)
     check_rules(errors)
     check_plugins(errors)
@@ -1123,6 +1272,7 @@ def main():
     check_mcp_servers(errors)
     check_machine_paths(errors)
     check_antigravityignore(errors)
+    check_search_ignore(errors)
     check_secret_guard(errors)
 
     if errors:

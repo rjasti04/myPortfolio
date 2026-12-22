@@ -215,6 +215,7 @@ head commit**:
    package, `scripts/check_*.py`, lint, test and secret-scan configuration,
    `conftest.py`, manifests, lockfiles and requirements, files tools load by
    convention (`.npmrc`, `sitecustomize.py`, `.coveragerc`, `.gitattributes`),
+   files that hide code from a search (`.ignore`, `.rgignore`, at any depth),
    and agent instructions (`CLAUDE.md`, `AGENTS.md` at any depth,
    `.mcp.json`). Both agents are forbidden all of these, except that the
    Development Agent may add a `conftest.py`, which then needs an approval.

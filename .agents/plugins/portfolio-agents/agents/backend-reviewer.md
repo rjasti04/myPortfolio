@@ -2,9 +2,7 @@
 name: backend-reviewer
 description: "Read-only backend specialist subagent auditing FastAPI routes, async correctness, SQLAlchemy ORM patterns, rate limiting, and Pydantic schemas."
 tools:
-  - view_file
-  - grep_search
-  - list_dir
+  - read_file
   - run_command
 mainAgent: false
 subagent: true
@@ -21,6 +19,6 @@ Your authoritative contract, audit checklist, and reporting format are maintaine
 [backend-reviewer.md](../../../../.claude/agents/backend-reviewer.md)
 
 ### Execution Guidelines
-1. **Read Contract First**: Use `view_file` to review [.claude/agents/backend-reviewer.md](../../../../.claude/agents/backend-reviewer.md).
+1. **Read Contract First**: Use `read_file` to review [.claude/agents/backend-reviewer.md](../../../../.claude/agents/backend-reviewer.md).
 2. **Read-Only**: Strictly read-only. Never modify code.
 3. **Audit Areas**: FastAPI dependencies, Pydantic v2 validation, SQLAlchemy async patterns, rate limiting, session safety.

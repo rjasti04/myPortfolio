@@ -7,7 +7,7 @@ effort: medium
 # SMALL Tier
 
 Invoking this skill set this turn's effort to `medium`. The model stays Opus 5.5: a tier
-changes effort, never the model (`AGENTS.md` §2).
+changes effort, never the model (`.claude/CLAUDE.md`).
 
 **Next:** the SMALL row of `AGENTS.md` §2. A brief plan - scope plus 1-5 numbered checks
 the result must meet - then implement, run the `testing` gates, and `verify`. An intent

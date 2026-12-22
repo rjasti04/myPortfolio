@@ -29,7 +29,7 @@ in `frontend/`:
   Quant navigations or caches Quant documents in `rj-portfolio-*`.
 - **Enforced Boundaries**: ESLint `no-restricted-imports` / `no-restricted-syntax`,
   `quant/scripts/check-boundaries.mjs`, `scripts/tests/build.test.js`, and
-  `.claude/rules/quant-frontend.md` (mirrored in `.agents/rules/quant-frontend.md`)
+  `.claude/rules/quant-frontend.md` (symlinked as `.agents/rules/quant-frontend.md`)
   block cross-product imports, portfolio/Quant CSS leakage, unsafe DOM sinks,
   and unapproved third-party origins (ADR-016).
 

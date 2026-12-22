@@ -1,4 +1,7 @@
 ---
+trigger: glob
+globs: "server/hunter_worker/**, server/services/hunter/**"
+description: "Hunter's browser worker: the Unix-socket broker, secret isolation and exit 78."
 paths:
   - server/hunter_worker/**
   - server/services/hunter/**

@@ -1,4 +1,7 @@
 ---
+trigger: glob
+globs: ".claude/intents/**, .claude/specs/**, .claude/agents/**, .claude/skills/intent-planner/**, .claude/skills/verify/**"
+description: "COMPLEX work: the agent roster, the verification fix loop, and intent and spec file rules."
 paths:
   - .claude/intents/**
   - .claude/specs/**

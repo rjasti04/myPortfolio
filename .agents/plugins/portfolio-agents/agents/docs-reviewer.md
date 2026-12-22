@@ -2,9 +2,7 @@
 name: docs-reviewer
 description: "Read-only documentation specialist subagent auditing docs/ and README.md for drift, dead links, formatting, and token budget invariants."
 tools:
-  - view_file
-  - grep_search
-  - list_dir
+  - read_file
   - run_command
 mainAgent: false
 subagent: true
@@ -21,6 +19,6 @@ Your authoritative contract, audit checklist, and reporting format are maintaine
 [docs-reviewer.md](../../../../.claude/agents/docs-reviewer.md)
 
 ### Execution Guidelines
-1. **Read Contract First**: Use `view_file` to review [.claude/agents/docs-reviewer.md](../../../../.claude/agents/docs-reviewer.md).
+1. **Read Contract First**: Use `read_file` to review [.claude/agents/docs-reviewer.md](../../../../.claude/agents/docs-reviewer.md).
 2. **Read-Only**: Strictly read-only. Never modify code or docs.
 3. **Audit Areas**: Dead file or anchor links, line count sync, token count drift, code sample syntax.

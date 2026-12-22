@@ -28,7 +28,21 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 CHECKER = ROOT / "scripts/check_agent_config.py"
 
-RULE_FILE = "---\npaths:\n  - docs/**\n---\n\n# body\n"
+RULE_NAMES = ("navigation.md", "reference-docs.md", "database.md", "hunter-worker.md", "python-async.md",
+              "design-system.md", "frontend-js-ui.md", "quant-frontend.md", "quant-worker.md", "orchestration.md")
+
+
+def rule_text(paths=("docs/**",), *, trigger="glob", globs=None, description="What it covers.") -> str:
+    """A rules file with the fields of both tools; pass None to leave one out."""
+    globs = ", ".join(paths) if globs is None else globs
+    fields = [f"trigger: {trigger}" if trigger else None,
+              f'globs: "{globs}"' if globs else None,
+              f'description: "{description}"' if description else None]
+    head = "".join(f"{field}\n" for field in fields if field)
+    return f"---\n{head}paths:\n" + "".join(f"  - {path}\n" for path in paths) + "---\n\n# body\n"
+
+
+RULE_FILE = rule_text()
 
 
 def load_checker():
@@ -72,11 +86,12 @@ def write_install_state(tmp_path: Path) -> None:
 def test_repository_passes_its_own_validator():
     errors = []
     module = load_checker()
-    for name in ["check_entrypoint", "check_skills", "check_agents", "check_settings",
-                 "check_readonly_guard", "check_workflow_gate", "check_model_pin",
-                 "check_tier_skills", "check_mirror_drift", "check_antigravity_config",
-                 "check_templates",
-                 "check_rules", "check_plugins", "check_prohibited_config", "check_vendored_ecc"]:
+    for name in ["check_entrypoint", "check_entrypoint_budgets", "check_claude_only_text", "check_skills", "check_agents",
+                 "check_settings", "check_readonly_guard", "check_workflow_gate", "check_model_pin",
+                 "check_tier_skills", "check_rule_links", "check_skills_manifest",
+                 "check_no_deprecated_stubs", "check_antigravity_config", "check_plugin_agent_tools",
+                 "check_templates", "check_rules", "check_plugins", "check_prohibited_config",
+                 "check_vendored_ecc", "check_search_ignore"]:
         getattr(module, name)(errors)
     assert errors == []
 
@@ -97,35 +112,121 @@ def test_prohibited_paths_still_rejected(checker, tmp_path, name):
     assert len(errors) == 1 and name.split("/")[-1] in errors[0]
 
 
-def test_missing_rules_file_is_an_error(checker, tmp_path):
+def write_rules(tmp_path: Path, **overrides: str) -> Path:
+    """Every expected rule, well formed, except the ones named (`navigation="..."`)."""
     d = rules_dir(tmp_path)
-    for name in ("navigation.md", "reference-docs.md", "database.md", "hunter-worker.md",
-                 "design-system.md", "quant-frontend.md", "orchestration.md"):
-        d.joinpath(name).write_text(RULE_FILE, encoding="utf-8")
+    for name in RULE_NAMES:
+        d.joinpath(name).write_text(overrides.get(name[:-3], RULE_FILE), encoding="utf-8")
+    return d
+
+
+def rule_errors(checker) -> list[str]:
     errors = []
     checker.check_rules(errors)
-    assert len(errors) == 1 and "python-async.md" in errors[0]
+    return errors
+
+
+@pytest.mark.parametrize("name", ["python-async.md", "frontend-js-ui.md", "quant-worker.md"])
+def test_missing_rules_file_is_an_error(checker, tmp_path, name):
+    (write_rules(tmp_path) / name).unlink()
+    errors = rule_errors(checker)
+    assert len(errors) == 1 and name in errors[0]
 
 
 def test_rules_file_without_paths_frontmatter_is_an_error(checker, tmp_path):
-    d = rules_dir(tmp_path)
-    d.joinpath("navigation.md").write_text("# no frontmatter\n", encoding="utf-8")
-    for name in ("reference-docs.md", "database.md", "hunter-worker.md", "python-async.md",
-                 "design-system.md", "quant-frontend.md", "orchestration.md"):
-        d.joinpath(name).write_text(RULE_FILE, encoding="utf-8")
-    errors = []
-    checker.check_rules(errors)
+    write_rules(tmp_path, navigation="# no frontmatter\n")
+    errors = rule_errors(checker)
     assert len(errors) == 1 and "paths" in errors[0]
 
 
 def test_well_formed_rules_pass(checker, tmp_path):
-    d = rules_dir(tmp_path)
-    for name in ("navigation.md", "reference-docs.md", "database.md", "hunter-worker.md", "python-async.md",
-                 "design-system.md", "quant-frontend.md", "orchestration.md"):
-        d.joinpath(name).write_text(RULE_FILE, encoding="utf-8")
+    d = write_rules(tmp_path, navigation=rule_text(("frontend/**", "server/**")))
+    assert rule_errors(checker) == []
+    # A YAML comment inside the list is not a path (navigation.md has one).
+    text = (d / "navigation.md").read_text(encoding="utf-8")
+    (d / "navigation.md").write_text(text.replace("paths:\n", "paths:\n  # why\n"), encoding="utf-8")
+    assert rule_errors(checker) == []
+
+
+@pytest.mark.parametrize("text,expected", [
+    (rule_text(trigger=None), "trigger: glob"),
+    (rule_text(trigger="always_on"), "trigger: glob"),
+    (rule_text(globs=""), "'globs' and 'paths' differ"),
+    (rule_text(("docs/**", "server/**"), globs="docs/**"), "'globs' and 'paths' differ"),
+    (rule_text(description=None), "no 'description'"),
+], ids=["no trigger", "wrong trigger", "no globs", "globs short of paths", "no description"])
+def test_a_rule_antigravity_cannot_load_is_rejected(checker, tmp_path, text, expected):
+    """R21: `paths:` alone loads a rule in Claude Code and in nothing else."""
+    write_rules(tmp_path, navigation=text)
+    errors = rule_errors(checker)
+    assert len(errors) == 1 and "navigation.md" in errors[0] and expected in errors[0]
+
+
+def test_an_unlisted_rule_needs_the_same_frontmatter(checker, tmp_path):
+    (write_rules(tmp_path) / "new-area.md").write_text(rule_text(trigger=None), encoding="utf-8")
+    errors = rule_errors(checker)
+    assert len(errors) == 1 and "new-area.md" in errors[0]
+
+
+def link_rules(tmp_path: Path) -> Path:
+    agents_rules = tmp_path / ".agents" / "rules"
+    agents_rules.mkdir(parents=True)
+    for name in RULE_NAMES:
+        (agents_rules / name).symlink_to(f"../../.claude/rules/{name}")
+    return agents_rules
+
+
+def rule_link_errors(checker) -> list[str]:
     errors = []
-    checker.check_rules(errors)
-    assert errors == []
+    checker.check_rule_links(errors)
+    return errors
+
+
+def test_rules_linked_one_by_one_pass(checker, tmp_path):
+    write_rules(tmp_path)
+    link_rules(tmp_path)
+    assert rule_link_errors(checker) == []
+
+
+def test_a_copied_rule_is_rejected_even_while_it_matches(checker, tmp_path):
+    """Two rules were regular files, byte-identical, and the old check passed them."""
+    write_rules(tmp_path)
+    copy = link_rules(tmp_path) / "orchestration.md"
+    copy.unlink()
+    copy.write_text(RULE_FILE, encoding="utf-8")
+    errors = rule_link_errors(checker)
+    assert len(errors) == 1 and "orchestration.md is not a symlink" in errors[0]
+
+
+def test_a_rule_linked_to_another_rule_is_rejected(checker, tmp_path):
+    write_rules(tmp_path)
+    link = link_rules(tmp_path) / "database.md"
+    link.unlink()
+    link.symlink_to("../../.claude/rules/navigation.md")
+    errors = rule_link_errors(checker)
+    assert len(errors) == 1 and "database.md is not a symlink" in errors[0]
+
+
+def test_a_rule_that_is_itself_a_symlink_is_rejected(checker, tmp_path):
+    """Both tools would load whatever it points at, inside the repository or not."""
+    rules = write_rules(tmp_path)
+    link_rules(tmp_path)
+    outside = tmp_path / "elsewhere.md"
+    outside.write_text(RULE_FILE, encoding="utf-8")
+    (rules / "database.md").unlink()
+    (rules / "database.md").symlink_to(outside)
+    errors = rule_link_errors(checker)
+    assert len(errors) == 1 and ".claude/rules/database.md is a symlink" in errors[0]
+
+
+def test_a_missing_or_leftover_rule_link_is_rejected(checker, tmp_path):
+    write_rules(tmp_path)
+    agents_rules = link_rules(tmp_path)
+    (agents_rules / "quant-worker.md").unlink()
+    (agents_rules / "old-area.md").write_text(RULE_FILE, encoding="utf-8")
+    errors = rule_link_errors(checker)
+    assert len(errors) == 2
+    assert "quant-worker.md is missing" in errors[0] and "old-area.md has no rule" in errors[1]
 
 
 def test_unlisted_skill_directory_is_rejected(checker, tmp_path):
@@ -530,11 +631,11 @@ def write_tier_skill(tmp_path: Path, name: str, extra: str) -> None:
 
 def write_tier_tree(tmp_path: Path, efforts: dict[str, str] | None = None,
                     hooks: dict | None = None) -> None:
-    """All three tier skills, an AGENTS.md naming them, and the carry hook."""
+    """All three tier skills, a CLAUDE.md naming them, and the carry hook."""
     efforts = efforts or {"tier-trivial": "low", "tier-small": "medium", "tier-complex": "xhigh"}
     for name, effort in efforts.items():
         write_tier_skill(tmp_path, name, f"effort: {effort}\n")
-    tmp_path.joinpath("AGENTS.md").write_text(
+    tmp_path.joinpath(".claude", "CLAUDE.md").write_text(
         "".join(f"`{name}`\n" for name in efforts), encoding="utf-8")
     if hooks is None:
         hooks = {"UserPromptSubmit": [{"hooks": [{"type": "command", "command": CARRY_COMMAND}]}]}
@@ -572,9 +673,9 @@ def test_a_tier_skill_that_switches_model_is_rejected(checker, tmp_path):
     assert len(errors) == 1 and "tier-trivial" in errors[0] and "'model'" in errors[0]
 
 
-def test_agents_md_must_name_each_tier_skill(checker, tmp_path):
+def test_claude_md_must_name_each_tier_skill(checker, tmp_path):
     write_tier_tree(tmp_path)
-    tmp_path.joinpath("AGENTS.md").write_text("`tier-trivial`\n`tier-small`\n", encoding="utf-8")
+    tmp_path.joinpath(".claude", "CLAUDE.md").write_text("`tier-trivial`\n`tier-small`\n", encoding="utf-8")
     errors = tier_errors(checker)
     assert len(errors) == 1 and "tier-complex" in errors[0]
 
@@ -682,10 +783,6 @@ def test_antigravity_hooks_rejects_doubled_agents_prefix(checker, tmp_path):
         }),
         encoding="utf-8",
     )
-    ag_dir = tmp_path / ".antigravity"
-    ag_dir.mkdir()
-    (ag_dir / "instructions.md").write_text("AGENTS.md\n", encoding="utf-8")
-    (ag_dir / "architecture.md").write_text("docs/ARCHITECTURE.md\n", encoding="utf-8")
 
     errors = []
     checker.check_antigravity_config(errors)
@@ -709,37 +806,214 @@ def test_antigravity_hooks_requires_v2_file_tool_matchers(checker, tmp_path):
         }),
         encoding="utf-8",
     )
-    ag_dir = tmp_path / ".antigravity"
-    ag_dir.mkdir()
-    (ag_dir / "instructions.md").write_text("AGENTS.md\n", encoding="utf-8")
-    (ag_dir / "architecture.md").write_text("docs/ARCHITECTURE.md\n", encoding="utf-8")
 
     errors = []
     checker.check_antigravity_config(errors)
     assert len(errors) == 1 and "write_file" in errors[0]
 
 
-def test_mirror_drift_detects_missing_or_drifted_agents_rules(checker, tmp_path):
-    """Every rule in .claude/rules/ must exist and match in .agents/rules/."""
-    write_skill(tmp_path, "testing", None)
-    a_skill = tmp_path / ".agents" / "skills" / "testing"
-    a_skill.mkdir(parents=True)
-    (a_skill / "SKILL.md").write_bytes((tmp_path / ".claude/skills/testing/SKILL.md").read_bytes())
+# --- one set of instructions for two tools ------------------------------------
+#
+# R18, R20 and R22-R25 of .claude/specs/2026-11-12-agent-config-modernization.md.
+# (R21, the rules, is at the top of this file.)
 
-    c_rules = tmp_path / ".claude" / "rules"
-    a_rules = tmp_path / ".agents" / "rules"
-    c_rules.mkdir(parents=True)
-    a_rules.mkdir(parents=True)
-    (c_rules / "navigation.md").write_text("# nav v1\n", encoding="utf-8")
-    (c_rules / "orchestration.md").write_text("# orch\n", encoding="utf-8")
-    (a_rules / "navigation.md").write_text("# nav drifted\n", encoding="utf-8")
 
+def write_entrypoints(tmp_path: Path, agents: int, claude: int) -> None:
+    (tmp_path / ".claude").mkdir(exist_ok=True)
+    (tmp_path / "AGENTS.md").write_text("a" * agents, encoding="utf-8")
+    (tmp_path / ".claude" / "CLAUDE.md").write_text("c" * claude, encoding="utf-8")
+
+
+@pytest.mark.parametrize("agents,claude,expected", [
+    (21_000, 4_000, []),
+    (21_001, 100, ["AGENTS.md is 21,001 bytes"]),
+    (21_000, 4_001, ["25,001 bytes together"]),
+    (24_000, 4_000, ["AGENTS.md is 24,000 bytes", "28,000 bytes together"]),
+], ids=["at both caps", "AGENTS.md over", "the pair over", "both over"])
+def test_entrypoint_budget(checker, tmp_path, agents, claude, expected):
+    write_entrypoints(tmp_path, agents, claude)
     errors = []
-    checker.check_mirror_drift(errors)
-    assert any("orchestration.md" in e for e in errors)
-    assert any("Rule mirror drift detected" in e for e in errors)
+    checker.check_entrypoint_budgets(errors)
+    assert len(errors) == len(expected)
+    assert all(text in error for text, error in zip(expected, errors, strict=True))
 
 
+def test_entrypoint_budget_counts_bytes_not_characters(checker, tmp_path):
+    """An em dash is three bytes. The files are full of them."""
+    write_entrypoints(tmp_path, 0, 0)
+    (tmp_path / "AGENTS.md").write_text("\u2014" * 7_001, encoding="utf-8")
+    errors = []
+    checker.check_entrypoint_budgets(errors)
+    assert len(errors) == 1 and "21,003" in errors[0]
+
+
+@pytest.mark.parametrize("line,named", [
+    ("Invoke `tier-complex` first.", "tier-complex"),
+    ("The `tier-carry.py` hook reminds you.", "tier-carry"),
+    ("`.claude/hooks/workflow-gate.py` enforces this.", ".claude/hooks/"),
+])
+def test_claude_only_text_in_agents_md_is_rejected(checker, tmp_path, line, named):
+    (tmp_path / "AGENTS.md").write_text(f"# Protocol\n\n{line}\n", encoding="utf-8")
+    errors = []
+    checker.check_claude_only_text(errors)
+    assert len(errors) == 1 and errors[0].startswith("AGENTS.md:3 ") and f"'{named}'" in errors[0]
+
+
+def test_claude_only_text_leaves_neutral_text_alone(checker, tmp_path):
+    (tmp_path / "AGENTS.md").write_text(
+        "The tier decides the workflow. A TRIVIAL tier edits directly; the static tier is `frontend/`.\n"
+        "Rules are in `.claude/rules/`; a stop hook in each tool enforces this.\n", encoding="utf-8")
+    errors = []
+    checker.check_claude_only_text(errors)
+    assert errors == []
+
+
+TIER_NAMES = ["tier-trivial", "tier-small", "tier-complex"]
+
+
+def manifest_errors(checker, tmp_path: Path, body: str | None) -> list[str]:
+    (tmp_path / ".agents").mkdir(exist_ok=True)
+    if body is not None:
+        (tmp_path / ".agents" / "skills.json").write_text(body, encoding="utf-8")
+    errors = []
+    checker.check_skills_manifest(errors)
+    return errors
+
+
+def manifest(path: str = ".claude/skills", exclude=TIER_NAMES) -> str:
+    return json.dumps({"entries": [{"path": path, "exclude": list(exclude)}]})
+
+
+def test_skills_manifest_passes(checker, tmp_path):
+    assert manifest_errors(checker, tmp_path, manifest()) == []
+
+
+@pytest.mark.parametrize("body,expected", [
+    (None, "is missing"),
+    ("{", "invalid JSON"),
+    ("[]", "must hold one entry"),
+    (json.dumps({"entries": []}), "must hold one entry"),
+    (json.dumps({"entries": [{"path": ".claude/skills"}, {"path": "elsewhere"}]}), "must hold one entry"),
+    (manifest(path=".agents/skills"), "'.claude/skills'"),
+    (json.dumps({"entries": [{"path": ".claude/skills"}]}), "must exclude exactly"),
+    (manifest(exclude=TIER_NAMES[:2]), "must exclude exactly"),
+    (manifest(exclude=[*TIER_NAMES, "testing"]), "must exclude exactly"),
+], ids=["missing", "not JSON", "not an object", "no entry", "two entries", "wrong path", "no exclude",
+        "a tier skill left in", "a portable skill left out"])
+def test_skills_manifest_must_point_at_the_one_skills_folder(checker, tmp_path, body, expected):
+    errors = manifest_errors(checker, tmp_path, body)
+    assert len(errors) == 1 and expected in errors[0]
+
+
+def test_skills_manifest_and_a_second_copy_is_rejected(checker, tmp_path):
+    (tmp_path / ".agents" / "skills" / "testing").mkdir(parents=True)
+    errors = manifest_errors(checker, tmp_path, manifest())
+    assert len(errors) == 1 and "second copy" in errors[0]
+
+
+@pytest.mark.parametrize("rel", [
+    "AI_CONTEXT.md", ".antigravity/instructions.md", ".antigravity/architecture.md",
+    ".antigravity/rules/webgl_standards.md", ".amazonq/rules/AMAZONQ.md", ".codex/AGENTS.md",
+])
+def test_deprecated_stub_is_rejected(checker, tmp_path, rel):
+    (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+    (tmp_path / rel).write_text("See AGENTS.md\n", encoding="utf-8")
+    errors = []
+    checker.check_no_deprecated_stubs(errors)
+    assert len(errors) == 1 and rel in errors[0]
+
+
+def test_deprecated_stub_check_leaves_the_ide_folder_alone(checker, tmp_path):
+    """The Antigravity IDE writes its session files into .antigravity/."""
+    session = tmp_path / ".antigravity" / "antigravity-ide" / "task.md"
+    session.parent.mkdir(parents=True)
+    session.write_text("x\n", encoding="utf-8")
+    errors = []
+    checker.check_no_deprecated_stubs(errors)
+    assert errors == []
+
+
+READER = ("read_file", "run_command")
+IMPLEMENTER = ("read_file", "write_file", "edit_file", "run_command")
+
+
+def plugin_agent_tools_errors(checker, tmp_path: Path, name: str, tools, body: str = "Use `read_file`.") -> list[str]:
+    d = tmp_path / ".agents" / "plugins" / "p" / "agents"
+    d.mkdir(parents=True, exist_ok=True)
+    listed = "".join(f"  - {tool}\n" for tool in tools)
+    (d / f"{name}.md").write_text(f"---\nname: {name}\ntools:\n{listed}subagent: true\n---\n\n{body}\n",
+                                  encoding="utf-8")
+    errors = []
+    checker.check_plugin_agent_tools(errors)
+    return errors
+
+
+@pytest.mark.parametrize("name,tools", [
+    ("api-reviewer", READER), ("verifier", READER), ("api-implementer", IMPLEMENTER),
+])
+def test_plugin_agent_tools_of_each_role_pass(checker, tmp_path, name, tools):
+    assert plugin_agent_tools_errors(checker, tmp_path, name, tools) == []
+
+
+@pytest.mark.parametrize("name,tools", [
+    ("api-reviewer", IMPLEMENTER),
+    ("verifier", (*READER, "edit_file")),
+    ("api-implementer", READER),
+    ("api-reviewer", ("view_file", "grep_search", "list_dir", "run_command")),
+    ("api-implementer", (*IMPLEMENTER, "replace_file_content")),
+    ("api-reviewer", ()),
+], ids=["a reviewer that writes", "a verifier that edits", "an implementer that cannot", "old names",
+        "one old name", "no tools"])
+def test_plugin_agent_tools_off_its_role_are_rejected(checker, tmp_path, name, tools):
+    errors = plugin_agent_tools_errors(checker, tmp_path, name, tools)
+    assert len(errors) == 1 and f"{name}.md lists the tools" in errors[0]
+
+
+def test_plugin_agent_tools_named_in_the_text_must_exist(checker, tmp_path):
+    errors = plugin_agent_tools_errors(checker, tmp_path, "api-reviewer", READER, "Use `view_file` first.")
+    assert len(errors) == 1 and "`view_file`" in errors[0]
+
+
+def search_ignore_errors(checker, tmp_path: Path, body: str | None) -> list[str]:
+    if body is not None:
+        (tmp_path / ".ignore").write_text(body, encoding="utf-8")
+    errors = []
+    checker.check_search_ignore(errors)
+    return errors
+
+
+SEARCH_IGNORE = "# why\n/.claude/intents/\n/.claude/specs/\n/docs/review/\n/frontend/vendor/\n"
+
+
+def test_search_ignore_passes(checker, tmp_path):
+    assert search_ignore_errors(checker, tmp_path, SEARCH_IGNORE) == []
+
+
+@pytest.mark.parametrize("body,expected", [
+    (None, ".ignore is missing"),
+    (SEARCH_IGNORE.replace("/docs/review/\n", ""), "does not list '/docs/review/'"),
+    (SEARCH_IGNORE + "/server/\n", "hides '/server/'"),
+], ids=["no file", "a history folder missing", "live code hidden"])
+def test_search_ignore_holds_exactly_the_history_folders(checker, tmp_path, body, expected):
+    errors = search_ignore_errors(checker, tmp_path, body)
+    assert len(errors) == 1 and expected in errors[0]
+
+
+@pytest.mark.parametrize("rel", ["server/routes/.ignore", "frontend/js/.rgignore", ".rgignore"])
+def test_search_ignore_outside_the_root_file_is_rejected(checker, tmp_path, rel):
+    """ripgrep obeys these in any folder, and the root file's check never saw them."""
+    path = tmp_path / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("*.py\n", encoding="utf-8")
+    errors = search_ignore_errors(checker, tmp_path, SEARCH_IGNORE)
+    assert len(errors) == 1 and errors[0].startswith(f"{rel} hides files")
+
+
+def test_search_ignore_leaves_dependencies_and_worktrees_alone(checker, tmp_path):
+    for folder in ("node_modules/pkg", ".claude/worktrees/task"):
+        (tmp_path / folder).mkdir(parents=True)
+        (tmp_path / folder / ".ignore").write_text("dist\n", encoding="utf-8")
+    assert search_ignore_errors(checker, tmp_path, SEARCH_IGNORE) == []
 
 
 # --- MCP servers, machine paths, .antigravityignore, the secret guard ---------
@@ -916,8 +1190,9 @@ def test_plugin_agent_contract_links_resolve_on_the_real_tree():
         assert f"../../../../.claude/agents/{agent.name}" in agent.read_text(encoding="utf-8")
 
 
-def antigravityignore_errors(checker, tmp_path: Path, body: str) -> list[str]:
-    (tmp_path / ".antigravityignore").write_text(body, encoding="utf-8")
+def antigravityignore_errors(checker, tmp_path: Path, body: str | None) -> list[str]:
+    if body is not None:
+        (tmp_path / ".antigravityignore").write_text(body, encoding="utf-8")
     errors = []
     checker.check_antigravityignore(errors)
     return errors
@@ -926,6 +1201,11 @@ def antigravityignore_errors(checker, tmp_path: Path, body: str) -> list[str]:
 def test_antigravityignore_must_not_hide_claude(checker, tmp_path):
     errors = antigravityignore_errors(checker, tmp_path, ".env*\n!.env.example\n.claude/\n")
     assert len(errors) == 1 and ".claude/" in errors[0]
+
+
+def test_antigravityignore_must_exist(checker, tmp_path):
+    errors = antigravityignore_errors(checker, tmp_path, None)
+    assert len(errors) == 1 and "is missing" in errors[0]
 
 
 def test_antigravityignore_must_cover_every_env_variant(checker, tmp_path):
@@ -942,7 +1222,7 @@ def test_antigravityignore_must_carve_the_example_back_out(checker, tmp_path, bo
 
 def test_antigravityignore_accepts_the_shape_the_repo_uses(checker, tmp_path):
     assert antigravityignore_errors(
-        checker, tmp_path, "node_modules/\n\n# Secrets\n.env*\n!.env.example\n.amazonq/\n.codex/\n"
+        checker, tmp_path, "node_modules/\n\n# Secrets\n.env*\n!.env.example\nquant/test-results/\n"
     ) == []
     module = load_checker()
     errors = []
