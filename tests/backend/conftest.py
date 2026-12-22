@@ -11,7 +11,8 @@ os.environ.setdefault("IP_GEOLOCATION_ENABLED", "false")
 
 from httpx import AsyncClient, ASGITransport
 from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker, AsyncSession
-from sqlalchemy import text
+from sqlalchemy import UUID, text
+from sqlalchemy.ext.compiler import compiles
 from sqlalchemy.pool import NullPool, StaticPool
 
 from server.main import app
@@ -30,6 +31,19 @@ security.BCRYPT_ROUNDS = 4
 
 DATABASE_URL = os.getenv("TEST_DATABASE_URL", "sqlite+aiosqlite:///:memory:?cache=shared")
 IS_SQLITE = DATABASE_URL.startswith("sqlite")
+
+
+@compiles(UUID, "sqlite")
+def _uuid_as_text_on_sqlite(type_, compiler, **kw):
+    """Keep a UUID whose characters read as a number from becoming a float.
+
+    SQLite gives a column declared `UUID` NUMERIC affinity, so an id that is all
+    digits, or digits around one `e`, was stored as a REAL and failed when it was
+    read back. This is the type SQLAlchemy gives its portable `Uuid` there.
+    PostgreSQL's DDL is unchanged (test_sqlite_uuid_columns.py).
+    """
+    return "CHAR(32)"
+
 
 if IS_SQLITE:
     # SQLite has no schemas, so Hunter's `hunter.*` and Quant's `quant.*`

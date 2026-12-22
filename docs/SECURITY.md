@@ -418,6 +418,33 @@ Rotating `JWT_SECRET` invalidates every live session token as well as every JWT.
 
 ---
 
+## Routes without a login
+
+Every route whose dependencies include neither `get_current_user` (which `require_admin`,
+`require_permission` and `require_step_up` all reach) nor `require_session_access`. A
+route that is not here and takes no guard is a bug. `test_public_routes.py` works the
+list out from the application and compares it with this table, both ways. All of them
+sit under the per-IP rate limits [below](#rate-limiting-and-cost-controls); the last
+column says what else stands in for a login.
+
+| Route | Why it has none | What guards it |
+| :--- | :--- | :--- |
+| `POST /chat`, `POST /chat/stream`, `POST /chat/summarize` | The visitor-facing demo; a signed-in user is recognised, never required | Chat rate budget, free-message cap, Bedrock concurrency, conversation size |
+| `POST /sessions` | Creates the anonymous visit itself | A token is worth one session's own trail, and the stream cap bounds what it can hold open |
+| `POST /events`, `POST /events/bulk` | Record an anonymous visit | The session's capability token, checked in the handler (`assert_session_access`) because the id is in the body: the write is refused without it |
+| `POST /contact` | The contact form | Length-bounded fields and a honeypot; the inbox that reads them is admin-only |
+| `GET /theme` | Every visitor needs the site's default theme (ADR-033) | Read-only, three colours and a mode; the writes take `require_admin` |
+| `GET /health` | The deploy gate and an outside probe have no account | Read-only: `ok`, or a fixed 503 text. The cause of a failure goes to the log |
+| `GET /system/pipeline` | A probe has no account, and a visitor's dashboard gets the same figures on its own stream | Read-only counters from memory: no database query, no session, address or account. An error is a fixed text or the exception's type, never its message, which could name the broker |
+| `GET /analytics/app/overview`, `GET /analytics/app/funnel`, `GET /analytics/app/locations`, `GET /analytics/app/llm` | The SPA's App activity tab | Aggregates only, cached for a minute; whole-week windows for places ([Owner analytics](#owner-analytics)) |
+| `POST /auth/register`, `POST /auth/login`, `POST /auth/2fa/verify`, `POST /auth/magic-link/request`, `POST /auth/magic-link/verify`, `POST /auth/verify-email`, `POST /auth/resend-verification`, `POST /auth/forgot-password`, `POST /auth/reset-password` | Signing in, or getting back in, comes before having a token | The password, code or mailed single-use token each one checks; the account lockout; one answer for known and unknown addresses |
+| `POST /auth/refresh`, `POST /auth/logout` | The access token may already have expired | The refresh token in the body, which is the credential being rotated or ended. Sign-out without a body falls back to the bearer token |
+| `GET /auth/username-available` | Asked while signing up | Its own rate budget; it says whether a name is free, and nothing about who holds it |
+| `GET /hunter/mail/oauth/google/callback`, `GET /hunter/mail/oauth/microsoft/callback` | The provider's redirect carries no bearer token | A transaction cookie, a single-use state, the PKCE verifier and the account's own verified address ([Hunter](#hunter)) |
+| `POST /dev/seed` | Seeds a developer's empty database | Not mounted unless `TESTING` or `ALLOW_DEV_SEED` is `true` when the API starts, and refused with 403 while `ENVIRONMENT` or `APP_ENV` is `production`. Nothing else guards it: whoever reaches it gets verified accounts with a password of their choice, so neither flag belongs on a reachable host |
+
+---
+
 ## Rate limiting and cost controls
 
 | Control | Value | Guards |
@@ -692,10 +719,31 @@ with the repository's `.env` on disk. These hooks hold the line around it;
   output (`dist/`, `.coverage`, caches). `xargs` feeds only tools that cannot write,
   and a word that the shell still has to expand is refused where it could become an
   option or a script. **This is not a sandbox**: an allowed `npm test` runs project
-  code, so what bounds a hostile agent is the session it runs in. **It is Claude Code's
-  guard only.** `.agents/hooks/pre_tool_guard.py` does not tell subagents apart, so in
-  Antigravity a reviewer has no tool that writes, and nothing but its instructions
-  limits the commands it runs.
+  code, so what bounds a hostile agent is the session it runs in. In Antigravity,
+  `.agents/hooks/pre_tool_guard.py` applies the same policy to the shell of every
+  subagent (`check_subagent_command`). Its hook input says that a subagent is calling
+  (`rootConversationId` differs from `conversationId`, sent from App 2.38.0 and CLI
+  1.5.22) but not which one, so an implementer is held to it too. Three commands that
+  regenerate files stay open, each in one exact form (`REGENERATORS`): `npm run
+  format`, `python3 scripts/check_docs.py --fix` and `alembic revision -m '...'`. The
+  message of the last is plain words only, since Alembic copies it into the new file as it
+  is and a quote in it could start code. An
+  older Antigravity sends no such field, and there the rule does nothing. The main
+  agent is not restricted.
+- **Migrations and templates.** A committed migration under
+  `server/alembic/versions/` or any file under `.claude/templates/` is never
+  changed, moved or deleted through the shell, and neither is a folder that holds
+  one (`rm -rf server/alembic/versions`). `_shell_rules.immutable_write` makes the
+  call for both tools' guards, `protect-bash-writes.py` and
+  `.agents/hooks/pre_tool_guard.py`. It follows a `cd`, the folder the tool runs in,
+  `git -C`, `~`, wrappers such as `timeout`, `bash -c`, a `find` or a listing piped into
+  `xargs`, a script's own calls, and PowerShell's cmdlets. It reads the command and does
+  not run it, so a name built at run time, or files found by content (`grep -l … | xargs
+  sed -i`), get past it: `git diff` and review are what catch those. A hook that runs
+  into its `timeout` lets the command through, so both guards refuse one they have not
+  read in ten seconds. Reading or copying one stays possible, and so
+  does a migration git does not track yet: that is new work. A schema change is a
+  new revision (ADR-014); a spec or intent is a new dated file.
 - **The Bash guards split a command line where bash does.** They share one lexer
   (`_bash_targets.py`), which `test_bash_lexer.py` compares with bash. Before it, a
   comment with an apostrophe could hide the commands after it from every guard. In a

@@ -1304,7 +1304,7 @@ SHARED_RULE_READERS = {
     SECRET_GUARD: ["_secret_patterns"],
     SHELL_RULES: ["_secret_patterns", "_bash_targets"],
     ".claude/hooks/protect-bash-writes.py": ["_shell_rules"],
-    ".agents/hooks/pre_tool_guard.py": ["_secret_patterns", "_shell_rules"],
+    ".agents/hooks/pre_tool_guard.py": ["_secret_patterns", "_shell_rules", "readonly-bash"],
 }
 # Every Claude Code tool that puts text into a file.
 SECRET_GUARD_TOOLS = {"Write", "Edit", "NotebookEdit"}

@@ -11,18 +11,22 @@ Antigravity PreToolUse hook enforcing repository safety guards:
 6. Credential-shaped content (the patterns in .claude/hooks/_secret_patterns.py)
 7. Live database migrations (alembic upgrade / downgrade / stamp)
 8. Secret files read through the shell (.env, .env.*)
+9. What a subagent may run: commands that read, and three that regenerate files
 
-Rules 6-8 on the shell path come from .claude/hooks/_shell_rules.py, the module
-Claude Code's own guard imports, so the two tools give one answer.
+Rules 1, 3 and 6-8 on the shell path come from .claude/hooks/_shell_rules.py, the
+module Claude Code's own guard imports, so the two tools give one answer. Rule 9 is
+the policy of .claude/hooks/readonly-bash.py.
 """
 
 from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import re
 import shlex
 import sys
+import threading
 from pathlib import Path
 
 FILE_EDIT_TOOLS = (
@@ -193,7 +197,7 @@ def check_file_edit(name: str, args: dict, root: Path, allowed_egress: set[str] 
     if rel.startswith(".claude/templates/"):
         return {
             "decision": "deny",
-            "reason": f"Template '{rel}' is immutable. Create active specs or intents under .claude/specs/ or .claude/intents/ instead.",
+            "reason": TEMPLATE_REASON.format(rel=rel),
         }
 
     # 4. Package Lockfile Direct Edit
@@ -242,11 +246,92 @@ MIGRATION_REASON = (
 )
 
 
+TEMPLATE_REASON = (
+    "Template '{rel}' is immutable. Create active specs or intents under "
+    ".claude/specs/ or .claude/intents/ instead."
+)
+IMMUTABLE_REASON = (
+    "Alembic migrations are immutable once committed. '{rel}' cannot be modified, moved "
+    "or deleted. Create a new Alembic revision instead."
+)
+
+# What a subagent's shell may write: three commands that regenerate files, each in the
+# one form that needs no reading. Every one is judged as the command beside it, which
+# reads and runs from the same place, so where it starts and what it is given stay
+# under the read-only policy. Alembic copies the message into the new file's docstring as it
+# is (script.py.mako), so the message is plain words: a quote in it could start code.
+REGENERATORS = (
+    (re.compile(r"npm run format"), "npm run format:check"),
+    (re.compile(r"python3 scripts/check_docs\.py(?: --(?:fix|show-tokens))+"),
+     "python3 scripts/check_docs.py"),
+    (re.compile(r"""(?P<alembic>(?:cd server && )?(?:PYTHONPATH=\.\.? )?(?:server/\.venv/bin/)?alembic) revision"""
+                r"""(?: --autogenerate)?(?: (?:-m|--message) (?P<quote>["'])[\w .,:()-]*(?P=quote))?"""
+                r"""(?: --autogenerate)?"""),
+     r"\g<alembic> check"),
+)
+
+
 def deny(reason: str) -> dict:
     return {"decision": "deny", "reason": reason}
 
 
-def shared_shell_rules(rules, cmd: str, root: Path, allowed_egress: set[str] | None) -> dict | None:
+def is_subagent(payload: dict) -> bool:
+    """Whether a subagent made this call.
+
+    `rootConversationId` is the top-level conversation a call belongs to, and differs
+    from `conversationId` inside a subagent only. Antigravity sends it from App 2.38.0
+    and CLI 1.5.22; before that nothing tells the two apart, and a call is taken for
+    the main agent's.
+    """
+    own, top = payload.get("conversationId"), payload.get("rootConversationId")
+    return bool(own and top) and own != top
+
+
+def folders(payload: dict, args: dict, root: Path) -> list[object]:
+    """Where a command may run: the agent's own folder, and one named in the call.
+
+    Antigravity documents no such argument for `run_command`. If a version has one, the
+    command runs there, so both have to pass. A relative one is read from the root.
+    """
+    named = [value for key, value in args.items() if key.lower() == "cwd" and value]
+    return [payload.get("cwd"), *(str(root / value) if isinstance(value, str) else value for value in named)]
+
+
+def check_subagent_command(cmd: str, root: Path, places: list[object]) -> dict | None:
+    """Hold a subagent's shell to commands that read.
+
+    Claude Code names the calling agent, so readonly-bash.py applies this policy to the
+    reviewers and the verifier alone. Antigravity says that a subagent is calling and
+    not which one, so the policy holds for all of them. An implementer loses little: it
+    edits through its file tools, which a read-only agent does not have, and the three
+    commands above stay open.
+    """
+    policy = load_hook_file(root, "readonly-bash.py", "_claude_readonly_bash")
+    if policy is None or policy.PARSER_ERROR is not None:
+        return deny("The read-only policy (.claude/hooks/readonly-bash.py) could not be loaded, "
+                    "so a subagent's command cannot be checked.")
+    if any(place and not isinstance(place, str) for place in places):
+        return deny("The folder this command would run in could not be read, so it cannot be checked.")
+    command = cmd.strip()
+    for form, reads in REGENERATORS:
+        match = form.fullmatch(command)
+        if match:
+            command = match.expand(reads)
+            break
+    reason = next(filter(None, (policy.refusal(command, root, place) for place in places)), None)
+    if reason is None:
+        return None
+    return deny(
+        f"Refused in a subagent: {reason}. A subagent's shell may only read, whichever "
+        "subagent it is, because Antigravity does not say which one is calling. Edit files "
+        "with the edit tools, if you have them. `npm run format`, `python3 "
+        "scripts/check_docs.py --fix` and `alembic revision -m '...'` are allowed on their "
+        "own. Report anything else to the main agent instead of working around this."
+    )
+
+
+def shared_shell_rules(rules, cmd: str, root: Path, allowed_egress: set[str] | None,
+                       cwd: object = None) -> dict | None:
     """What .claude/hooks/_shell_rules.py says about a command, as a decision.
 
     Antigravity documents no "ask" decision for a hook, so a live migration is
@@ -269,6 +354,10 @@ def shared_shell_rules(rules, cmd: str, root: Path, allowed_egress: set[str] | N
                 f"`{found}` can expand to a file that holds live credentials (.env*). "
                 "Name the file you mean, or single-quote a search pattern."
             )
+        immutable = rules.immutable_write(cmd, written, root, cwd)
+        if immutable:
+            template = immutable.startswith(rules.TEMPLATES)
+            return deny((TEMPLATE_REASON if template else IMMUTABLE_REASON).format(rel=immutable))
         migration = rules.live_migration(cmd)
         if migration:
             return deny(MIGRATION_REASON.format(sub=migration))
@@ -318,13 +407,14 @@ def fallback_migration(tokens: list[str]) -> str | None:
     return None
 
 
-def check_shell_command(cmd: str, root: Path, allowed_egress: set[str] | None = None) -> dict:
+def check_shell_command(cmd: str, root: Path, allowed_egress: set[str] | None = None,
+                        cwd: object = None) -> dict:
     if not cmd:
         return {"decision": "allow"}
 
     rules = load_shared(root, "_shell_rules")
     if rules is not None:
-        verdict = shared_shell_rules(rules, cmd, root, allowed_egress)
+        verdict = shared_shell_rules(rules, cmd, root, allowed_egress, cwd)
         if verdict:
             return verdict
 
@@ -417,12 +507,39 @@ def check_shell_command(cmd: str, root: Path, allowed_egress: set[str] | None = 
     return {"decision": "allow"}
 
 
+# Seconds. Past its `timeout` in hooks.json (15) the hook is stopped, and a hook that did
+# not answer does not block the call, so this answers first.
+DEADLINE = 10
+
+
+ONE_ANSWER = threading.Lock()
+
+
+def answer(decision: dict) -> None:
+    """Print the call's one decision. If the deadline is answering, this waits for good:
+    too_slow() ends the process."""
+    ONE_ANSWER.acquire()
+    print(json.dumps(decision), flush=True)
+
+
+def too_slow() -> None:
+    if not ONE_ANSWER.acquire(blocking=False):
+        return
+    try:
+        print(json.dumps(deny(
+            f"The guard could not read this command in {DEADLINE} seconds; refusing it rather than "
+            "running it unchecked. Split it into shorter ones."
+        )), flush=True)
+    finally:
+        os._exit(0)
+
+
 def main() -> None:
     try:
         payload = json.load(sys.stdin)
     except Exception:
         # If payload cannot be parsed, allow by default
-        print(json.dumps({"decision": "allow"}))
+        answer({"decision": "allow"})
         return
 
     tool_call = payload.get("toolCall") or {}
@@ -436,16 +553,21 @@ def main() -> None:
 
     if name in FILE_EDIT_TOOLS:
         res = check_file_edit(name, args, root, allowed_egress)
-        print(json.dumps(res))
+        answer(res)
         return
 
     if name == "run_command":
         cmd = args.get("CommandLine") or ""
-        res = check_shell_command(cmd, root, allowed_egress)
-        print(json.dumps(res))
+        watch = threading.Timer(DEADLINE, too_slow)
+        watch.daemon = True
+        watch.start()
+        res = check_shell_command(cmd, root, allowed_egress, payload.get("cwd"))
+        if res["decision"] == "allow" and cmd.strip() and is_subagent(payload):
+            res = check_subagent_command(cmd, root, folders(payload, args, root)) or res
+        answer(res)
         return
 
-    print(json.dumps({"decision": "allow"}))
+    answer({"decision": "allow"})
 
 
 if __name__ == "__main__":
@@ -454,7 +576,7 @@ if __name__ == "__main__":
     except Exception as exc:
         # A traceback prints no decision at all, and what Antigravity does with
         # that is undocumented. A guard that could not check refuses instead.
-        print(json.dumps(deny(
+        answer(deny(
             f"pre_tool_guard.py failed ({type(exc).__name__}: {exc}); refusing this "
             "call rather than passing it unchecked."
-        )))
+        ))

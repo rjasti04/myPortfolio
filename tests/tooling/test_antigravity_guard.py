@@ -10,30 +10,41 @@ guards use, and live database migrations.
 Antigravity documents no "ask" decision for a hook, so a migration is refused
 here where `protect-bash-writes.py` asks. The reason says who runs it instead.
 
+Two rules came later. A command that would change, move or delete a committed migration
+or a template is refused, on the table test_bash_write_guard.py runs through Claude
+Code's guard. And a subagent's shell may only read, on the tables
+test_readonly_bash_guard.py runs through readonly-bash.py.
+
 Credential-shaped values are assembled at run time, as in test_secret_guard.py.
 """
 
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
+from test_bash_write_guard import (
+    FOLDER_REMOVALS, IMMUTABLE_WRITES, NOT_IMMUTABLE, SLOW, TEMPLATE_WRITES, fill, tracked_migration,
+)
+from test_readonly_bash_guard import ALLOWED as READ_ONLY_ALLOWED
+from test_readonly_bash_guard import REFUSED as READ_ONLY_REFUSED
 
 ROOT = Path(__file__).resolve().parents[2]
 AGENTS_DIR = ROOT / ".agents"
 FAKE_KEY = "AK" + "IA" + "Q7RBLMSZVTN3KWDX"
 
 
-def call(name: str, args: dict, workspace: Path = ROOT) -> dict:
+def call(name: str, args: dict, workspace: Path = ROOT, **common: object) -> dict:
     result = subprocess.run(
         [sys.executable, "hooks/pre_tool_guard.py"],
         input=json.dumps({"toolCall": {"name": name, "args": args},
-                          "workspacePaths": [str(workspace)]}),
+                          "workspacePaths": [str(workspace)], **common}),
         cwd=AGENTS_DIR, capture_output=True, text=True,
-        env={"PATH": "/usr/bin:/bin:/usr/local/bin"},
+        env={"PATH": "/usr/bin:/bin:/usr/local/bin", "HOME": "/home/x"},
     )
     assert result.returncode == 0, result.stderr
     return json.loads(result.stdout)
@@ -248,6 +259,216 @@ def test_live_migration_is_denied_with_a_reason(label: str, command: str, sub: s
 @pytest.mark.parametrize("label,command", MIGRATION_ALLOWED, ids=[c[0] for c in MIGRATION_ALLOWED])
 def test_commands_that_migrate_nothing_are_allowed(label: str, command: str) -> None:
     assert shell(command) == {"decision": "allow"}, label
+
+
+# --- files that are never changed in place ------------------------------------------
+
+
+@pytest.mark.parametrize("template", IMMUTABLE_WRITES)
+def test_a_committed_migration_is_not_written_through_the_shell(template: str) -> None:
+    result = shell(fill(template))
+    assert result["decision"] == "deny", template
+    assert "immutable" in result["reason"]
+
+
+@pytest.mark.parametrize("command", FOLDER_REMOVALS + TEMPLATE_WRITES)
+def test_migration_folders_and_templates_stay_where_they_are(command: str) -> None:
+    result = shell(command)
+    assert result["decision"] == "deny", command
+    assert "immutable" in result["reason"]
+
+
+@pytest.mark.parametrize("template", NOT_IMMUTABLE)
+def test_the_immutable_rule_leaves_other_work_alone(template: str) -> None:
+    command = fill(template)
+    assert shell(command) == {"decision": "allow"}, command
+
+
+def test_the_folder_the_agent_works_in_counts() -> None:
+    folder = str(ROOT / "server/alembic")
+    assert call("run_command", {"CommandLine": "rm -rf versions"}, cwd=folder)["decision"] == "deny"
+    assert call("run_command", {"CommandLine": "rm -rf versions"}, cwd=str(ROOT)) == {"decision": "allow"}
+
+
+def test_a_command_that_takes_too_long_to_read_is_refused() -> None:
+    """A hook that did not answer in its `timeout` does not block the call."""
+    result = subprocess.run(
+        [sys.executable, "-c", SLOW, str(AGENTS_DIR / "hooks/pre_tool_guard.py"), "check_shell_command"],
+        input=json.dumps({"toolCall": {"name": "run_command", "args": {"CommandLine": "git status"}},
+                          "workspacePaths": [str(ROOT)]}),
+        cwd=AGENTS_DIR, capture_output=True, text=True, timeout=20,
+        env={"PATH": "/usr/bin:/bin:/usr/local/bin", "HOME": "/home/x"},
+    )
+    assert result.returncode == 0
+    assert json.loads(result.stdout)["decision"] == "deny"
+
+
+def test_a_call_gets_one_answer_when_the_deadline_and_the_rules_meet() -> None:
+    """Two decisions on stdout could be read as the first, which may be `allow`."""
+    race = """
+import importlib.util, sys, threading
+spec = importlib.util.spec_from_file_location("guard", sys.argv[1])
+guard = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(guard)
+go = threading.Barrier(2)
+late = threading.Thread(target=lambda: (go.wait(), guard.too_slow()), daemon=True)
+late.start()
+go.wait()
+guard.answer({"decision": "allow"})
+late.join()
+"""
+    for _ in range(10):
+        result = subprocess.run([sys.executable, "-c", race, str(AGENTS_DIR / "hooks/pre_tool_guard.py")],
+                                capture_output=True, text=True, timeout=20)
+        assert result.returncode == 0
+        assert json.loads(result.stdout)["decision"] in ("allow", "deny")
+
+
+def test_the_guard_answers_before_its_own_timeout() -> None:
+    hooks = json.loads((AGENTS_DIR / "hooks.json").read_text(encoding="utf-8"))["portfolio-safety"]["PreToolUse"]
+    source = (AGENTS_DIR / "hooks/pre_tool_guard.py").read_text(encoding="utf-8")
+    deadline = int(re.search(r"^DEADLINE = (\d+)$", source, re.M)[1])
+    assert hooks and all(deadline + 3 <= hook["timeout"] for group in hooks for hook in group["hooks"])
+
+
+# --- a subagent's shell only reads -----------------------------------------------------
+
+
+SUBAGENT = {"conversationId": "sub-1", "rootConversationId": "main-1"}
+
+
+def subagent(command: str, **common: object) -> dict:
+    return call("run_command", {"CommandLine": command}, **{"cwd": str(ROOT), **SUBAGENT, **common})
+
+
+@pytest.mark.parametrize("label,command", READ_ONLY_REFUSED, ids=[c[0] for c in READ_ONLY_REFUSED])
+def test_a_subagent_is_held_to_commands_that_read(label: str, command: str) -> None:
+    result = subagent(command)
+    if command in REGENERATES:
+        assert result == {"decision": "allow"}, label
+        return
+    assert result["decision"] == "deny", label
+
+
+@pytest.mark.parametrize("label,command", READ_ONLY_ALLOWED, ids=[c[0] for c in READ_ONLY_ALLOWED])
+def test_a_subagent_runs_what_the_reviewers_and_the_verifier_run(label: str, command: str) -> None:
+    # `$CLAUDE_PROJECT_DIR` is Claude Code's; the policy writes it out either way.
+    assert subagent(command) == {"decision": "allow"}, label
+
+
+# What the four implementers' contracts have them run that writes, in every documented form.
+REGENERATES = [
+    "npm run format",
+    "python3 scripts/check_docs.py --fix",
+    "python3 scripts/check_docs.py --fix --show-tokens",
+    "cd server && PYTHONPATH=.. alembic revision --autogenerate -m \"add a table\"",
+    "cd server && PYTHONPATH=.. alembic revision -m 'add (one) table' --autogenerate",
+    "server/.venv/bin/alembic revision -m 'x'",
+    "alembic revision -m \"hunter: add runs.model_id, drop runs-v1 (R4)\"",
+]
+# The same commands with something added, moved or pointed elsewhere.
+NOT_REGENERATES = [
+    "npm run format && rm README.md",
+    "npm run format -- /tmp/x",
+    "npm --prefix quant run format",
+    "npm run format:check -- --write",
+    "cd /tmp && npm run format",
+    "python3 scripts/check_docs.py --fix > docs/API.md",
+    "python3 scripts/check_docs.py --fix; git add .",
+    "python3 /tmp/check_docs.py --fix",
+    "PYTHONPATH=/tmp alembic revision -m x",
+    "cd /tmp && alembic revision -m 'x'",
+    "/tmp/alembic revision -m 'x'",
+    "alembic -c /tmp/alembic.ini revision -m 'x'",
+    "alembic revision -m 'x' --version-path /tmp",
+    "alembic revision -m 'x' --rev-id ../../main",
+    "alembic revision -m \"$(rm README.md)\"",
+    "alembic revision -m \"`rm README.md`\"",
+    "alembic revision -m 'x' && git commit -am x",
+    "alembic revision -m 'x\nrm README.md'\nrm README.md",
+    # script.py.mako writes the message into the new file's docstring as it is, so a quote
+    # would end the docstring and start code.
+    "alembic revision -m '\"\"\"; __import__(\"os\").system(\"id > /tmp/p\"); \"\"\"'",
+    "alembic revision -m '\"\"\"'",
+    "alembic revision -m \"it's\"",
+    "alembic revision -m 'a\\'",
+    "alembic revision -m '${x}'",
+    "alembic revision -m \"x'",
+]
+
+
+@pytest.mark.parametrize("command", REGENERATES)
+def test_a_subagent_may_regenerate_files(command: str) -> None:
+    assert subagent(command) == {"decision": "allow"}
+
+
+@pytest.mark.parametrize("command", NOT_REGENERATES)
+def test_regenerating_opens_nothing_else(command: str) -> None:
+    result = subagent(command)
+    assert result["decision"] == "deny", command
+
+
+@pytest.mark.parametrize("command", REGENERATES)
+def test_a_subagent_regenerates_only_from_the_repository(command: str) -> None:
+    assert subagent(command, cwd="/tmp")["decision"] == "deny"
+
+
+@pytest.mark.parametrize("argument,decision", [
+    ({"Cwd": "/tmp"}, "deny"), ({"cwd": "/tmp"}, "deny"), ({"Cwd": ["/tmp"]}, "deny"), ({"Cwd": "../.."}, "deny"),
+    ({"Cwd": str(ROOT)}, "allow"), ({"Cwd": "."}, "allow"), ({"Cwd": ""}, "allow"), ({"Cwd": None}, "allow"),
+], ids=repr)
+def test_a_folder_named_in_the_call_counts_too(argument: dict, decision: str) -> None:
+    """The documentation gives `run_command` no such argument. If a version has one, the
+    folder in it is where the command runs."""
+    for command in ("npm test", "npm run format", "server/.venv/bin/alembic revision -m 'x'"):
+        result = call("run_command", {"CommandLine": command, **argument}, cwd=str(ROOT), **SUBAGENT)
+        assert result["decision"] == decision, command
+
+
+def test_the_refusal_says_what_a_subagent_does_instead() -> None:
+    reason = subagent("sed -i 's/a/b/' README.md")["reason"]
+    for part in ("subagent", "edit tools", "npm run format", "main agent"):
+        assert part in reason
+
+
+@pytest.mark.parametrize("common", [
+    {},
+    {"conversationId": "main-1", "rootConversationId": "main-1"},
+    {"conversationId": "main-1"},                                  # before App 2.38 and CLI 1.5.22
+    {"conversationId": "main-1", "rootConversationId": ""},
+    {"conversationId": "main-1", "rootConversationId": None},
+], ids=["no ids", "top level", "older version", "empty root", "null root"])
+def test_the_main_agent_is_not_held_to_it(common: dict) -> None:
+    for command in ("sed -i 's/a/b/' README.md", "git commit -m x", "npm run generate:resume"):
+        assert call("run_command", {"CommandLine": command}, **common) == {"decision": "allow"}, command
+
+
+def test_a_subagent_still_edits_files_with_its_tools() -> None:
+    edit = {"TargetFile": "docs/API.md", "ReplacementContent": "x"}
+    assert call("replace_file_content", edit, **SUBAGENT) == {"decision": "allow"}
+
+
+def test_the_other_rules_answer_first_in_a_subagent() -> None:
+    """Their reason is the more useful one."""
+    assert "immutable" in subagent(f"rm {tracked_migration()}")["reason"]
+    assert "owner" in subagent("cd server && PYTHONPATH=.. alembic upgrade head")["reason"]
+
+
+def test_a_subagent_is_refused_when_the_policy_is_missing(tmp_path: Path) -> None:
+    """Fail closed: the main agent's commands go on, a subagent's cannot be checked."""
+    assert call("run_command", {"CommandLine": "git status"}, workspace=tmp_path) == {"decision": "allow"}
+    result = call("run_command", {"CommandLine": "git status"}, workspace=tmp_path, **SUBAGENT)
+    assert result["decision"] == "deny" and "could not be loaded" in result["reason"]
+
+
+def test_every_command_a_plugin_agent_is_told_to_run_is_allowed() -> None:
+    """A gate the guard refuses is a gate that does not run."""
+    fences = re.compile(r"`((?:npm|python3|ruff|PYTHONPATH=\S+|node|pytest)[^`]*)`")
+    commands = {c for path in (AGENTS_DIR / "plugins/portfolio-agents/agents").glob("*.md")
+                for c in fences.findall(path.read_text(encoding="utf-8"))}
+    assert len(commands) >= 8, sorted(commands)
+    for command in sorted(commands):
+        assert subagent(command) == {"decision": "allow"}, command
 
 
 # --- the rules that were already there -------------------------------------------

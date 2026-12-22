@@ -137,8 +137,11 @@ translating it (`docs/design-system.md#app-vocabularies`). `ucl.html` and
 
 ## Dead tokens - do not build on them
 
-`--accent-hue`, `--accent-sat`. The rest of the old list (`--fam-*-soft` but
-nav, `--text-5xl`, `--text-h2`, `--color-accent`, `--text-primary`,
+`--accent-hue`, `--accent-sat`, `--on-accent-inverse`, `--code-action`,
+`--code-action-hover`, `--blur-md`, `--blur-xl`, `--fam-nav-soft`, `--shadow-sm`,
+`--shadow-md`, `--shadow-xl`: declared in the SPA and used by nothing in it (the app
+pages have a `--shadow-sm` and a `--shadow-md` of their own). The rest of the old list
+(`--fam-*-soft` but nav, `--text-5xl`, `--text-h2`, `--color-accent`, `--text-primary`,
 `--border-color`) and drifted agent names (`--bg-card`, `--surface-overlay`,
 `--surface-hover`, `--border-soft`, `--border-hover`, `--bg-elevated`,
 `--amber`, `--trans-fast`, `--weight-normal`, `--leading-normal`,

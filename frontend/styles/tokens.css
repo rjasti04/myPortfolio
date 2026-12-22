@@ -2,294 +2,284 @@
    frontend/styles/tokens.css - the design-token reference
 
    REFERENCE ONLY. No page links this file and the build neither bundles nor
-   copies it: scripts/build.mjs builds a fixed list of stylesheets (line 505)
-   and .css is not in COPY_EXTENSIONS (line 35). Nothing here reaches a
-   visitor and it costs nothing against the CSS budget. Stylelint does lint it.
-   Do not @import it into styles.css: esbuild would inline it, Part 2 would go
-   live, and the CSS bundle is within 1 KiB of its budget.
+   copies it: scripts/build.mjs builds a fixed list of stylesheets, and .css is
+   not in its COPY_EXTENSIONS. Nothing here reaches a visitor and it costs
+   nothing against the CSS budget. Stylelint does lint it. Do not @import it
+   into styles.css: esbuild would inline it and Part 2 would go live.
 
    Derived from the implementation, not designed:
 
-     Part 1  The live token layer of frontend/styles.css at commit 48871ad,
-             copied value for value and in source order. Order matters: two
-             blocks set the same token and the later one wins. If this part
-             and styles.css disagree, styles.css is right - fix this file.
-             Rationale for each group lives beside it in styles.css; every
-             group comment below gives the line range.
+     Part 1  The live token layer of frontend/styles.css, copied value for
+             value and in source order, and counted again on 2026-12-22.
+             Order matters: two blocks set the same token and the later one
+             wins. If this part and styles.css disagree, styles.css is right -
+             fix this file. The rationale for each group lives beside it in
+             styles.css: search there for a token's name.
      Part 2  Proposed tokens. Every value is a literal the stylesheets already
              repeat, so adopting one is a rename and never moves a pixel.
              Nothing references them yet.
+
+   A comment names what to search for and never a line number, because those go
+   stale with the next edit above them.
 
    Rules for adding a token ......... docs/DESIGN.md
    Inventory, findings and method ... docs/design-system.md
 
    Annotation key (Part 1, on a token's first declaration in source order):
-     n=<count>     direct var() uses in styles.css, auth-modal.css, admin.css
-                   and privacy.css; token-to-token references are not counted
-     @<file:line>  the first of those uses
+     n=<count>     direct var() uses in styles.css, auth-modal.css, admin.css,
+                   privacy.css and hunter.css; token-to-token references are
+                   not counted
      via=<names>   used only through other tokens
-     js=<count>    quoted '--name' or var(--name) references in frontend/js
-     W             written onto body.style by js/theme-customizer.js
-     DEAD          no consumer in CSS, JS or HTML
-     ON-ROOT       declared on :root but built from a token that the dark theme
-                   or the customiser redefines on body, so it keeps the light
-                   value (DESIGN.md: such tokens belong on body)
-     SHADOWED      this declaration never wins the cascade
+     js=<count>    quoted '--name', var(--name) and motionMs("name") references
+                   in frontend/js
+     W             written onto body.style by js/theme-palette.js
+     DEAD          no consumer in those stylesheets, in JS or in HTML
    ========================================================================== */
 
 /* =============================================================================
    PART 1 - MIRROR OF THE LIVE TOKEN LAYER (styles.css)
    ========================================================================== */
 
-/* ---- Block 1 of 13: :root - styles.css:2-452 - 162 tokens + color-scheme ---- */
+/* ---- Block 1 of 14: :root - 152 tokens + color-scheme ---- */
 :root {
-  /* Theme: the UA colour scheme - styles.css:13 */
+  /* Theme: the UA colour scheme */
   color-scheme: light;
 
-  /* Colour: accent, secondary and data - fills, text variants, inks - styles.css:25-63 */
+  /* Colour: accent, secondary and data - fills, text variants, inks */
   --accent-hue: 33; /* DEAD */
   --accent-sat: 68%; /* DEAD */
-  --accent-fill: #d88d31; /* n=79 @styles.css:868 js=7 W */
-  --accent-text: hsl(33, 68%, 30%); /* n=108 @styles.css:1214 js=3 W */
-  --accent-hover: hsl(33, 68%, 37.6%); /* n=15 @styles.css:3741 js=2 W */
-  --accent-soft: hsla(33, 68%, 52%, 0.15); /* n=79 @styles.css:834 js=2 W */
-  --accent-mild: hsla(33, 68%, 52%, 0.58); /* n=35 @styles.css:1309 js=2 W */
-  --secondary-fill: #36c987; /* n=11 @styles.css:4394 js=4 W */
-  --secondary-text: hsl(153, 58%, 28%); /* n=5 @styles.css:2535 js=2 W */
-  --data-fill: #9442d7; /* n=3 @styles.css:5781 js=4 W */
-  --data-text: hsl(273, 65%, 42%); /* n=0 via=--badge-ink js=2 W */
-  --on-accent: #14100a; /* n=40 @styles.css:869 js=2 W */
-  --on-accent-inverse: #fff; /* n=2 @styles.css:1822 */
-  --on-accent-hover: #fff; /* n=10 @styles.css:3743 js=2 W */
+  --accent-fill: #d88d31; /* n=113 js=8 W */
+  --accent-text: hsl(33, 68%, 30%); /* n=130 js=9 W */
+  --accent-hover: hsl(33, 68%, 37.6%); /* n=18 js=4 W */
+  --accent-soft: hsla(33, 68%, 52%, 0.15); /* n=92 js=4 W */
+  --accent-mild: hsla(33, 68%, 52%, 0.58); /* n=55 js=4 W */
+  --secondary-fill: #36c987; /* n=17 js=6 W */
+  --secondary-text: hsl(153, 58%, 28%); /* n=9 js=5 W */
+  --data-fill: #9442d7; /* n=3 js=6 W */
+  --data-text: hsl(273, 65%, 42%); /* n=1 js=5 W */
+  --on-accent: #14100a; /* n=53 js=4 W */
+  --on-accent-inverse: #fff; /* DEAD */
+  --on-accent-hover: #fff; /* n=10 js=4 W */
 
-  /* Colour: page ground and backdrop - styles.css:66-87 */
-  --bg: #f8fafb; /* n=19 @styles.css:959 js=1 */
+  /* Colour: page ground and backdrop */
+  --bg: #f8fafb; /* n=18 js=2 */
   --bg-gradient: radial-gradient(
     ellipse at top left,
     #ffffff,
     hsl(33, 55%, 95%) 35%,
     hsl(153, 50%, 96%) 70%,
     #fdfdfd
-  ); /* n=1 @styles.css:960 js=2 W */
+  ); /* n=2 js=4 W */
   --backdrop-scrim: radial-gradient(
     ellipse 75% 65% at 50% 50%,
     color-mix(in srgb, var(--bg) 92%, transparent) 0%,
     color-mix(in srgb, var(--bg) 78%, transparent) 100%
-  ); /* n=1 @styles.css:8135 */
+  ); /* n=1 */
 
-  /* Colour: ink, surfaces, borders - styles.css:88-95 */
-  --text: #0f172a; /* n=101 @styles.css:958 js=3 */
-  --muted: #3f4b5a; /* n=138 @styles.css:930 */
-  --border: hsl(220, 39%, 11%, 0.13); /* n=129 @styles.css:919 js=1 */
-  --control-border: #64748b; /* n=13 @styles.css:1840 */
-  --surface: hsl(0, 0%, 100%, 0.92); /* n=14 @styles.css:1162 js=1 */
-  --surface-soft: hsl(0, 0%, 100%, 0.7); /* n=8 @styles.css:5110 */
-  --card-bg: var(--surface); /* n=19 @styles.css:918 js=1 */
-  --skill-bg: hsl(33, 40%, 97%, 0.85); /* n=20 @styles.css:834 js=2 W */
+  /* Colour: ink, surfaces, borders */
+  --text: #0f172a; /* n=160 js=2 */
+  --muted: #3f4b5a; /* n=214 */
+  --border: hsl(220, 39%, 11%, 0.13); /* n=186 js=1 */
+  --control-border: #64748b; /* n=20 */
+  --surface: hsl(0, 0%, 100%, 0.92); /* n=16 js=1 */
+  --surface-soft: hsl(0, 0%, 100%, 0.7); /* n=23 */
+  --card-bg: var(--surface); /* n=35 js=1 */
+  --skill-bg: hsl(33, 40%, 97%, 0.85); /* n=22 js=4 W */
 
-  /* Layout: header and page padding - styles.css:96-121 */
-  --header-height: 72px; /* n=13 @styles.css:122 */
-  --header-sticky-offset: calc(16px + env(safe-area-inset-top, 0px)); /* n=5 @styles.css:1101 */
-  --page-pad-block-start: clamp(20px, 2.6vw, 34px); /* n=2 @styles.css:2287 */
-  --page-pad-inline: clamp(14px, 4vw, 56px); /* n=3 @styles.css:2287 */
-  --page-card-offset: 24px; /* n=1 @styles.css:5040 */
+  /* Layout: header and page padding */
+  --header-height: 72px; /* n=17 */
+  --header-sticky-offset: calc(16px + env(safe-area-inset-top, 0px)); /* n=5 */
+  --page-pad-block-start: clamp(20px, 2.6vw, 34px); /* n=2 */
+  --page-pad-inline: clamp(14px, 4vw, 56px); /* n=3 */
+  --page-card-offset: 24px; /* n=1 */
 
-  /* Radius - styles.css:123 */
-  --radius: var(--radius-xl); /* n=16 @styles.css:819 */
+  /* Radius */
+  --radius: var(--radius-xl); /* n=20 */
 
-  /* Colour: ink, surfaces, borders - styles.css:124 */
-  --select-bg: #fff; /* n=4 @styles.css:11675 */
+  /* Colour: ink, surfaces, borders */
+  --select-bg: #fff; /* n=8 */
 
-  /* Colour: terminal and code - styles.css:125-133 */
-  --terminal-border: #313244; /* n=2 @styles.css:2901 */
-  --terminal-text: #cdd6f4; /* n=8 @styles.css:2662 */
-  --terminal-muted: #bac2de; /* n=8 @styles.css:2692 */
-  --terminal-green: #a6e3a1; /* n=9 @styles.css:2673 */
-  --terminal-error: #f38ba8; /* n=2 @styles.css:2684 */
-  --code-action: #0f172a; /* n=1 @styles.css:13471 */
-  --code-action-hover: #020617; /* n=1 @styles.css:13480 */
+  /* Colour: terminal and code */
+  --terminal-border: #313244; /* n=2 */
+  --terminal-text: #cdd6f4; /* n=8 */
+  --terminal-muted: #bac2de; /* n=8 */
+  --terminal-green: #a6e3a1; /* n=10 */
+  --terminal-error: #f38ba8; /* n=2 */
+  --code-action: #0f172a; /* DEAD */
+  --code-action-hover: #020617; /* DEAD */
 
-  /* Colour: activity event families - styles.css:145 (:root), 659-664 (body) */
-  --fam-nav: var(--accent-text); /* on body */
-  --fam-tap: var(--secondary-text); /* on body */
-  --fam-pref: var(--data-text); /* on body */
-  --fam-reach: oklch(0.48 0.13 var(--fam-reach-hue, 230)); /* on body; hue set by activity.js */
-  --fam-sys: #475569; /* n=3 @styles.css:10260 */
-  --fam-nav-soft: var(--accent-soft); /* on body */
+  /* Colour: activity event families; the accent-derived ones are on body */
+  --fam-sys: #475569; /* n=3 */
 
-  /* Colour: status - styles.css:155-163 */
-  --color-success: #047857; /* n=25 @styles.css:5227 js=3 */
-  --color-warning: #b45309; /* n=5 @styles.css:5382 js=3 */
-  --color-error: #be123c; /* n=47 @styles.css:1820 js=5 */
-  --color-success-fill: #047857; /* n=2 @styles.css:1644 */
-  --color-warning-fill: #f59e0b; /* n=5 @styles.css:2650 */
-  --color-error-fill: #be123c; /* n=6 @styles.css:896 */
-  --on-error: #fff; /* n=4 @styles.css:897 */
-  --on-warning: #0f172a; /* n=2 @styles.css:13819 */
-  --color-matrix: #50fa7b; /* n=5 @styles.css:2916 */
+  /* Colour: status */
+  --color-success: #047857; /* n=42 js=2 */
+  --color-warning: #b45309; /* n=20 js=2 */
+  --color-error: #be123c; /* n=60 js=2 */
+  --color-success-fill: #047857; /* n=3 */
+  --color-warning-fill: #f59e0b; /* n=6 */
+  --color-error-fill: #be123c; /* n=13 */
+  --on-error: #fff; /* n=7 */
+  --on-warning: #0f172a; /* n=3 */
+  --color-matrix: #50fa7b; /* n=5 */
 
-  /* Type: size ramp (Major Second) and fluid steps - styles.css:169-208 */
-  --text-2xs: 0.703rem; /* n=45 @styles.css:1624 */
-  --text-xs: 0.79rem; /* n=75 @styles.css:1358 */
-  --text-sm: 0.889rem; /* n=63 @styles.css:2051 */
-  --text-base: 1rem; /* n=18 @styles.css:1347 */
-  --text-lg: 1.125rem; /* n=10 @styles.css:2549 */
-  --text-xl: 1.266rem; /* n=13 @styles.css:5015 */
-  --text-2xl: 1.424rem; /* n=11 @styles.css:5361 */
-  --text-3xl: 1.602rem; /* n=5 @styles.css:925 */
-  --text-4xl: 1.802rem; /* n=2 @admin.css:457 */
-  --text-6xl: 2.281rem; /* n=1 @styles.css:931 */
-  --text-fluid-lg: clamp(1.125rem, 1.03rem + 0.47vw, 1.266rem); /* n=1 @styles.css:3583 */
-  --text-fluid-xl: clamp(1.266rem, 1.11rem + 0.78vw, 1.502rem); /* n=2 @styles.css:4005 */
-  --text-fluid-2xl: clamp(1.424rem, 1.14rem + 1.42vw, 1.851rem); /* n=1 @styles.css:10078 */
-  --text-fluid-3xl: clamp(1.602rem, 1.16rem + 2.21vw, 2.281rem); /* n=1 @styles.css:11963 */
-  --text-fluid-4xl: clamp(1.802rem, 1.1rem + 3.51vw, 2.883rem); /* n=1 @styles.css:5072 */
-  --text-hero: clamp(2.027rem, 0.9rem + 5.63vw, 4.052rem); /* n=1 @styles.css:3513 */
-  --text-fluid-section: clamp(1.802rem, 1.2rem + 1.5vw, 2.281rem); /* n=2 @styles.css:4347 */
+  /* Type: size ramp (Major Second) and fluid steps */
+  --text-2xs: 0.703rem; /* n=58 */
+  --text-xs: 0.79rem; /* n=133 */
+  --text-sm: 0.889rem; /* n=127 */
+  --text-base: 1rem; /* n=33 */
+  --text-lg: 1.125rem; /* n=12 */
+  --text-xl: 1.266rem; /* n=16 */
+  --text-2xl: 1.424rem; /* n=11 */
+  --text-3xl: 1.602rem; /* n=6 */
+  --text-4xl: 1.802rem; /* n=2 */
+  --text-6xl: 2.281rem; /* n=1 */
+  --text-fluid-lg: clamp(1.125rem, 1.03rem + 0.47vw, 1.266rem); /* n=1 */
+  --text-fluid-xl: clamp(1.266rem, 1.11rem + 0.78vw, 1.502rem); /* n=2 */
+  --text-fluid-2xl: clamp(1.424rem, 1.14rem + 1.42vw, 1.851rem); /* n=1 */
+  --text-fluid-3xl: clamp(1.602rem, 1.16rem + 2.21vw, 2.281rem); /* n=1 */
+  --text-fluid-4xl: clamp(1.802rem, 1.1rem + 3.51vw, 2.883rem); /* n=1 */
+  --text-hero: clamp(2.027rem, 0.9rem + 5.63vw, 4.052rem); /* n=1 */
+  --text-fluid-section: clamp(1.802rem, 1.2rem + 1.5vw, 2.281rem); /* n=2 */
 
-  /* Type: legacy aliases onto the ramp - styles.css:214-219 */
-  --text-h3: var(--text-3xl); /* n=4 @styles.css:1215 */
-  --text-body-lg: var(--text-lg); /* n=5 @styles.css:5673 */
-  --text-body: var(--text-base); /* n=4 @styles.css:4720 */
-  --text-body-sm: var(--text-sm); /* n=27 @styles.css:901 */
-  --text-body-xs: var(--text-xs); /* n=15 @styles.css:1562 */
+  /* Type: legacy aliases onto the ramp */
+  --text-h3: var(--text-3xl); /* n=4 */
+  --text-body-lg: var(--text-lg); /* n=5 */
+  --text-body: var(--text-base); /* n=4 */
+  --text-body-sm: var(--text-sm); /* n=28 */
+  --text-body-xs: var(--text-xs); /* n=15 */
 
-  /* Type: weight - styles.css:232-235 */
-  --weight-regular: 400; /* n=6 @styles.css:2882 */
-  --weight-medium: var(--weight-semibold); /* alias, no 500 face; admin.css + hunter.css */
-  --weight-semibold: 600; /* n=48 @styles.css:2533 */
-  --weight-bold: 700; /* n=34 @styles.css:4571 */
-  --weight-extrabold: 800; /* n=8 @styles.css:4679 */
+  /* Type: weight */
+  --weight-regular: 400; /* n=8 */
+  --weight-medium: var(--weight-semibold); /* n=5 (alias: no 500 face ships) */
+  --weight-semibold: 600; /* n=99 */
+  --weight-bold: 700; /* n=56 */
+  --weight-extrabold: 800; /* n=8 */
 
-  /* Type: line height and tracking - styles.css:240-254 */
-  --leading-tight: 1.15; /* n=11 @styles.css:1351 */
-  --leading-snug: 1.3; /* n=20 @styles.css:1361 */
-  --leading-body: 1.6; /* n=16 @styles.css:963 */
-  --leading-relaxed: 1.75; /* n=7 @styles.css:4382 */
-  --tracking-tight: -0.02em; /* n=17 @styles.css:1352 */
-  --tracking-normal: 0; /* n=3 @styles.css:3538 */
-  --tracking-wide: 0.04em; /* n=13 @styles.css:1663 */
-  --tracking-caps: 0.09em; /* n=9 @styles.css:3494 */
-  --line-height-body: var(--leading-body); /* n=3 @styles.css:6999 */
+  /* Type: line height and tracking */
+  --leading-tight: 1.15; /* n=15 */
+  --leading-snug: 1.3; /* n=32 */
+  --leading-body: 1.6; /* n=16 */
+  --leading-relaxed: 1.75; /* n=23 */
+  --tracking-tight: -0.02em; /* n=17 */
+  --tracking-normal: 0; /* n=3 */
+  --tracking-wide: 0.04em; /* n=18 */
+  --tracking-caps: 0.09em; /* n=10 */
+  --line-height-body: var(--leading-body); /* n=3 */
 
-  /* Elevation - styles.css:259-271 */
+  /* Elevation */
   --shadow-ring: 0 0 0 1px hsl(220, 39%, 11%, 0.06); /* n=0 via=--elev-1,--elev-2,+2 */
   --shadow-ambient: 220, 39%, 11%; /* n=0 via=--elev-1,--elev-2,+2 */
   --elev-1:
-    var(--shadow-ring), 0 1px 2px -0.5px hsl(var(--shadow-ambient), 0.06), 0 2px 5px hsl(var(--shadow-ambient), 0.03); /* n=8 @styles.css:4452 */
+    var(--shadow-ring), 0 1px 2px -0.5px hsl(var(--shadow-ambient), 0.06), 0 2px 5px hsl(var(--shadow-ambient), 0.03); /* n=38 */
   --elev-2:
     var(--shadow-ring), 0 2px 4px -1px hsl(var(--shadow-ambient), 0.06),
-    0 6px 16px -2px hsl(var(--shadow-ambient), 0.07); /* n=9 @styles.css:1132 */
+    0 6px 16px -2px hsl(var(--shadow-ambient), 0.07); /* n=22 */
   --elev-3:
     var(--shadow-ring), 0 4px 8px -2px hsl(var(--shadow-ambient), 0.07),
-    0 14px 32px -4px hsl(var(--shadow-ambient), 0.1); /* n=12 @styles.css:1157 */
+    0 14px 32px -4px hsl(var(--shadow-ambient), 0.1); /* n=16 */
   --elev-4:
     var(--shadow-ring), 0 8px 16px -4px hsl(var(--shadow-ambient), 0.08),
-    0 24px 64px -6px hsl(var(--shadow-ambient), 0.13); /* n=2 @styles.css:1174 */
+    0 24px 64px -6px hsl(var(--shadow-ambient), 0.13); /* n=16 */
 
-  /* Blur and glass - styles.css:275-291 */
-  --blur-sm: 8px; /* n=10 @styles.css:1012 */
-  --blur-md: 12px; /* n=8 @styles.css:816 */
-  --blur-lg: 16px; /* n=11 @styles.css:825 */
-  --blur-xl: 24px; /* n=10 @styles.css:2278 */
-  --glass-saturate: 180%; /* n=2 @styles.css:4075 via=--glass-filter (Liquid Glass, 2026-10-02) */
-  --glass-filter: blur(var(--blur-lg)) saturate(var(--glass-saturate)); /* n=18 @styles.css:1170 */
-  --glass-fill: hsl(0, 0%, 100%, 0.65); /* n=2 @styles.css:1169 */
-  --glass-dense: var(--surface); /* n=5 @styles.css:1206 */
-  --glass-solid: #fff; /* via=--surface,--glass-fill,--glass-dense (fallbacks only) */
-  --glass-rim: inset 0 1px 0 hsl(0, 0%, 100%, 0.9), inset 0 -1px 0 hsl(220, 39%, 11%, 0.06); /* n=23 @styles.css:860 */
-  --glass-sheen: linear-gradient(hsl(0, 0%, 100%, 0.6), transparent var(--space-lg)); /* n=11 @styles.css:1169 */
+  /* Blur and glass */
+  --blur-sm: 8px; /* n=18 */
+  --blur-md: 12px; /* DEAD */
+  --blur-lg: 16px; /* n=2 */
+  --blur-xl: 24px; /* DEAD */
+  --glass-saturate: 180%; /* n=2 */
+  --glass-filter: blur(var(--blur-lg)) saturate(var(--glass-saturate)); /* n=38 */
+  --glass-fill: hsl(0, 0%, 100%, 0.65); /* n=2 */
+  --glass-dense: var(--surface); /* n=8 */
+  --glass-solid: #fff; /* n=4 (fallbacks only) */
+  --glass-rim: inset 0 1px 0 hsl(0, 0%, 100%, 0.9), inset 0 -1px 0 hsl(220, 39%, 11%, 0.06); /* n=106 */
+  --glass-sheen: linear-gradient(hsl(0, 0%, 100%, 0.6), transparent var(--space-lg)); /* n=39 */
   /* The dark rim and glint, theme-invariant, for the surfaces that are dark in
      both themes; the dark theme aliases --glass-rim and --glass-sheen to them
      (glass consistency audit, 2026-10-02). The translucent light-tile fill,
      edge and blur and the dark panel blur were retired the same day: no
      consumer was left. */
-  --glass-rim-dark:
-    inset 0 1px 0 hsl(0, 0%, 100%, 0.16), inset 0 -1px 0 hsl(0, 0%, 100%, 0.05); /* n=4 @styles.css:877 */
-  --glass-sheen-dark: linear-gradient(hsl(0, 0%, 100%, 0.1), transparent var(--space-lg)); /* n=2 @styles.css:872 */
-  --glass-dark-bg: rgba(15, 23, 42, 0.86); /* n=3 @styles.css:824 */
-  --glass-dark-border: rgba(255, 255, 255, 0.12); /* n=6 @styles.css:827 */
+  --glass-rim-dark: inset 0 1px 0 hsl(0, 0%, 100%, 0.16), inset 0 -1px 0 hsl(0, 0%, 100%, 0.05); /* n=4 */
+  --glass-sheen-dark: linear-gradient(hsl(0, 0%, 100%, 0.1), transparent var(--space-lg)); /* n=2 */
+  --glass-dark-bg: rgba(15, 23, 42, 0.86); /* n=2 */
+  --glass-dark-border: rgba(255, 255, 255, 0.12); /* n=5 */
 
-  /* Sheen and wash - styles.css:316-330 */
-  --sheen-edge: hsl(220, 39%, 11%, 0.1); /* n=2 @styles.css:1131 */
-  --sheen-edge-strong: hsl(220, 39%, 11%, 0.14); /* n=3 @styles.css:1163 */
-  --wash-raise: hsl(0, 0%, 0%, 0.04); /* n=26 @styles.css:2636 */
-  --wash-sink: hsl(0, 0%, 0%, 0.035); /* n=11 @styles.css:10381 */
+  /* Sheen and wash */
+  --sheen-edge: hsl(220, 39%, 11%, 0.1); /* n=2 */
+  --sheen-edge-strong: hsl(220, 39%, 11%, 0.14); /* n=11 */
+  --wash-raise: hsl(0, 0%, 0%, 0.04); /* n=52 */
+  --wash-sink: hsl(0, 0%, 0%, 0.035); /* n=31 */
 
-  /* Radius - styles.css:338-350 */
-  --radius-2xs: 2px; /* n=11 @styles.css:4395 */
-  --radius-xs: 6px; /* n=14 @styles.css:9829 */
-  --radius-sm: 8px; /* n=37 @styles.css:840 */
-  --radius-md: 12px; /* n=15 @styles.css:828 */
-  --radius-lg: 16px; /* n=9 @styles.css:5112 */
-  --radius-xl: 20px; /* n=1 @styles.css:6755 */
-  --radius-2xl: 28px; /* n=1 @styles.css:4045 */
-  --radius-full: 999px; /* n=47 @styles.css:1933 */
+  /* Radius */
+  --radius-2xs: 2px; /* n=11 */
+  --radius-xs: 6px; /* n=24 */
+  --radius-sm: 8px; /* n=69 */
+  --radius-md: 12px; /* n=32 */
+  --radius-lg: 16px; /* n=19 */
+  --radius-xl: 20px; /* n=1 */
+  --radius-2xl: 28px; /* n=2 */
+  --radius-full: 999px; /* n=84 */
 
-  /* Spacing - styles.css:367-374 */
-  --space-3xs: 2px; /* n=21 @styles.css:2685 */
-  --space-2xs: 4px; /* n=55 @styles.css:2721 */
-  --space-xs: 6px; /* n=60 @styles.css:1932 */
-  --space-sm: 8px; /* n=136 @styles.css:1931 */
-  --space-md: 12px; /* n=125 @styles.css:1181 */
-  --space-lg: 16px; /* n=97 @styles.css:2373 */
-  --space-xl: 24px; /* n=45 @styles.css:1930 */
-  --space-2xl: 32px; /* n=25 @styles.css:4348 */
+  /* Spacing */
+  --space-3xs: 2px; /* n=51 */
+  --space-2xs: 4px; /* n=100 */
+  --space-xs: 6px; /* n=202 */
+  --space-sm: 8px; /* n=308 */
+  --space-md: 12px; /* n=227 */
+  --space-lg: 16px; /* n=158 */
+  --space-xl: 24px; /* n=56 */
+  --space-2xl: 32px; /* n=29 */
 
-  /* Layout constants - styles.css:387-395 */
-  --app-tile-min: 320px; /* n=1 @styles.css:8291 */
-  --measure: 68ch; /* n=1 @styles.css:2553 */
+  /* Layout constants */
+  --app-tile-min: 320px; /* n=1 */
+  --measure: 68ch; /* n=1 */
 
-  /* Motion - styles.css:398-427 */
-  --motion-fast: 120ms; /* n=69 @styles.css:878 */
-  --motion-base: 180ms; /* n=213 @styles.css:878 js=2 */
-  --motion-medium: 240ms; /* n=79 @styles.css:1137 js=3 */
-  --motion-slow: 320ms; /* n=4 @styles.css:961 */
-  --motion-page: 200ms; /* n=2 @styles.css:6372 */
-  --motion-reveal: 520ms; /* n=3 @styles.css:2316 */
-  --motion-shimmer: 1400ms; /* n=3 @styles.css:8372 */
-  --ease-standard: cubic-bezier(0.2, 0, 0, 1); /* n=326 @styles.css:878 js=1 */
-  --ease-enter: cubic-bezier(0.22, 1, 0.36, 1); /* n=33 @styles.css:878 js=2 */
-  --ease-press: cubic-bezier(0.34, 1.2, 0.64, 1); /* n=9 @styles.css:1517 */
-  --ease-overshoot-soft: cubic-bezier(0.2, 0.9, 0.3, 1.2); /* n=1 @styles.css:2448 */
-  --ease-overshoot: cubic-bezier(0.34, 1.56, 0.64, 1); /* n=1 @styles.css:2503 */
-  --ease-rollup: cubic-bezier(0.16, 1.08, 0.38, 1.02); /* n=1 @styles.css:2479 */
-  --ease-flip: cubic-bezier(0.22, 0.75, 0.2, 1); /* n=1 @styles.css:3430 */
-  --ease-ripple: cubic-bezier(0.16, 1, 0.3, 1); /* n=1 @styles.css:13490 */
+  /* Motion */
+  --motion-fast: 120ms; /* n=129 */
+  --motion-base: 180ms; /* n=226 js=2 */
+  --motion-medium: 240ms; /* n=84 js=3 */
+  --motion-slow: 320ms; /* n=7 */
+  --motion-page: 200ms; /* n=2 */
+  --motion-reveal: 520ms; /* n=3 */
+  --motion-shimmer: 1400ms; /* n=3 */
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1); /* n=394 js=1 */
+  --ease-enter: cubic-bezier(0.22, 1, 0.36, 1); /* n=40 js=2 */
+  --ease-press: cubic-bezier(0.34, 1.2, 0.64, 1); /* n=15 */
+  --ease-overshoot-soft: cubic-bezier(0.2, 0.9, 0.3, 1.2); /* n=1 */
+  --ease-overshoot: cubic-bezier(0.34, 1.56, 0.64, 1); /* n=1 */
+  --ease-rollup: cubic-bezier(0.16, 1.08, 0.38, 1.02); /* n=1 */
+  --ease-flip: cubic-bezier(0.22, 0.75, 0.2, 1); /* n=1 */
+  --ease-ripple: cubic-bezier(0.16, 1, 0.3, 1); /* n=1 */
 
-  /* Touch target - styles.css:431 */
-  --min-touch-target: 44px; /* n=64 @styles.css:1219 */
+  /* Touch target */
+  --min-touch-target: 44px; /* n=113 */
 
-  /* Fixed chrome: bottom nav switch and bottom-left rail - styles.css:440-451 */
-  --mobile-bottom-nav: 0; /* n=0 js=1 @js/navigation.js:610 */
-  --rail-inset-block: 30px; /* n=2 @styles.css:13521 */
-  --rail-inset-inline: 30px; /* n=2 @styles.css:13522 */
-  --rail-gap: 12px; /* n=1 @styles.css:13811 */
-  --scroll-to-top-size: 50px; /* n=3 @styles.css:13523 */
+  /* Fixed chrome: bottom nav switch and bottom-left rail */
+  --mobile-bottom-nav: 0; /* n=0 js=1 */
+  --rail-inset-block: 30px; /* n=2 */
+  --rail-inset-inline: 30px; /* n=2 */
+  --rail-gap: 12px; /* n=1 */
+  --scroll-to-top-size: 50px; /* n=3 */
 
-  /* Fixed chrome: the chat button and the page-end room kept clear of it -
-     styles.css:485-490 (added 2026-12-11, after the 48871ad snapshot) */
-  --chat-fab-size: 60px; /* n=2 @styles.css:9693 */
-  --chat-fab-offset: 116px; /* n=1 @styles.css:9683 */
-  --chat-fab-clearance: calc(
-    var(--chat-fab-offset) + var(--chat-fab-size) + var(--space-lg)
-  ); /* n=2 @styles.css:14755 */
+  /* Fixed chrome: the chat button and the page-end room kept clear of it */
+  --chat-fab-size: 60px; /* n=2 */
+  --chat-fab-offset: 116px; /* n=1 */
+  --chat-fab-clearance: calc(var(--chat-fab-offset) + var(--chat-fab-size) + var(--space-lg)); /* n=2 */
 }
 
-/* ---- Block 2 of 14: @media (width <=640px) :root - styles.css:500-504 - 1 token ---- */
+/* ---- Block 2 of 14: @media (width <=640px) :root - 1 token ---- */
 @media (width <=640px) {
   :root {
-    /* Touch target - styles.css:502 */
+    /* Touch target */
     --min-touch-target: 48px;
   }
 }
 
-/* ---- Block 3 of 13: body.dark-theme - styles.css:471-590 - 53 tokens + color-scheme ---- */
+/* ---- Block 3 of 14: body.dark-theme - 54 tokens + color-scheme ---- */
 body.dark-theme {
-  /* Theme: the UA colour scheme - styles.css:474 */
+  /* Theme: the UA colour scheme */
   color-scheme: dark;
 
-  /* Colour: page ground and backdrop - styles.css:476-488 */
+  /* Colour: page ground and backdrop */
   --bg: #0a0e14;
   --bg-gradient: radial-gradient(ellipse at 20% 40%, #0f1419 0%, #0a0e14 50%, #0d0b1a 100%);
   --backdrop-scrim: radial-gradient(
@@ -297,26 +287,26 @@ body.dark-theme {
     color-mix(in srgb, var(--bg) 88%, transparent) 0%,
     color-mix(in srgb, var(--bg) 74%, transparent) 100%
   );
-  --backdrop-tint: color-mix(in srgb, var(--accent-text) 30%, #66768a);
+  --backdrop-tint: color-mix(in srgb, var(--accent-text) 30%, #66768a); /* n=1 */
 
-  /* Colour: ink, surfaces, borders - styles.css:489-498 */
+  /* Colour: ink, surfaces, borders */
   --text: #f0f4f8;
   --muted: #cbd5e1;
   --border: hsl(210, 20%, 98%, 0.14);
   --control-border: #7a7a83;
-  --surface: hsl(210, 30%, 12%, 0.9);
-  --surface-soft: hsl(210, 30%, 12%, 0.68);
+  --surface: rgba(15, 23, 42, 0.92);
+  --surface-soft: rgba(15, 23, 42, 0.7);
   --card-bg: var(--surface);
   --skill-bg: hsl(210, 20%, 14%, 0.72);
 
-  /* Sheen and wash - styles.css:499-500 */
+  /* Sheen and wash */
   --wash-raise: hsl(0, 0%, 100%, 0.06);
   --wash-sink: hsl(0, 0%, 0%, 0.28);
 
-  /* Colour: ink, surfaces, borders - styles.css:501 */
+  /* Colour: ink, surfaces, borders */
   --select-bg: #0f1419;
 
-  /* Colour: accent, secondary and data - fills, text variants, inks - styles.css:503-509 */
+  /* Colour: accent, secondary and data - fills, text variants, inks */
   --accent-fill: hsl(33, 68%, 55%);
   --accent-text: hsl(33, 68%, 65%);
   --accent-hover: hsl(33, 68%, 45%);
@@ -324,27 +314,27 @@ body.dark-theme {
   --accent-soft: hsla(33, 68%, 55%, 0.2);
   --accent-mild: hsla(33, 68%, 55%, 0.58);
 
-  /* Focus ring and control edge - styles.css:511 */
-  --control-accent-border: var(--accent-fill); /* n=9 @styles.css:3696 */
+  /* Focus ring and control edge */
+  --control-accent-border: var(--accent-fill); /* n=25 */
 
-  /* Colour: accent, secondary and data - fills, text variants, inks - styles.css:516-517 */
+  /* Colour: accent, secondary and data - fills, text variants, inks */
   --secondary-text: hsl(153, 58%, 55%);
   --data-text: hsl(273, 65%, 75%);
 
-  /* Colour: status - styles.css:518-520 */
+  /* Colour: status */
   --color-success: #34d399;
   --color-warning: #fbbf24;
   --color-error: #fb7185;
 
-  /* Colour: activity event families - styles.css:565-570 */
-  --fam-nav: var(--accent-text);
-  --fam-tap: var(--secondary-text);
-  --fam-pref: var(--data-text);
-  --fam-reach: oklch(0.8 0.12 var(--fam-reach-hue, 230));
+  /* Colour: activity event families */
+  --fam-nav: var(--accent-text); /* n=6 */
+  --fam-tap: var(--secondary-text); /* n=3 */
+  --fam-pref: var(--data-text); /* n=3 */
+  --fam-reach: oklch(0.8 0.12 var(--fam-reach-hue, 230)); /* n=3 (hue set by js/activity.js) */
   --fam-sys: #94a3b8;
-  --fam-nav-soft: var(--accent-soft);
+  --fam-nav-soft: var(--accent-soft); /* DEAD */
 
-  /* Colour: terminal and code - styles.css:532-533 */
+  /* Colour: terminal and code */
   --code-action: #93c5fd;
   --code-action-hover: #fff;
 
@@ -355,13 +345,13 @@ body.dark-theme {
   --glass-rim: var(--glass-rim-dark);
   --glass-sheen: var(--glass-sheen-dark);
 
-  /* Sheen and wash - styles.css:537-540 */
+  /* Sheen and wash */
   --sheen-edge: rgba(255, 255, 255, 0.12);
   --sheen-edge-strong: rgba(255, 255, 255, 0.14);
-  --sheen-wash: rgba(255, 255, 255, 0.1); /* n=3 @styles.css:4465 */
-  --sheen-wash-strong: rgba(255, 255, 255, 0.16); /* n=2 @styles.css:5994 */
+  --sheen-wash: rgba(255, 255, 255, 0.1); /* n=2 */
+  --sheen-wash-strong: rgba(255, 255, 255, 0.16); /* n=2 */
 
-  /* Elevation - styles.css:544-549 */
+  /* Elevation */
   --shadow-ring: 0 0 0 1px hsl(210, 20%, 98%, 0.1);
   --shadow-ambient: 0, 0%, 0%;
   --elev-1:
@@ -375,85 +365,85 @@ body.dark-theme {
     var(--shadow-ring), 0 10px 24px -4px hsl(var(--shadow-ambient), 0.5),
     0 28px 72px -6px hsl(var(--shadow-ambient), 0.6);
 
-  /* Landing hero glass frame (signature surface) - styles.css:566-589 */
-  --hero-frame-bg: color-mix(in srgb, var(--surface) 6%, transparent); /* n=1 @styles.css:4046 */
-  --hero-frame-edge: var(--accent-fill); /* n=1 @styles.css:4049 */
-  --hero-frame-rim: linear-gradient(
-    150deg,
-    var(--accent-fill) 0%,
-    var(--accent-soft) 60%,
-    transparent 100%
-  ); /* n=1 @styles.css:4098 */
+  /* Landing hero glass frame (signature surface) */
+  --hero-frame-bg: color-mix(in srgb, var(--surface) 6%, transparent); /* n=1 */
+  --hero-frame-edge: var(--accent-fill); /* n=1 */
+  --hero-frame-rim: linear-gradient(150deg, var(--accent-fill) 0%, var(--accent-soft) 60%, transparent 100%); /* n=1 */
   --hero-frame-glow:
     var(--elev-4), 0 0 22px -10px var(--accent-mild), 0 0 52px -12px var(--accent-mild),
-    0 0 110px -18px var(--accent-mild); /* n=1 @styles.css:4050 */
+    0 0 110px -18px var(--accent-mild); /* n=1 */
 }
 
-/* ---- Block 4 of 14: body - styles.css:640-828 - 26 tokens ---- */
+/* ---- Block 4 of 14: body - 28 tokens ---- */
 body {
-  /* Focus ring and control edge - styles.css:609-620 */
-  --focus-ring: var(--accent-text); /* n=33 @styles.css:1515 */
+  /* Focus ring */
+  --focus-ring: var(--accent-text); /* n=57 */
+
+  /* Colour: activity event families */
+  --fam-nav: var(--accent-text);
+  --fam-tap: var(--secondary-text);
+  --fam-pref: var(--data-text);
+  --fam-reach: oklch(0.48 0.13 var(--fam-reach-hue, 230));
+  --fam-nav-soft: var(--accent-soft);
+
+  /* Control edge */
   --control-accent-border: var(--accent-text);
 
-  /* Aliases for older names and theme-resolved tokens - styles.css:674-690 */
-  --accent: var(--accent-fill); /* n=3 @styles.css:924 */
-  --primary-strong: var(--accent-text); /* n=1 @styles.css:4728 */
-  --backdrop-tint: color-mix(in srgb, var(--accent-text) 32%, #79899a); /* n=1 @styles.css:8127 */
-  --shadow-sm: var(--elev-2); /* n=1 @styles.css:9107 */
-  --shadow-md: var(--elev-2); /* n=2 @styles.css:5039 */
-  --shadow-xl: var(--elev-4); /* n=2 @styles.css:2137 */
-  --glass-light-shadow: var(--elev-2); /* n=1 @styles.css:820 */
-  --glass-dark-shadow: var(--elev-3); /* n=3 @styles.css:829 */
-  --text-muted: var(--muted); /* n=4 @styles.css:5951 js=2 */
+  /* Aliases for older names and theme-resolved tokens */
+  --accent: var(--accent-fill); /* n=2 */
+  --primary-strong: var(--accent-text); /* n=1 */
+  --backdrop-tint: color-mix(in srgb, var(--accent-text) 32%, #79899a);
+  --shadow-sm: var(--elev-2); /* DEAD */
+  --shadow-md: var(--elev-2); /* DEAD */
+  --shadow-xl: var(--elev-4); /* DEAD */
+  --glass-light-shadow: var(--elev-2); /* n=1 */
+  --glass-dark-shadow: var(--elev-3); /* n=2 */
+  --text-muted: var(--muted); /* n=4 js=2 */
 
-  /* Sheen and wash - styles.css:643-644 */
+  /* Sheen and wash */
   --sheen-wash: var(--accent-soft);
   --sheen-wash-strong: var(--accent-mild);
 
-  /* Glow (focus and hover, not height) - styles.css:646-649 */
-  --glow-sm: 0 2px 8px var(--accent-soft); /* n=1 @styles.css:7311 */
-  --glow-md: 0 4px 14px var(--accent-soft); /* n=8 @styles.css:3744 */
-  --glow-lg: 0 8px 24px var(--accent-mild); /* n=4 @styles.css:5931 */
-  --glow-ring: 0 0 0 3px var(--accent-soft); /* n=3 @styles.css:2241 */
+  /* Glow (focus and hover, not height) */
+  --glow-sm: 0 2px 8px var(--accent-soft); /* n=1 */
+  --glow-md: 0 4px 14px var(--accent-soft); /* n=11 */
+  --glow-lg: 0 8px 24px var(--accent-mild); /* n=3 */
+  --glow-ring: 0 0 0 3px var(--accent-soft); /* n=3 */
 
-  /* Landing hero glass frame (signature surface) - styles.css:718-789 */
+  /* Landing hero glass frame (signature surface) */
   --hero-frame-bg: color-mix(in srgb, var(--surface) 8%, transparent);
-  --hero-frame-blur: 2px; /* n=2 @styles.css:4047 */
+  --hero-frame-blur: 2px; /* n=2 */
   --hero-frame-edge: var(--accent-mild);
   --hero-frame-rim: linear-gradient(150deg, var(--accent-mild) 0%, var(--accent-soft) 62%, transparent 100%);
   --hero-frame-glow: var(--elev-4), 0 0 34px -14px var(--accent-mild);
-  --hero-frame-sheen: radial-gradient(
-    120% 128% at 16% -8%,
-    var(--sheen-wash) 0%,
-    transparent 62%
-  ); /* n=1 @styles.css:4046 */
+  --hero-frame-sheen: radial-gradient(120% 128% at 16% -8%, var(--sheen-wash) 0%, transparent 62%); /* n=1 */
 }
 
-/* ---- Block 5 of 13: @media (width <=1150px) :root - styles.css:6968-6995, inside the @media at 6967 - 8 tokens ---- */
+/* ---- Block 5 of 14: @media (width <=1150px) :root - 8 tokens ---- */
 @media (width <=1150px) {
   :root {
-    /* Layout: header and page padding - styles.css:6969-6979 */
+    /* Layout: header and page padding */
     --header-height: 56px;
     --header-sticky-offset: calc(10px + env(safe-area-inset-top, 0px));
     --page-pad-block-start: 48px;
     --page-pad-inline: 14px;
 
-    /* Fixed chrome: bottom nav switch and bottom-left rail - styles.css:6985-6994 */
-    --mobile-bottom-nav-height: 0px; /* n=5 @styles.css:3033 */
+    /* Fixed chrome: bottom nav switch and bottom-left rail */
+    --mobile-bottom-nav-height: 0px; /* n=8 */
     --rail-inset-block: calc(20px + var(--mobile-bottom-nav-height, 56px) + env(safe-area-inset-bottom, 0px));
     --rail-inset-inline: calc(20px + env(safe-area-inset-left, 0px));
     --scroll-to-top-size: 46px;
   }
 }
 
-/* ---- Block 6 of 14: @media (width <=640px) :root - styles.css:7763-7766 - 1 token ---- */
+/* ---- Block 6 of 14: @media (width <=640px) :root - 1 token ---- */
 @media (width <=640px) {
   :root {
     --header-height: 52px;
   }
 }
 
-/* ---- Block 6 of 13: @media (prefers-reduced-motion: reduce) :root - styles.css:7586-7593, inside the @media at 7585 - 6 tokens ---- */
+/* ---- Block 7 of 14: @media (prefers-reduced-motion: reduce) :root - 6 tokens ---- */
 @media (prefers-reduced-motion: reduce) {
   :root {
     --motion-fast: 0ms;
@@ -465,39 +455,39 @@ body {
   }
 }
 
-/* ---- Block 7 of 13: @media (pointer: coarse) :root - styles.css:7667-7669, inside the @media at 7633 - 1 token ---- */
+/* ---- Block 8 of 14: @media (pointer: coarse) :root - 1 token ---- */
 @media (pointer: coarse) {
   :root {
     --scroll-to-top-size: var(--min-touch-target);
   }
 }
 
-/* ---- Block 8 of 13: @media (prefers-contrast: more), (prefers-contrast: high) :root - styles.css:7717-7721, inside the @media at 7716 - 3 tokens ---- */
+/* ---- Block 9 of 14: @media (prefers-contrast: more), (prefers-contrast: high) :root - 3 tokens ---- */
 @media (prefers-contrast: more), (prefers-contrast: high) {
   :root {
-    /* Colour: accent, secondary and data - fills, text variants, inks - styles.css:7718 */
+    /* Colour: accent, secondary and data - fills, text variants, inks */
     --accent-text: hsl(33, 68%, 22%);
 
-    /* Colour: ink, surfaces, borders - styles.css:7719-7720 */
+    /* Colour: ink, surfaces, borders */
     --border: hsl(220, 39%, 11%, 0.3);
     --muted: #334155;
   }
 }
 
-/* ---- Block 9 of 13: @media (prefers-contrast: more), (prefers-contrast: high) body.dark-theme - styles.css:7723-7728, inside the @media at 7716 - 4 tokens ---- */
+/* ---- Block 10 of 14: @media (prefers-contrast: more), (prefers-contrast: high) body.dark-theme - 4 tokens ---- */
 @media (prefers-contrast: more), (prefers-contrast: high) {
   body.dark-theme {
-    /* Colour: accent, secondary and data - fills, text variants, inks - styles.css:7724 */
+    /* Colour: accent, secondary and data - fills, text variants, inks */
     --accent-text: hsl(33, 100%, 76%);
 
-    /* Colour: ink, surfaces, borders - styles.css:7725-7727 */
+    /* Colour: ink, surfaces, borders */
     --border: hsl(60, 9%, 98%, 0.3);
     --muted: #e2e8f0;
     --text: #ffffff;
   }
 }
 
-/* ---- Block 10 of 13: @media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (prefers-contrast: high) :root, body.dark-theme - styles.css:7780-7790, inside the @media at 7779 - 7 tokens ----
+/* ---- Block 11 of 14: @media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (prefers-contrast: high) :root, body.dark-theme - 7 tokens ----
    Less glass: the Liquid Glass material goes solid and loses its blur. One
    rule names both selectors, so each resolves --glass-solid in its own theme.
    --glass-dark-bg is the exception: its surfaces are dark in both themes, so it
@@ -515,7 +505,7 @@ body {
   }
 }
 
-/* ---- Block 11 of 13: @media (width <=900px) :root - styles.css:8169-8175, inside the @media at 8168 - 1 token ---- */
+/* ---- Block 12 of 14: @media (width <=900px) :root - 1 token ---- */
 @media (width <=900px) {
   :root {
     --backdrop-scrim: radial-gradient(
@@ -526,7 +516,7 @@ body {
   }
 }
 
-/* ---- Block 12 of 13: @media (width <=900px) body.dark-theme - styles.css:8177-8183, inside the @media at 8168 - 1 token ---- */
+/* ---- Block 13 of 14: @media (width <=900px) body.dark-theme - 1 token ---- */
 @media (width <=900px) {
   body.dark-theme {
     --backdrop-scrim: radial-gradient(
@@ -537,7 +527,7 @@ body {
   }
 }
 
-/* ---- Block 13 of 13: @supports not (backdrop-filter) :root, body.dark-theme - styles.css:14075-14080, inside the @supports at 14067 - 1 token ---- */
+/* ---- Block 14 of 14: @supports not (backdrop-filter) :root, body.dark-theme - 1 token ---- */
 @supports not ((backdrop-filter: blur(var(--blur-sm))) or (-webkit-backdrop-filter: blur(var(--blur-sm)))) {
   :root,
   body.dark-theme {
@@ -547,107 +537,88 @@ body {
 
 /* ---- Not mirrored: scoped and runtime custom properties --------------------
    Declared on component selectors, so they are component API, not tokens:
-   header.scrolled --header-height (styles.css:1152), --reveal-delay
-   (styles.css:2332-2352), --home-shell-gap, --hero-frame-pad-block and
-   --hero-frame-pad-inline, --card-pad-block and --card-pad-inline,
-   --header-action-size, --act-flow-cycle, the --ai-* layout set
-   (styles.css:11212-13020), --bottom-nav-idle and --bottom-nav-active,
-   --selected-color; --auth-hang (auth-modal.css:5); --admin-mono,
-   --admin-trend-height, --admin-bar-size, --admin-compact-target and
-   --badge-ink (admin.css). Written by JS at runtime: --chip-a, --chip-b,
-   --chip-c and --color-popover-top (js/theme-customizer.js),
-   --stagger-delay (js/hero-title.js), --i and --h (js/chat.js),
-   --ptr-travel and --ptr-progress (js/swipe-handler.js). The app pages
-   (crypto, json, diff, cron, arcade) define their own, conflicting
-   vocabulary; see docs/design-system.md, "App vocabularies".
+   --header-height on header.scrolled, --reveal-delay on .reveal:nth-child(1)
+   and its siblings, --home-shell-gap, --hero-ambient-opacity,
+   --hero-frame-pad-block and --hero-frame-pad-inline, --card-pad-block and
+   --card-pad-inline on #resume .item, --route-shift, --header-action-size, --act-flow-cycle, the --ai-* layout set
+   on #ai, --bottom-nav-idle and --bottom-nav-active on .mobile-bottom-nav;
+   --auth-hang in auth-modal.css; --admin-*, --badge-ink and --log-ink in
+   admin.css and hunter.css. Written by JS at runtime: --chip-a, --chip-b, --chip-c,
+   --selected-color and --color-popover-top (js/theme-customizer.js),
+   --stagger-delay (js/hero-title.js), --i and --h (js/chat.js), --ptr-travel
+   and --ptr-progress (js/swipe-handler.js). The app pages (crypto, json, diff,
+   cron, arcade) define their own, conflicting vocabulary; see
+   docs/design-system.md, "App vocabularies".
    ------------------------------------------------------------------------- */
 
 /* =============================================================================
    PART 2 - PROPOSED TOKENS (nothing references these yet)
 
-   Each value is copied from the literal it would replace. The comment says
-   how many places repeat it and names up to three; the full lists, and the
-   variants that would have to converge first, are in docs/design-system.md,
-   "Proposed tokens". To adopt one: declare it in styles.css, replace the
-   cited literals, delete it here, update the doc.
+   Each value is copied from the literal it would replace. Where each literal
+   is repeated, how often, the variants that would have to converge first and
+   what was considered and not proposed are in docs/design-system.md, "Proposed
+   tokens". To adopt one: declare it in styles.css, replace the literals,
+   delete it here, update the doc.
    ========================================================================== */
 
 :root {
-  /* Type: the body stack, named. Declared once (body, styles.css:957) and
-     reached by 29 font-family: inherit rules. The app pages already use this
-     name (cron.css:60, crypto.css:30, diff.css:55, json.css:38) for a stack
-     without the metric-matched 'Jakarta Fallback' face. */
+  /* Type: the body stack, named. Declared once, on body, and inherited. The
+     app pages already use this name (cron.css, crypto.css, diff.css, json.css)
+     for a stack without the metric-matched 'Jakarta Fallback' face. */
   --font-sans:
     "Plus Jakarta Sans", "Jakarta Fallback", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
     sans-serif;
 
-  /* Type: the monospace stack. 11 identical declarations, letter case aside:
-     pre code.highlighted-code styles.css:1561, .terminal-panel
-     styles.css:2603, .cmd-palette styles.css:13866. admin.css:24 already
-     names this exact stack --admin-mono. Five other stacks exist. */
+  /* Type: the monospace stack most code surfaces share, letter case aside:
+     pre code.highlighted-code, .terminal-panel, .cmd-palette. admin.css
+     already names this exact stack --admin-mono. */
   --font-mono: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", Menlo, monospace;
 
-  /* Type: line-height 1 for glyph boxes - 15 declarations, e.g. .home-btn
-     styles.css:3699, .header-icon-btn styles.css:8631, .admin-trend-y
-     admin.css:666. */
+  /* Type: line-height 1 for glyph boxes, e.g. .home-btn and .header-icon-btn,
+     and .admin-trend-y in admin.css. */
   --leading-none: 1;
 
-  /* Radius: a circle - 21 declarations of 50% on icon discs, close buttons
-     and spinners, e.g. .home-social styles.css:3802, .header-icon-btn
-     styles.css:8626, .nav-user-profile auth-modal.css:238. Not --radius-full:
-     999px and 50% differ on any box that is not square. */
+  /* Radius: a circle, for icon discs, close buttons and spinners, e.g.
+     .home-social and .header-icon-btn. Not --radius-full: 999px and 50% differ
+     on any box that is not square. */
   --radius-circle: 50%;
 
-  /* Focus: the outline recipe, split so the parts can be reused. 24 of the
-     33 outlines drawn in --focus-ring are 3px wide. 12 of those offset 3px
-     (.home-btn:focus-visible styles.css:3774, a.app-tile:focus-visible
-     styles.css:8327), 8 offset 2px, which is drift, and 4 sit inside a
-     clipped container at -3px (.toast-close:focus-visible styles.css:6615).
-     The composite --focus-outline is on body, below. */
+  /* Focus: the outline recipe, split so the parts can be reused. Most outlines
+     drawn in --focus-ring are 3px wide and offset 3px (.home-btn:focus-visible,
+     a.app-tile:focus-visible); a 2px offset is drift, and one inside a clipped
+     container sits at -3px (.toast-close:focus-visible). The composite
+     --focus-outline is on body, below. */
   --focus-ring-width: 3px;
   --focus-ring-offset: 3px;
   --focus-ring-offset-inset: -3px;
 
-  /* Elevation: the floating-menu shadow, written out twice per theme -
-     .header-dropdown-container styles.css:1478, #nav-menu styles.css:7182.
-     The dark value is in body.dark-theme below (DESIGN.md rule 4). */
-  --elev-popover: 0 20px 50px rgba(0, 0, 0, 0.16), 0 0 0 1px var(--border);
-
-  /* Overlay: the modal scrim. 0.6 black is what two overlays share - the
-     nav, dropdown and chat scrim on .layout::after (styles.css:1011) and
-     .keyboard-overlay (styles.css:13386). Six other alphas exist, 0.45 to
-     0.85; the dark value is below. */
+  /* Overlay: the modal scrim. 0.6 black is what two overlays share: the nav
+     and dropdown scrim on .layout::after, and .keyboard-overlay. The other
+     overlays use other alphas; the dark value is below. */
   --scrim: hsl(0, 0%, 0%, 0.6);
 
   /* Layering for the overlays that are direct children of body, at today's
-     values, so the inversions are visible here: the confirm dialog (2100)
-     and toasts (3000) sit under the auth modal (10000) that opens them.
-     Named by role because three roles share 10000. Layers inside .layout
-     are not tokenised; see the table at the end of this file. */
-  --z-ptr: 900; /* .ptr-indicator--viewport styles.css:13286 */
-  --z-scroll-top: 999; /* .scroll-to-top styles.css:13543 */
-  --z-palette: 1200; /* .cmd-palette styles.css:13861 */
-  --z-pdf-viewer: 2000; /* .pdf-modal styles.css:6733 */
-  --z-confirm: 2100; /* .confirm-modal styles.css:6659 */
-  --z-toast: 3000; /* .toast-container styles.css:6525 */
-  --z-noise: 9998; /* .noise-overlay styles.css:8220 */
-  --z-auth-modal: 10000; /* .auth-modal-overlay auth-modal.css:11 */
-  --z-shortcuts: 10000; /* .keyboard-overlay styles.css:13389 */
-  --z-offline-banner: 10000; /* .offline-banner styles.css:13812 */
-  --z-update-banner: 10001; /* .update-banner styles.css:9334; js/confetti.js:28 writes the same number inline */
-  --z-noscript: 99999; /* .noscript-banner styles.css:895 */
-  --z-skip-link: 100000; /* .skip-link styles.css:871 */
+     values. Named by role because three roles share 10000. Layers inside
+     .layout are not tokenised: .layout is its own stacking context, so they
+     never compare with these (docs/design-system.md, "Layering"). */
+  --z-ptr: 900; /* .ptr-indicator--viewport */
+  --z-scroll-top: 999; /* .scroll-to-top */
+  --z-palette: 1200; /* .cmd-palette */
+  --z-pdf-viewer: 2000; /* .pdf-modal */
+  --z-auth-modal: 10000; /* .auth-modal-overlay in auth-modal.css */
+  --z-shortcuts: 10000; /* .keyboard-overlay */
+  --z-offline-banner: 10000; /* .offline-banner */
+  --z-update-banner: 10001; /* .update-banner; js/confetti.js writes the same number inline */
+  --z-confirm: 11000; /* .confirm-modal */
+  --z-toast: 12000; /* .toast-container */
+  --z-noscript: 99999; /* .noscript-banner */
+  --z-skip-link: 100000; /* .skip-link */
 }
 
 body.dark-theme {
-  /* The dark halves of the two colour and elevation proposals above. */
-  --elev-popover: 0 24px 60px rgba(0, 0, 0, 0.52), 0 0 0 1px var(--border); /* styles.css:1488, 7199 */
-  --scrim: hsl(
-    0,
-    0%,
-    0%,
-    0.78
-  ); /* styles.css:1022; .keyboard-overlay stays at 0.6 in dark today, so adopting this there darkens it */
+  /* The dark half of --scrim. .keyboard-overlay stays at 0.6 in the dark theme
+     today, so adopting this there darkens it. */
+  --scrim: hsl(0, 0%, 0%, 0.78);
 }
 
 body {
@@ -655,57 +626,3 @@ body {
      on body: a :root copy would be invalid and compute to none. */
   --focus-outline: var(--focus-ring-width) solid var(--focus-ring);
 }
-
-/* ---- Reference tables (comments only) --------------------------------------
-
-   Layers inside .layout. .layout is position: relative; z-index: 1
-   (styles.css:1094), so everything in it paints above the page and below
-   every body-level layer in Part 2, whatever its own number:
-     50     .session-dropdown-menu                  styles.css:11670
-     100    .copy-tooltip (inside its button)        styles.css:9283
-     1000   header                                   styles.css:1133
-     1100   .hamburger-btn                           styles.css:1218, 7094
-     1200   the .layout::after scrim                 styles.css:1014
-     1300   header while a menu is open              styles.css:993
-            .header-dropdown-menu                    styles.css:1447
-            #nav-menu at width <=1150px              styles.css:7181
-            .nav-user-dropdown                       auth-modal.css:288
-     1350   .custom-color-popover                    styles.css:2128
-     9999   .chat-widget                             styles.css:8849
-   Dormant: .mobile-bottom-nav (1000, styles.css:13585) mounts on body, but
-   the bar is switched off by --mobile-bottom-nav: 0.
-
-   Breakpoints. A custom property cannot be used inside @media, and esbuild
-   does not expand @custom-media, so the tiers stay a table. Range syntax
-   throughout styles.css; queries counted per width they name:
-     480    phones                                   2
-     640    large phones, carousel switch            13, plus 1 at 641
-     768    tablets                                  8, plus 1 at 767, 2 at 769
-     1024   tablet landscape ceiling                 4, plus 1 at 1025
-     1150   header and nav switch to desktop         9
-     1280   wide desktop                             3
-   Off the tiers in styles.css: 900 and 901 for the hero frame (6 and 2),
-   then 350, 375, 380, 400, 411, 430, 560 and 600 - first uses at
-   styles.css:3195, 3958, 13226, 7497, 4247, 11120, 4312, 4221, 4234, 4215.
-   JS restates tiers: js/config.js:8 (1150), js/config.js:12 (768),
-   js/skills-carousel.js:4 (640), js/terminal/index.js:15 (768),
-   js/chat.js:370 (768), js/diff/diff-ui.js:27 (640, tested with <).
-   The app pages use max-width/min-width syntax and their own widths:
-   430, 480, 620, 640, 860, 900, 960, 1023, 1080.
-
-   Considered and rejected:
-     - tokens for the ease and ease-out literals: ADR-025 says every easing
-       is a token, so those literals move onto --ease-standard instead
-     - spacing rungs for 10, 14, 18, 20 and 22px: DESIGN.md keeps 10, 14, 18
-       and 22 off the ramp on purpose; 20px is undocumented drift
-     - radius rungs for 4px and 10px: off the scale; they join a rung
-     - a weight-500 token: 500 does not ship (fonts.css has 400, 600, 700 and
-       800), so auth-modal.css:414 renders at 400. The 900 at styles.css:9208
-       selects the Font Awesome solid face and is correct
-     - the app-page durations (0.15s, 0.16s, 0.18s, 0.2s): app vocabulary
-     - breakpoint custom properties or @custom-media: see above
-     - one card-hover shadow: the two recipes (styles.css:5803, 6147) differ,
-       so there is no repeated value to name
-     - tokens for the .layout layers: a shared scale would suggest they
-       compare with the body-level overlays, which they never do
-   ------------------------------------------------------------------------- */

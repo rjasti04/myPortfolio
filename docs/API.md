@@ -151,7 +151,7 @@ the same payload pushed on the `pipeline` channel and need not call this.
 
 | Field | Values |
 | :--- | :--- |
-| `mode` | `kafka` (a broker is attached) · `simulator` (mock generator running) · `simulated` (no broker; figures modelled — default) · `bypass` (no broker, modelling disabled) |
+| `mode` | `kafka` (a broker is attached) · `failed` (a broker is configured and not connected) · `simulator` (mock generator running) · `simulated` (no broker; figures modelled — default) · `bypass` (no broker, modelling disabled) |
 | `fanout` | `postgres` when cross-instance `LISTEN/NOTIFY` relay is active, else `local` |
 | `generated_at` | ISO-8601 UTC |
 | `stages` | `ingress`, `kafka`, `fastapi`, `postgres` |
@@ -161,7 +161,7 @@ the same payload pushed on the `pipeline` channel and need not call this.
 | Stage | Fields |
 | :--- | :--- |
 | `ingress` | `health`, `events`, `last_event_at`, `flush_reasons` |
-| `kafka` | `health`, `mode`, `simulated`, `messages`, `lag`, `topic`; in `simulated` mode also `throughput`, `consumer_group`, `partitions[]` |
+| `kafka` | `health`, `mode`, `simulated`, `messages`, `lag`, `topic`; in `failed` mode also `last_error`, the exception's type (its message goes to the log only); in `simulated` mode also `throughput`, `consumer_group`, `partitions[]` |
 | `fastapi` | `health`, `listeners`, `queued_frames`, `dropped_frames` |
 | `postgres` | `health`, `rows_written`, `buffer_depth`, `flushes`, `flush_failures`, `last_flush_ms`, `last_error`, `dropped_overflow`, `dropped_rejected` |
 

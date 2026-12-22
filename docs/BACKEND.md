@@ -614,7 +614,7 @@ deletes rows older than `CONTACT_RETENTION_DAYS` (365), and
 on the next interval while re-raising cancellation. Nothing here logs a name,
 address or message - only ids, statuses and exception types.
 
-### `kafka_stream.py` (853 lines)
+### `kafka_stream.py` (977 lines)
 
 The ingest pipeline, the SSE registry, and the metrics behind
 `/system/pipeline`. Despite the name it runs perfectly well with no broker.
