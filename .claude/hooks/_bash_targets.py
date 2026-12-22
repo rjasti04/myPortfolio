@@ -187,6 +187,7 @@ class _Lexer:
         self.heredocs: list[tuple[str, bool, bool]] = []  # opened on this line: see bodies()
         self.spans: list[tuple[int, int, str]] = []  # what is not code: start, end, kind
         self.fed: set[str] = set()  # paths in the heredocs an interpreter runs
+        self.scripts: list[str] = []  # those heredocs, a shell's aside
         self.commands()
 
     def commands(self, closer: str = "") -> None:
@@ -278,10 +279,12 @@ class _Lexer:
             nested = _Lexer(body)
             self.inner += ["\n", *nested.tokens, *nested.inner]
             self.fed |= path_candidates(body) | nested.fed
+            self.scripts += nested.scripts
         elif "patch" in names or {"git", "apply"} <= names:
             self.fed |= {found["path"] for found in PATCH_PATH.finditer(body)}
         elif names & (OPAQUE - {"."}):
             self.fed |= {found["path"] for found in SCRIPT_PATH.finditer(body)}
+            self.scripts.append(body)
 
     def word(self) -> str:
         text, out = self.text, []
@@ -469,6 +472,14 @@ def fed(command: str) -> set[str]:
         return _read(command).fed
     except ValueError:
         return set()
+
+
+def scripts(command: str) -> list[str]:
+    """The heredocs that an interpreter other than a shell runs, whole."""
+    try:
+        return _read(command).scripts
+    except ValueError:
+        return []
 
 
 def segments(tokens: list[str]) -> list[list[str]]:
@@ -682,11 +693,24 @@ def normalize(token: str, root: Path) -> str | None:
         return None
 
 
+GLOB_CLASSES = {
+    "alpha": "a-zA-Z", "digit": "0-9", "alnum": "a-zA-Z0-9", "lower": "a-z", "upper": "A-Z", "xdigit": "0-9a-fA-F",
+    "word": "a-zA-Z0-9_", "punct": "#-.:-@[-`{-~\"!", "graph": "\"-~!", "print": " -~", "blank": " \t", "space": " \t-\r",
+}
+
+
+def shell_glob(pattern: str) -> str:
+    """A shell's pattern in the words Python's glob knows: there `[^a]` is the set of `^`
+    and `a`, `[[:digit:]]` is no class, and a `**` inside a name is an error."""
+    pattern = re.sub(r"\[:(\w+):\]", lambda m: GLOB_CLASSES.get(m[1], " -~"), pattern.replace("[^", "[!"))
+    return "/".join(part if part == "**" else re.sub(r"\*+", "*", part) for part in pattern.split("/"))
+
+
 def expand(rel: str, root: Path) -> list[str]:
     """Glob a repo-relative token, or return it unchanged when it is literal."""
     if not any(c in rel for c in "*?["):
         return [rel]
     try:
-        return sorted(p.relative_to(root).as_posix() for p in root.glob(rel))
+        return sorted(p.relative_to(root).as_posix() for p in root.glob(shell_glob(rel)))
     except (ValueError, OSError):
         return []

@@ -7,6 +7,7 @@ to total the events actually processed, depth has to rise with arrivals and
 drain when they stop, and the curve must not depend on how often the snapshot
 is read. These tests pin that contract.
 """
+import asyncio
 import types
 from uuid import uuid4
 
@@ -223,6 +224,44 @@ def test_a_configured_broker_that_is_down_reports_error_not_simulation(clock, mo
         assert stage["health"] == "error"
         assert stage["simulated"] is False
         assert stage["last_error"] == "KafkaConnectionError"
+    finally:
+        ks.METRICS["kafka_last_error"] = None
+
+
+@pytest.mark.asyncio
+async def test_a_broker_failure_is_reported_by_kind_and_logged_in_full(clock, monkeypatch):
+    """`GET /system/pipeline` takes no login, and a client library's message can name
+    the broker's address. The log has the message; the public answer has its type."""
+    class BrokerDown(Exception):
+        pass
+
+    class Consumer:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def start(self):
+            raise BrokerDown("Unable to bootstrap from kafka.internal:9092")
+
+        async def stop(self):
+            pass
+
+    async def stop_after_one_try(_seconds):
+        raise asyncio.CancelledError
+
+    logged = []
+    monkeypatch.setattr(ks, "KAFKA_BOOTSTRAP_SERVERS", "kafka.internal:9092")
+    monkeypatch.setattr(ks, "KAFKA_AVAILABLE", True)
+    monkeypatch.setattr(ks, "AIOKafkaConsumer", Consumer, raising=False)
+    monkeypatch.setattr(ks.asyncio, "sleep", stop_after_one_try)
+    monkeypatch.setattr(ks.logger, "exception", lambda event, **fields: logged.append((event, fields)))
+    try:
+        with pytest.raises(asyncio.CancelledError):
+            await ks.run_kafka_consumer()
+        stage = _kafka()
+        assert stage["mode"] == "failed"
+        assert stage["last_error"] == "BrokerDown"
+        assert "kafka.internal" not in str(ks.pipeline_snapshot())
+        assert "kafka.internal:9092" in logged[0][1]["error"]
     finally:
         ks.METRICS["kafka_last_error"] = None
 

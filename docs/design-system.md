@@ -4,8 +4,9 @@ What the frontend actually implements: every design token and where it is used,
 the component patterns built on them, the accessibility patterns, and the
 places where the implementation is duplicated, inconsistent or broken. It is a
 **measurement**: its counts are those of commit `48871ad` (2026-10-01), except
-[the token table](#where-tokens-are-declared), recounted on 2026-12-22. Nothing
-in it changes behaviour; the tokens it proposes sit in Part 2 of
+[the token table](#where-tokens-are-declared) and
+[the dead tokens](#dead-alias-and-component-scoped-tokens), recounted on
+2026-12-22 with the counts in `tokens.css`. Nothing in it changes behaviour; the tokens it proposes sit in Part 2 of
 `frontend/styles/tokens.css` and nothing references them yet.
 
 | Question | Answer lives in | Wins on conflict |
@@ -47,7 +48,10 @@ area's findings with `grep -n '^| A11Y-' docs/design-system.md`.
 
 Twelve rule blocks in `styles.css` hold 262 declarations: 260 custom
 properties with 181 distinct names, plus `color-scheme` twice. Part 1 of
-`tokens.css` mirrors them in this order.
+`tokens.css` mirrors them in this order, with the two blocks whose selector
+names both `:root` and `body.dark-theme`: the reduced-transparency and
+more-contrast fallback (7 tokens, after block 10) and the one for a browser
+without `backdrop-filter` (1, last).
 
 | # | Context | Selector | Tokens | Role |
 | ---: | :--- | :--- | ---: | :--- |
@@ -101,17 +105,19 @@ so a visitor who has expressed no preference sees a light page on both (**fixed
 
 ### Dead, alias and component-scoped tokens
 
-- **Dead (no consumer in CSS, JS or HTML), 2:** `--accent-hue` and
-  `--accent-sat`. Nine more that `48871ad` declared have been deleted (TOK-4).
+- **Dead (no consumer in the SPA's CSS, JS or HTML), 11:** `--accent-hue`,
+  `--accent-sat`, `--on-accent-inverse`, `--code-action`, `--code-action-hover`,
+  `--blur-md`, `--blur-xl`, `--fam-nav-soft`, `--shadow-sm`, `--shadow-md` and
+  `--shadow-xl`. The app pages declare a `--shadow-sm` and `--shadow-md` of their
+  own. Nine more that `48871ad` declared have been deleted (TOK-4).
 - **Reached only through other tokens:** `--shadow-ring` and `--shadow-ambient`
-  (inside `--elev-1` to `--elev-4`); `--data-text` has no direct CSS use - it
-  reaches the page through `--badge-ink` in `admin.css` and through the
-  customiser.
+  (inside `--elev-1` to `--elev-4`); `--data-text` has one direct
+  use, in `admin.css`, and otherwise reaches the page through `--fam-pref`,
+  `--badge-ink` and the customiser.
 - **Legacy aliases still in use:** the text aliases (`--text-h3` 4 uses,
-  `--text-body-lg` 5, `--text-body` 4, `--text-body-sm` 27, `--text-body-xs`
-  15 - 55 in all), `--shadow-sm`/`-md`/`-xl` (5 uses), `--line-height-body`
-  (3), `--primary-strong` (1), `--text-muted` (4, plus 2 in JS).
-- **Component-scoped (component API, not tokens):** 52 declarations of 25
+  `--text-body-lg` 5, `--text-body` 4, `--text-body-sm` 28, `--text-body-xs`
+  15 - 56 in all), `--line-height-body` (3), `--primary-strong` (1), `--text-muted` (4, plus 2 in JS).
+- **Component-scoped (component API, not tokens):** 58 declarations of 28
   names - `--header-height` on `header.scrolled`, `--reveal-delay` on
   `.reveal:nth-child(1)` and its siblings, `--card-pad-block` and
   `--card-pad-inline` on `#resume .item`, `--ai-*` on `#ai`, `--bottom-nav-*`
@@ -327,6 +333,7 @@ layer, whatever its own number.
 | `.layout` | 1300 | `.nav-user-dropdown` | `auth-modal.css` |
 | `.layout` | 1200 | `.layout::after` scrim | `styles.css` |
 | `.layout` | 1100 / 1000 | `.hamburger-btn` / `header` | `styles.css` |
+| `.layout` | 100 / 50 | `.copy-tooltip` / `.session-dropdown-menu` | `styles.css` |
 
 The confirm dialog and the toasts sit above the auth modal that opens them
 (findings Z-1 and Z-2, resolved 2026-11-19). `.noise-overlay` has no layer any
@@ -645,16 +652,16 @@ it would replace, so adopting one is a rename. None is referenced yet.
 | `--radius-circle` | `50%` | 21 circles | `.home-social`, `.header-icon-btn`, `.nav-user-profile` in `auth-modal.css` |
 | `--focus-ring-width` / `--focus-ring-offset` / `--focus-ring-offset-inset` | `3px` / `3px` / `-3px` | the majority recipe (12 rules) and the inset one (4) | `.home-btn:focus-visible`, `.toast-close:focus-visible`; the 8 rules at +2px are drift |
 | `--focus-outline` (on `body`) | `var(--focus-ring-width) solid var(--focus-ring)` | 24 outlines | must be on `body`, where `--focus-ring` lives |
-| `--elev-popover` | light `0 20px 50px rgba(0, 0, 0, 0.16), 0 0 0 1px var(--border)`; dark `0 24px 60px rgba(0, 0, 0, 0.52), ...` | the menu shadow pair, which has moved to `--elev-4` since (ELV-1) | none left |
 | `--scrim` | `hsl(0, 0%, 0%, 0.6)`; dark 0.78 | the shared modal scrim | `body.nav-open .layout::after`, `.keyboard-overlay`; dark `body.dark-theme.nav-open .layout::after`. The other five alphas would move |
-| `--z-*` (13) | the values at `48871ad`: 900, 999, 1200, 2000, 2100, 3000, 9998, 10000 x3, 10001, 99999, 100000 | body-level `z-index` | see [Layering](#layering) for today's. Three proposals are out of date: the confirm dialog moved to 11000 and the toasts to 12000 (Z-1, Z-2), and the noise overlay lost its layer |
+| `--z-*` (12) | today's values: 900, 999, 1200, 2000, 10000 x3, 10001, 11000, 12000, 99999, 100000 | body-level `z-index` | one element each: see [Layering](#layering) |
 
 Considered and not proposed: tokens for `ease`/`ease-out` (they belong on
 `--ease-standard`), spacing rungs for 10/14/18/20/22px (DESIGN.md keeps
 them off the ramp), 4px and 10px radius rungs, a weight-500 token (500 does
 not ship), the app durations, breakpoint custom properties or
 `@custom-media` (neither works in this build), a card-hover shadow (the two
-recipes differ), and tokens for the `.layout` layers (they never compare with
+recipes differ), `--elev-popover` (the menu shadow it named has moved to
+`--elev-4`, ELV-1), and tokens for the `.layout` layers (they never compare with
 body-level layers).
 
 ---
@@ -712,6 +719,7 @@ for (const f of ["styles.css", "auth-modal.css"])
 The same walk with `walkAtRules("keyframes")`, `walkAtRules("media")` or a
 `font-size` / `border-radius` filter reproduces the other tables. The mirror in
 `tokens.css` is checked the same way: parse both files, collect the token-layer
-declarations in order, and compare them as whitespace-normalised strings.
+declarations in order, and compare them as whitespace-normalised strings, with no
+space inside a bracket (Prettier breaks a long gradient there).
 Contrast ratios use the WCAG 2.x relative-luminance formula on the resolved
 sRGB values.

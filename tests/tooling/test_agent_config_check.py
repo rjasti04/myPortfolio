@@ -1248,7 +1248,8 @@ def write_secret_guard_tree(tmp_path: Path, matchers: tuple[str, ...] = ("Write|
     agents_hooks = tmp_path / ".agents" / "hooks"
     agents_hooks.mkdir(parents=True, exist_ok=True)
     (agents_hooks / "pre_tool_guard.py").write_text(
-        'load_shared(root, "_secret_patterns")\nload_shared(root, "_shell_rules")\n', encoding="utf-8")
+        'load_shared(root, "_secret_patterns")\nload_shared(root, "_shell_rules")\n'
+        'load_hook_file(root, "readonly-bash.py", "policy")\n', encoding="utf-8")
     command = '"$CLAUDE_PROJECT_DIR"/.claude/hooks/protect-secrets.py' if registered else "true"
     (tmp_path / ".claude" / "settings.json").write_text(
         json.dumps({"hooks": {"PreToolUse": [
@@ -1300,6 +1301,7 @@ def test_secret_guard_must_cover_every_tool_that_writes_a_file(checker, tmp_path
     (".claude/hooks/protect-secrets.py", "_secret_patterns"),
     (".claude/hooks/protect-bash-writes.py", "_shell_rules"),
     (".agents/hooks/pre_tool_guard.py", "_shell_rules"),
+    (".agents/hooks/pre_tool_guard.py", "readonly-bash"),
     (".claude/hooks/_shell_rules.py", "_secret_patterns"),
 ])
 def test_secret_guard_readers_must_share_the_rules(checker, tmp_path, reader, module):

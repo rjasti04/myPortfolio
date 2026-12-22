@@ -2,7 +2,7 @@
 
 **Related Intent**: [`.claude/intents/2026-11-12-agent-config-modernization.md`](../intents/2026-11-12-agent-config-modernization.md)
 **Target Audience**: Work Sample / Owner
-**Status**: Phases 1 to 4 (R1-R33) delivered. Phase 5 (R34-R39), the last, is in progress.
+**Status**: Phases 1 to 5 (R1-R39) delivered. The follow-up (R40-R46) is in progress.
 
 ---
 
@@ -79,6 +79,18 @@ depends on them and configures Prettier. It reformats nothing.
 | R37 | The review policy is `REVIEW.md` at the root. It allows React in `quant/` only, and names the four guards, the four ways text reaches a page and Quant's isolation. | `check_review_policy`: `REVIEW.md` exists, `.claude/REVIEW.md` does not, no current file names the old path, and the policy names ADR-037, ADR-038 and `quant/`. Failing cases for each. |
 | R38 | Neither of Autopilot's agents may change `REVIEW.md`, and a pull request that does needs the owner's approval. | `test_pr_autopilot_guard.py`: `REVIEW.md` and `.ignore` are approval-required, and forbidden in both modes. |
 | R39 | A change to an SPA module that sanitises, escapes or checks outside text before it reaches the page asks for a security review, and Autopilot needs the owner's approval for it. | `test_workflow_gate.py` finds every module under `frontend/js/` whose code names one of the project's sanitisers and requires it on the list, and with them `admin-ui.js`, whose `el()` writes through `textContent`; it fails if one is renamed. The R28 test then requires the approval. |
+
+## Requirements & Acceptance Criteria (Follow-up, pull request 6)
+
+| ID | Requirement | Deterministic check |
+| :--- | :--- | :--- |
+| R40 | No backend test fails because of the id it was given. An id made only of digits, or of digits and one `e`, is stored and read back unchanged on SQLite; PostgreSQL still uses its `UUID` type. | `test_sqlite_uuid_columns.py`: four such ids go through `UserSession`; every UUID column compiles to `CHAR(32)` on SQLite and `UUID` on PostgreSQL. |
+| R41 | `docs/SECURITY.md` "Routes without a login" lists every route that takes no guard, `GET /health` and `GET /system/pipeline` among them, with what stands in for one. `REVIEW.md` and the `security-audit` skill name both and point at it. | `test_public_routes.py` walks the application's routes and compares: a route missing from the table fails, and so does a row whose route is guarded or gone, or a kind of route the walk cannot look into. |
+| R42 | `GET /system/pipeline`, which takes no login, does not repeat an exception's message. | `test_pipeline_simulation.py`: a broker failure whose message names a host is reported by its type, and logged in full. |
+| R43 | What phase 5 left behind is current: this pair's status; `tokens.css` mirrors the live tokens value for value, counts them as they are used today and cites no line number; the README's Quick start installs Quant's packages. | A search of `tokens.css` for `css:` or `js:` followed by a digit finds nothing; the comparison described under "Method" in `docs/design-system.md` finds no difference; `grep -n "npm --prefix quant ci" README.md`. |
+| R44 | In both tools a shell command that would change, move or delete a committed migration, a folder that holds one, or a template is refused with the reason, from whichever folder, wrapper, listing or script it is named in, and so is one that cannot be read in time. Reading or copying one, and adding a new revision, are not. | One table in `test_bash_write_guard.py`, run through both guards (`test_antigravity_guard.py` imports it). |
+| R45 | In Antigravity a subagent's shell only reads. It may also run `npm run format`, `check_docs.py --fix` and `alembic revision`, each in its plain form, with a message of plain words, and from the repository. The main agent is not restricted, and a call that cannot be judged is refused. | `test_antigravity_guard.py -k "subagent or regenerat"`, on the tables that hold `readonly-bash.py`. The validator fails if the guard stops loading that policy. |
+| R46 | `npm audit` reports nothing for `quant/`, and what Quant ships does not change. | `npm --prefix quant audit`; Quant's six gates; `main` and this branch, each built from its own `npm ci`, give the same files (2026-12-22: 128, compared by hash). `npm --prefix quant ls --omit=dev --all` names the versions it named before and one more, `@standard-schema/spec`: an optional peer of `@hookform/resolvers` that `vitest` 4 now brings in. |
 
 ---
 
@@ -175,6 +187,19 @@ depends on them and configures Prettier. It reformats nothing.
 | `REVIEW.md` | Moved from `.claude/`, where only Claude Code looked for it. |
 | `.claude/hooks/_risk_paths.py`, `.github/pr-autopilot.json` | The SPA's output modules and `REVIEW.md` on both lists; `REVIEW.md` forbidden to both agents. |
 | `scripts/check_agent_config.py` | The checks named above. |
+
+**Components, follow-up**
+
+| Component | Change |
+| :--- | :--- |
+| `tests/backend/conftest.py` | A compile rule: a UUID column is `CHAR(32)` on SQLite. |
+| `.claude/hooks/_shell_rules.py` | `immutable_write()`: the rule for migrations and templates, moved from Claude Code's guard and widened to a file that is moved away, removed through git, or lost with its folder, and followed through `cd`, `~`, wrappers, `find`, `xargs`, a script's own calls and PowerShell's cmdlets. |
+| `.claude/hooks/protect-bash-writes.py` | Calls it in place of its own two loops. Refuses a command it has not read in ten seconds, before the hook's own limit. |
+| `.agents/hooks/pre_tool_guard.py` | The same. For a subagent's command, loads `readonly-bash.py` and applies its policy. |
+| `server/services/kafka_stream.py` | The pipeline snapshot keeps the type of a broker error, not its message. |
+| `docs/SECURITY.md`, `REVIEW.md`, `AGENTS.md`, the `security-audit` skill | The table of public routes, and pointers to it. |
+| `frontend/styles/tokens.css`, `docs/design-system.md` | Names in place of line numbers, today's counts, and proposals whose reason has gone removed. No page loads the first. |
+| `quant/package.json` and its lock file | `vitest` 4 and `jsdom` 27, development only. |
 
 ---
 
@@ -287,6 +312,15 @@ changes.
 - [x] The lists only grow. Nothing leaves `SECURITY_SENSITIVE` or
   `approval_required_paths`.
 
+**Follow-up**
+
+- [x] `security-reviewer` ran on the diff before verification: it changes both tools'
+  guards, the review policy and what an anonymous route returns.
+- [x] No guard is loosened. The shared rule refuses everything Claude Code's own did, on
+  the same table, and Antigravity's main agent loses nothing but the ability to change a
+  committed migration or a template.
+- [x] No route gains or loses a guard.
+
 ---
 
 ## 6. Verification & Test Plan
@@ -332,6 +366,13 @@ changes.
 | R37 | `pytest tests/tooling/test_agent_config_check.py -k review_policy` |
 | R38 | `pytest tests/tooling/test_pr_autopilot_guard.py -k "review_policy or security_sensitive"` |
 | R39 | `pytest tests/tooling/test_workflow_gate.py -k sanitises`; `pytest tests/tooling/test_pr_autopilot_guard.py -k security_sensitive` |
+| R40 | `pytest tests/backend/unit/test_sqlite_uuid_columns.py` |
+| R41 | `pytest tests/backend/unit/test_public_routes.py` |
+| R42 | `pytest tests/backend/unit/test_pipeline_simulation.py -k broker` |
+| R43 | The three checks in the requirement; `npm run lint`; `npm run format:check` |
+| R44 | `pytest tests/tooling/test_bash_write_guard.py tests/tooling/test_antigravity_guard.py -k "immutable or migration or template"` |
+| R45 | `pytest tests/tooling/test_antigravity_guard.py -k "subagent or regenerat or main_agent"`; `pytest tests/tooling/test_agent_config_check.py -k guard` |
+| R46 | `npm --prefix quant audit`; the six Quant gates below; the comparison of the two builds in the requirement |
 
 ```bash
 # Agent configuration, docs and hashes (non-mutating)
@@ -474,6 +515,19 @@ Steps 8 and 9 touch disjoint files and run in parallel. No `performance-reviewer
 nothing that ships changes. Quant's own gates run once although nothing under `quant/`
 changes, because the verifier's new list names them.
 
+**Follow-up, pull request 6**
+
+| Step | Files | Owner | Closes |
+| :--- | :--- | :--- | :--- |
+| 1 | `tests/backend/conftest.py`, `test_sqlite_uuid_columns.py` | orchestrator | R40 |
+| 2 | `quant/package.json`, `quant/package-lock.json` (written by npm) | orchestrator | R46 |
+| 3 | `.claude/hooks/{_shell_rules,protect-bash-writes}.py`, `.agents/hooks/pre_tool_guard.py`, `scripts/check_agent_config.py` and their tests | orchestrator | R44, R45 |
+| 4 | `server/services/kafka_stream.py`, `test_pipeline_simulation.py`, `test_public_routes.py`, `REVIEW.md`, `AGENTS.md`, the `security-audit` skill, the table in `docs/SECURITY.md` | orchestrator | R41, R42 |
+| 5 | `frontend/styles/tokens.css`, `docs/design-system.md`, this spec and its intent | orchestrator | R43 |
+| 6 | The rest of `docs/*.md` | `docs-implementer` | R41, R44, R45 |
+| 7 | `README.md` | `readme-implementer` | R43 |
+| 8 | Gates, `security-reviewer`, `verify` | orchestrator | R40-R46 |
+
 **Where the cut facts live (R19).** What "Environment Context" said before this
 phase and no longer says, and the doc heading that holds it.
 
@@ -532,6 +586,51 @@ these, so they are not requirements above:
 
 If the skills manifest or the tool names do not work, that change comes out of the
 pull request and the rest merges.
+
+---
+
+## Security review, follow-up (2026-12-22)
+
+`security-reviewer` found one High and one that would be High in a version of Antigravity
+whose `run_command` names a folder. Both were new in this delivery. Fixed in it:
+
+| Finding | Severity | Fix |
+| :--- | :--- | :--- |
+| A subagent could put code in a new migration: `alembic revision -m '"""; …'` ends the docstring that `script.py.mako` copies the message into | High | The message is letters, digits, spaces and `. , : ( ) - _` only |
+| The folder a command runs in was read from the hook's `cwd` alone, not from the call's own arguments | Medium | Antigravity documents no such argument. One named `cwd` in any case is checked as well, and one that is not text is refused |
+| `find … -delete`, `… \| xargs rm`, `shutil.rmtree()` and PowerShell's `Remove-Item` took a folder of migrations away | Low | Each is read for the folder it names |
+| A path named from another folder was missed: `cd server/alembic && rm -rf versions`, `git -C server rm`, `rm -rf ..` | Low | Paths are read from where a `cd` or `-C` goes, and a folder above the repository holds all of it |
+| The public-route test passed over a kind of route it could not read, such as a mounted app | Low | It fails on one |
+| The table's rows for `POST /dev/seed` and `POST /auth/logout` said less than the code does | Low | Corrected |
+
+A second round read those fixes. It found nothing that the old guard refused and the new
+one allows, and these:
+
+| Finding | Severity | Fix |
+| :--- | :--- | :--- |
+| Thousands of `cd`s made the check outlast the hook's `timeout`, after which the command runs unchecked (measured: 300 took 2.7 seconds, and the time grew with the square) | Medium | A line is parsed once, and both guards refuse a command they have not read in ten seconds |
+| `~` was not written out, and neither `cd` alone nor `cd -` was followed | Low | `~` and known variables are; after a `cd` that cannot be followed, the start counts again |
+| In PowerShell a folder was not followed, and a commit message with "move" in it was refused beside a folder's name | Low | Its cmdlets are read as `cd`, `rm` and `mv`, in command position |
+| `find` with `-prune`, `-maxdepth` or `-type` was refused although it came to no migration | Low | The expression is read alternative by alternative |
+
+A third round found nothing above Low:
+
+| Finding | Severity | Fix |
+| :--- | :--- | :--- |
+| A `find` that prunes only under a test the rule does not know, two `!` in a row, and `-O3` or `-D` before the folder were read wrongly | Low | A prune counts only where it is sure to happen. The reading is now compared with the real `find`: 36,000 random expressions, no miss. The first runs also showed that tests behind an action do not limit it (`-delete -name x`), which the rule had missed |
+| `Path('server/alembic').rename(…)`, or a rename of a variable set in the same script, passed | Low | Both are read. A rename still counts for its own words only, since `os.replace(tmp, path)` is how a file is saved whole |
+| In Antigravity the deadline and the rules could both print a decision | Low | A lock: the first one answers |
+
+The fourth confirmed those and found three more, again Low:
+
+| Finding | Severity | Fix |
+| :--- | :--- | :--- |
+| A negated test the rule does not know (`! -readable -prune`) counted as a sure prune | Low | Such a test says nothing either way, negated or not |
+| Python's glob reads `[^v]` as the characters `^` and `v`, the shell as "not v" | Low | Patterns are translated first (`shell_glob`), character classes and a `**` inside a name included. This was wider than reported: on `main`, `sed -i … server/alembic/versions/[^_]*.py` passed, and so did a pattern of that form that reaches `.env`. 30,000 random patterns compared with bash: no miss |
+| `os.rename(src='server/alembic', …)` and a literal with a prefix (`r'…'`) passed | Low | Both are read |
+
+Not fixed, and older than this work: `POST /dev/seed` takes a password of the caller's
+choice and has no guard beyond its two flags. Without either flag it is not mounted.
 
 ---
 

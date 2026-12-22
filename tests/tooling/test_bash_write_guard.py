@@ -11,6 +11,8 @@ having one.
 from __future__ import annotations
 
 import json
+import random
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -20,6 +22,10 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 GUARD = ROOT / ".claude/hooks/protect-bash-writes.py"
 VERIFY = ROOT / ".claude/hooks/verify-bash-edits.py"
+sys.path.insert(0, str(GUARD.parent))
+
+import _shell_rules as shell_rules  # noqa: E402
+
 SECRET = "." + "env"  # spelled out so this file is not itself a tripwire
 
 
@@ -32,10 +38,10 @@ def tracked_migration() -> str:
     return files[0]
 
 
-def run(hook: Path, command: str, root: Path = ROOT) -> subprocess.CompletedProcess[str]:
+def run(hook: Path, command: str, root: Path = ROOT, **payload: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         [sys.executable, str(hook)],
-        input=json.dumps({"tool_name": "Bash", "tool_input": {"command": command}}),
+        input=json.dumps({"tool_name": "Bash", "tool_input": {"command": command}, **payload}),
         cwd=root, capture_output=True, text=True,
         env={"PATH": "/usr/bin:/bin:/usr/local/bin", "CLAUDE_PROJECT_DIR": str(root)},
     )
@@ -150,7 +156,13 @@ def test_venv_rule_is_quiet_without_a_venv(label: str, command: str, tmp_path: P
     assert result.returncode == 0, f"{label}: blocked, stderr={result.stderr.strip()}"
 
 
-@pytest.mark.parametrize("template", [
+# test_antigravity_guard.py runs these through Antigravity's guard as well: one table,
+# so the rule cannot hold in one tool and not in the other.
+IMMUTABLE_WRITES = [
+    # A set of characters as the shell reads it; Python's own glob reads each of these otherwise.
+    "sed -i 's/a/b/' server/alembic/versions/[^_]*.py",
+    "sed -i 's/a/b/' server/alembic/versions/[[:alnum:]]*.py",
+    "rm server/alembic/versions/**.py",
     "sed -i 's/a/b/' {path}",
     "echo x > {path}",
     "tee {path} < /dev/null",
@@ -196,11 +208,290 @@ def test_venv_rule_is_quiet_without_a_venv(label: str, command: str, tmp_path: P
     "bash -s <<EOF\npython3 -c \"open('{path}', 'w')\"\nEOF",
     "patch -p1 <<'EOF'\n--- a/{path}\n+++ b/{path}\n@@ -1 +1 @@\n-a\n+b\nEOF",
     "git apply <<'EOF'\n--- a/{path}\n+++ b/{path}\n@@ -1 +1 @@\n-a\n+b\nEOF",
-])
+    # Taken away rather than written: a move named only where the file went.
+    "mv {path} /tmp/old.py",
+    "mv -t /tmp {path}",
+    "mv --target-directory=/tmp {path}",
+    "git mv {path} server/old.py",
+    "git rm -q {path}",
+    "git -C . rm {path}",
+    "sudo -u root mv {path} /tmp/old.py",
+    # Named from the folder that a `cd` or a `git -C` goes to.
+    "cd server/alembic/versions && rm {name}",
+    "cd server/alembic/versions; sed -i 's/a/b/' {name}",
+    "cd server && cd alembic/versions && mv {name} /tmp/old.py",
+    "cd server/alembic/versions && echo x > {name}",
+    "git -C server/alembic/versions rm {name}",
+    "git -C server -C alembic rm versions/{name}",
+    "bash -c 'cd server/alembic/versions && sed -i s/a/b/ {name}'",
+    "bash -c \"cd server/alembic/versions && echo x > {name}\"",
+    "cd server/alembic/versions && ls | xargs rm",
+    "cd /tmp || cd server/alembic/versions && rm {name}",
+    # Inside a wrapper, or handed to a command by a listing.
+    "timeout 60 sed -i 's/a/b/' {path}",
+    "sudo -u root sed -i 's/a/b/' {path}",
+    "nice -n 5 rm {path}",
+    "find server/alembic/versions -name '{name}' -delete",
+    "find . -name '{name}' -exec sed -i 's/a/b/' {{}} +",
+    "git ls-files {path} | xargs sed -i 's/a/b/'",
+    "ls {path} | xargs rm",
+    "python3 -c \"import os; os.remove('{path}')\"",
+    "python3 -c \"import os; os.replace('{path}', '/tmp/x')\"",
+    "node -e \"require('fs').unlinkSync('{path}')\"",
+]
+# A folder goes with every migration it holds.
+FOLDER_REMOVALS = [
+    "rm -rf server/alembic/versions", "rm -rf server/alembic/", "git rm -r server/alembic",
+    "mv server/alembic/versions /tmp/versions", "rm -rf server", "rm -rf .",
+    "cd server/alembic && rm -rf versions", "cd server && rm -rf ./alembic", "cd docs && rm -rf ../server",
+    "git -C server rm -r alembic/versions", "rm -rf ..", "cd server && rm -rf ..", "rm -rf /",
+    "rm -rf server/alembic/*", "bash -c 'rm -rf server/alembic'", "timeout 60 rm -rf server/alembic",
+    "find server/alembic/versions -name '*.py' -delete", "find server/alembic -type f -delete",
+    "find . -name versions -exec rm -rf {} +", "find server -name '*.py' | xargs rm",
+    "find server -name '*.py' -print0 | xargs -0 sed -i 's/a/b/'", "git ls-files server | xargs rm",
+    "cd server && find . -name '*.py' -delete", "ls -d server/alembic/versions | xargs rm -rf",
+    "python3 -c \"import shutil; shutil.rmtree('server/alembic')\"",
+    "python3 - <<'EOF'\nimport shutil\nshutil.rmtree('server/alembic/versions')\nEOF",
+    "node -e \"require('fs').rmSync('server/alembic', {recursive: true})\"",
+    "python3 - <<'EOF'\nimport shutil\nshutil.rmtree('server')\nEOF",
+    "python3 - <<'EOF'\nimport shutil\nold = 'server/alembic/versions'\nshutil.rmtree(old)\nEOF",
+    "python3 -c \"import os; os.rename('server/alembic', '/tmp/x')\"",
+    "python3 -c \"from pathlib import Path; Path('server/alembic').rename('/tmp/x')\"",
+    "python3 -c \"import os; p='server/alembic'; os.rename(p, '/tmp/x')\"",
+    "python3 -c \"import os; os.rename(src='server/alembic', dst='/tmp/x')\"",
+    "python3 -c \"import os; p=r'server/alembic'; os.rename(p, '/tmp/x')\"",
+    "python3 -c \"from pathlib import Path; Path(r'server/alembic').rename('/tmp/x')\"",
+    "python3 - <<'EOF'\nfrom pathlib import Path\nold = Path('server/alembic')\nold.rename('/tmp/x')\nEOF",
+    "ruby -e \"FileUtils.rm_rf('server')\"",
+    "cd /tmp && cd - && rm -rf server/alembic", "cd /tmp; cd \"$OLDPWD\"; rm -rf server", "rm -rf /*",
+]
+TEMPLATE_WRITES = [
+    "sed -i 's/a/b/' .claude/templates/spec.md", "cp draft.md .claude/templates/intent.md",
+    "echo x > .claude/templates/spec.md", "mv .claude/templates/spec.md /tmp/spec.md",
+    "git rm .claude/templates/intent.md", "rm -rf .claude/templates",
+    "cd .claude/templates && rm spec.md", "cd .claude && sed -i 's/a/b/' templates/spec.md",
+    "find .claude/templates -type f | xargs rm", "find .claude -name spec.md -delete",
+    "python3 -c \"import shutil; shutil.rmtree('.claude/templates')\"",
+]
+# Reading one, copying one out, and work on files that are not yet committed.
+NOT_IMMUTABLE = [
+    "cat {path}", "grep -n revision {path}", "git diff -- server/alembic/versions",
+    "ls server/alembic/versions", "cp {path} /tmp/copy.py", "git log --oneline -- {path}",
+    "cp .claude/templates/spec.md .claude/specs/2026-12-22-example.md",
+    "sed -i 's/a/b/' server/alembic/versions/0000_not_committed.py",
+    "rm server/alembic/versions/0000_not_committed.py",
+    "mv /tmp/0000_new.py server/alembic/versions/", "mv -t server/alembic/versions /tmp/0000_new.py",
+    "rm -rf server/alembic/versions/__pycache__", "git rm docs/OLD.md",
+    "cd server/alembic/versions && rm 0000_not_committed.py", "cd server/alembic/versions && cat {name}",
+    "cd server && rm -rf .pytest_cache", "cd docs && sed -i 's/a/b/' API.md", "cd /tmp && rm -rf versions",
+    "rm -rf /tmp/work", "cd quant && rm -rf dist", "git -C server/alembic/versions log --oneline -- {name}",
+    "find server/alembic -name '*.pyc' -delete", "find server/alembic -name __pycache__ -exec rm -rf {{}} +",
+    "find server/alembic -type d -name __pycache__ | xargs rm -rf",
+    "find server/alembic -name '*.py' | xargs grep -l revision",
+    "find server/alembic -name '*.py' | xargs sed -n '1,5p'", "find server/alembic -name '*.py' -newer README.md",
+    "find frontend -name '*.css' | xargs sed -i 's/a/b/'", "git ls-files docs | xargs sed -i 's/a/b/'",
+    "ls server/alembic/versions | wc -l && rm /tmp/x", "grep -rn 'rmtree' server/alembic",
+    "python3 -c \"import os; print(os.listdir('server/alembic/versions'))\"",
+    # Somewhere else altogether.
+    "cd /tmp && rm -rf .", "git -C /tmp rm -r .", "cd /tmp && git rm -r .",
+    "cd server/alembic/versions && ls *.tmp | xargs rm",
+    # The text of a removal, where nothing is removed, or not from here.
+    "cd " + str(ROOT) + " && python3 -c \"import shutil; shutil.rmtree('/tmp/x')\"",
+    "cd " + str(ROOT) + "; cat > /tmp/x.py <<'EOF'\nshutil.rmtree('server/alembic')\nEOF\npython3 --version",
+    "git commit -m 'Drop shutil.rmtree(server/alembic) from the script'",
+    "python3 - <<'EOF'\nimport os\nFOLDER = 'server/alembic/versions'\nos.replace(tmp, path)\nEOF",
+    "python3 - <<'EOF'\nname = 'server/alembic/versions'\nprint(name.replace('/', '.'))\nEOF",
+]
+
+
+def fill(template: str) -> str:
+    path = tracked_migration()
+    return template.format(path=path, name=Path(path).name)
+
+
+@pytest.mark.parametrize("template", IMMUTABLE_WRITES)
 def test_tracked_migrations_are_immutable(template: str) -> None:
-    result = run(GUARD, template.format(path=tracked_migration()))
+    result = run(GUARD, fill(template))
     assert result.returncode == 2, f"migration write not blocked: {template}"
     assert "immutable" in result.stderr
+
+
+@pytest.mark.parametrize("command", FOLDER_REMOVALS)
+def test_a_folder_of_migrations_is_not_removed(command: str) -> None:
+    result = run(GUARD, command)
+    assert result.returncode == 2, f"not blocked: {command}"
+    assert "immutable" in result.stderr or "is a template" in result.stderr
+
+
+@pytest.mark.parametrize("command", TEMPLATE_WRITES)
+def test_templates_are_never_written_in_place(command: str) -> None:
+    result = run(GUARD, command)
+    assert result.returncode == 2, f"not blocked: {command}"
+    assert "is a template" in result.stderr
+
+
+@pytest.mark.parametrize("template", NOT_IMMUTABLE)
+def test_the_immutable_rule_leaves_other_work_alone(template: str) -> None:
+    result = run(GUARD, fill(template))
+    assert result.returncode == 0, f"blocked: {template}, stderr={result.stderr.strip()}"
+
+
+def test_the_folder_the_tool_runs_in_counts() -> None:
+    """A `cd` in an earlier call lasts, and no word of this one shows it."""
+    versions = str(ROOT / "server/alembic")
+    assert run(GUARD, "rm -rf versions", cwd=versions).returncode == 2
+    assert run(GUARD, "rm -rf versions/__pycache__", cwd=versions).returncode == 0
+    assert run(GUARD, "rm -rf versions", cwd=str(ROOT)).returncode == 0
+
+
+def _would_change(command: str) -> str | None:
+    return shell_rules.immutable_write(command, set(), ROOT)
+
+
+@pytest.mark.parametrize("command", [
+    "cd ~/{repo}/server/alembic && rm -rf versions", "cd ~/{repo} && rm -rf server", "rm -rf ~", "rm -rf ~/*",
+    "cd && rm -rf {repo}/server", "cd; rm -rf {repo}", "rm -rf \"$HOME/{repo}/server\"", "rm -rf ${{HOME}}/{repo}",
+    "git -C ~/{repo} rm -r server",
+])
+def test_the_home_folder_is_written_out(command: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("HOME", str(ROOT.parent))
+    assert _would_change(command.format(repo=ROOT.name))
+    monkeypatch.setenv("HOME", "/nowhere")
+    if not command.startswith("cd"):  # one that goes nowhere leaves the command at the root
+        assert not _would_change(command.format(repo=ROOT.name))
+
+
+# Straight to the rule: the guard refuses a `find` over the whole repository for its time.
+FIND_REACHES = [
+    r"find server \( -name '*.js' -o -name '*.py' \) -delete",
+    r"find server ! \( -name '*.js' -o -name '*.css' \) -delete",
+    "find server -name '*.js' -o -delete",
+    "find server/alembic ! -name versions -type f -delete",
+    "cd server && find . -path './alembic/*' -delete",
+    "find . -ipath '*/VERSIONS/*' -delete",
+    "find server -maxdepth 3 -name '*.py' -delete",
+    "find server -maxdepth 1 -exec rm -rf {} +",
+    r"find server -type d -name versions -exec rm -r {} \;",
+    "find server -name '*.py' -exec sh -c 'rm \"$@\"' _ {} +",
+    "find . -name versions -prune -exec rm -rf {} +",
+    "find . -name versions -prune | xargs rm -rf",
+    "find docs server -type f | xargs rm",
+    # A prune that never happens, or not for sure, keeps find out of nothing.
+    "find . -name versions -false -prune -o -name '*.py' -exec sed -i 's/a/b/' {} +",
+    "find . -name versions -newer README.md -prune -o -name '*.py' -exec rm {} +",
+    "find . -name versions ! -readable -prune -o -name '*.py' -exec sed -i 's/a/b/' {} +",
+    "find . -name '[^v]ersions' -prune -o -name '*.py' -exec sed -i 's/a/b/' {} +",
+    "find server/alembic -name '[^_]*.py' -exec sed -i 's/a/b/' {} +",
+    "find server/alembic -name '[[:alnum:]]*.py' -delete",
+    "find . -type d -o -name versions -prune -o -name '*.py' -exec rm {} +",
+    "find . -depth -name versions -prune -o -name '*.py' -exec rm {} +",
+    r"find . -name x \( -name y -o -name versions -prune \) -o -name '*.py' -exec rm {} +",
+    r"find . \( -name versions -prune -o -name x \) -exec rm -rf {} +",
+    "find . -name versions -prune , -name '*.py' -exec rm {} +",
+    "find . ! ! -name '*.py' -exec sed -i 's/a/b/' {} +",
+    # What stands behind an action does not limit it.
+    "find server -delete -name '*.pyc'", "find server -exec rm -rf {} + -name __pycache__",
+    "find server -print -name '*.pyc' | xargs rm",
+    "cd /tmp && find -O3 {root}/server/alembic -delete", "cd /tmp && find -D tree {root}/server -name '*.py' -delete",
+]
+FIND_PASSES_BY = [
+    "find . -name versions -prune -o -name '*.bak' -delete",
+    "find . -name versions -prune -o -name '*.py' -exec rm {} +",
+    "find server -maxdepth 1 -type f -delete",
+    "find server -maxdepth 2 -name '*.py' -delete",
+    "find server -mindepth 4 -name '*.py' -delete",
+    "find . -path './server/*' -name '*.pyc' -delete",
+    "find . -not -path './server/*' -name '*.py' -delete",
+    "find . -type d -empty -delete",
+    "find . -name __pycache__ -prune -exec rm -rf {} +",
+    "find . -name '*.pyc' -delete",
+    "find server -name '*.py' -exec grep -l x {} +",
+    "find server -name '*.py' | xargs grep -l revision",
+    "find . -path ./quant -prune -o -path ./server -prune -o -name '*.py' -exec rm {} +",
+    "find server -print -name '*.pyc' -delete", "find . ! ! -name '*.bak' -delete", "find -O3 docs -name '*.py' -delete",
+]
+
+
+@pytest.mark.parametrize("command", FIND_REACHES)
+def test_a_find_that_comes_to_a_migration_is_seen(command: str) -> None:
+    assert _would_change(command.replace("{root}", str(ROOT)))
+
+
+@pytest.mark.parametrize("command", FIND_PASSES_BY)
+def test_a_find_that_passes_them_by_is_not(command: str) -> None:
+    assert not _would_change(command)
+
+
+FIND_TESTS = [
+    ["-name", "*.py"], ["-name", "versions"], ["-name", "server"], ["-name", "*.md"], ["-iname", "VERSIONS"],
+    ["-name", "[^v]*"], ["-name", "[[:alpha:]].py"], ["-name", r"\*.py"], ["-readable"], ["-newer", "docs/d.md"],
+    ["-path", "./server/*"], ["-path", "*/versions"], ["-path", "server/*"], ["-type", "f"], ["-type", "d"],
+    ["-empty"], ["-false"], ["-true"], ["-size", "+100k"], ["-maxdepth", "1"], ["-mindepth", "1"], ["-depth"],
+    ["-prune"], ["-prune"], ["-prune"], ["-print"], ["-print"],
+]
+
+
+def _random_find(rnd: random.Random, level: int = 0) -> list[str]:
+    words: list[str] = []
+    for i in range(rnd.randint(1, 3)):
+        words += rnd.choice([[], ["-o"], ["-o"], [","]]) if i else []
+        for _ in range(rnd.randint(1, 3)):
+            words += ["!"] * rnd.choice([0, 0, 0, 1, 2])
+            words += ["(", *_random_find(rnd, 1), ")"] if not level and rnd.random() < 0.15 else rnd.choice(FIND_TESTS)
+    return words
+
+
+def test_the_rule_expects_whatever_find_comes_to(tmp_path: Path) -> None:
+    """Random expressions through the real `find`. The rule may refuse more than `find`
+    reaches, never less: the first run found that `-delete -name x` deletes everything."""
+    root = tmp_path.resolve()
+    files = {"server/versions/a.py", "server/versions/b.py", "notes/c.md"}
+    for name in files | {"server/main.py", "server/versions/a.pyc", "docs/d.md"}:
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_text("x", encoding="utf-8")
+    rnd, compared = random.Random(20261222), 0
+    for _ in range(400):
+        args = rnd.choice([["."], [], ["server"], ["./server/"], ["server", "notes"]]) + _random_find(rnd)
+        result = subprocess.run(["find", *args], cwd=root, capture_output=True, text=True)
+        if result.returncode:
+            continue
+        printed = {(root / line).resolve() for line in result.stdout.splitlines()}
+        came_to = {name for name in files if printed & {root / name, *(root / name).parents}}
+        expected = shell_rules._find_hits(args, root, root, files, folders_too=True, listed=True)
+        assert came_to <= expected, f"find {args} also comes to {came_to - expected}"
+        compared += bool(came_to)
+    assert compared >= 50, "the comparison ran on next to nothing"
+
+
+# Past the hook's own `timeout` Claude Code runs the command unchecked, so the guard has to
+# answer first. The slow rule stands in for a command that is long enough.
+SLOW = """
+import importlib.util, sys, time
+spec = importlib.util.spec_from_file_location("guard", sys.argv[1])
+guard = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(guard)
+guard.DEADLINE = 0.2
+setattr(guard, sys.argv[2], lambda *a, **k: time.sleep(30))
+guard.main()
+"""
+
+
+def test_a_command_that_takes_too_long_to_read_is_refused() -> None:
+    result = subprocess.run(
+        [sys.executable, "-c", SLOW, str(GUARD), "immutable_write"],
+        input=json.dumps({"tool_name": "Bash", "tool_input": {"command": "git status"}}),
+        cwd=ROOT, capture_output=True, text=True, timeout=20,
+        env={"PATH": "/usr/bin:/bin:/usr/local/bin", "CLAUDE_PROJECT_DIR": str(ROOT)},
+    )
+    assert result.returncode == 2
+    assert "refusing" in result.stderr
+
+
+def test_the_guard_answers_before_its_own_timeout() -> None:
+    entries = [hook for group in json.loads((ROOT / ".claude/settings.json").read_text())["hooks"]["PreToolUse"]
+               for hook in group["hooks"] if GUARD.name in hook["command"]]
+    deadline = int(re.search(r"^DEADLINE = (\d+)$", GUARD.read_text(encoding="utf-8"), re.M)[1])
+    assert entries and all(deadline + 3 <= hook["timeout"] for hook in entries)
 
 
 # A read-only search whose *pattern* spells a guarded path touches nothing. The
@@ -275,7 +566,7 @@ def project_with_secrets(tmp_path: Path) -> Path:
 
 @pytest.mark.parametrize("command", [
     "cat .e*v",
-    "cat ./.[e]nv",
+    "cat ./.[e]nv", "cat .[^x]nv", "cat .[[:alpha:]]nv",
     "cat .?nv",
     "head -n 3 server/*/.e*",
     f"cat server/hunter_worker/{SECRET}",
@@ -289,8 +580,8 @@ def project_with_secrets(tmp_path: Path) -> Path:
     'cat "$(echo .e*v)"',
     "cat `ls .e*v`",
     "cat ~/project/.e*v",
-], ids=["star", "bracket", "question", "nested-glob", "nested-literal", "nested-grep", "pattern-then-operand",
-        "unquoted-grep-pattern", "after-cd", "brace", "brace-2", "substitution", "backticks", "home"])
+], ids=["star", "bracket", "negated-set", "class", "question", "nested-glob", "nested-literal", "nested-grep",
+        "pattern-then-operand", "unquoted-grep-pattern", "after-cd", "brace", "brace-2", "substitution", "backticks", "home"])
 def test_a_glob_or_nested_secret_read_is_blocked(project_with_secrets: Path, command: str) -> None:
     result = run(GUARD, command, root=project_with_secrets)
     assert result.returncode == 2, f"{command!r}: expected a block, got {result.returncode}"
@@ -412,6 +703,40 @@ def test_a_powershell_write_to_a_tracked_migration_is_refused():
     mentions counts as written to - a cmdlet's target is not missed."""
     result = run_powershell(f"Set-Content -Path {tracked_migration()} -Value x")
     assert result.returncode == 2
+
+
+@pytest.mark.parametrize("command", [
+    "Remove-Item -Recurse -Force server\\alembic\\versions",
+    "Remove-Item -Recurse docs,server",
+    "Set-Location server/alembic; Remove-Item -Recurse versions",
+    "Set-Location server; Remove-Item -Recurse -Force ..",
+    "Move-Item -Destination C:\\old -Path server\\alembic",
+    "rm -r -fo .claude\\templates",
+    "Get-ChildItem server\\alembic\\versions | Remove-Item",
+    "Get-ChildItem server\\alembic\\versions | ForEach-Object { Remove-Item $_ }",
+    "Get-ChildItem server\\alembic\\versions | %{Remove-Item $_}",
+    "$old = 'server\\alembic\\versions'; Remove-Item -Recurse $old",
+    "cmd /c \"rd /s /q server\\alembic\"",
+    "[IO.Directory]::Delete('server/alembic', $true)",
+    "python -c \"import shutil; shutil.rmtree('server/alembic')\"",
+])
+def test_a_powershell_command_that_takes_a_folder_away_is_refused(command: str) -> None:
+    result = run_powershell(command)
+    assert result.returncode == 2, command
+    assert "immutable" in result.stderr or "is a template" in result.stderr
+
+
+@pytest.mark.parametrize("command", [
+    "git add .claude/; git commit -m \"move hooks\"",
+    "git add server/; git commit -m 'Do not del or rm anything'",
+    "Remove-Item -Recurse server\\__pycache__; pytest tests/",
+    "Set-Location server; Remove-Item -Recurse .pytest_cache",
+    "Move-Item C:\\new.py server\\alembic\\versions\\",
+    "Get-ChildItem server\\alembic\\versions",
+])
+def test_other_powershell_commands_are_left_alone(command: str) -> None:
+    result = run_powershell(command)
+    assert result.returncode == 0, f"{command}: {result.stderr.strip()}"
 
 
 def test_a_powershell_secret_read_is_refused():

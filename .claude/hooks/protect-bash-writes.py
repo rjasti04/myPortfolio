@@ -22,8 +22,8 @@ import fnmatch
 import json
 import os
 import re
-import subprocess
 import sys
+import threading
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -36,7 +36,8 @@ try:
         REDIRECTS, _operands, _utility, normalize, parse, segments, tokenize,
     )
     from _shell_rules import (  # noqa: E402
-        glob_mentions, is_secret, live_migration, resolve_all, secret_exposure, secret_glob,
+        TEMPLATES, glob_mentions, immutable_write, is_secret, live_migration, resolve_all,
+        secret_exposure, secret_glob,
     )
     PARSER_ERROR = None
 except Exception as exc:  # noqa: BLE001
@@ -47,6 +48,18 @@ def die(*lines: str) -> None:
     for line in lines:
         print(line, file=sys.stderr)
     sys.exit(2)
+
+
+# Seconds. Past its `timeout` in settings.json (15) the hook is stopped, and Claude Code
+# then runs the command unchecked, so this refuses first.
+DEADLINE = 10
+
+
+def too_slow() -> None:
+    print(f"Error: {Path(__file__).name} could not read this command in {DEADLINE} seconds; "
+          "refusing it rather than running it unchecked. Split it into shorter ones.",
+          file=sys.stderr, flush=True)
+    os._exit(2)
 
 
 SEARCHERS = {"grep", "egrep", "fgrep", "rgrep", "find", "du"}
@@ -101,12 +114,6 @@ def _allowed_origins() -> set[str]:
 
 # Search roots from which a plain find/grep can descend into server/.venv.
 VENV_REACHABLE = {"", ".", "server"}
-
-
-def tracked(root: Path, pathspec: str) -> set[str]:
-    out = subprocess.run(["git", "ls-files", "--", pathspec],
-                         cwd=root, capture_output=True, text=True)
-    return {line for line in out.stdout.splitlines() if line}
 
 
 # An origin reference: any scheme followed by `//host`, or a scheme-less `//host`
@@ -248,6 +255,10 @@ def main() -> int:
             f"({type(PARSER_ERROR).__name__}: {PARSER_ERROR}); refusing this command "
             "rather than running it unchecked.")
 
+    watch = threading.Timer(DEADLINE, too_slow)
+    watch.daemon = True
+    watch.start()
+
     root = Path(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd())
     if payload.get("tool_name") == "PowerShell":
         # A backslash separates path segments in PowerShell and escapes the next
@@ -287,24 +298,23 @@ def main() -> int:
             "or single-quote a search pattern so the shell does not expand it.",
         )
 
-    # Tracked migrations are immutable (ADR-014). Untracked ones are new work.
-    immutable = tracked(root, "server/alembic/versions")
+    # Tracked migrations are immutable (ADR-014; untracked ones are new work), and
+    # the intent/spec templates are copied, never overwritten (AGENTS.md 2).
     at_risk = targets | (mentioned if opaque else set())
-    for rel in sorted(at_risk & immutable):
+    rel = immutable_write(command, at_risk, root, payload.get("cwd"),
+                          powershell=payload.get("tool_name") == "PowerShell")
+    if rel and rel.startswith(TEMPLATES):
+        die(
+            f"Error: {rel} is a template and is never written in place.",
+            "Save to .claude/intents/YYYY-MM-DD-<slug>.md or "
+            ".claude/specs/YYYY-MM-DD-<slug>.md instead (AGENTS.md 2).",
+        )
+    if rel:
         die(
             f"Error: Migration {rel} is already tracked by git and immutable.",
             "Add a new revision instead: server/.venv/bin/alembic revision -m '<change>'.",
             "Refer to .claude/skills/alembic-guard/SKILL.md 1 for migration rules.",
         )
-
-    # AGENTS.md 2: the intent/spec templates are copied, never overwritten.
-    for rel in sorted(at_risk):
-        if rel.startswith(".claude/templates/"):
-            die(
-                f"Error: {rel} is a template and is never written in place.",
-                "Save to .claude/intents/YYYY-MM-DD-<slug>.md or "
-                ".claude/specs/YYYY-MM-DD-<slug>.md instead (AGENTS.md 2).",
-            )
 
     # Opaque writers too, like the migration rule: a `python3 -c` appending to
     # an SPA file was never checked for origins.

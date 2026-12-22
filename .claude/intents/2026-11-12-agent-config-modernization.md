@@ -1,6 +1,6 @@
 # Intent: Agent Configuration Modernization (Claude Code + Antigravity)
 
-**Status**: Active (`2026-11-12`) - phases 1 to 4 of 5 delivered (pull requests 1 to 4 below, merged `2026-12-22`); phase 5, the last, in progress (pull request 5)
+**Status**: Active (`2026-11-12`) - all five phases delivered (pull requests 1 to 5 below, merged `2026-12-22`); the follow-up (pull request 6) in progress
 
 ## Goal
 
@@ -41,6 +41,11 @@ shippable alone.
   `ci-cd` skills; a read-only `impact-reviewer`; Quant and Autopilot in the agents and
   skills written before them; `REVIEW.md` at the repository root; the SPA modules that
   render outside text on the security-sensitive list.
+- **Follow-up** (asked for `2026-12-22`, after phase 5 merged): the five loose ends the
+  phases found and left. Backend tests that fail at random on SQLite; the public routes
+  missing from the reviewers' list; this pair, the token reference and the README's Quick
+  start brought up to date; the two gaps in Antigravity's guard; and the findings of
+  `npm audit` in Quant's development packages.
 
 Phases 2-5 are recorded here so the pair is updated, not replaced, when each
 starts. Their requirements are added to the spec at that point.
@@ -57,6 +62,7 @@ and the Quant frontend (ADR-038).
 | 3 | Instructions, rules, skills manifest, dead stubs, ignore files | R18-R25 |
 | 4 | Hooks, guards, settings | R26-R33 |
 | 5 | New skills, `impact-reviewer`, agent scopes, `REVIEW.md`, the SPA's output modules | R34-R39 |
+| 6 | The follow-up | R40-R46 |
 
 ## Decisions
 
@@ -159,6 +165,22 @@ and the Quant frontend (ADR-038).
 18. **The scope checks look for a name, not for wording.** They catch an agent that has
    never heard of Quant. Whether what it says is right is for a person or a reviewer.
 
+19. **In Antigravity the read-only shell covers every subagent, not only the reviewers.** A
+   hook there learns that a subagent is calling (`rootConversationId` differs from
+   `conversationId`) and not which one. Three commands that regenerate files stay open,
+   because the implementers' contracts name them; they edit through their file tools.
+   *Rejected*: working out the caller from its prompt or transcript, which an agent can
+   write. *Rejected*: restricting the main agent too, which commits and installs.
+20. **The list of public routes is worked out from the application.** `docs/SECURITY.md` has
+   the table and a test compares it with the routes that take no guard, both ways.
+   *Rejected*: adding the two missing rows by hand, which is how they came to be missing:
+   the check turned up more of them.
+21. **SQLite stores an id as text; the models do not change.** The cause is SQLite's: it reads
+   a column declared `UUID` as numeric, and turns an id that looks like a number into one.
+   Production is PostgreSQL and is not affected, so the fix is one compile rule in
+   `tests/backend/conftest.py`. *Rejected*: retrying the tests, and choosing ids that
+   cannot look like a number, which leaves every new test to remember it.
+
 ## Assumptions
 
 - Antigravity accepts `serverUrl` for a remote MCP server in a plugin's
@@ -172,6 +194,10 @@ and the Quant frontend (ADR-038).
   starts at the folder that holds `.agents/`, and `exclude` takes folder names. Only
   a live session can confirm these; the owner checks them before pull request 3
   merges.
+- Antigravity sends `rootConversationId` to a hook from App 2.38.0 and CLI 1.5.22, as its
+  documentation says (https://antigravity.google/docs/hooks/). It could not be tried from
+  a cloud session. An older version does not send it, and there the subagent rule does
+  nothing: the shell stays as open as it was.
 - Antigravity's `Stop` hook sends `continuationActive` and `terminationReason`. Sources
   disagree on the reason's values, so the gate matches on the words in them (cancel,
   error, a limit) and accepts both spellings of each name.
@@ -188,7 +214,8 @@ and the Quant frontend (ADR-038).
 - Owner smoke check after merge (cannot be run from a cloud session): the
   `supabase-local` server lists in Antigravity with `supabase start` running; a
   plugin agent opens its contract; writing a line containing an AWS-style key id
-  into `server/` is refused; `alembic upgrade head` is refused with the reason text.
+  into `server/` is refused; `alembic upgrade head` is refused with the reason text; a
+  reviewer subagent asked to run `touch x` is refused, and `git status` runs.
 
 ## 1. Problem & Persona Context
 - **Target Persona Priority**:
@@ -219,7 +246,8 @@ and the Quant frontend (ADR-038).
 - **Explicit Non-Goals**:
   - Codex, Gemini CLI or Amazon Q support beyond what exists (owner decision).
   - Any change to what the application code under `frontend/`, `quant/` or `server/`
-    does. Phase 2 reformats the first two and changes no behaviour.
+    does. Phase 2 reformats the first two and changes no behaviour. The follow-up makes
+    one exception: `GET /system/pipeline` names the kind of a broker error, not its text.
   - Python formatting (`ruff format`).
   - Giving Claude Code the database MCP server (`.mcp.json`).
   - Scanning git history for credentials; the CI job scans the tree.

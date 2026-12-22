@@ -901,7 +901,9 @@ async def run_kafka_consumer() -> None:
             logger.info("kafka_consumer_cancelled")
             raise
         except Exception as e:
-            METRICS["kafka_last_error"] = str(e)
+            # The kind, not the message: this is served to anyone by `GET /system/pipeline`,
+            # and a client library's message can name the broker. The log has it in full.
+            METRICS["kafka_last_error"] = type(e).__name__
             logger.exception("kafka_consumer_error", error=str(e))
         finally:
             METRICS["kafka_connected"] = False

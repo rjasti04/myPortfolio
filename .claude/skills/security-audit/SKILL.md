@@ -39,6 +39,11 @@ is the exact bug `require_session_access` was introduced to close.
 
 ### Deliberately unauthenticated
 
+`docs/SECURITY.md` "Routes without a login" is the whole list, with what guards each
+one, and `tests/backend/unit/test_public_routes.py` fails when a route without a guard is
+missing from it. `GET /health` and `GET /system/pipeline` are on it: read-only, and
+neither may answer with a raw exception message. The ones below have a rule of their own.
+
 - `POST /chat` (`get_optional_current_user`) and `POST /sessions`. Do **not** add
   auth to these - it is a standing non-goal in `AGENTS.md`. The guard is the per-IP
   chat rate limit, the free-message cap and the stream and concurrency caps, not
