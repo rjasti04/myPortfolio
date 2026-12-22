@@ -16,11 +16,24 @@ the spec.
 | Phase | Delivers | State |
 | :--- | :--- | :--- |
 | 1 Audit | This document | Done |
-| 2 Foundation | `apps/portfolio/`, `shared/`, CI job, guard rails | `shared/` done, with tests in CI; `apps/portfolio/` not started |
-| 3 Portfolio | The SPA, then the Dev Tools and `/privacy`, in React | Not started |
+| 2 Foundation | `apps/portfolio/`, `shared/`, CI job, guard rails | Done: `shared/` with tests, the `apps/portfolio/` package, its CI job and guard rails |
+| 3 Portfolio | The SPA, then the Dev Tools and `/privacy`, in React | In progress: the whole page is prerendered from React and matches the live markup; most behaviour is still to be ported (below) |
 | 4 Hunter | Feature-parity redesign in `apps/hunter/` | Not started |
 | 5 Admin | Feature-parity redesign in `apps/admin/` | Not started |
 | 6 Integration | Cutover, `quant/` → `apps/quant/`, removal of replaced files | Not started; needs approval |
+
+### Portfolio progress
+
+`npm run test:dist` holds the built page to the live one, and
+`scripts/visual-parity.mjs` measures what still looks different.
+
+| Slice | State |
+| :--- | :--- |
+| Page, metadata, structured data, policy, section switching, lazy loading | Done |
+| Navigation details, theme, palette, reveals, carousel, filters, dialogs, service worker | To do |
+| Contact, terminal, account | To do |
+| Chat | To do |
+| Activity | To do |
 
 ## Architecture today
 

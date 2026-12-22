@@ -241,7 +241,26 @@ node --test shared/tests/*.test.ts
 
 `browser.ts` stands in for `localStorage`, `window` and `fetch`. CI runs the
 suite in the `Frontend Lint & Tests` job. Node strips types without checking
-them; type-checking arrives with the first app that compiles these files.
+them; `apps/portfolio`'s `typecheck` and `lint` cover these files.
+
+---
+
+## React Portfolio tests
+
+`apps/portfolio/` (ADR-039) runs in CI as **`Portfolio App Lint, Tests & E2E`**
+([OPERATIONS.md](OPERATIONS.md#portfolio-frontend-check-20-min-node-22)).
+
+| Suite | Covers |
+| :--- | :--- |
+| `tests/unit/` (Vitest, jsdom) | Which section a fragment shows and when it animates; what `check:boundaries` refuses |
+| `tests/built/parity.test.ts` | The built page against `frontend/index.html`: every element, attribute, text and link, the head and the structured data. Each allowed difference is listed with its reason, and a listed difference that is gone fails |
+| `tests/built/csp.test.ts` | The live policy without the loopback API; inline scripts byte-identical and matching their hashes |
+| `tests/built/bundle.test.ts` | Every referenced file exists; the chat persona is in no script |
+| `e2e/` (Playwright, desktop and phone) | Each section opened directly and reloaded with no console error or missing file, axe, back and forward, hydration that keeps the prerendered markup, the page without JavaScript |
+
+Browser tests refuse every request outside the preview server: with no local API
+the site falls back to production. `scripts/visual-parity.mjs` does the same. It
+is run by hand and compares screenshots of every section with the live page.
 
 ---
 
