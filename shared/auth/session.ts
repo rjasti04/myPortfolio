@@ -24,9 +24,9 @@ interface RefreshOutcome {
 let inFlight: Promise<RefreshOutcome> | null = null;
 
 /** Without a lock manager the re-read after a 401 is the fallback. */
-function withRefreshLock(run: () => Promise<RefreshOutcome>): Promise<RefreshOutcome> {
+async function withRefreshLock(run: () => Promise<RefreshOutcome>): Promise<RefreshOutcome> {
   const locks = globalThis.navigator?.locks;
-  return typeof locks?.request === "function" ? locks.request(REFRESH_LOCK, run) : run();
+  return typeof locks?.request === "function" ? await locks.request(REFRESH_LOCK, run) : run();
 }
 
 /**

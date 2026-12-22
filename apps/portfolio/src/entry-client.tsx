@@ -1,0 +1,16 @@
+import { StrictMode } from "react";
+import { createRoot, hydrateRoot } from "react-dom/client";
+import { App } from "./app/App";
+
+const root = document.getElementById("root");
+if (!root) throw new Error("index.html has no #root");
+
+const page = (
+  <StrictMode>
+    <App />
+  </StrictMode>
+);
+
+// The dev server's page is not prerendered.
+if (root.firstElementChild) hydrateRoot(root, page);
+else createRoot(root).render(page);

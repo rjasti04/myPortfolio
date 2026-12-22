@@ -1,0 +1,37 @@
+# Portfolio (React)
+
+The React version of the site at `/` (ADR-039). It is built and tested in CI and
+**not deployed**: production serves `frontend/` until the owner approves the
+cutover. What is ported and what is left: [`docs/MIGRATION.md`](../../docs/MIGRATION.md).
+
+```bash
+npm ci
+npm run dev               # http://localhost:5174
+npm run build             # dist/, prerendered
+npm run preview           # the built page on http://localhost:4174
+npm run typecheck && npm run lint && npm test
+npm run test:dist         # the built page against frontend/index.html
+npm run check:budget && npm run check:boundaries
+npm run test:e2e          # Playwright, on the built page
+node scripts/visual-parity.mjs   # pixel comparison with the live page
+```
+
+Set `CHROMIUM_PATH` for the last two where Playwright's own browser is not
+installed. With Node 22's npm, `npm install` crashes on Vitest's optional peers:
+change dependencies with npm 11. `npm ci` works with both.
+
+## How it fits together
+
+- **`index.html`** is the page's fixed part: metadata, the security policy and its
+  three pinned inline scripts, copied from the live page byte for byte. Prettier
+  leaves it alone, because reformatting would break the pins.
+- **`npm run build`** writes React's markup into that page, so it reads the same
+  before, during and without JavaScript. In the browser React takes over that
+  markup; each section and dialog loads its own code after the page shows.
+- **`src/content/`** is the text, `src/sections/` one folder per section,
+  `src/features/` what several sections use, `src/app/` the shell.
+- **`@site`** points at `frontend/`: until the cutover the app reads the live
+  stylesheets, fonts and images in place, so the two cannot drift. Scripts from
+  there are refused by `check:boundaries`.
+- **`tests/built/parity.test.ts`** compares the built page with the live one,
+  element by element. A difference is listed there with its reason, or it fails.
