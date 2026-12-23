@@ -129,7 +129,7 @@ describe("a session that ends", () => {
     });
     await person.click(await screen.findByRole("button", { name: "Move Secret Role" }));
     await person.click(await screen.findByRole("menuitem", { name: "Rejected" }));
-    expect(screen.getByRole("alertdialog")).toBeVisible();
+    expect(await screen.findByRole("alertdialog")).toBeVisible();
     localStorage.clear();
     fromAnotherTab("rj_access_token");
     expect(await heading("Log in to use Hunter")).toBeVisible();

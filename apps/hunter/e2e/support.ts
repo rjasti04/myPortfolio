@@ -5,10 +5,14 @@ import {
   CLAIMS,
   detail,
   DOCUMENTS,
+  experiment,
   followUp,
   manyJobs,
+  metrics,
   NOW,
   outreach,
+  report,
+  SEARCHES,
   setup,
   sponsors,
   suggestion,
@@ -68,6 +72,10 @@ export const test = base.extend<{ problems: string[] }>({
         outreach_drafts: outreach(),
       }),
       "/hunter/sponsors/lookup?application_id=job-4": sponsors(),
+      "/hunter/experiments": { items: [experiment({ verdict: "leader", leader_document_id: "resume-1" })] },
+      "/hunter/searches": SEARCHES,
+      "/hunter/metrics?days=30": metrics(),
+      "/hunter/insights/retargeting": report(),
     };
     for (const [path, json] of Object.entries(answers)) {
       await context.route(`${API}${path}`, (route) => answer(route, json));

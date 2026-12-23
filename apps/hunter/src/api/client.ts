@@ -62,24 +62,26 @@ function describe(status: number, detail: unknown, problems: Problem[], isRefuse
 interface Request extends Omit<AuthenticatedInit, "body"> {
   /** Sent as the body. */
   json?: unknown;
+  /** Sent as it is, a multipart body. The browser writes its `Content-Type`, with the boundary. */
+  body?: FormData;
 }
 
 /** The answer to a request under `/hunter`, or a thrown `HunterError`. */
-export async function respond(path: string, { json, headers, ...init }: Request = {}): Promise<Response> {
+export async function respond(path: string, { json, body, headers, ...init }: Request = {}): Promise<Response> {
   let response: Response;
   try {
     response = await authenticatedFetch(`/hunter${path}`, {
       ...init,
       ...(json === undefined
-        ? { headers }
+        ? { body, headers }
         : { body: JSON.stringify(json), headers: { ...headers, "Content-Type": "application/json" } }),
     });
   } catch {
     throw new HunterError(0);
   }
   if (response.ok) return response;
-  const body: unknown = await response.json().catch(() => null);
-  const detail = typeof body === "object" && body !== null && "detail" in body ? body.detail : null;
+  const answer: unknown = await response.json().catch(() => null);
+  const detail = typeof answer === "object" && answer !== null && "detail" in answer ? answer.detail : null;
   throw new HunterError(response.status, detail, isRejectedResponse(response));
 }
 

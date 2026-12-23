@@ -29,8 +29,10 @@ cutover that the owner approves.
     browser worker or the browser extension. One exception, added on 2026-12-23 in step B: a
     new headline has to reach the package hash (R2 in the spec says why).
   - New features the server does not have.
-  - **Network and Prep.** The owner took both tabs off the page on 2026-11-02 (#349).
-    Their server routes remain. They come back only if the owner asks.
+  - **Network and Prep.** The owner took both tabs off the page on 2026-11-02 (#349), and
+    decided on 2026-12-23 that they do not come back. The new app leaves them out. Removing
+    their code, routes and stored data from production changes `server/`, the database and
+    the live page, so it is a task of its own with its own intent, not a step of this one.
   - **The Portfolio in React.** The owner dropped it on 2026-12-23. `apps/portfolio/`
     stays in the repository, not served, until the owner decides whether to keep it.
   - Admin (Phase 5) and moving `quant/` (Phase 6).

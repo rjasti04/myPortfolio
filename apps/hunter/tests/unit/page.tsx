@@ -12,6 +12,9 @@ type Answer = unknown | ((sent: Sent) => unknown);
 export interface Sent {
   route: string;
   json: unknown;
+  /** A multipart body, as it was sent. */
+  form?: FormData;
+  headers: Headers;
   token: string | null;
 }
 
@@ -49,7 +52,8 @@ export async function open(
     const route = `${init?.method ?? "GET"} ${url.slice(API.length)}`;
     const headers = new Headers(init?.headers);
     const body = typeof init?.body === "string" ? (JSON.parse(init.body) as unknown) : undefined;
-    const request = { route, json: body, token: headers.get("Authorization") };
+    const form = init?.body instanceof FormData ? init.body : undefined;
+    const request = { route, json: body, form, headers, token: headers.get("Authorization") };
     sent.push(request);
     if (!Object.hasOwn(routes, route)) throw new Error(`No answer for ${route}`);
     const answer = routes[route];

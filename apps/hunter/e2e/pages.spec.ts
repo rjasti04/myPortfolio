@@ -1,5 +1,20 @@
 import type { Application } from "@/api/types";
-import { applications, CLAIMS, detail, job, outreach, posting, setup, sponsors, tailored } from "../tests/stand-in";
+import {
+  applications,
+  CLAIMS,
+  copyFile,
+  detail,
+  experiment,
+  job,
+  linkedInText,
+  outreach,
+  posting,
+  resumeFile,
+  setup,
+  sponsors,
+  tailored,
+  translation,
+} from "../tests/stand-in";
 import { accessibilityProblems, API, answer, expect, type Page, serve, test } from "./support";
 
 const PAGES = [
@@ -7,6 +22,7 @@ const PAGES = [
   ["jobs", "Jobs"],
   ["jobs/job-4", "Staff Data Engineer"],
   ["resumes", "Resumes"],
+  ["insights", "Insights"],
   ["nowhere", "There is no such page"],
 ] as const;
 
@@ -90,6 +106,37 @@ for (const theme of ["light", "dark"]) {
     }
     expect(problems).toEqual([]);
   });
+
+  test(`Resumes and Insights are accessible with all of them open, ${theme}`, async ({ page, problems }) => {
+    await page.addInitScript((value) => localStorage.setItem("theme", value), theme);
+    await serve(
+      page,
+      "/hunter/translations",
+      translation({ passed: false, check_result: { passed: false, length_ratio: 3 } }),
+    );
+    await serve(page, "/hunter/linkedin-text", linkedInText());
+    await page.goto("resumes");
+    await expect(heading(page, "Resumes")).toBeVisible();
+    await page.getByRole("button", { name: "Rename Data roles 2026" }).click();
+    for (const fold of await page.locator("summary").all()) await fold.click();
+    await page.getByRole("radio", { name: "Text I paste" }).check();
+    await page.getByRole("textbox", { name: "Text to translate" }).fill("Data engineer");
+    await page.getByRole("button", { name: "Translate", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Translation into Spanish" })).toBeVisible();
+    await page.getByRole("button", { name: "Write LinkedIn text" }).click();
+    await expect(page.getByRole("heading", { name: "Your LinkedIn text" })).toBeVisible();
+    for (const fold of await page.locator("details:not([open]) > summary").all()) await fold.click();
+    expect(await accessibilityProblems(page), "resumes, with all of it open").toEqual([]);
+
+    await page.goto("insights");
+    await expect(page.getByRole("region", { name: "Funnel" })).toBeVisible();
+    await expect(page.getByRole("region", { name: /^Retargeting suggestions/ })).toBeVisible();
+    expect(await accessibilityProblems(page), "insights").toEqual([]);
+    await page.getByRole("button", { name: "Custom" }).click();
+    await expect(page.getByRole("dialog", { name: "Custom range" })).toBeVisible();
+    expect(await accessibilityProblems(page), "the custom range").toEqual([]);
+    expect(problems).toEqual([]);
+  });
 }
 
 test("no page scrolls sideways at 360 pixels, whatever the names", async ({ page }) => {
@@ -113,6 +160,32 @@ test("no page scrolls sideways at 360 pixels, whatever the names", async ({ page
   await page.goto("vault");
   await expect(heading(page, "Vault")).toBeVisible();
   expect(await sideways(page)).toBe(0);
+
+  const named = { label: title, filename: `${title}.pdf` };
+  await serve(page, "/hunter/documents", {
+    items: [
+      resumeFile(named),
+      resumeFile({ ...named, id: "resume-2", active: false, parsed: false }),
+      copyFile({ application: { id: "job-4", title, company: title, status: "ready_for_review" } }),
+    ],
+  });
+  await serve(page, "/hunter/experiments", {
+    items: [experiment({ name: title, verdict: "leader", leader_document_id: "resume-1" })],
+  });
+  await page.goto("resumes");
+  await expect(page.getByRole("region", { name: "Experiments" })).toBeVisible();
+  await page
+    .getByRole("button", { name: `Rename ${title}` })
+    .first()
+    .click();
+  for (const fold of await page.locator("summary").all()) await fold.click();
+  expect(await sideways(page)).toBe(0);
+  await page.goto("insights");
+  await expect(page.getByRole("region", { name: "Funnel" })).toBeVisible();
+  expect(await sideways(page)).toBe(0);
+  await page.getByRole("button", { name: "Custom" }).click();
+  expect(await sideways(page)).toBe(0);
+  await page.keyboard.press("Escape");
 
   const long = tailored({ filename: `${title}.pdf`, target_title: title, unverified_claims: CLAIMS });
   const [claim] = CLAIMS as [(typeof CLAIMS)[0]];

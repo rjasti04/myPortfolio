@@ -1,6 +1,6 @@
 import { within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { applications, followUp, job, suggestion, user } from "../stand-in";
+import { applications, followUp, job, metrics, suggestion, user } from "../stand-in";
 import { heading, open, screen, status, waitFor } from "./page";
 
 const rail = () => screen.getAllByRole("navigation", { name: "Hunter" })[0] as HTMLElement;
@@ -36,8 +36,6 @@ describe("the way around", () => {
 
   it.each([
     ["/searches", "Searches", "/hunter.html#searches"],
-    ["/insights", "Insights", "/hunter.html#dashboard"],
-    ["/resumes", "Resumes", "/hunter.html#resumes"],
     ["/profile", "Profile", "/hunter.html#profile"],
     ["/answers", "Answers", "/hunter.html#answers"],
     ["/email", "Email", "/hunter.html#mail"],
@@ -46,6 +44,25 @@ describe("the way around", () => {
     await open(path);
     expect(await heading(name)).toBeVisible();
     expect(screen.getByRole("link", { name: `Open ${name} in the current Hunter` })).toHaveAttribute("href", href);
+  });
+});
+
+describe("the pages that are built", () => {
+  it.each([
+    ["/resumes", "Resumes", "Experiments"],
+    ["/insights", "Insights", "Funnel"],
+  ])("has %s in the new Hunter, with no way to the current one", async (path, name, part) => {
+    await open(path, {
+      "GET /hunter/documents": { items: [] },
+      "GET /hunter/experiments": { items: [] },
+      "GET /hunter/searches": { items: [] },
+      "GET /hunter/metrics?days=30": metrics(),
+      "GET /hunter/insights/retargeting": status(404),
+    });
+    expect(await heading(name)).toBeVisible();
+    expect(await screen.findByRole("heading", { level: 2, name: new RegExp(`^${part}`) })).toBeVisible();
+    expect(screen.queryByText(/is not in the new Hunter yet/)).toBeNull();
+    expect(screen.queryByRole("link", { name: /in the current Hunter/ })).toBeNull();
   });
 });
 
