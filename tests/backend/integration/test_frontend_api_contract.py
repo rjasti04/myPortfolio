@@ -333,18 +333,28 @@ def _call_tail(text: str, start: int) -> str:
     return text[start:i]
 
 
-def _quant_sends() -> dict[tuple[str, str], set[str]]:
-    """(method, path) of every literal Quant helper call, mapped to its files."""
+def _sends(files: list[Path], helpers: str) -> dict[tuple[str, str], set[str]]:
+    """(method, path) of every call of a helper with a literal path, mapped to its files."""
     found: dict[tuple[str, str], set[str]] = {}
-    for js in QUANT_JS:
+    for js in files:
         text = js.read_text(encoding="utf-8")
-        for match in re.finditer(r"\b(?:quantSend|quantFetchOrThrow)\s*(?:<[^>]+>)?\s*\(\s*", text):
+        for match in re.finditer(rf"\b(?:{helpers})\s*(?:<[^>]+>)?\s*\(\s*", text):
             if text[match.end()] not in "\"'`":
-                continue  # a variable: covered by the listed paths below
+                continue  # a variable
             path, end = _js_string(text, match.end())
             method = re.search(r"\b(?:method:\s*[\"']([A-Z]+)[\"'])", _call_tail(text, end))
             found.setdefault((method.group(1) if method else "GET", _normalise(path)), set()).add(js.name)
     return found
+
+
+def _quant_sends() -> dict[tuple[str, str], set[str]]:
+    """Every literal Quant helper call. The listed paths below cover the calls with a variable."""
+    return _sends(QUANT_JS, "quantSend|quantFetchOrThrow")
+
+
+def _operations(app) -> dict[str, set[str]]:
+    """The methods of every path the app serves, with its parameters as `{}`."""
+    return {re.sub(r"\{[^}]+\}", "{}", path): set(methods) for path, methods in app.openapi()["paths"].items()}
 
 
 def _segments_match(pattern: str, path: str) -> list[str] | None:
@@ -391,7 +401,43 @@ def test_every_quant_call_the_frontend_makes_is_listed():
 def test_every_quant_call_is_served(app, method, path):
     """Each (method, path) the Quant page uses exists on the app, so a drifted path or verb
     fails here rather than in the browser."""
-    operations = {re.sub(r"\{[^}]+\}", "{}", p): set(ops) for p, ops in app.openapi()["paths"].items()}
+    operations = _operations(app)
     full = f"{API_PREFIX}/quant{path}"
     assert full in operations, f"{full} is not served"
     assert method.lower() in operations[full], f"{full} does not take {method}"
+
+
+# --- The new Hunter app (ADR-039, spec 2026-12-23) -------------------------------------------
+#
+# `apps/hunter/src/` calls the API through `request(path, { method, json })` and
+# `respond(path)`, which put `/hunter` in front. It replaces the live page call for call, so
+# its paths have to be among HUNTER_PATHS.
+
+HUNTER_APP_TS = sorted(
+    path for suffix in ("*.ts", "*.tsx") for path in (REPO / "apps" / "hunter" / "src").rglob(suffix)
+)
+
+
+def _hunter_app_sends() -> dict[tuple[str, str], set[str]]:
+    return _sends(HUNTER_APP_TS, "request|respond")
+
+
+def test_the_scan_sees_every_call_of_the_hunter_app():
+    client = REPO / "apps" / "hunter" / "src" / "api" / "client.ts"
+    assert "authenticatedFetch(`/hunter${path}`" in client.read_text(encoding="utf-8")
+    assert len(_hunter_app_sends()) >= 12
+
+    # A path that is no literal, or a request that goes round the client, would not be seen.
+    others = {path.name: path.read_text(encoding="utf-8") for path in HUNTER_APP_TS if path != client}
+    hidden = re.compile(r"(?<!function )\b(?:request|respond)\s*(?:<[^>]+>)?\s*\(\s*[^\"'`\s]")
+    assert [name for name, text in others.items() if hidden.search(text)] == []
+    around = {name for name, text in others.items() if re.search(r"authenticatedFetch\s*\(|\bfetch\s*\(", text)}
+    assert around == {"session.tsx"}, "only the session gate asks for something outside /hunter"
+
+
+def test_every_call_of_the_hunter_app_is_served_and_known(app):
+    operations = _operations(app)
+    for (method, path), files in _hunter_app_sends().items():
+        full = f"{API_PREFIX}/hunter{path}"
+        assert method.lower() in operations.get(full, set()), f"{method} {full} ({sorted(files)}) is not served"
+        assert f"/hunter{path}" in HUNTER_PATHS, f"{path} is not a call of the live page"

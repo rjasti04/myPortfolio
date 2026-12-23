@@ -331,6 +331,21 @@ comparison or a push to `main` included, runs it.
 9. `npm run test:visual` — pictures of every section against the live page
 10. `npm audit --omit=dev --audit-level=high` — **blocking**, as for Quant
 
+### `hunter-frontend-check` (20 min, Node 22)
+
+The new Hunter (ADR-039), run from `apps/hunter/`. It is not deployed.
+`hunter-changes` skips it on a pull request that touches none of `apps/hunter/`,
+`shared/`, `frontend/hunter.html` or `ci.yml`, as above.
+
+1. `npm ci --no-audit --no-fund`
+2. `npm run typecheck`, `npm run lint` — both also cover `shared/`
+3. `npm test` — Vitest
+4. `npm run build`, then `npm run test:dist` — the live page's security policy, and
+   every file the page names
+5. `npm run check:budget`, `npm run check:boundaries`
+6. `npx playwright install --with-deps chromium`, then `npm run test:e2e`
+7. `npm audit --omit=dev --audit-level=high` — **blocking**, as for Quant
+
 ### `backend-check` (15 min, Python 3.11)
 
 Python 3.11 because the production host runs 3.11.14: the suite tests the

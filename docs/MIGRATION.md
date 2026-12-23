@@ -3,24 +3,42 @@
 The audit, target and plan for turning the site into four React applications
 (Portfolio, Quant, Hunter, Admin) on one FastAPI backend. The decision is
 [ADR-039](ADR.md); the requirements are
-`.claude/specs/2026-12-22-four-app-architecture.md`.
+`.claude/specs/2026-12-22-four-app-architecture.md` for the foundation and the
+Portfolio, and `.claude/specs/2026-12-23-hunter-react.md` for Hunter.
+
+**The Portfolio stays as it is.** On 2026-12-23 the owner dropped its conversion: the
+page works, and React would change nothing for a visitor. `apps/portfolio/` stays in the
+repository, tested and not served, until the owner decides whether to keep it.
 
 **Production still serves `frontend/`.** Nothing here changes what a visitor
 gets until the owner approves a cutover (see [Cutover](#cutover)).
 
 ## Implementation plan
 
-The ordered steps, their files and the checks that close them are in section 7 of
-the spec.
+The ordered steps and the checks that close them are in each spec's delivery plan.
 
 | Phase | Delivers | State |
 | :--- | :--- | :--- |
 | 1 Audit | This document | Done |
 | 2 Foundation | `apps/portfolio/`, `shared/`, CI job, guard rails | Done: `shared/` with tests, the `apps/portfolio/` package, its CI job and guard rails |
-| 3 Portfolio | The SPA, then the Dev Tools and `/privacy`, in React | In progress: the whole page is prerendered from React and matches the live markup; behaviour is being ported slice by slice (below) |
-| 4 Hunter | Feature-parity redesign in `apps/hunter/` | Not started |
+| 3 Portfolio | The SPA, then the Dev Tools and `/privacy`, in React | Dropped by the owner on 2026-12-23. The SPA was ported and matched the live page (below); the Dev Tools and `/privacy` were not started |
+| 4 Hunter | Feature-parity redesign in `apps/hunter/` | In progress (below) |
 | 5 Admin | Feature-parity redesign in `apps/admin/` | Not started |
-| 6 Integration | Cutover, `quant/` → `apps/quant/`, removal of replaced files | Not started; needs approval |
+| 6 Integration | Cutovers, `quant/` → `apps/quant/`, removal of replaced files | Not started; needs approval |
+
+### Hunter progress
+
+A page that is not built yet says so and leads to the live one.
+
+| Step | State |
+| :--- | :--- |
+| Frame: access, navigation, themes, "Add a job", links shared from elsewhere | Done |
+| Today: next steps, suggestions from mail, follow-ups, setup | Done |
+| Jobs: list and board, search, filters, sorting, moves with Undo, bulk skip, downloads | Done |
+| The job page: text, tailoring, approval, answers, outreach, outcomes | To do |
+| Resumes with experiments and translation, Insights | To do |
+| Profile with automation and AI keys, Answers | To do |
+| Searches, Email, Vault | To do |
 
 ### Portfolio progress
 
@@ -38,7 +56,7 @@ looks: the pixel comparison below does that.
 | Chat: the AI page, the widget, saved chats, voice input | Done |
 | Activity: this visit's events and the App activity report | Done |
 | Pixel comparison with the live page | Done (below) |
-| Dev Tools and `/privacy` | To do |
+| Dev Tools and `/privacy` | Not started; dropped |
 
 ### Pixel comparison
 
@@ -118,14 +136,16 @@ before any trading control. **Protected: no redesign, no refactor.**
 ### Hunter
 
 `frontend/hunter.html`, 26 modules, about 15,400 lines, 110 endpoints. Every
-router takes `require_hunter` except the two OAuth callbacks.
+router takes `require_hunter` except the two OAuth callbacks. Network and Prep left
+the page in #349, on 2026-11-02; their modules and routes are still there. Where each
+capability goes in the new app is in section 4 of its spec.
 
 | Tab | Features |
 | :--- | :--- |
 | Home | Link intake (paste, PWA share target, bookmarklet), setup checklist, next steps, suggestions inbox, status board and eight-column board, filters, bulk skip, follow-ups, CSV and XLSX export |
 | Review card | Job text, tailoring with claims and coverage, outreach, approve, employer switch, applied, outcome, undo, uncertain-submission resolution |
 | Insights | Response rate, funnel, splits, retargeting suggestions |
-| Network, Prep | Contacts with import, interactions and drafts; practice sessions; cited company briefs |
+| Network, Prep (not on the page) | Contacts with import, interactions and drafts; practice sessions; cited company briefs |
 | Resumes | Upload, parse, activate, rename, download, experiments, translate, LinkedIn text |
 | Profile, Answers | Profile, automation consent, the user's own Bedrock keys, question catalogue |
 | Searches, Email, Vault | Saved searches, boards, discovery; Google, Microsoft, IMAP and forwarding; encrypted portal accounts with step-up reveal, rotate and export |
@@ -175,7 +195,7 @@ router takes `require_hunter` except the two OAuth callbacks.
 
 ```text
 apps/
-  portfolio/     React + TS + Vite, base "/"         (new)
+  portfolio/     React + TS + Vite, base "/"         (built, not used)
   hunter/        base "/hunter/"                      (Phase 4)
   admin/         base "/admin/"                       (Phase 5)
   quant/         base "/quant/"                       (moves from quant/ in Phase 6)
@@ -200,19 +220,23 @@ server/  tests/  scripts/  docs/
 
 ## Cutover
 
-Not part of the current work. Each step needs the owner's approval, because a
-merge to `main` is a production deploy.
+Each one needs the owner's approval, because a merge to `main` is a production deploy.
+Hunter is first, as its own pull request once every page is built.
 
-1. The release takes `apps/portfolio/dist` over `dist/` for the pages it
-   replaces. `admin.html`, `hunter.html` and their assets keep coming from
+1. The release adds `apps/hunter/dist` to the tree as `hunter/`, with its own Apache
+   fallback, as `quant/public/.htaccess` does today. The rest keeps coming from
    `frontend/`.
-2. Smoke tests, the manifest check and rollback are unchanged.
-3. After a stable period, the replaced files leave `frontend/`.
-4. `/hunter/` and `/admin/` follow the same path with their own Apache
-   fallback, as `quant/public/.htaccess` does today.
+2. The live rules already send `/hunter.html` to `/hunter`, with whatever was shared.
+   Once there is a `hunter/` directory, Apache adds the slash, as it does for `/quant`.
+   The service worker has to leave `/hunter/` alone, as it does `/quant`.
+3. Smoke tests, the manifest check and rollback are unchanged.
+4. After a stable period, the replaced files leave `frontend/`.
+5. `/admin/` follows the same path.
 
 ## Decisions waiting for the owner
 
-- Cut the Portfolio over to React in production.
+- Keep or remove `apps/portfolio/`, now that it will not be served.
+- Whether Hunter's Network and Prep come back.
+- Cut Hunter over to React in production, once it is complete.
 - Move `quant/` to `apps/quant/`.
 - Delete a page's files from `frontend/` once its replacement is live.

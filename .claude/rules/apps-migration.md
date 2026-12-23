@@ -9,8 +9,9 @@ paths:
 
 # Four-Application Migration
 
-`docs/MIGRATION.md` has the audit, the phases and what waits for approval. The
-requirements are `.claude/specs/2026-12-22-four-app-architecture.md`.
+`docs/MIGRATION.md` has the audit, the phases and what waits for approval. Hunter's
+requirements are `.claude/specs/2026-12-23-hunter-react.md`. The Portfolio's
+conversion was dropped on 2026-12-23: do not extend `apps/portfolio/`.
 
 - **Production serves `frontend/`** until the owner approves a cutover. Adding an
   app to `deploy.yml`, or removing a file from `frontend/`, is that cutover.
@@ -34,7 +35,8 @@ requirements are `.claude/specs/2026-12-22-four-app-architecture.md`.
   `build`, then on the built page `test:dist`, `check:budget`, `check:boundaries`,
   `test:e2e` and `test:visual`. On a cloud session prefix the last two with
   `CHROMIUM_PATH=/opt/pw-browsers/chromium`.
-- A new difference from the live page goes in
-  `apps/portfolio/tests/built/parity.test.ts` with its reason. A test or script that
-  opens a page must refuse requests to other hosts: with no local API both pages call
-  production.
+- `apps/hunter/`: the same scripts without `test:visual`. Its labels, error sentences
+  and API calls are held by `tests/backend/unit/test_hunter_app_labels_contract.py`
+  and `tests/backend/integration/test_frontend_api_contract.py`.
+- A test or script that opens a page must refuse requests to other hosts: with no
+  local API every page calls production.

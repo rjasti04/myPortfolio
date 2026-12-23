@@ -1,0 +1,92 @@
+import AxeBuilder from "@axe-core/playwright";
+import { test as base, expect, type Page, type Request, type Route } from "@playwright/test";
+import { applications, followUp, manyJobs, NOW, setup, suggestion, tokenFor, user } from "../tests/stand-in";
+
+/** The page's own policy stops its look for an API on this machine, so it settles on production's. */
+export const API = "https://rjasti.com/api";
+const LOCAL_API = "http://localhost:8000/health";
+const EXPECTED = [LOCAL_API, "Local API health check"];
+
+/** An API answer, which comes from another origin here, after what a browser asks first. */
+export async function answer(route: Route, json: unknown, status = 200): Promise<void> {
+  const isPreflight = route.request().method() === "OPTIONS";
+  const headers = {
+    "Access-Control-Allow-Origin": "*",
+    "Access-Control-Allow-Headers": "authorization, content-type",
+    "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE",
+    "Access-Control-Expose-Headers": "Content-Disposition, X-Hunter-Truncated",
+  };
+  await route.fulfill(isPreflight ? { status: 204, headers } : { status, headers, json });
+}
+
+/** Answers one path. Returns the requests as they come in. */
+export async function serve(page: Page, path: string, json: unknown, status = 200): Promise<Request[]> {
+  const requests: Request[] = [];
+  await page.route(`${API}${path}`, async (route) => {
+    if (route.request().method() !== "OPTIONS") requests.push(route.request());
+    await answer(route, json, status);
+  });
+  return requests;
+}
+
+/**
+ * Every page here is cut off from the network, so that a test never reaches production.
+ * Somebody who may use Hunter is logged in, and the API answers with made-up jobs. A test
+ * that needs another answer routes it itself; a later route is asked first.
+ */
+export const test = base.extend<{ problems: string[] }>({
+  context: async ({ context, baseURL }, provide) => {
+    await context.route(
+      (url) => url.protocol.startsWith("http") && !(baseURL && url.href.startsWith(baseURL)),
+      (route) => route.abort(),
+    );
+    const answers: Record<string, unknown> = {
+      "/auth/me": user(),
+      "/hunter/applications": applications(manyJobs()),
+      "/hunter/suggestions": { items: [suggestion()] },
+      "/hunter/follow-ups": { items: [followUp()] },
+      "/hunter/setup": setup(),
+    };
+    for (const [path, json] of Object.entries(answers)) {
+      await context.route(`${API}${path}`, (route) => answer(route, json));
+    }
+    await context.addInitScript((token) => {
+      // Once a tab, so that a test can log out.
+      if (sessionStorage.getItem("has-session")) return;
+      sessionStorage.setItem("has-session", "yes");
+      localStorage.setItem("rj_access_token", token);
+      localStorage.setItem("rj_refresh_token", "refresh");
+    }, tokenFor(user().id));
+    await provide(context);
+  },
+  page: async ({ page }, provide) => {
+    // Ages and "in the last 7 days" count from now.
+    await page.clock.setFixedTime(NOW);
+    await provide(page);
+  },
+  /** What the browser complained about: errors, warnings, failed files. */
+  problems: async ({ page }, provide) => {
+    const problems: string[] = [];
+    page.on("console", (message) => {
+      const isExpected = EXPECTED.some((text) => message.text().includes(text));
+      if (["error", "warning"].includes(message.type()) && !isExpected) problems.push(message.text());
+    });
+    page.on("pageerror", (error) => problems.push(error.message));
+    page.on("requestfailed", (request) => {
+      if (request.url() !== LOCAL_API) problems.push(`failed: ${request.url()} (${request.failure()?.errorText})`);
+    });
+    await provide(problems);
+  },
+});
+
+/** The rules that the page breaks, with the elements that do. */
+export async function accessibilityProblems(page: Page): Promise<string[]> {
+  const { violations } = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"])
+    .analyze();
+  return violations
+    .filter(({ impact }) => impact === "serious" || impact === "critical")
+    .map(({ id, nodes }) => `${id}: ${nodes.map(({ target }) => target).join(", ")}`);
+}
+
+export { expect, type Page };

@@ -131,7 +131,17 @@ npm --prefix apps/portfolio run check:boundaries
 npm --prefix apps/portfolio run test:e2e   # after the build
 npm --prefix apps/portfolio run test:visual   # after the build
 
-# 6. Hash, Documentation & Generated-Copy Drift Checks (if docs, CSS, HTML, JS modules or content/ modified)
+# 6. New Hunter (if anything under apps/hunter/ or shared/, or frontend/hunter.html, modified)
+npm --prefix apps/hunter run typecheck
+npm --prefix apps/hunter run lint
+npm --prefix apps/hunter test
+npm --prefix apps/hunter run build
+npm --prefix apps/hunter run test:dist   # after the build
+npm --prefix apps/hunter run check:budget
+npm --prefix apps/hunter run check:boundaries
+npm --prefix apps/hunter run test:e2e   # after the build
+
+# 7. Hash, Documentation & Generated-Copy Drift Checks (if docs, CSS, HTML, JS modules or content/ modified)
 python3 scripts/check_csp_hashes.py
 python3 scripts/check_docs.py --show-tokens
 python3 scripts/generate_resume.py --check
