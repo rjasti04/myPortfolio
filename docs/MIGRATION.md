@@ -25,7 +25,7 @@ the spec.
 ### Portfolio progress
 
 `npm run test:dist` holds the built page to the live one. That compares markup, not
-looks: the pixel comparison is a slice of its own, and the last one.
+looks: the pixel comparison below does that.
 
 | Slice | State |
 | :--- | :--- |
@@ -36,8 +36,29 @@ looks: the pixel comparison is a slice of its own, and the last one.
 | Contact form, terminal, command palette | Done |
 | Account: header menu, sign-in dialog with its 12 panels, mailed links, questions before something final | Done |
 | Chat: the AI page, the widget, saved chats, voice input | Done |
-| Activity: the owner's dashboard | To do |
-| Pixel comparison with the live page: each section, both themes, two widths, reported with numbers. The script for it, `apps/portfolio/scripts/visual-parity.mjs`, is there; the run and its report are not | To do |
+| Activity: this visit's events and the App activity report | Done |
+| Pixel comparison with the live page | Done (below) |
+| Dev Tools and `/privacy` | To do |
+
+### Pixel comparison
+
+`npm --prefix apps/portfolio run test:visual`, also a step in CI, takes a picture of the
+whole page, live and new, and counts the pixels that differ. It covers the eight sections
+with the backend down, and the report, a visit and a chat with stand-in data: 11 views, each
+in both themes at 1440 and 390 px, 44 in all. Animations are finished first, and motion is
+reduced. It fails on a difference over 0.5% that has no known cause, or that stays without
+its cause.
+
+Run on 2026-12-23:
+
+| Views | Pixels that differ | Cause |
+| :--- | :--- | :--- |
+| 40 of 44 | 0.06% at most | |
+| About, phone | 0.79% dark, 0.71% light | The live carousel grows by itself, here by 2 px. The new one does not, on purpose. With the same height in both: 0.00% |
+| About, desktop | 1.38% dark, 1.27% light | The edges of the skill cards and their text are smoothed differently, because the new page starts its reveals later, on purpose. Layout and colours are the same. Without the cards' `will-change`: 0.00%. After scrolling to the cards: 0.00% |
+
+Not compared: open dialogs, menus and panels, hover states and anything in motion. The unit
+and browser tests cover how those behave, not how they look next to the live page.
 
 ## Architecture today
 
