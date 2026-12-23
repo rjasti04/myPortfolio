@@ -1,7 +1,7 @@
 # Technical Specification: Hunter in React, redesigned
 
 **Date**: 2026-12-23
-**Status**: Approved
+**Status**: Approved. Steps A and B are merged (#402, #403); step C is planned below
 **Related Intent**: `.claude/intents/2026-12-23-hunter-react.md`
 **Target Audience**: Owner, Work Sample
 
@@ -29,7 +29,12 @@
 | R16 | Skip, Reopen, "Move to" and bulk skip work, with Undo where the server offers it, a question before a closing move, and the job as it is now after a conflict | `jobs.test.tsx` |
 | R17 | CSV and Excel downloads, named by the server, with the 5,000-row warning | `export.test.ts` |
 | R18 | The job page does everything the review card does (section 4, B rows): each step the server allows, the one it waits for first, with its question, the version that was on screen and the job as it is after a conflict. Approve waits for every claim and names the package's hash. A package that changes while it is on screen has to be looked at again. A private answer is fetched when it is asked for and dropped when it is hidden | `job.test.tsx`, `detail.test.ts`, `private.test.tsx`; E2E: a review by keyboard, focus after a step, every moment of the page in both themes; `test_hunter_documents.py` for the hash |
-| R19 | Resumes, experiments, translation, Insights (C rows) | Step 3 |
+| R19 | Resumes lists the base resumes, each with Default, Archived or "Could not be read", its file name, upload date, size and how many tailored copies it has. Make default, Retry reading, Rename (1 to 120 characters, in a field), Download and Delete work. Delete asks first and names the draft copies that go with it, or shows the server's reason why the resume cannot go. Tailored copies sit under their base resume with the copy's state and the job's status, Open job, Download, and Delete for a draft. Copies whose base resume is gone are under "Other tailored copies". Upload takes a PDF or Word file from the picker or by drop, an optional name, and "Make it the default" ticked. A warning stands while no resume is the default. Every change refreshes the list and Today's setup | `resumes.test.tsx` |
+| R28 | Experiments lists every experiment, newest first, with its state, scope, dates and verdict in words, and per resume what was sent, what was answered and the rate with its 95% range. A running one has Stop and, once a resume leads, "Stop and make {name} active", each asked first. Start is offered only while none runs and two base resumes exist: a name of 1 to 80 characters, two or three resumes, a search to draw from (a search list that fails only loses the names), a minimum of 10 to 200, 20 by default | `experiments.test.ts` (the live module's cases), `resumes.test.tsx` |
+| R29 | Translate takes a base resume or up to 20,000 pasted characters into a listed language. Its check reads in words and never blocks. A text translation has Copy, a resume one a Word download. LinkedIn writes a headline (220) and an About (2,600) from a chosen or the default resume, in a language and tone, each with a live count, Copy, the English version where another language was asked for, and the check in words. A note says Hunter never posts to LinkedIn. What the model wrote is shown as text only, and the pasted text and the results stay in memory for the session | `translate.test.ts` (the live module's cases), `resumes.test.tsx`, `private.test.tsx` |
+| R30 | Insights has a window of 30 days, 90 days or a year, or a custom range of dates with the start no later than the end. It shows the response rate of what was sent ("—" with nothing sent), the funnel's seven stages, and the rate split by apply mode, rewrite level, source and base resume: a split with fewer than two parts is left out, a part with no value reads "Not recorded", and a resume is named, never shown by its id. Each window has its own empty state. Figures on screen stay, marked busy, until the new window's arrive | `insights.test.tsx` |
+| R31 | Retargeting suggestions show the latest two-week report's period and each suggestion's title, rule, detail and evidence as a sentence. Its action opens Searches or Profile, or makes an experiment's winner the default after a question. Dismiss shows the report the server answers with. A server without the route (404) shows nothing there | `insights.test.tsx` (the live `evidenceText` cases) |
+| R32 | Resumes' explanatory note can be hidden, and stays hidden under `hunter.notes.dismissed`, a list of note names. With storage blocked it stays hidden for the session | `notes.test.ts`, `private.test.tsx` |
 | R20 | Profile, automation, AI model, Answers, step-up (D rows). The 403 `totp_required_for_step_up` says two-step login is not set up, and must not close the page as a refusal does (`isDenied` in `client.ts`) | Step 4 |
 | R21 | Searches, Email, Vault (E rows) | Step 5 |
 | R22 | Keyboard and screen reader: one `h1` a page, focus after every action goes somewhere useful, results are announced, no serious axe finding in both themes | E2E on every page; `jobs.test.tsx` for focus |
@@ -85,6 +90,14 @@ answers `invalid_transition`, because tailoring ends with the version it began w
 draft is about to be replaced. No event is recorded: the approval's own event
 already names the hash that it covers.
 
+**Step C** calls only routes the live page calls: `/documents` (list, upload, `PATCH`,
+`DELETE`, `/activate`, `/parse`, `/file`), `/experiments` (list, start, `/stop`),
+`/searches` (names only), `/translations` (`POST`, `/docx`), `/linkedin-text`, `/metrics`
+(`days`, or `start_date` and `end_date`) and `/insights/retargeting` (get, `/dismiss`). An
+upload is multipart, so `respond` gains a `FormData` body, sent without a `Content-Type` of
+its own. No server change and no new npm package (`package.json` and the lockfile stay as
+they are).
+
 ## 3. Database Schema & Migration Plan
 None.
 
@@ -130,7 +143,7 @@ Where each capability goes. "Step" is the delivery step in section 8.
 | `hunter-api.js` | Fields that say what is wrong with them, a picker of several values, the calls for AI keys | `src/ui/Field.tsx`, which grows with each step that has a form; the last two in Profile | A–E |
 | `hunter-labels.js` | The words for every status, reason, source, mode and provider | `src/domain/labels.ts`, without those of Network and Prep | A |
 | `hunter-ui.js` | Notes that stay dismissed (`hunter.notes.dismissed`) | Same key | C |
-| `hunter-network.js`, `hunter-prep.js` | Not on the live page since #349 | Left out | – |
+| `hunter-network.js`, `hunter-prep.js` | Not on the live page since #349 | Left out: the owner decided on 2026-12-23 that they do not come back | – |
 
 ### Differences from the live page
 
@@ -157,6 +170,16 @@ Changed on purpose, on the job page:
 | `Ctrl`+`Enter` approves wherever the focus is | Not on a link, a button or a field, where it means something else |
 | A package that was changed in another tab is refused when it is approved | That too. When the page has loaded the new one by then, the claims start over and Approve waits until "I have looked through it" |
 | "You know N people" there | Left out, with Network |
+
+Changed on purpose, on Resumes and Insights:
+
+| Live page | New app |
+| :--- | :--- |
+| Experiments and Translate sit below the resume list on one long tab | Resumes has three parts, Your resumes, Experiments and Translate & LinkedIn, each with its own heading and address (`/resumes`, `/resumes#experiments`, `/resumes#translate`) |
+| Bars drawn by the admin pages' bar list | Hunter's own bars, each with its number written beside it, so no bar is read by its length alone |
+| The custom range is the site's date picker | Two date fields in a dialog |
+| The empty Insights has "Go to Home" | "Open Jobs", where a job is marked as applied |
+| A suggestion's action opens the Searches or Profile tab | It opens that page. Until steps D and E, that page says it is not built yet and links to the live one |
 
 ---
 
@@ -189,7 +212,7 @@ painted marks that show a trail goes on.
 | ID | Test / gate | Command |
 | :--- | :--- | :--- |
 | R2 | Empty diff | as in the table |
-| R3, R6–R8, R11–R17 | Vitest, `tsc`, ESLint | `npm --prefix apps/hunter run typecheck && npm --prefix apps/hunter run lint && npm --prefix apps/hunter test` |
+| R3, R6–R8, R11–R17, R19, R28–R32 | Vitest, `tsc`, ESLint | `npm --prefix apps/hunter run typecheck && npm --prefix apps/hunter run lint && npm --prefix apps/hunter test` |
 | R4, R24 | Boundaries, budget | `npm --prefix apps/hunter run check:boundaries && npm --prefix apps/hunter run check:budget` |
 | R5 | Built page | `npm --prefix apps/hunter run build && npm --prefix apps/hunter run test:dist` |
 | R9, R10, R25, R26 | Backend and tooling tests | `PYTHONPATH=. pytest tests/tooling tests/backend/unit/test_hunter_app_labels_contract.py tests/backend/integration/test_frontend_api_contract.py` |
@@ -205,7 +228,26 @@ R2–R12, R22–R27 for what exists by then.
 | :--- | :--- | :--- |
 | A | Package, design system, gate, shell, Today, Jobs, CI and guard rails | R1–R17, R22–R27 |
 | B | The job page | R18 |
-| C | Resumes and Insights | R19 |
+| C | Resumes and Insights (below) | R19, R28–R32 |
 | D | Profile and Answers, step-up | R20 |
 | E | Searches, Email, Vault | R21 |
 | Then | The cutover, prepared as its own pull request. Merging it is the owner's approval | – |
+
+**Step C, in order.** One draft pull request from `claude/great-babbage-951akp`.
+
+1. `src/api/client.ts` (a `FormData` body), `src/api/types.ts`, `src/api/queries.ts`
+   (documents, experiments, searches' names, metrics, retargeting), `src/lib/notes.ts`,
+   `src/domain/experiments.ts`, `src/domain/translate.ts`, `src/domain/insights.ts`, with
+   their unit tests ported from the live ones. Owner: `frontend-implementer`. R28–R32's
+   domain cases.
+2. `src/pages/resumes/` (list, upload, rename, copies, Experiments, Translate & LinkedIn) and
+   `src/pages/insights/` (window, figures, funnel, splits, suggestions), any `src/ui/`
+   piece they need (bars), routes in `src/app/App.tsx`, and `liveTab` taken off both pages
+   in `src/app/pages.ts`. Owner: `frontend-implementer`, after step 1. R19, R28–R31.
+3. `tests/unit/{resumes,insights,notes}.test.tsx`, `private.test.tsx` and
+   `shell.test.tsx` brought up to date, and both pages added to `e2e/pages.spec.ts` (both
+   themes, axe, 360 px). Owner: `frontend-implementer`. R8, R12, R22, R23.
+4. `docs/MIGRATION.md`: the progress row, and the Network and Prep decision moved out of
+   "Decisions waiting for the owner". Owner: `docs-implementer`. R27.
+5. Gates (section 7), then `security-reviewer` (an upload, and model output on screen),
+   then `verifier` on R2–R12, R19, R22–R32.
