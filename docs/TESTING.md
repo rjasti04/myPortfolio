@@ -260,6 +260,7 @@ them; `apps/portfolio`'s `typecheck` and `lint` cover these files.
 | `tests/unit/errors.test.tsx`, `updates.test.tsx`, `pull-to-refresh.test.tsx` | Error reports, and that one broken part leaves the rest; the offer of a newer build; each gesture that must not reload the page |
 | `tests/unit/account/` | Each account flow against a stand-in API: sign-in in one and two steps, registering, forgotten and new passwords, mailed links, 2FA with its recovery codes, username, devices, deletion, sign-out. What each sends, where the focus goes, what an answer does that comes after the visitor has left, and that no secret stays in a field |
 | `tests/unit/chat/` | The chat against a stand-in API: streaming, Stop at every point, summaries, failures and trying again, the free messages; saved chats in two tabs, across accounts and on the server; the list of chats, the question field, voice input and the widget; what a hostile reply is left with, and the colours of its code |
+| `tests/unit/activity/` | Activity against a stand-in API: a visit's strip, filters, search, pages, ranking, live stream and latency; the report's cards, periods and calendar; each part failing by itself and trying again; where the focus goes |
 | `tests/unit/dialog.test.tsx` | The question before something final, and every way to say no to it; swiping a dialog away |
 | `tests/unit/terminal.test.tsx` | Every command and what it answers, history, completion, each key; the palette: order, keys, focus, where a result leads, and that it finds the same text as the live one |
 | `tests/unit/toasts.test.tsx`, `private.test.ts`, `boundaries.test.ts` | Notifications; what is recorded of an address, and that no unit test reaches the network; what `check:boundaries` refuses |
@@ -267,12 +268,13 @@ them; `apps/portfolio`'s `typecheck` and `lint` cover these files.
 | `tests/built/csp.test.ts` | The live policy without the loopback API; inline scripts byte-identical and matching their hashes |
 | `tests/built/bundle.test.ts` | Every referenced file exists; the chat persona is in no script |
 | `tests/built/service-worker.test.ts` | The built `sw.js`: its file list, the order of cache and network, updates, expiry, no address with a query stored, and `/api/` and `/quant` left alone |
-| `e2e/` (Playwright, desktop and phone) | Each section opened directly and reloaded with no console error or missing file, axe, back and forward, moving by header and keyboard, the shortcuts overlay, a chosen theme before the app's code, the palette panel's layout, the carousel, app filter, experience groups, résumé preview and reveals in a real layout, the contact form's errors, both ways it is sent and its copy buttons, the terminal and the command palette, the chat word by word, a hostile reply, the list of chats and the widget, signing in and out with the keyboard, a mailed sign-in link, recovery codes, every account panel's fit and accessibility, hydration that keeps the prerendered markup, the page without JavaScript, a recorded visit, pull to refresh, the page without a network, and the move to a newer build |
+| `e2e/` (Playwright, desktop and phone) | Each section opened directly and reloaded with no console error or missing file, axe, back and forward, moving by header and keyboard, the shortcuts overlay, a chosen theme before the app's code, the palette panel's layout, the carousel, app filter, experience groups, résumé preview and reveals in a real layout, the contact form's errors, both ways it is sent and its copy buttons, the terminal and the command palette, the chat word by word, a hostile reply, the list of chats and the widget, the Activity report with its calendar and a visit with its live stream, signing in and out with the keyboard, a mailed sign-in link, recovery codes, every account panel's fit and accessibility, hydration that keeps the prerendered markup, the page without JavaScript, a recorded visit, pull to refresh, the page without a network, and the move to a newer build |
 
 Browser tests refuse every request outside the preview server: with no local API
 the site falls back to production. `e2e/support.ts` does that, and answers for the
-API. `scripts/visual-parity.mjs` refuses them too. It
-is run by hand and compares screenshots of every section with the live page.
+API. `npm run test:visual` (`scripts/visual-parity.mjs`) refuses them too. It compares
+screenshots of every section with the live page
+([`MIGRATION.md`](MIGRATION.md#pixel-comparison)).
 
 ---
 

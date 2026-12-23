@@ -4,11 +4,14 @@
  * themes, a desktop and a phone width. Prints the share of pixels that differ
  * and saves both pictures and the difference for each view over the limit.
  *
- * Run `npm run build` first. It reads frontend/ as it is, and refuses every
- * request to anywhere else, so both pages show what a visitor sees with the
- * backend down.
+ * A difference with a known cause is in KNOWN. Its number is printed all the same.
+ * It passes only if the pictures match once that cause is taken out of both pages.
  *
- *   node scripts/visual-parity.mjs [--limit 0.5] [section ...]
+ * Run `npm run build` first. It reads frontend/ as it is, and lets no request leave
+ * this machine, so both pages show what a visitor sees with the backend down. Three
+ * more views have stand-in data: the report, a visit and a chat.
+ *
+ *   node scripts/visual-parity.mjs [--limit 0.5] [view ...]
  */
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -16,11 +19,28 @@ import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { chromium } from "@playwright/test";
+import { NOW, VIEWS } from "./visual-parity-views.mjs";
 
 const APP = fileURLToPath(new URL("..", import.meta.url));
 const OUT = join(APP, "test-results", "visual");
-const SECTIONS = ["home", "about", "resume", "hobbies", "apps", "activity", "ai", "contact"];
 const SCREENS = { desktop: { width: 1440, height: 900 }, phone: { width: 390, height: 844 } };
+const KNOWN = [
+  {
+    view: "about",
+    screen: "phone",
+    cause: "the live carousel grows by itself",
+    without: ".skills-grid { height: 400px !important; min-height: 0 !important }",
+  },
+  {
+    // Seen only where the cards are drawn without scrolling to them, as in a picture of
+    // the whole page or a very tall window. Reveals start later in the app, so the
+    // browser smooths the edges of the cards and their text from another position.
+    view: "about",
+    screen: "desktop",
+    cause: "edges are smoothed differently, as the cards are revealed later",
+    without: ".skill-group { will-change: auto !important }",
+  },
+];
 const TYPES = {
   ".css": "text/css",
   ".html": "text/html",
@@ -36,7 +56,7 @@ const { values, positionals } = parseArgs({
   options: { limit: { type: "string", default: "0.5" } },
 });
 const limit = Number(values.limit);
-const sections = positionals.length ? positionals : SECTIONS;
+const views = positionals.length ? VIEWS.filter(({ name }) => positionals.includes(name)) : VIEWS;
 
 async function serve(folder) {
   const server = createServer(async (request, response) => {
@@ -54,11 +74,48 @@ async function serve(folder) {
   return { server, url: `http://localhost:${server.address().port}/` };
 }
 
-/** One settled, still picture of a section. */
-async function picture(context, url, section) {
+/** Answers the page's requests to the API, wherever it looks for one, with the view's data. */
+async function answer(route, answers, origin) {
+  const request = route.request();
+  const { pathname } = new URL(request.url());
+  const headers = {
+    "Access-Control-Allow-Origin": origin,
+    "Access-Control-Allow-Credentials": "true",
+    "Access-Control-Allow-Headers": request.headers()["access-control-request-headers"] ?? "",
+    "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE",
+  };
+  if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers });
+  const end = Object.keys(answers).find((path) => pathname.endsWith(path));
+  if (request.method() !== "GET" || !end) return route.abort();
+  return route.fulfill({ headers, json: answers[end] });
+}
+
+/** One settled, still picture of a view. */
+async function picture(context, url, view, css = "") {
   const page = await context.newPage();
-  await page.goto(`${url}#${section}`, { waitUntil: "networkidle" });
-  await page.evaluate(async () => {
+  if (view.ready) await page.clock.setFixedTime(NOW);
+  if (view.answers) {
+    await page.route(
+      ({ href }) => href.startsWith("http") && !href.startsWith(url),
+      (route) => answer(route, view.answers, new URL(url).origin),
+    );
+  }
+  await page.addInitScript(({ session = {}, local = {} }) => {
+    for (const [key, value] of Object.entries(session)) sessionStorage.setItem(key, value);
+    for (const [key, value] of Object.entries(local)) localStorage.setItem(key, value);
+  }, view);
+  // Taking the picture resizes the window, and the live page's carousel grows with
+  // every resize. This has to listen before the page does to keep that from it.
+  await page.addInitScript(() => {
+    window.addEventListener("resize", (event) => {
+      if ("still" in document.documentElement.dataset) event.stopImmediatePropagation();
+    });
+  });
+  await page.goto(`${url}#${view.section}`, { waitUntil: "networkidle" });
+  if (view.press) await page.click(view.press);
+  if (view.ready) await page.locator(view.ready).first().waitFor();
+  if (view.press) await page.mouse.move(0, 0);
+  await page.evaluate(async (css) => {
     const images = [...document.images].filter((image) => image.offsetParent);
     for (const image of images) image.loading = "eager";
     await Promise.all([document.fonts.ready, ...images.map((image) => image.decode().catch(() => {}))]);
@@ -66,7 +123,14 @@ async function picture(context, url, section) {
       if (animation.effect?.getComputedTiming().iterations === Infinity) animation.cancel();
       else animation.finish();
     }
-  });
+    document.documentElement.dataset.still = "";
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync(css);
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+    // Going to a section scrolls it a few pixels, which moves the header in the picture.
+    window.scrollTo({ top: 0, behavior: "instant" });
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  }, css);
   const image = await page.screenshot({ fullPage: true, animations: "disabled", caret: "hide" });
   await page.close();
   return image;
@@ -135,16 +199,19 @@ await Promise.all(
         (route) => route.abort(),
       );
       const canvas = await browser.newPage();
-      for (const section of sections) {
-        const pictures = [];
-        for (const { url } of [live, built]) pictures.push(await picture(context, url, section));
-        const { percent, heights, difference } = await canvas.evaluate(
-          compare,
-          pictures.map((image) => image.toString("base64")),
-        );
-        results.push({ section, screen, theme, percent, heights });
+      for (const view of views) {
+        const look = async (css) => {
+          const pictures = [];
+          for (const { url } of [live, built]) pictures.push(await picture(context, url, view, css));
+          const images = pictures.map((image) => image.toString("base64"));
+          return { pictures, ...(await canvas.evaluate(compare, images)) };
+        };
+        const { pictures, percent, heights, difference } = await look();
+        const known = KNOWN.find((entry) => entry.view === view.name && entry.screen === screen);
+        const rest = known && percent > limit ? (await look(known.without)).percent : percent;
+        results.push({ view: view.name, screen, theme, percent, heights, rest, cause: known?.cause });
         if (percent <= limit) continue;
-        const name = join(OUT, `${section}-${screen}-${theme}`);
+        const name = join(OUT, `${view.name}-${screen}-${theme}`);
         await writeFile(`${name}-live.png`, pictures[0]);
         await writeFile(`${name}-app.png`, pictures[1]);
         await writeFile(`${name}-difference.png`, Buffer.from(difference, "base64"));
@@ -157,16 +224,21 @@ await browser.close();
 live.server.close();
 built.server.close();
 
-results.sort((a, b) => sections.indexOf(a.section) - sections.indexOf(b.section) || b.percent - a.percent);
-for (const { section, screen, theme, percent, heights } of results) {
+const order = views.map(({ name }) => name);
+results.sort((a, b) => order.indexOf(a.view) - order.indexOf(b.view) || b.percent - a.percent);
+for (const { view, screen, theme, percent, heights, rest, cause } of results) {
+  const state = percent <= limit ? "ok   " : rest <= limit ? "KNOWN" : "DIFF ";
   const sizes = heights[0] === heights[1] ? "" : `  height ${heights.join(" -> ")}`;
+  const why = percent > limit && cause ? `  ${rest.toFixed(2)}% without: ${cause}` : "";
   console.log(
-    `${percent <= limit ? "ok  " : "DIFF"} ${section.padEnd(9)}${screen.padEnd(8)}${theme.padEnd(6)}${percent.toFixed(2).padStart(6)}%${sizes}`,
+    `${state} ${view.padEnd(9)}${screen.padEnd(8)}${theme.padEnd(6)}${percent.toFixed(2).padStart(6)}%${sizes}${why}`,
   );
 }
-const over = results.filter(({ percent }) => percent > limit).length;
-console.log(`\n${results.length - over} of ${results.length} views within ${limit}%.`);
-if (over) {
-  console.log(`Pictures: ${OUT}`);
-  process.exitCode = 1;
-}
+const matching = results.filter(({ percent }) => percent <= limit).length;
+const failed = results.filter(({ rest }) => rest > limit).length;
+const known = results.length - matching - failed;
+console.log(
+  `\n${matching} of ${results.length} views within ${limit}%, ${known} with a known cause, ${failed} unexplained.`,
+);
+if (matching < results.length) console.log(`Pictures: ${OUT}`);
+if (failed) process.exitCode = 1;
