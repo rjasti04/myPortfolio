@@ -7,7 +7,7 @@ import { ensureVisit } from "@/features/analytics/tracker";
 import { visitHeaders } from "@/features/analytics/visit";
 import { hasOpenLayer } from "@/lib/layers";
 import { createStore } from "@/lib/store";
-import { type Conversation, type Message, titleFrom, type Usage } from "./conversation";
+import { type Conversation, isStub, type Message, titleFrom, type Usage } from "./conversation";
 import { activeChat, addNote, changeChat, dropFailures, openChat } from "./history";
 import { accountId, ask as askApi, isSignedIn } from "./session";
 import { setModel, setReachable } from "./status";
@@ -31,6 +31,12 @@ interface Reply {
 const reply = createStore<Reply | null>(null);
 export const useReply = reply.useValue;
 export const isBusy = (): boolean => reply.get() !== null;
+
+/**
+ * The server keeps the messages it is sent in place of those it has. So a saved chat
+ * takes no question before its own are here, or the question would be all that is left.
+ */
+export const canAsk = (): boolean => !isBusy() && !isStub(activeChat());
 
 interface Turn {
   chatId: string;
@@ -85,7 +91,7 @@ export const countQuestions = ({ messages }: Conversation): number =>
 
 /** Puts a question to the assistant in the chat on show. */
 export async function sendQuestion(question: string): Promise<void> {
-  if (running) return;
+  if (!canAsk()) return;
   addQuestion(question);
   await takeTurn(question);
 }
@@ -95,14 +101,14 @@ export async function regenerate(): Promise<void> {
   const { id, messages } = activeChat();
   const earlier = messages.slice(0, -1);
   const question = earlier.at(-1);
-  if (running || messages.at(-1)?.sender !== "bot" || question?.sender !== "user") return;
+  if (!canAsk() || messages.at(-1)?.sender !== "bot" || question?.sender !== "user") return;
   changeChat(id, () => ({ messages: earlier }));
   await takeTurn(question.text);
 }
 
 /** Sends a question again that failed. It is in the chat already, unless others came after it. */
 export async function retry(question: string): Promise<void> {
-  if (running) return;
+  if (!canAsk()) return;
   dropFailures();
   const last = activeChat().messages.at(-1);
   if (last?.sender !== "user" || last.text !== question) addQuestion(question);

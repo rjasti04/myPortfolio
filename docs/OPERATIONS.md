@@ -315,8 +315,8 @@ Quant's own frontend (ADR-038), run from `quant/` against its own lockfile:
 
 The React Portfolio (ADR-039), run from `apps/portfolio/`. It is not deployed.
 `portfolio-changes` runs first and skips it on a pull request that touches none of
-`apps/portfolio/`, `shared/`, `content/`, `ci.yml` or `frontend/` (its scripts and
-tests aside). A skipped job satisfies a required check. Anything else, a failed
+`apps/portfolio/`, `shared/`, `content/`, `ci.yml` or `frontend/` (its tests
+aside). A skipped job satisfies a required check. Anything else, a failed
 comparison or a push to `main` included, runs it.
 
 1. `npm ci --no-audit --no-fund`
@@ -328,7 +328,8 @@ comparison or a push to `main` included, runs it.
    metadata, security policy and inline-script hashes
 7. `npm run check:budget`, `npm run check:boundaries`
 8. `npx playwright install --with-deps chromium`, then `npm run test:e2e`
-9. `npm audit --omit=dev --audit-level=high` — **blocking**, as for Quant
+9. `npm run test:visual` — pictures of every section against the live page
+10. `npm audit --omit=dev --audit-level=high` — **blocking**, as for Quant
 
 ### `backend-check` (15 min, Python 3.11)
 

@@ -31,8 +31,8 @@ requirements are `.claude/specs/2026-12-22-four-app-architecture.md`.
 - `shared/`: `node --test shared/tests/*.test.ts`, no install needed.
 - `apps/portfolio/`, and `shared/` too, which it type-checks and lints:
   `npm --prefix apps/portfolio run <script>` for `typecheck`, `lint`, `test`,
-  `build`, then on the built page `test:dist`, `check:budget`, `check:boundaries`
-  and `test:e2e`. On a cloud session prefix the last with
+  `build`, then on the built page `test:dist`, `check:budget`, `check:boundaries`,
+  `test:e2e` and `test:visual`. On a cloud session prefix the last two with
   `CHROMIUM_PATH=/opt/pw-browsers/chromium`.
 - A new difference from the live page goes in
   `apps/portfolio/tests/built/parity.test.ts` with its reason. A test or script that
