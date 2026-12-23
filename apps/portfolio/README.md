@@ -121,12 +121,10 @@ The live page is the reference for behaviour. These are corrections:
   before the reply came. A list of saved chats that arrives after another account signed
   in is dropped, where the live page gives the titles to that account. The same goes for
   the messages of a saved chat that an older page stored without its account.
-- **A saved chat takes no question** before its messages are here. The live page sends the
-  question alone, and the server then keeps that in place of the whole chat. A tab that has
-  only the title no longer takes the messages out of another tab either.
-- **A saved chat** that comes up because the open one was deleted loads its messages, and
-  "Try again" shows that it is loading. The live page can say "Loading this chat…" for
-  ever, and keeps the old error on show.
+- **The button to send** is off while a saved chat has not loaded, and says why. Neither page
+  takes a question then, but on the live page the button looks as if it did.
+- **"Try again"** on a saved chat shows that it is loading. The live page keeps the old
+  error on show.
 - **Two notes in the chat**: that the server could not delete the chats is shown, where
   the live page hides it with the empty AI page, and the one about free messages goes away
   on signing in.

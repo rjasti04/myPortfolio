@@ -704,7 +704,9 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
         if (was === undefined || mineChanged) merged.push(mine);
         return;
       }
-      if (serialiseSession(theirs) !== was && (!mineChanged || sessionTime(theirs) > sessionTime(mine))) {
+      const isNewer = serialiseSession(theirs) !== was && (!mineChanged || sessionTime(theirs) > sessionTime(mine));
+      // A stub never takes the place of a transcript, however late it is.
+      if (isNewer && (isUnhydratedStub(mine) || !isUnhydratedStub(theirs))) {
         // Adopted in place, so a reference held across an await - a
         // streaming turn's session - stays attached to the list.
         Object.keys(mine).forEach((key) => {
@@ -729,6 +731,17 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
 
   function isUnhydratedStub(session) {
     return Boolean(session?.remote && !session.hydrated);
+  }
+
+  /* The server stores the transcript it is sent in place of the one it has, so
+     a question sent before a stub's messages are here would wipe the rest.
+     True when the open chat has to refuse one. The transcript shows why; a
+     screen reader is told. */
+  function refusesQuestion() {
+    const session = getActiveSession();
+    if (!isUnhydratedStub(session)) return false;
+    announceToScreenReader(session.loadError || "This chat is still loading.");
+    return true;
   }
 
   /* Limit to MAX_SESSIONS to prevent localStorage quota issues - by evicting
@@ -1199,10 +1212,8 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
       createNewSession();
       return;
     }
-    if (activeSessionId === id) {
-      setActiveSession(sessions[0].id);
-      restoreActiveSession();
-    }
+    // Opened, not painted: only openSession() fetches a stub's messages.
+    if (activeSessionId === id) openSession(sessions[0]);
     saveSessions();
   }
 
@@ -1346,7 +1357,8 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
       }
       if (!res.ok) throw new Error(`Request failed (${res.status})`);
       const detail = await res.json();
-      session.messages = (Array.isArray(detail?.messages) ? detail.messages : []).map((msg) => ({
+      if (!Array.isArray(detail?.messages)) throw new Error("No messages in the answer");
+      session.messages = detail.messages.map((msg) => ({
         text: typeof msg.content === "string" ? msg.content : String(msg.content ?? ""),
         sender: msg.role === "assistant" ? "bot" : "user",
       }));
@@ -1376,6 +1388,9 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
     restoreActiveSession();
     if (isUnhydratedStub(session)) {
       await hydrateSession(session);
+      // The one a 404 brought up can be a stub too, that nobody has fetched.
+      const active = getActiveSession();
+      if (active !== session && isUnhydratedStub(active) && !active.loadError) return openSession(active);
       restoreActiveSession();
       renderSidebar();
     }
@@ -1429,7 +1444,7 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
     btn.addEventListener("click", () => {
       if (isGenerating) return;
       const prompt = btn.getAttribute("data-prompt");
-      if (!prompt) return;
+      if (!prompt || refusesQuestion()) return;
       if (aiPageInput) {
         aiPageInput.value = "";
         aiPageInput.style.height = "auto";
@@ -2177,6 +2192,7 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
   }
 
   async function handleChatSubmit(text, { regenerate = false } = {}) {
+    if (refusesQuestion()) return;
     if (!isApiConfigured()) {
       appendMessage("The AI chat isn't available here. Use the contact form instead.", "bot", {
         save: false,
@@ -2740,7 +2756,7 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
       e.preventDefault();
       if (isGenerating) return;
       const text = chatInput.value.trim();
-      if (!text) return;
+      if (!text || refusesQuestion()) return;
       chatInput.value = "";
       await handleChatSubmit(text);
     });
@@ -2751,7 +2767,7 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
       e.preventDefault();
       if (isGenerating) return;
       const text = aiPageInput.value.trim();
-      if (!text) return;
+      if (!text || refusesQuestion()) return;
       aiPageInput.value = "";
       aiPageInput.style.height = "auto";
       updateTokenCounter();
@@ -2806,7 +2822,7 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
       setActiveSession(newest.id);
     }
     saveSessions();
-    if (activeGoes) restoreActiveSession();
+    if (activeGoes) openSession(getActiveSession());
     return true;
   }
 
