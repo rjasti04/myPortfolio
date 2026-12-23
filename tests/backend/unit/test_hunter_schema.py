@@ -1,4 +1,4 @@
-"""Hunter's 31 tables, held to the shape the spec fixes (R1, R3, R5).
+"""Hunter's 27 tables, held to the shape the spec fixes (R1, R3, R5).
 
 Read from `Base.metadata`, which `alembic check` keeps equal to the migrated
 schema in CI, so these guard the real tables without a database.
@@ -19,9 +19,9 @@ HUNTER_TABLES = {
     "applications", "application_events", "ai_usage", "portal_accounts",
     "portal_secrets", "mail_connections", "mail_secrets", "mail_codes",
     "mail_messages", "mail_sender_rules", "status_suggestions",
-    # Phase 3 (spec Revision 4, §3.5).
-    "resume_experiments", "retarget_reports", "contacts", "contact_interactions",
-    "interview_sessions", "company_briefs", "sponsor_imports", "sponsor_employers",
+    # Phase 3 (spec Revision 4, §3.5); its contacts, interactions, practice
+    # sessions and briefs were dropped by revision `e6f7a8b9c0d2`.
+    "resume_experiments", "retarget_reports", "sponsor_imports", "sponsor_employers",
     "translations",
     # A user's own Bedrock API keys (ADR-030).
     "ai_keys",
@@ -68,10 +68,6 @@ USER_COMPOSITE_FKS = [
     ("resume_experiments", "search_id", "searches", None),
     ("resume_experiments", "winner_document_id", "documents", None),
     ("applications", "resume_experiment_id", "resume_experiments", None),
-    ("contact_interactions", "contact_id", "contacts", "CASCADE"),
-    ("contact_interactions", "application_id", "applications", None),
-    ("interview_sessions", "application_id", "applications", "CASCADE"),
-    ("company_briefs", "application_id", "applications", "CASCADE"),
     ("translations", "source_document_id", "documents", None),
 ]
 
@@ -87,7 +83,7 @@ def _public_tables():
 def test_every_hunter_table_is_in_hunter_schema():
     tables = _hunter_tables()
     assert set(tables) == HUNTER_TABLES
-    assert len(tables) == 31
+    assert len(tables) == 27
     for name in HUNTER_TABLES:
         assert f"{HUNTER_SCHEMA}.{name}" in Base.metadata.tables, name
 
@@ -463,15 +459,17 @@ def test_the_theme_revision_is_in_the_single_chain():
     permissions revision (spec 2026-12-12, R4) on that, Quant's API arming
     revision (spec 2026-11-28, R95) on that, and Quant's controls-guard revision
     (R110) on that, Quant's universe-provenance revision (R137) on that, Quant's
-    broker-check job kind (R138) on that, and Quant's activation-reason revision
-    (R141) on that, the single head."""
+    broker-check job kind (R138) on that, Quant's activation-reason revision
+    (R141) on that, and the revision that drops Network and Prep (spec
+    2026-12-23, N2) on that, the single head."""
     from alembic.config import Config
     from alembic.script import ScriptDirectory
 
     config = Config()
     config.set_main_option("script_location", str(REPO / "server/alembic"))
     script = ScriptDirectory.from_config(config)
-    assert script.get_heads() == ["d5e6f7a8b9c1"]
+    assert script.get_heads() == ["e6f7a8b9c0d2"]
+    assert script.get_revision("e6f7a8b9c0d2").down_revision == "d5e6f7a8b9c1"
     assert script.get_revision("d5e6f7a8b9c1").down_revision == "c4d5e6f7a8b0"
     assert script.get_revision("c4d5e6f7a8b0").down_revision == "b1c2d3e4f5a7"
     assert script.get_revision("b1c2d3e4f5a7").down_revision == "a0b1c2d3e4f5"

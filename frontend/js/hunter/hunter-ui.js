@@ -1,8 +1,8 @@
 /**
  * Small patterns more than one Hunter tab draws the same way.
  *
- * - `dismissibleNote(node, key)`: an explanatory note (Resumes, Searches,
- *   Network, Prep) gets a Dismiss button, and a dismissed note stays hidden.
+ * - `dismissibleNote(node, key)`: an explanatory note (Resumes, Searches)
+ *   gets a Dismiss button, and a dismissed note stays hidden.
  *   The dismissed keys are the one thing Hunter keeps in web storage
  *   (`localStorage["hunter.notes.dismissed"]`, a JSON list of note names -
  *   never data). Every access is in try/catch: with storage blocked or
@@ -14,7 +14,7 @@
  *   cards share it.
  * - `emptyWithAdd()`: the empty state's "Add ..." button, which opens the
  *   tab's closed add <details> (placed after its list card) and focuses its
- *   first field (Searches, Network, Vault).
+ *   first field (Searches, Vault).
  */
 
 import { el, emptyState, icon } from "../admin-ui.js";

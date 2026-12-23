@@ -256,24 +256,12 @@
               how each was applied and any reason they gave for skipping a job, with no answers, passwords, resume text
               or mail. Each download is logged and limited per hour.
             </p>
-            <!-- server/services/hunter/contacts.py, outreach.py, prep.py, briefs.py, fetch.py (Wikipedia),
-               translate.py, linkedin_text.py, sponsors.py; extension/hunter/ -->
+            <!-- server/services/hunter/translate.py, linkedin_text.py, sponsors.py; extension/hunter/ -->
             <p>
-              A user can keep a list of their own contacts, typed in or imported from a file they exported themselves
-              (LinkedIn's connections export included): names, email addresses, companies, titles, links to LinkedIn
-              profiles and notes. These are other people's details, supplied by the user. Hunter keeps them for that
-              user only, never sends them to Bedrock or anyone else, never opens the LinkedIn links, and only drafts
-              emails for the user to send from their own mail app.
-            </p>
-            <p>
-              For interview practice Hunter sends Bedrock the job description, the titles and skills from the user's
-              resume and the answers the user types, to write practice questions and feedback; it never listens to or
-              joins a real interview. For a company brief it sends the job description, any notes the user pastes and,
-              unless the user turns it off, the public summary of the company from <strong>Wikipedia</strong>, which
-              Hunter fetches without sending anything about the user. To translate a resume or a text, or to write a
-              LinkedIn headline and About section, it sends Bedrock that text, or the resume without its contact
-              details; Hunter never posts to or reads LinkedIn. H-1B sponsorship figures come from public U.S.
-              government files the site owner loads, and looking one up sends nothing anywhere.
+              To translate a resume or a text, or to write a LinkedIn headline and About section, Hunter sends Bedrock
+              that text, or the resume without its contact details; Hunter never posts to or reads LinkedIn. H-1B
+              sponsorship figures come from public U.S. government files the site owner loads, and looking one up sends
+              nothing anywhere.
             </p>
             <p>
               The optional browser extension sends nothing on its own: a click opens Hunter in a new tab with the

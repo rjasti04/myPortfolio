@@ -81,10 +81,8 @@ FORBIDDEN = frozenset({
     "answers", "portal_secrets", "mail_connections", "mail_secrets", "mail_codes", "mail_messages",
     "mail_sender_rules", "ai_usage", "boards", "searches",
     # Phase 3 (revision `u4d5e6f7a8b9`): nothing the worker does reads or writes
-    # these - experiments, insights, the user's contacts (third-party personal
-    # data), interview practice, briefs, sponsor data and translations.
-    "resume_experiments", "retarget_reports", "contacts", "contact_interactions",
-    "interview_sessions", "company_briefs", "sponsor_imports", "sponsor_employers", "translations",
+    # these - experiments, insights, sponsor data and translations.
+    "resume_experiments", "retarget_reports", "sponsor_imports", "sponsor_employers", "translations",
     # A user's own Bedrock API keys (revision `x7a8b9c0d1e2`, ADR-030): sealed
     # credentials the worker never needs (ADR-028).
     "ai_keys",

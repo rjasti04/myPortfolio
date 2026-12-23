@@ -291,8 +291,10 @@ def test_the_revision_is_the_single_head():
     config.set_main_option("script_location", str(REPO / "server/alembic"))
     script = ScriptDirectory.from_config(config)
     # The first Quant revision is far from the head: the superuser permissions revision
-    # (spec 2026-12-12) and the follow-ups sit on it; the activation reason (R141) is last.
-    assert script.get_heads() == ["d5e6f7a8b9c1"]
+    # (spec 2026-12-12) and the follow-ups sit on it; the activation reason (R141) is the
+    # last Quant one, and Hunter's drop of Network and Prep (spec 2026-12-23) sits on it.
+    assert script.get_heads() == ["e6f7a8b9c0d2"]
+    assert script.get_revision("e6f7a8b9c0d2").down_revision == "d5e6f7a8b9c1"
     assert script.get_revision("d5e6f7a8b9c1").down_revision == "c4d5e6f7a8b0"
     assert script.get_revision("c4d5e6f7a8b0").down_revision == "b1c2d3e4f5a7"
     assert script.get_revision("b1c2d3e4f5a7").down_revision == "a0b1c2d3e4f5"

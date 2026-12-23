@@ -348,7 +348,7 @@ IP, no user agent, no session and no FK to `users`. Model:
 ## The `hunter` schema
 
 Hunter, the job-application copilot for staff users ([ADR-027](ADR.md)), keeps
-its 31 tables in a PostgreSQL schema of its own rather than as `job_*` tables in
+its 27 tables in a PostgreSQL schema of its own rather than as `job_*` tables in
 `public`: the boundary is visible in every query, the browser worker's role is
 granted `USAGE` on `hunter` alone ([below](#the-hunter_worker-role)), and Hunter
 can be backed up or purged without touching the site's tables. Revision
@@ -360,7 +360,8 @@ the parse and tailoring token limits on `profiles`, `f6a7b8c9d0e1` adds
 `user_boards` and `company_lookups` for the employer match (ADR-034), and
 `a7b8c9d0e1f2` lets `boards` hold Workday career sites, `b8c9d0e1f2a3` adds
 `board_imports` for the board directory, and `c9d0e1f2a3b4` adds
-`search_api_usage` for the paid keyword search. The models are in `server/models/hunter/`.
+`search_api_usage` for the paid keyword search. `e6f7a8b9c0d2` drops four of
+Phase 3's nine, the Network and Prep tables. The models are in `server/models/hunter/`.
 
 Shared shape, every table:
 
@@ -411,24 +412,22 @@ Shared shape, every table:
 
 ### Phase-3 tables
 
-Revision `u4d5e6f7a8b9` adds nine tables for Hunter's Phase 3 (resume
-experiments, retargeting, contacts, interview practice, company briefs, sponsor
-data and translations), the column `applications.resume_experiment_id`, and the
+Revision `u4d5e6f7a8b9` added nine tables for Hunter's Phase 3 (resume
+experiments, retargeting, Network, Prep, sponsor data and translations), the column `applications.resume_experiment_id`, and the
 two `target` `CHECK`s rewritten with `successfactors` and `oracle` (dropped and
 recreated by name). The shared shape above holds for all of them; the two
 sponsor tables are, after `boards`, the second and third with no `user_id` -
 public government data, one copy for every user, written only by the operator's
-import CLI ([BACKEND.md](BACKEND.md), [OPERATIONS.md](OPERATIONS.md)). All nine
-are in `worker_grants.FORBIDDEN` ([below](#the-hunter_worker-role)).
+import CLI ([BACKEND.md](BACKEND.md), [OPERATIONS.md](OPERATIONS.md)). Revision
+`e6f7a8b9c0d2` dropped the four Network and Prep tables (`contacts`,
+`contact_interactions`, `interview_sessions`, `company_briefs`) when those
+features were removed on 2026-12-23; the five that remain are below, and all
+five are in `worker_grants.FORBIDDEN` ([below](#the-hunter_worker-role)).
 
 | Table | Holds | Key constraints |
 | :--- | :--- | :--- |
 | `resume_experiments` | A resume A/B test: `name` (≤ 80), `variant_document_ids` JSON (2-3 masters), `search_id` (NULL = every search), `status` (`active`/`stopped`), `min_per_variant` (20), `started_at`, `stopped_at`, `winner_document_id` | `UNIQUE(id, user_id)`; partial `UNIQUE(user_id) WHERE status = 'active'` (`uq_hunter_resume_experiments_one_active` - one running experiment per user); composite FKs to `searches` and `documents` (no action); `CHECK`s on status and `min_per_variant` 10-200 |
 | `retarget_reports` | A retargeting report for one period: `period_start`, `period_end`, `suggestions` JSON (at most 8), `dismissed` JSON (the dismissed suggestion ids) | index `(user_id, period_end)` |
-| `contacts` | A person the user knows - third-party personal data the user typed or imported: `full_name` (≤ 120), `email`, `company_name`, `company_key`, `title`, `relationship` (`other`), `linkedin_url` (stored, never fetched), `notes`, `tags` JSON, `source`, `last_contacted_at`, `next_follow_up_at`, `archived_at` | `UNIQUE(id, user_id)`; indexes `(user_id, company_key)` and partial `(user_id, next_follow_up_at) WHERE next_follow_up_at IS NOT NULL`; `CHECK`s: `relationship` in `former_colleague`, `friend`, `alumni`, `recruiter`, `hiring_manager`, `referral`, `other`; `source` `manual`/`csv_import`; `notes` ≤ 4,000 characters. No unique index on the email: dedupe is the service's (a `lower(email)` expression index would not match on SQLite) |
-| `contact_interactions` | The log against a contact: `kind`, `occurred_at`, `note`, optional `application_id` | composite FKs to `contacts` (cascade) and `applications` (no action); index `(contact_id, occurred_at)`; `CHECK`s: `kind` in `email_drafted`, `email_sent`, `call`, `meeting`, `message`, `referral_requested`, `referral_given`, `note`; `note` ≤ 2,000 characters |
-| `interview_sessions` | A text-only mock interview: `kind` (`behavioral`, `technical`, `role_fit`), `status` (`active`/`completed`), `questions` JSON, `turns` JSON (answer and feedback per question - never a scripted answer), `summary` JSON, `completed_at` | composite FK to `applications` (cascade); index `(user_id, created_at)` (the per-day cap); `CHECK`s on kind and status |
-| `company_briefs` | A cited company brief: `company_key`, `company_name`, `status` (`ready`/`empty`), `sources` JSON (each source's text, ≤ 20,000 characters), `sections` JSON (bullets that passed the citation check), `dropped` (bullets removed) | composite FK to `applications` (cascade); index `(user_id, created_at)`; `CHECK` on status |
 | `sponsor_imports` | One loaded public file (global): `source` (`uscis_hub`/`dol_lca`), `fiscal_year`, `filename`, `sha256`, `rows_read`, `rows_loaded`, `employers`, `imported_at` | `UNIQUE(source, fiscal_year)` - a re-import replaces that year; `CHECK`s on source and fiscal year 2000-2100 |
 | `sponsor_employers` | One employer's aggregate for a source and year (global): `import_id`, `source`, `fiscal_year`, `name_key` (`links.company_key` of the name), `display_name`, `state`, `initial_approvals`, `initial_denials`, `continuing_approvals`, `continuing_denials`, `lca_certified`, `lca_denied`, `lca_withdrawn` (each default 0), `wage_median` `NUMERIC(12,2)`, `top_titles` JSON | FK `import_id` → `sponsor_imports` (cascade); `UNIQUE(name_key, fiscal_year, source)`; index `(name_key)`; `CHECK`s: source, every count ≥ 0 |
 | `translations` | A translated resume or text, or a LinkedIn headline or About: `kind` (`translation`, `linkedin_headline`, `linkedin_about`), `source_kind` (`document`/`text`), `source_document_id`, `source_sha256`, `target_lang`, `output` JSON, `check_result` JSON (the deterministic check's issues), `passed` (false) | composite FK to `documents` (no action - `documents.delete` nulls it first); index `(user_id, created_at)`; `CHECK`s on kind and source kind |
@@ -453,7 +452,6 @@ look for:
 | `ix_hunter_applications_resume_experiment` | `applications` | `(resume_experiment_id) WHERE resume_experiment_id IS NOT NULL` | An experiment's results and the balanced assignment read only the applications assigned to it |
 | `uq_hunter_ai_keys_one_active` | `ai_keys` | `(user_id)` unique `WHERE active_since IS NOT NULL` | One active Bedrock key per user; activation clears the old one and sets the new one in one transaction |
 | `uq_hunter_resume_experiments_one_active` | `resume_experiments` | `(user_id)` unique `WHERE status = 'active'` | One running experiment per user; a second start is `409 experiment_active` |
-| `ix_hunter_contacts_follow_up` | `contacts` | `(user_id, next_follow_up_at) WHERE next_follow_up_at IS NOT NULL` | The "Follow-ups due" filter |
 | `ix_hunter_application_events_user_clicks`, `ix_hunter_application_events_clicks` | `application_events` | `(user_id, created_at)` and `(created_at)`, both `WHERE event_type = 'submit_clicked'` | The pace counts, which are read from the ledger: clicks in a user's local day and the latest click |
 | `ix_hunter_portal_accounts_status_check` | `portal_accounts` | `(next_status_check_at) WHERE status_checks_enabled` | The status-check job's pick of due accounts |
 | `ix_hunter_boards_next_poll` | `boards` | `(next_poll_at) WHERE disabled_at IS NULL` | The boards due for a poll |
@@ -489,9 +487,8 @@ statements from it and a unit test holds it against the models.
 models' `onupdate` sets it on every statement. The role holds **no privilege of
 any kind** on `answers`, `portal_secrets`, `mail_connections`, `mail_secrets`,
 `mail_codes`, `mail_messages`, `mail_sender_rules`, `ai_usage`, `boards`,
-`searches` or any of the nine Phase-3 tables (`resume_experiments`,
-`retarget_reports`, `contacts`, `contact_interactions`, `interview_sessions`,
-`company_briefs`, `sponsor_imports`, `sponsor_employers`, `translations`), `ai_keys`, `user_boards`, `company_lookups`, `board_imports` or `search_api_usage`, never `DELETE`, `TRUNCATE`, `REFERENCES` or `TRIGGER` on anything, and
+`searches` or any of the five Phase-3 tables (`resume_experiments`,
+`retarget_reports`, `sponsor_imports`, `sponsor_employers`, `translations`), `ai_keys`, `user_boards`, `company_lookups`, `board_imports` or `search_api_usage`, never `DELETE`, `TRUNCATE`, `REFERENCES` or `TRIGGER` on anything, and
 no default privileges: every `hunter` table is in exactly one of the granted and
 forbidden sets in `worker_grants.py`, so a new table is invisible to the role
 until someone decides.
@@ -745,7 +742,7 @@ queries' `->>` extraction is not something GIN's `jsonb_ops` indexes.
 
 ## Migrations
 
-Forty-eight revisions, a single linear chain, one head (`d5e6f7a8b9c1`). CI asserts exactly one head,
+Forty-nine revisions, a single linear chain, one head (`e6f7a8b9c0d2`). CI asserts exactly one head,
 applies the chain against `postgres:16`, runs `alembic check` for model/schema
 drift, and verifies the chain is reversible (`downgrade base` then `upgrade
 head`).
@@ -800,6 +797,7 @@ head`).
 | 46 | `b1c2d3e4f5a7` | Quant (R137): nullable `quant.deployment_versions.universe_provenance` (JSON, JSONB on PostgreSQL), where a list derived from a preset came from; NULL for every existing version. On PostgreSQL, replaces `quant.guard_deployment_version_update()` with the same body plus one check, so the column cannot change once written (same pinned `search_path`, still `SECURITY INVOKER`). No grant: the worker's table-level `SELECT` covers the column. Expand only. The downgrade restores the previous body, then drops the column |
 | 47 | `c4d5e6f7a8b0` | Quant (R138): `ck_quant_jobs_kind` gains `broker_check`, the worker's read-only lookup of Alpaca's tradable and fractionable flags; every kind it accepted before still passes. No column, grant or data change: the worker's `INSERT` and `UPDATE` grants on `quant.jobs` already cover what the job writes. Additive. The downgrade deletes the `broker_check` jobs (the flags they recorded on `instruments` stay), then narrows the constraint back |
 | 48 | `d5e6f7a8b9c1` | Quant (R141): nullable `quant.deployments.activation_reason` (`String(500)`), the written reason an activation on a `rejected` run needs; NULL on every existing row. No grant: the worker's table-level `SELECT` covers it and its column-level `UPDATE` does not name it, so the column is the API's, like `activation_label` (`API_ONLY_DEPLOYMENT_COLUMNS` in `scripts/check_quant_worker_grants.py`). Additive. The downgrade drops the column and every recorded reason; the audit events keep their copies |
+| 49 | `e6f7a8b9c0d2` | Hunter: drops Network and Prep (spec 2026-12-23) - `contact_interactions` first (it refers to `contacts`), then `contacts`, `interview_sessions` and `company_briefs`, with their indexes, `CHECK`s and foreign keys; `hunter` goes from 31 tables to 27. **Destructive**: every stored contact, interaction, practice session and company brief is deleted. No grant either way - `hunter_worker` never held one on them. The downgrade recreates the four tables exactly as `u4d5e6f7a8b9` created them, written out rather than read from the deleted models, but empty: only a backup brings rows back |
 
 ---
 

@@ -1157,16 +1157,14 @@ The client fetches `GET /theme` after `DOMContentLoaded` and caches it in
 ## Hunter 🔒
 
 Hunter is the job-application copilot for the admin and superusers granted Hunter (ADR-027, ADR-037): a separate page,
-`/hunter.html`, over ten routers: `server/routes/hunter_routes.py`;
+`/hunter.html`, over eight routers: `server/routes/hunter_routes.py`;
 `hunter_automation_routes.py` (automatic submission: status, consent, pause,
 portal automation, and the unschedule and resolve-uncertain moves);
 `hunter_discovery_routes.py` (board-polling status, poll-now, and the boards a
 user follows);
-`hunter_export_routes.py` (the export and the follow-ups); and Phase 3's five -
+`hunter_export_routes.py` (the export and the follow-ups); and Phase 3's three -
 `hunter_insights_routes.py` (resume experiments and retargeting),
-`hunter_network_routes.py` (contacts), `hunter_prep_routes.py` (interview
-practice and company briefs), `hunter_sponsor_routes.py` (H-1B / LCA sponsor
-data) and `hunter_language_routes.py` (translation and LinkedIn text) - plus
+`hunter_sponsor_routes.py` (H-1B / LCA sponsor data) and `hunter_language_routes.py` (translation and LinkedIn text) - plus
 `hunter_ai_routes.py`, a user's own Bedrock API keys (ADR-030). Its tables live in
 their own `hunter` schema (`docs/DATABASE.md`), and its threat model is the
 "Hunter" section of `docs/SECURITY.md`.
@@ -1208,10 +1206,9 @@ The per-user limits are counted in the database rather than by the per-IP
 middleware, because they bound a signed-in user, not an address: link intake
 `HUNTER_LINKS_PER_HOUR` (60/hour), reveals `HUNTER_REVEALS_PER_HOUR`
 (10/hour), application exports `HUNTER_EXPORTS_PER_HOUR` (10/hour), "poll now"
-(one request per search per 10 minutes), and a ceiling of 2,000 contacts per
-user. Every Hunter Bedrock call is recorded in the user's daily AI usage
+(one request per search per 10 minutes). Every Hunter Bedrock call is recorded in the user's daily AI usage
 ledger, but since the 2026-10-26 spec no cap refuses one: there is no per-day
-limit on practice sessions, briefs, translations or LinkedIn text, and the
+limit on translations or LinkedIn text, and the
 daily AI budget (`ai_daily_budget_usd`, floored at
 `HUNTER_AI_DAILY_CEILING_CENTS`) only paces the autopilot's background
 tailoring. A user with their own Bedrock API key active bills their own AWS
@@ -1368,42 +1365,6 @@ route here calls Bedrock.
 | `GET /hunter/insights/retargeting` | Staff | `no-store`. The newest report, generated first for `[now - HUNTER_RETARGET_PERIOD_DAYS, now)` (14 days) when there is none or the newest ended a period or more ago - lazily, so nothing runs for a user who never asks. `{id, period_start, period_end, created_at, suggestions[], dismissed_count}`; at most 8 suggestions in rule order (`experiment_leader`, `search_no_response`, `title_family`, `rewrite_level`, `fit_threshold`, `low_volume`, `ghosting`), each `{id ("{rule}:{subject}", stable across reports), rule, title, detail, evidence (counts only), action {kind, target_id?, value?}}`. Dismissed ones are left out |
 | `POST /hunter/insights/retargeting/{report_id}/dismiss` | Staff | `{suggestion_id (1-120)}` → the report without it. Idempotent; another user's report, or an id the report does not carry → 404 |
 
-### Contacts
-
-`hunter_network_routes.py`. The user's own network - third-party personal data
-the user typed or imported. Nothing is fetched (a `linkedin_url` is stored and
-shown as a link, never visited), nothing is sent, and no contact reaches
-Bedrock. Every response carrying a contact is `no-store`.
-
-| Route | Tier | Returns or changes |
-| :--- | :--- | :--- |
-| `GET /hunter/contacts?q=&company_key=&due=&archived=` | Staff | `{items[]}`, at most 500, follow-ups due first, then by name. `q` (≤ 100) is a case-insensitive substring of the name, company or title; `company_key` (≤ 200) is an exact match - the review card's "You know N people at …"; `due=true` keeps unarchived contacts whose `next_follow_up_at` has passed; `archived=true` lists the archived contacts instead of the active ones. A contact is `{id, full_name, email, company_name, company_key, title, relationship, linkedin_url, notes, tags[], source (manual/csv_import), last_contacted_at, next_follow_up_at, archived_at, created_at, updated_at}` |
-| `POST /hunter/contacts` → 201 · `GET` / `PATCH` / `DELETE /hunter/contacts/{id}` (`DELETE` → 204) | Staff | `{full_name (1-120), email?, company_name? (≤ 200), title? (≤ 200), relationship (former_colleague, friend, alumni, recruiter, hiring_manager, referral, other; default other), linkedin_url?, notes? (≤ 4,000), tags? (≤ 20 of ≤ 40), next_follow_up_at?}`. `email` is validated (≤ 255); `linkedin_url` must be `https://www.linkedin.com/in/<handle>`; a blank optional string reads as none. `company_key` is derived from `company_name`. `PATCH` changes only the fields sent, `null` clears an optional one, and `archived: true/false` sets or clears `archived_at`. Over 2,000 contacts → 422 `contacts_limit` |
-| `POST /hunter/contacts/import` | Staff · 1 MB, 2,000 rows | Multipart `file`: a UTF-8 CSV, with or without a BOM, whose header (found in the first 10 lines, so the notes LinkedIn puts above it are skipped) is Hunter's own (`name,email,company,title,relationship,linkedin_url,notes`) or LinkedIn's `Connections.csv` (`First Name, Last Name, URL, Email Address, Company, Position, Connected On`). One transaction. A row matches an existing contact on its lower-cased email, else on name plus `company_key` against one with no email, and then only fills empty fields. `{created, updated, skipped, errors[≤ 20] {row, code}}`. Over the size or row cap → 413 `import_too_large`; not UTF-8, unparseable or no recognised header → 422 `invalid_csv`. Cells are stored as typed: there is no contact export to neutralise them for. Declared ahead of `/contacts/{id}` |
-| `GET /hunter/contacts/{id}/interactions` · `POST …/interactions` → 201 | Staff | The log, at most 500, and `{kind, occurred_at?, note? (≤ 2,000), application_id?}` with `kind` one of `email_drafted`, `email_sent`, `call`, `meeting`, `message`, `referral_requested`, `referral_given`, `note`. An `application_id` must be the user's own (404). The POST returns `{interaction, contact}`: `email_sent`, `call`, `meeting` and `message` move the contact's `last_contacted_at` |
-| `POST /hunter/contacts/{id}/draft` | Staff | `{template (referral_request, informational, reconnect, thank_you), application_id?}` → `{subject, body, mailto}`, `no-store`: a fixed template filled with the contact's first name, the user's preferred name, the company and, with an application, its title; `mailto:` addressed to the contact's own email (or to no one), every value URL-encoded. Nothing is sent and nothing goes to Bedrock; logging `email_sent` is the user's own step |
-
-### Interview practice and briefs
-
-`hunter_prep_routes.py`. Text-only practice and cited company research for one
-of the user's applications, both recorded in the user's daily AI usage, with
-server-owned prompts (ADR-023). A posting with no job description → 422
-`jd_text_required`; another user's application → 404. A malformed or failed
-model reply → 502 `prep_failed`; `ai_busy` (429, no Bedrock slot free) and
-`ai_budget_exhausted` (429, the day's usage row could not be updated) apply as
-for tailoring.
-
-| Route | Tier | Returns or changes |
-| :--- | :--- | :--- |
-| `GET /hunter/prep/sessions?application_id=` | Staff | `{items[]}`, at most 50: `{id, application_id, kind, status, question_count, answered, mean_score, created_at, completed_at}` |
-| `POST /hunter/prep/sessions` → 201 | Staff · AI usage | `{application_id, kind (behavioral, technical, role_fit), question_count (3-8, default 5)}` → the session: `{id, application_id, kind, status (active), questions[] {id, text, competency}, turns[], summary, created_at, completed_at}`. Questions come from the posting's job description and the active master's titles and skills. There is no per-day limit on sessions |
-| `GET` / `DELETE /hunter/prep/sessions/{id}` (`DELETE` → 204) | Staff | One session, or delete it |
-| `POST /hunter/prep/sessions/{id}/answers` | Staff · AI usage | `{question_id (1-8), answer (1-4,000)}` → `{question_id, answer, feedback {strengths[≤ 3], improvements[≤ 3], score (1-5), outline_hint}, answered_at}`. Answering a question again replaces its turn. There is no answer field in the feedback, and an `answer` or `sample_answer` key in the model's reply is dropped: practice, never a script. A completed session → 409 `invalid_transition`; an unknown `question_id` → 404 |
-| `POST /hunter/prep/sessions/{id}/complete` | Staff | `{question_count, answered, mean_score, weakest_competency}`: arithmetic, not a model call; completing again returns the same summary |
-| `GET /hunter/prep/briefs?application_id=` | Staff | `{items[]}`, at most 50: `{id, application_id, company_name, status, bullets, dropped, created_at}` |
-| `POST /hunter/prep/briefs` → 201 | Staff · AI usage | `{application_id, notes[≤ 5] {title (1-120), text (1-8,000), url? (https, a label - never fetched)}, include_wikipedia (default true)}` → `{id, application_id, company_name, status (ready/empty), sources[] {id, kind (job_description, note, wikipedia), title, url, text}, sections[] {heading, bullets[] {text, source_id, quote}}, dropped, created_at}`. Sources are `S1` the job description, `S2…` the notes and, when asked and `HUNTER_WIKIPEDIA_ENABLED`, the company's Wikipedia REST summary (a disambiguation page, a non-200 or a refused fetch means none). A bullet is kept only when its `source_id` names a source and its `quote` (8-300 characters) is in that source's text after whitespace and case folding; the rest are counted in `dropped`, and a brief with none left is `empty`. Each source's text is stored (≤ 20,000) so the quote can be shown in context. There is no per-day limit on briefs |
-| `GET` / `DELETE /hunter/prep/briefs/{id}` (`DELETE` → 204) | Staff | One brief, or delete it |
-
 ### Sponsor data
 
 `hunter_sponsor_routes.py`. Public USCIS H-1B Employer Data Hub and DOL LCA
@@ -1442,7 +1403,7 @@ keys of their own, each with a label, a region and a model id, and make one of
 them active. None active is the **System key**: the instance role and
 `HUNTER_MODEL_ID`, recorded in the daily AI usage ledger, exactly as before. While a key
 is active, every Hunter AI feature (resume parsing, tailoring, the mail
-fallback, job-description extraction, practice, briefs, translation and
+fallback, job-description extraction, translation and
 LinkedIn text) runs on it, in its region and on the model the user named, and
 skips the daily AI usage ledger; prompts and token ceilings stay server-owned
 (ADR-023). A failure on the user's key is never retried on the System key: the
@@ -1509,11 +1470,6 @@ rest) are not repeated.
 | 422 | `invalid_variant` | An experiment's variants are not two or three distinct, owned, unarchived masters |
 | 409 | `no_winner` | Stopping an experiment with `adopt_winner` when its verdict is not `leader` |
 | 409 | `variant_in_experiment` | Deleting a master that is a variant of the running experiment |
-| 422 | `contacts_limit` | A 2,001st contact |
-| 422 | `invalid_csv` | A contacts import that is not UTF-8, cannot be parsed, or has no recognised header |
-| 413 | `import_too_large` | A contacts import over 1 MB or 2,000 rows |
-| 422 | `jd_text_required` | A practice session or brief for a posting with no job description (also a block reason) |
-| 502 | `prep_failed` | A failed or malformed model reply for a practice session, an answer's feedback or a brief |
 | 422 | `unsupported_language` | A `target_lang` outside the supported list |
 | 422 | `no_structured_resume` | Translating a document with no structured resume to read |
 | 502 | `translation_failed` | A failed or unusable model reply for a translation or LinkedIn text |

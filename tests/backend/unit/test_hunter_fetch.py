@@ -257,42 +257,36 @@ async def test_the_connection_is_pinned_to_a_rechecked_address():
     assert isinstance(fetch.pinned_transport(resolver_for({})), httpx.AsyncHTTPTransport)
 
 
-# --- R115: the Wikipedia summary path is the one new egress ------------------------------
+# --- Wikipedia is off the list again (spec 2026-12-23, N4) -------------------------------
+# Company briefs were its only reader, and they are gone: the summary path that
+# used to be the one exception is refused like any other host off the list.
 
-
-@pytest.mark.parametrize("url", [
+WIKIPEDIA_URLS = [
     "https://en.wikipedia.org/api/rest_v1/page/summary/Acme_Corporation",
     "https://en.wikipedia.org/api/rest_v1/page/summary/AT%26T",
-])
-def test_the_wikipedia_summary_path_is_allowed(url):
-    assert fetch.host_allowed(url)
-
-
-@pytest.mark.parametrize("url", [
     "https://en.wikipedia.org/api/rest_v1/page/summary/",
     "https://en.wikipedia.org/wiki/Acme_Corporation",
     "https://en.wikipedia.org/api/rest_v1/page/html/Acme_Corporation",
-    "https://en.wikipedia.org/w/index.php?title=Acme",
-    "http://en.wikipedia.org/api/rest_v1/page/summary/Acme",
-    "https://en.wikipedia.org:8443/api/rest_v1/page/summary/Acme",
     "https://de.wikipedia.org/api/rest_v1/page/summary/Acme",
-    "https://wikipedia.org/api/rest_v1/page/summary/Acme",
     "https://en.m.wikipedia.org/api/rest_v1/page/summary/Acme",
-    "https://www.wikidata.org/api/rest_v1/page/summary/Acme",
-])
-def test_other_wikipedia_paths_and_hosts_stay_refused(url):
+]
+
+
+@pytest.mark.parametrize("url", WIKIPEDIA_URLS)
+def test_no_wikipedia_url_is_allowed(url):
     assert not fetch.host_allowed(url)
 
 
 @pytest.mark.asyncio
-async def test_a_wikipedia_summary_is_fetched_through_the_guard():
+async def test_a_wikipedia_summary_is_refused_before_any_request():
     calls = []
-    url = "https://en.wikipedia.org/api/rest_v1/page/summary/Acme"
-    result = await guarded_get(
-        url, transport=transport(lambda r: httpx.Response(200, json={"extract": "x"}), calls),
-        resolver=resolver_for({}), accept="application/json",
-    )
-    assert result.status == 200 and calls == [url]
+    with pytest.raises(FetchRefused):
+        await guarded_get(
+            "https://en.wikipedia.org/api/rest_v1/page/summary/Acme",
+            transport=transport(lambda r: httpx.Response(200, json={"extract": "x"}), calls),
+            resolver=resolver_for({}), accept="application/json",
+        )
+    assert calls == []
 
 
 # --- the Workday search POST (spec 2026-10-28, R27) ---------------------------------------------

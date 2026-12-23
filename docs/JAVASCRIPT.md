@@ -2134,10 +2134,10 @@ pathological pair and says what was left out.
 
 The staff-only job-application copilot (`.claude/specs/2026-10-03-hunter.md`,
 R26-R28; the automation, board, follow-up, export, Microsoft mail, job-board and
-Workday screens are R84-R88; Network, Prep, the resume experiments, translation,
-retargeting, the sponsor filter and chip and the per-vendor consent cards are
-Phase 3's R122-R125). Its own esbuild entry, built apart from the SPA's
-splitting group so its bytes carry the `hunter-*` prefix and count against
+Workday screens are R84-R88; the resume experiments, translation, retargeting,
+the sponsor filter and chip and the per-vendor consent cards are Phase 3's
+R122-R125, whose Network and Prep tabs were removed on 2026-12-23). Its own
+esbuild entry, built apart from the SPA's splitting group so its bytes carry the `hunter-*` prefix and count against
 `HUNTER_BUDGETS_KIB`, never the SPA's budget. Every module draws with
 `admin-ui.js`'s helpers and `textContent` only -
 `frontend/tests/hunter-gate.test.js` fails on any `innerHTML` - and keeps its
@@ -2167,10 +2167,9 @@ anyone else shown the denied state with no `/hunter` request made; a Hunter rout
 (`refusedByApi`) and lands on denied rather than looping. It renders the
 account menu (Hunter current; Admin Panel for the admin or a holder of an
 `ADMIN_PAGE_PERMISSIONS` entry; a Quant link, `#nav-quant-btn` to `/quant.html`,
-right after Hunter for `quant`) and the ten ARIA tabs,
+right after Hunter for `quant`) and the eight ARIA tabs,
 in the order `TABS` exports, which the arrow keys follow - the daily tabs Home
-(`#pipeline`), Insights (`#dashboard`), Network (`#network`) and Prep (`#prep`),
-then the setup tabs Resumes, Profile, Answers, Searches, Email (`#mail`) and
+(`#pipeline`) and Insights (`#dashboard`), then the setup tabs Resumes, Profile, Answers, Searches, Email (`#mail`) and
 Vault - each loading when first opened and again on the refresh button.
 `hunter.html` marks Resumes `data-group-start="setup"`, where `hunter.css` draws
 a divider and a "Setup" label. The header nav is the staff pages' own -
@@ -2197,16 +2196,11 @@ listener follows Back and Forward with `history: "none"`. There is no
 
 Every tab module gets the exported `ctx`: `user` (the `/auth/me` body, which
 tells the step-up whether to ask for a 6-digit code), `announce`, `onDenied`, the
-profile's regions, and six hooks - `invalidate(tabId)` (the next selection
+profile's regions, and four hooks - `invalidate(tabId)` (the next selection
 reloads that tab), `openTab(tabId)` (selects and pushes), `openApplication(id)`
 (selects Home, pushes, then opens that review card through the pipeline's
-`openReview`), `openNetwork({company_key, company})` (primes Network's
-`filter()` and selects it, pushing), `openPrep(applicationId)` (primes Prep's
-`choose()` and selects it, pushing) and `setBeforeRefresh(fn)` (Refresh awaits
-`fn(activeTab)` and stops on `false`). The two `open*` hooks share
-`openWith(name, prime)`: an unloaded tab reads the primed state on its first
-load, a loaded one reloads with it, and nothing happens before admission; they
-are the review card's links. `selectTab` and `openReview` remain as aliases of `openTab`
+`openReview`) and `setBeforeRefresh(fn)` (Refresh awaits `fn(activeTab)` and
+stops on `false`). `selectTab` and `openReview` remain as aliases of `openTab`
 and `openApplication`; `hunter-share.js` gets `openApplication` as its
 `openReview`, so "Open it" renders after a paste, share-target or bookmarklet
 add. `clearPrivateContent()` drops the refresh hook without calling it and
@@ -2214,7 +2208,7 @@ dismisses an open confirm (`dismissConfirm()`). After admission it consumes
 `?mail=` from the OAuth callback (opening Email) and then lets
 `hunter-share.js` post any link that arrived early.
 
-### `hunter-labels.js` (774 lines)
+### `hunter-labels.js` (721 lines)
 
 The one map from the server's codes to words (R36). Every key is a value the
 server sends, read from its own constants, and
@@ -2234,9 +2228,7 @@ application event's type), `BOARD_COLUMNS` and `BOARD_COLUMN_OF` (the board's
 eight columns and the column each status sits in), `WORKER_STATES` and
 `CONSENT_STATES` (the automation chips), `DISCOVERY_ERRORS` (a label and a
 `help` sentence for a board's last error), `BOARD_ATS`, `BOARD_REGIONS`,
-`FLAG_KINDS` and `CLAIM_REASONS`. Phase 3 adds `CONTACT_RELATIONSHIPS`,
-`INTERACTION_KINDS`, `DRAFT_TEMPLATES` and `CONTACT_IMPORT_ERRORS` (Network),
-`PREP_KINDS` and `BRIEF_SOURCE_KINDS` (Prep), `SPONSOR_SOURCES` and
+`FLAG_KINDS` and `CLAIM_REASONS`. Phase 3 adds `SPONSOR_SOURCES` and
 `SPONSOR_MATCHES` (`exact`, `likely`, `none`, each a label and a tone),
 `LANGUAGES` and `LINKEDIN_TONES` (translation), `EXPERIMENT_STATES`, and
 `RETARGET_RULES`, `RETARGET_ACTIONS` and `RETARGET_EVIDENCE` (each evidence count
@@ -2267,7 +2259,7 @@ else the `POSTING_SOURCES` word for `source`, else ""), `provenanceLabel(item)`
 `admin-badge--*` modifier. `humanize()` is only the fallback for a code the
 file has not learnt yet.
 
-### `hunter-api.js` (1,289 lines)
+### `hunter-api.js` (1,283 lines)
 
 Shared plumbing, so the tab modules never import each other. `send(url,
 {json, as, form})` wraps `authenticatedFetch`, never throws (a network failure
@@ -2277,8 +2269,7 @@ is `status: 0`) and returns `{ok, status, data, code, message}`.
 `paused`, `lease_invalid`, `worker_unavailable`, `portal_consent_required`,
 `poll_too_soon`, `export_limit` - the employer match's board codes `unknown_board`,
 `boards_limit` and `too_many_boards`, and Phase 3's, such as `experiment_active`,
-`no_winner`, `contacts_limit`, `invalid_csv`, `prep_limit`, `brief_limit`,
-`translation_limit` and `unknown_vendor`, and every `ai_key_*` code, worded from
+`no_winner`, `translation_limit` and `unknown_vendor`, and every `ai_key_*` code, worded from
 `AI_KEY_ERRORS`) or the status class; given
 the submitted `form`, a 422's field paths mark the matching labelled fields
 `aria-invalid` and focus the first. An unknown string detail is shown as
@@ -2369,11 +2360,11 @@ exercised through `hunter-vault.test.js` and `hunter-automation.test.js`.
 
 Small patterns more than one Hunter tab draws the same way (R17, R21, R22).
 Covered through the tabs that use it: `frontend/tests/hunter-home.test.js`,
-`hunter-board.test.js`, `hunter-searches.test.js`, `hunter-network.test.js`,
-`hunter-vault.test.js`, `hunter-resumes.test.js` and `hunter-prep.test.js`.
+`hunter-board.test.js`, `hunter-searches.test.js`, `hunter-vault.test.js` and
+`hunter-resumes.test.js`.
 
-- `dismissibleNote(node, key)` gives an explanatory note - Resumes, Searches,
-  Network and Prep - a quiet Dismiss button (`aria-label="Hide this note"`); a
+- `dismissibleNote(node, key)` gives an explanatory note - Resumes and
+  Searches - a quiet Dismiss button (`aria-label="Hide this note"`); a
   dismissed note renders hidden. Dismissal is remembered in `localStorage`
   under `NOTES_KEY` (`hunter.notes.dismissed`), a JSON list of note names and
   never data - the one thing Hunter keeps in web storage. `isNoteDismissed` and
@@ -2389,8 +2380,8 @@ Covered through the tabs that use it: `frontend/tests/hunter-home.test.js`,
   from assistive technology. Home's table and the Board cards share it.
 - `emptyWithAdd(text, iconName, addText, details)` is an empty state with an
   "Add ..." button that calls `openAndFocus(details)`: it opens the tab's add
-  `<details>` and focuses its first field (else its summary). Searches,
-  Network and Vault use it.
+  `<details>` and focuses its first field (else its summary). Searches
+  and Vault use it.
 
 ### `hunter-pipeline.js` (1,267 lines)
 
@@ -2411,8 +2402,7 @@ class="hunter-kpi-tile" data-metric="..." aria-pressed>` quick-filters
 toggles its preset in memory (`syncKpiButtons`, `syncFilterBarControls` keeping
 filter-bar controls, Clear filters, and `clear()` in sync without touching web
 storage).
-The review card it builds gets `ctx.openNetwork` and `ctx.openPrep` as its
-`openNetwork`/`openPrep`, for the Phase-3 links. Covered by
+Covered by
 `frontend/tests/hunter-home.test.js` ("Phase 2 states on Home" and R10 KPI quick-filters),
 `hunter-board.test.js`, `hunter-filters.test.js`, `hunter-quick-skip.test.js` and `hunter-bulk-skip.test.js`.
 
@@ -2628,7 +2618,7 @@ A success closes the dialog, announces, and reloads the card; an error shows ins
 the dialog. Focus starts on the first control and, after an action removes the
 row, lands on the Draft button now where that one was, else on the card's place.
 
-### `hunter-review.js` (1,448 lines)
+### `hunter-review.js` (1,418 lines)
 
 `createReview(root, ctx)` - the approval card over `GET /hunter/applications/{id}`
 (spec R35). The heading is the job title (else "Job at {host}"), with the company,
@@ -2690,23 +2680,18 @@ and offer Retry. Esc is handled on the card, skips events already `defaultPreven
 focuses the job-description box instead of closing while it holds text, and returns
 focus to the `[data-application-id]` element found afresh, else the board heading.
 
-Phase 3 (R117, R122, R123, R125) adds a slot under the facts
-(`.hunter-review-extras`). It holds "You know N people at {company}" (only when the
-count is above zero; closes the card and calls `ctx.openNetwork({company_key,
-company})`) and the H-1B sponsor chip. The two lookups start after the card's
-first render and fill the slot as each answers: `GET
-/hunter/contacts?company_key=` with the application's own `company_key` (now on
-`ApplicationSummary`, so it never waits on the sponsor lookup; no key, no
-request) and `GET /hunter/sponsors/lookup?application_id=`. The chip is
+Phase 3 (R125) adds a slot under the facts (`.hunter-review-extras`). It holds
+the H-1B sponsor chip. The lookup, `GET /hunter/sponsors/lookup?application_id=`,
+starts after the card's first render and fills the slot when it answers. The chip is
 `SPONSOR_MATCHES`'s label and tone ("H-1B sponsor", "Likely H-1B sponsor", "No
 sponsor record"), then the best match's newest year per source in words
 ("FY2025: 120 H-1B approvals (USCIS ...)", the certified LCAs from DOL), or "No
 match for {company} in {sources}, FY..." when nothing matched, and the server's
 disclaimer, all as text. A failed lookup, a denial and a lookup with
-`data_loaded: false` show nothing. The answers are kept per application id, so a
+`data_loaded: false` show nothing. The answer is kept per application id, so a
 re-render or reload of the same card fills the slot without asking again;
-opening another application starts afresh. Covered by "Phase 3 links and sponsor
-chip" in `frontend/tests/hunter-review.test.js`.
+opening another application starts afresh. Covered by "Phase 3 sponsor chip
+(R125)" in `frontend/tests/hunter-review.test.js`.
 
 **Sent claims (R13, ADR-032).** When the application's events include an
 `auto_approved` event whose `details.autonomous` is true, `renderSentClaims` adds
@@ -3260,96 +3245,6 @@ its `dismissed_count`. A period with nothing
 to suggest says so. Suggestion text comes from deterministic server rules and is
 written as text. Covered by "Hunter retargeting suggestions" in
 `frontend/tests/hunter-insights.test.js`.
-
-### `hunter-network.js` (819 lines)
-
-`createNetwork(root, ctx)` - the Network tab (R122, `#network`), the user's own
-contacts over `GET`/`POST /hunter/contacts` and `PATCH`/`DELETE
-/hunter/contacts/{id}`; it returns `{load, clear, filter}`. A `role="note"` (the
-exported `NOTE`) says Hunter keeps the contacts, never contacts anyone and never
-sends them to the AI; it is a `dismissibleNote` (key `network`). Top to bottom:
-
-- **The filter row** (not drawn while there are no contacts and no filter is
-  active), a `role="search"` form labelled "Filter contacts": "Search
-  contacts" (a name, company, title or tag), a Company select built from the
-  companies already seen, a "Follow-ups due" chip (`aria-pressed`) and "Show
-  archived". Each sends the list request again as `q`, `company_key`, `due=true`
-  and `archived=true`, and focus returns to the control used; the request is always
-  written `${API_BASE}/hunter/contacts?...`, even with no parameter, because the
-  contract test reads the path up to the `?`. `filter({company_key, company})` -
-  `ctx.openNetwork`, the review card's "You know N people at ..." - resets the other
-  filters to show only that company (a company not yet seen is added to the select)
-  and loads now if the tab has loaded, else on its first load.
-- **The list**, one row per contact in words: the name, the relationship
-  (`CONTACT_RELATIONSHIPS`), "{title} at {company}", and a due follow-up, with Open
-  (`aria-expanded`/`aria-controls`, named for the contact), Edit, Archive or Restore
-  (`PATCH` `{archived}`) and Delete behind `confirmFirst`. Open shows the
-  interaction log (`GET /hunter/contacts/{id}/interactions`, each kind through
-  `INTERACTION_KINDS`), a "Log interaction" form (`POST .../interactions`) and
-  "Draft email" with a select of the four `DRAFT_TEMPLATES` (`POST .../draft`).
-- **The draft** opens in a wide `createModal` dialog (`#hunter-contact-draft`,
-  "Draft: {template}") with the subject and message as text, "Hunter sends
-  nothing", "Open in your mail app" only when the server's value is a `mailto:` URL
-  (`safeMailto` from `hunter-followups.js`), Copy (subject and body through the
-  clipboard) and "Mark as sent", which logs an `email_sent` interaction and reloads.
-- **"Add a contact"** and **"Import contacts (CSV)"**, each a `<details>`, closed
-  by default; with no contacts the empty state's "Add a contact" button opens the
-  first (`emptyWithAdd`). The
-  editor's labelled fields are checked before sending - the name, an email shape,
-  the LinkedIn link against `LINKEDIN_URL` (the server's `LinkedInUrl` pattern,
-  `https://www.linkedin.com/in/...`), at most 20 tags of 40 characters - marking the
-  field `aria-invalid` with its message tied by `aria-describedby`; a 422 marks the
-  field the server names, and an edit sends only the changed fields. The import
-  (`POST /hunter/contacts/import`, a `FormData` file; hint `IMPORT_HINT`: Hunter's
-  header or LinkedIn's `Connections.csv`, at most 1 MB and 2,000 rows) reports "{n}
-  added, {n} updated, {n} skipped" in a polite live region and lists "Row {n}:
-  {reason}" for each row not imported (`CONTACT_IMPORT_ERRORS`).
-
-A LinkedIn address is a plain link the user may open; Hunter never fetches it.
-Every value reaches the page through `textContent`, a stale response is dropped by
-sequence number, a denial clears the tab, and nothing is stored in the browser.
-Covered by `frontend/tests/hunter-network.test.js`.
-
-### `hunter-prep.js` (827 lines)
-
-`createPrep(root, ctx)` - the Prep tab (R123, `#prep`), interview practice and
-cited company briefs for one application; it returns `{load, clear, choose}`. A
-`role="note"` (the exported `NOTE`) says Hunter asks questions from the posting,
-gives feedback on answers the user writes, never writes an answer and is not for
-use during a real interview; it is a `dismissibleNote` (key `prep`). "Prepare for an application" is a labelled select of
-`GET /hunter/applications` (`#hunter-prep-application`; "No applications yet. Add a
-job on Home first." when there are none). Choosing one loads `GET
-/hunter/prep/sessions?application_id=` and `GET /hunter/prep/briefs?...` together.
-`choose(applicationId)` - `ctx.openPrep`, the review card's "Practice for this
-interview" - picks it now, or on the tab's first load, and moves focus to the
-practice heading.
-
-- **Practice sessions**: the list (Continue or Review, and Delete behind
-  `confirmFirst`, each named for the session and its date) and a form, "Kind of
-  interview" (`PREP_KINDS`, behavioral by default) and "Length" (3 to 8 questions,
-  default 5), posting `POST /hunter/prep/sessions`. A session shows "Question n of
-  N", the question (and its competency) and a labelled "Your answer" textarea;
-  "Get feedback" posts `POST /hunter/prep/sessions/{id}/answers` and draws the
-  feedback as a labelled group - "Score: n of 5", strengths, what to improve and an
-  "Outline to try (STAR)" hint. Finish posts `.../complete` and shows the summary
-  group (answered of total, the mean score, "Work on next: {competency}"). The AI
-  calls carry "This asks the AI and can take up to a minute."; nothing listens or
-  streams (R114).
-- **Company brief**: the list (Open, Delete behind `confirmFirst`) and a form with up
-  to five notes the user pastes (Title, Text up to 8,000 characters, an optional
-  https Link that is a label and never fetched; "Add a note" hides at five) and
-  "Include the company's Wikipedia summary" (`include_wikipedia`), posting `POST
-  /hunter/prep/briefs`. A brief is drawn as sections of bullets, each ending in a
-  citation button (`sourceLabel()`, exported: "[S1] Job description", "[S2] Your
-  note: {title}", "[S3] Wikipedia", kinds through `BRIEF_SOURCE_KINDS`;
-  `aria-expanded`/`aria-controls`) that reveals the quote highlighted in a `<mark>`
-  within its source's stored text. `quoteWindow(text, quote, radius)`, exported,
-  finds it as the server's citation check does (case and runs of whitespace folded)
-  with up to 240 characters each side; a quote it cannot find is shown on its own.
-
-Refusals such as `prep_limit` and `brief_limit` show inline. Every value reaches
-the page through `textContent`, a denial clears the tab, and nothing is stored in
-the browser. Covered by `frontend/tests/hunter-prep.test.js`.
 
 ### The Hunter browser extension (`extension/hunter/`)
 

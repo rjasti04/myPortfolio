@@ -26,14 +26,11 @@
  * "It was submitted" and "It was not submitted", each behind a confirm; and
  * until submission the card says who submits, from `executor`.
  *
- * Phase 3 (R117, R122, R123, R125): under the facts, a slot holds
- * "You know N people at {company}" (`GET /hunter/contacts?company_key=`, only when N > 0;
- * opens Network filtered to that company) and the sponsor chip from
+ * Phase 3 (R125): under the facts, a slot holds the sponsor chip from
  * `GET /hunter/sponsors/lookup?application_id=` with its source and fiscal
- * year and the server's disclaimer. The lookups start after the card's first
- * render and fill the slot when they answer; a failed one shows nothing, as
- * does a lookup with no sponsor data loaded. The contacts lookup uses the
- * application's own `company_key`, so it never waits on the sponsor lookup.
+ * year and the server's disclaimer. The lookup starts after the card's first
+ * render and fills the slot when it answers; a failed one shows nothing, as
+ * does a lookup with no sponsor data loaded.
  *
  * The root is a modal dialog (`role="dialog"`, `aria-modal`, named by the
  * title): while it is open every sibling up to <body> is `inert`, live regions
@@ -161,9 +158,9 @@ export function createReview(root, ctx) {
   /** The class of the element the card was opened from, so focus goes back
    *  to the same kind of control (tile or next-step button). */
   let originClass = null;
-  /** The slot's lookups for one application, kept across the card's
-   *  re-renders: `{ id, sponsor, contacts }`. */
-  let lookups = { id: null, sponsor: null, contacts: null };
+  /** The slot's lookup for one application, kept across the card's
+   *  re-renders: `{ id, sponsor }`. */
+  let lookups = { id: null, sponsor: null };
   const messages = el("div", "hunter-msg-slot");
   /** What `holdBackground()` made inert, so close gives back exactly that. */
   let inerted = [];
@@ -253,7 +250,7 @@ export function createReview(root, ctx) {
     detail = null;
     currentId = null;
     originClass = null;
-    lookups = { id: null, sponsor: null, contacts: null };
+    lookups = { id: null, sponsor: null };
     root.replaceChildren();
     root.removeAttribute("aria-busy");
     root.removeAttribute("aria-labelledby");
@@ -1320,48 +1317,21 @@ export function createReview(root, ctx) {
   function fillExtras(slot) {
     if (!slot || lookups.id !== currentId) return;
     const nodes = [];
-    const links = el("div", "hunter-action-row hunter-review-links");
-    const known = lookups.contacts;
-    if (known && known.count > 0 && typeof ctx.openNetwork === "function") {
-      const who = known.count === 1 ? "1 person" : `${known.count.toLocaleString()} people`;
-      const people = button(`You know ${who} at ${known.company || "this company"}`, { iconName: "share-nodes" });
-      people.classList.add("hunter-review-people");
-      people.addEventListener("click", () => {
-        close();
-        ctx.openNetwork({ company_key: known.key, company: known.company || "" });
-      });
-      links.appendChild(people);
-    }
-    if (links.childNodes.length) nodes.push(links);
     if (lookups.sponsor?.data_loaded) nodes.push(sponsorChip(lookups.sponsor));
     slot.replaceChildren(...nodes);
   }
 
   const extrasSlot = () => root.querySelector(".hunter-review-extras");
 
-  /** The two lookups, after the card has rendered. Advisory: a failure (or
+  /** The sponsor lookup, after the card has rendered. Advisory: a failure (or
    *  a denial, which the card's own requests report) leaves the slot as is. */
   async function startLookups(id) {
-    const mine = { id, sponsor: null, contacts: null };
+    const mine = { id, sponsor: null };
     lookups = mine;
-    const key = detail?.application?.company_key || null;
-    const company = detail?.posting?.company || detail?.application?.company || "";
-    const sponsorLookup = send(`${API_BASE}/hunter/sponsors/lookup?application_id=${encodeURIComponent(id)}`).then(
-      (sponsor) => {
-        if (lookups !== mine || !sponsor.ok || !sponsor.data) return;
-        mine.sponsor = sponsor.data;
-        fillExtras(extrasSlot());
-      },
-    );
-    // Independent of the sponsor lookup: the application carries its own key.
-    const contactsLookup = key
-      ? send(`${API_BASE}/hunter/contacts?company_key=${encodeURIComponent(key)}`).then((contacts) => {
-          if (lookups !== mine || !contacts.ok) return;
-          mine.contacts = { count: (contacts.data?.items || []).length, key, company };
-          fillExtras(extrasSlot());
-        })
-      : Promise.resolve();
-    await Promise.all([sponsorLookup, contactsLookup]);
+    const sponsor = await send(`${API_BASE}/hunter/sponsors/lookup?application_id=${encodeURIComponent(id)}`);
+    if (lookups !== mine || !sponsor.ok || !sponsor.data) return;
+    mine.sponsor = sponsor.data;
+    fillExtras(extrasSlot());
   }
 
   function render() {
@@ -1431,7 +1401,7 @@ export function createReview(root, ctx) {
     root.replaceChildren(node);
     if (lookups.id === currentId) fillExtras(extras);
     else {
-      lookups = { id: currentId, sponsor: null, contacts: null };
+      lookups = { id: currentId, sponsor: null };
       fillExtras(extras);
       startLookups(currentId);
     }

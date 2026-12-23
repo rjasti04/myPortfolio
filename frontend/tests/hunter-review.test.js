@@ -7,6 +7,7 @@ import {
   ok,
   fail,
   bodyOf,
+  calls,
   find,
   route,
   container,
@@ -1076,7 +1077,7 @@ describe("Phase 2 states (R85)", () => {
   });
 });
 
-describe("Phase 3 links and sponsor chip (R122, R123, R125)", () => {
+describe("Phase 3 sponsor chip (R125)", () => {
   const LOOKUP = (over = {}) => ({
     data_loaded: true,
     imports: [{ source: "uscis_hub", fiscal_year: 2025, imported_at: "2026-01-01T00:00:00Z", employers: 10 }],
@@ -1132,21 +1133,16 @@ describe("Phase 3 links and sponsor chip (R122, R123, R125)", () => {
     ...over,
   });
 
-  async function openWith({ lookup = LOOKUP(), contacts = { items: [{ id: "c1" }, { id: "c2" }] } } = {}) {
+  async function openWith({ lookup = LOOKUP() } = {}) {
     route("GET /api/hunter/applications/app1", () => ok(DETAIL()));
     route("GET /api/hunter/sponsors/lookup", () => (lookup ? ok(lookup) : fail(500)));
-    route("GET /api/hunter/contacts", () => (contacts ? ok(contacts) : fail(500)));
-    const opened = { network: [], prep: [] };
     const root = container();
-    const review = createReview(root, {
-      openNetwork: (filter) => opened.network.push(filter),
-      openPrep: (id) => opened.prep.push(id),
-    });
+    const review = createReview(root, {});
     const first = review.open("app1");
-    return { root, review, opened, first };
+    return { root, review, first };
   }
 
-  it("renders the card before the lookups answer, then fills the slot", async () => {
+  it("renders the card before the lookup answers, then fills the slot", async () => {
     let release;
     route("GET /api/hunter/applications/app1", () => ok(DETAIL()));
     route(
@@ -1156,16 +1152,13 @@ describe("Phase 3 links and sponsor chip (R122, R123, R125)", () => {
           release = () => resolve(ok(LOOKUP()));
         }),
     );
-    route("GET /api/hunter/contacts", ok({ items: [{ id: "c1" }] }));
     const root = container();
-    await createReview(root, { openPrep: () => {}, openNetwork: () => {} }).open("app1");
+    await createReview(root, {}).open("app1");
     assert.ok(root.querySelector(".hunter-review-title"), "the card is up");
     assert.equal(root.querySelector(".hunter-sponsor"), null);
-    assert.equal(root.querySelector(".hunter-review-people"), null, "contacts wait on lookup");
     release();
     await settle();
     assert.ok(root.querySelector(".hunter-sponsor"));
-    assert.match(root.querySelector(".hunter-review-people").textContent, /You know 1 person at Acme/);
   });
 
   it("shows the sponsor chip with the newest year, the sources and the disclaimer, as text", async () => {
@@ -1199,33 +1192,12 @@ describe("Phase 3 links and sponsor chip (R122, R123, R125)", () => {
     await card.first;
     await settle();
     assert.equal(card.root.querySelector(".hunter-sponsor"), null);
-    assert.ok(card.root.querySelector(".hunter-review-people"), "the company key still finds contacts");
 
     card = await openWith({ lookup: null });
     await card.first;
     await settle();
     assert.equal(card.root.querySelector(".hunter-sponsor"), null);
-    assert.ok(card.root.querySelector(".hunter-review-people"), "contacts do not wait on the sponsor lookup");
     assert.equal(card.root.querySelector('[role="alert"]'), null, "advisory: a failed lookup says nothing");
-  });
-
-  it('links "You know N people" to Network filtered by company_key', async () => {
-    const { root, opened, first } = await openWith();
-    await first;
-    await settle();
-    assert.equal(find("GET", "/api/hunter/contacts")[0].url.searchParams.get("company_key"), "acme");
-    const people = root.querySelector(".hunter-review-people");
-    assert.match(people.textContent, /You know 2 people at Acme/);
-    click(people);
-    assert.deepEqual(opened.network, [{ company_key: "acme", company: "Acme" }]);
-    assert.equal(root.hidden, true, "the card closes");
-  });
-
-  it("says nothing about people when there are none", async () => {
-    const { root, first } = await openWith({ contacts: { items: [] } });
-    await first;
-    await settle();
-    assert.equal(root.querySelector(".hunter-review-people"), null);
   });
 
   it("keeps the slot across a reload without asking again", async () => {
@@ -1236,6 +1208,14 @@ describe("Phase 3 links and sponsor chip (R122, R123, R125)", () => {
     await settle();
     assert.equal(find("GET", "/api/hunter/sponsors/lookup").length, 1);
     assert.ok(root.querySelector(".hunter-sponsor"));
+    // Beyond the card and its documents, the only lookup is the sponsor one: the
+    // contacts lookup went with Network (spec 2026-12-23-hunter-remove-network-prep).
+    const asked = new Set(calls.filter((call) => call.method === "GET").map((call) => call.url.pathname));
+    assert.deepEqual([...asked].sort(), [
+      "/api/hunter/applications/app1",
+      "/api/hunter/documents",
+      "/api/hunter/sponsors/lookup",
+    ]);
   });
 });
 

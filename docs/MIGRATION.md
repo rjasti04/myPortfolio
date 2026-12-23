@@ -135,9 +135,10 @@ before any trading control. **Protected: no redesign, no refactor.**
 
 ### Hunter
 
-`frontend/hunter.html`, 26 modules, about 15,400 lines, 110 endpoints. Every
+`frontend/hunter.html`, 24 modules, about 13,700 lines, 91 endpoints. Every
 router takes `require_hunter` except the two OAuth callbacks. Network and Prep left
-the page in #349, on 2026-11-02; their modules and routes are still there. Where each
+the page in #349, on 2026-11-02; on 2026-12-23 the owner decided they do not
+come back, and their modules, routes and tables were removed. Where each
 capability goes in the new app is in section 4 of its spec.
 
 | Tab | Features |
@@ -145,7 +146,6 @@ capability goes in the new app is in section 4 of its spec.
 | Home | Link intake (paste, PWA share target, bookmarklet), setup checklist, next steps, suggestions inbox, status board and eight-column board, filters, bulk skip, follow-ups, CSV and XLSX export |
 | Review card | Job text, tailoring with claims and coverage, outreach, approve, employer switch, applied, outcome, undo, uncertain-submission resolution |
 | Insights | Response rate, funnel, splits, retargeting suggestions |
-| Network, Prep (not on the page) | Contacts with import, interactions and drafts; practice sessions; cited company briefs |
 | Resumes | Upload, parse, activate, rename, download, experiments, translate, LinkedIn text |
 | Profile, Answers | Profile, automation consent, the user's own Bedrock keys, question catalogue |
 | Searches, Email, Vault | Saved searches, boards, discovery; Google, Microsoft, IMAP and forwarding; encrypted portal accounts with step-up reveal, rotate and export |
@@ -236,7 +236,12 @@ Hunter is first, as its own pull request once every page is built.
 ## Decisions waiting for the owner
 
 - Keep or remove `apps/portfolio/`, now that it will not be served.
-- Whether Hunter's Network and Prep come back.
 - Cut Hunter over to React in production, once it is complete.
 - Move `quant/` to `apps/quant/`.
 - Delete a page's files from `frontend/` once its replacement is live.
+
+## Decided
+
+- Whether Hunter's Network and Prep come back: decided 2026-12-23, they do not.
+  Their modules, routes, services and four tables were removed (revision
+  `e6f7a8b9c0d2`, `.claude/specs/2026-12-23-hunter-remove-network-prep.md`).

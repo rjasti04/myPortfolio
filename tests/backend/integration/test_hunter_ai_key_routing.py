@@ -31,7 +31,7 @@ from tests.backend.hunter_helpers import (
 )
 
 TAILORED = {"experience": [{"ref": "e1", "bullets": [{"text": "Built a Kafka ingestion pipeline.", "sources": ["e1b1"]}]}]}
-CALL_SITES = ["documents", "applications", "mail_classify", "postings", "briefs", "linkedin_text", "translate", "prep"]
+CALL_SITES = ["documents", "applications", "mail_classify", "postings", "linkedin_text", "translate"]
 HUNTER = Path(__file__).resolve().parents[3] / "server" / "services" / "hunter"
 
 
@@ -382,13 +382,12 @@ async def test_a_key_that_will_not_open_fails_unreadable(async_client, bedrock):
 
 @pytest.mark.asyncio
 async def test_a_key_failure_on_a_direct_feature_is_its_code(async_client, bedrock):
-    """The non-tailoring sites answer through `budget.as_http` too: a brief."""
-    account = await make_account(async_client, "aikey-brief")
-    application_id = await make_application(account.user_id)
+    """The non-tailoring sites answer through `budget.as_http` too: a text translation."""
+    account = await make_account(async_client, "aikey-translate-text")
     await insert_ai_key(account.user_id, active=True)
     bedrock["fail"] = "ai_key_throttled"
     response = await async_client.post(
-        "/api/hunter/prep/briefs", json={"application_id": str(application_id), "include_wikipedia": False},
+        "/api/hunter/translations", json={"source": "text", "text": "Built a Kafka pipeline.", "target_lang": "fr"},
         headers=account.headers,
     )
     assert response.status_code == 429 and response.json()["detail"] == "ai_key_throttled"
