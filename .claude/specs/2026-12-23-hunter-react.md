@@ -247,7 +247,9 @@ R2–R12, R22–R27 for what exists by then.
 3. `tests/unit/{resumes,insights,notes}.test.tsx`, `private.test.tsx` and
    `shell.test.tsx` brought up to date, and both pages added to `e2e/pages.spec.ts` (both
    themes, axe, 360 px). Owner: `frontend-implementer`. R8, R12, R22, R23.
-4. `docs/MIGRATION.md`: the progress row, and the Network and Prep decision moved out of
-   "Decisions waiting for the owner". Owner: `docs-implementer`. R27.
+4. `docs/MIGRATION.md`: the progress row. Owner: the orchestrator (one cell). The Network and
+   Prep decision moves out of "Decisions waiting for the owner" in the removal's own PR
+   (`.claude/specs/2026-12-23-hunter-remove-network-prep.md`), so the two branches do not
+   edit the same lines. R27.
 5. Gates (section 7), then `security-reviewer` (an upload, and model output on screen),
    then `verifier` on R2–R12, R19, R22–R32.

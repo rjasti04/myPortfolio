@@ -1,6 +1,19 @@
 import { type QueryClient, queryOptions } from "@tanstack/react-query";
-import { request } from "./client";
-import type { Application, Applications, FollowUp, JobDetail, ResumeFile, Setup, Sponsors, Suggestion } from "./types";
+import { HunterError, request } from "./client";
+import type {
+  Application,
+  Applications,
+  Experiment,
+  FollowUp,
+  JobDetail,
+  Metrics,
+  ResumeFile,
+  RetargetReport,
+  SearchName,
+  Setup,
+  Sponsors,
+  Suggestion,
+} from "./types";
 
 /** One query per endpoint. Pages that show the same thing share its answer. */
 export const applicationsQuery = queryOptions({
@@ -26,6 +39,47 @@ export const documentsQuery = queryOptions({
   queryKey: ["documents"],
   queryFn: () => request<{ items: ResumeFile[] }>("/documents"),
   select: ({ items }) => items,
+});
+
+/** Newest first, with their results. */
+export const experimentsQuery = queryOptions({
+  queryKey: ["experiments"],
+  queryFn: () => request<{ items: Experiment[] }>("/experiments"),
+  select: ({ items }) => items,
+});
+
+/** The saved searches. Resumes needs only their names. */
+export const searchesQuery = queryOptions({
+  queryKey: ["searches"],
+  queryFn: () => request<{ items: SearchName[] }>("/searches"),
+  select: ({ items }) => items,
+});
+
+/** The last so many days, or the days from one to another (`2026-12-01`), both counted. */
+export type Span = { days: number } | { start: string; end: string };
+
+export const metricsQuery = (span: Span) =>
+  queryOptions({
+    queryKey: "days" in span ? ["metrics", span.days] : ["metrics", span.start, span.end],
+    queryFn: () =>
+      "days" in span
+        ? request<Metrics>(`/metrics?days=${span.days}`)
+        : request<Metrics>(
+            `/metrics?start_date=${encodeURIComponent(span.start)}&end_date=${encodeURIComponent(span.end)}`,
+          ),
+  });
+
+/** The latest two-week report, or null from a server that has none to give (404). */
+export const retargetingQuery = queryOptions({
+  queryKey: ["retargeting"],
+  queryFn: async (): Promise<RetargetReport | null> => {
+    try {
+      return await request<RetargetReport>("/insights/retargeting");
+    } catch (error) {
+      if (error instanceof HunterError && error.status === 404) return null;
+      throw error;
+    }
+  },
 });
 
 /** One job with all there is about it. `id` is whatever the address says. */

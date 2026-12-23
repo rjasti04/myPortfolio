@@ -23,11 +23,11 @@ export const MAIN_PAGES: PageInfo[] = [
   { path: "/", name: "Today", icon: Sunrise },
   { path: "/jobs", name: "Jobs", icon: ListChecks },
   { path: "/searches", name: "Searches", icon: Search, liveTab: "searches" },
-  { path: "/insights", name: "Insights", icon: ChartNoAxesColumn, liveTab: "dashboard" },
+  { path: "/insights", name: "Insights", icon: ChartNoAxesColumn },
 ];
 
 export const SETUP_PAGES: PageInfo[] = [
-  { path: "/resumes", name: "Resumes", icon: FileText, liveTab: "resumes" },
+  { path: "/resumes", name: "Resumes", icon: FileText },
   { path: "/profile", name: "Profile", icon: UserRound, liveTab: "profile" },
   { path: "/answers", name: "Answers", icon: MessageSquareText, liveTab: "answers" },
   { path: "/email", name: "Email", icon: Mail, liveTab: "mail" },

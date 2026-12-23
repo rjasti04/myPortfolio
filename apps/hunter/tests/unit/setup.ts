@@ -33,6 +33,7 @@ beforeEach(() => {
   HTMLDialogElement.prototype.close = function () {
     this.open = false;
   };
+  Element.prototype.scrollIntoView = () => {};
   URL.createObjectURL = () => "blob:file";
   URL.revokeObjectURL = () => {};
 });

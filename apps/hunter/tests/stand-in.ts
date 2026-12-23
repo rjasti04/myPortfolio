@@ -4,17 +4,23 @@ import type {
   Application,
   Applications,
   Change,
+  Experiment,
   FollowUp,
   JobDetail,
   JobEvent,
+  LinkedInText,
+  Metrics,
   OutreachDrafts,
   Package,
   PlannedAnswer,
   Posting,
   ResumeFile,
+  RetargetReport,
   Setup,
   Sponsors,
   Suggestion,
+  Translation,
+  Variant,
 } from "@/api/types";
 import type { User } from "@shared/types/auth.ts";
 
@@ -405,19 +411,211 @@ export const resumeFile = (patch: Partial<ResumeFile> = {}): ResumeFile => ({
   kind: "master_resume",
   filename: "Sam-Example.docx",
   label: "Data roles 2026",
+  parent_id: null,
+  size_bytes: 48_213,
+  rewrite_level: null,
   active: true,
+  archived_at: null,
+  parsed: true,
+  created_at: "2026-11-02T10:00:00Z",
+  application: null,
   state: null,
+  tailored_count: 0,
+  deletable: true,
+  delete_blocked: null,
   ...patch,
 });
+
+/** A copy made of the first resume for a job. */
+export const copyFile = (patch: Partial<ResumeFile> = {}): ResumeFile =>
+  resumeFile({
+    id: "copy-1",
+    kind: "tailored_resume",
+    filename: "Sam-Example-Tailspin-Energy.pdf",
+    label: "Staff Data Engineer",
+    parent_id: "resume-1",
+    size_bytes: 61_440,
+    rewrite_level: 2,
+    active: false,
+    created_at: "2026-12-15T10:00:00Z",
+    application: { id: "job-4", title: "Staff Data Engineer", company: "Tailspin Energy", status: "ready_for_review" },
+    state: "draft",
+    ...patch,
+  });
 
 /** Two resumes of the user's own, and the copy that `tailored()` shows. */
 export const DOCUMENTS = {
   items: [
-    resumeFile(),
-    resumeFile({ id: "resume-2", label: null, filename: "Platform.docx", active: false }),
-    resumeFile({ id: "copy-1", kind: "tailored_resume", label: "Staff Data Engineer", active: false, state: "draft" }),
+    resumeFile({ tailored_count: 1 }),
+    resumeFile({ id: "resume-2", label: null, filename: "Platform.docx", active: false, size_bytes: 2_400_000 }),
+    copyFile(),
   ],
 };
+
+export const variant = (patch: Partial<Variant> = {}): Variant => ({
+  document_id: "resume-1",
+  label: "Data roles 2026",
+  assigned: 30,
+  submitted: 25,
+  responded: 3,
+  response_rate: 0.12,
+  ci_low: 0.05,
+  ci_high: 0.24,
+  p_value: null,
+  ...patch,
+});
+
+export const experiment = (patch: Partial<Experiment> = {}): Experiment => ({
+  id: "experiment-1",
+  name: "Data vs platform",
+  status: "active",
+  search_id: "search-1",
+  min_per_variant: 20,
+  started_at: "2026-11-10T10:00:00Z",
+  stopped_at: null,
+  winner_document_id: null,
+  verdict: "collecting",
+  leader_document_id: null,
+  p_value: null,
+  created_at: "2026-11-10T10:00:00Z",
+  variants: [
+    variant(),
+    variant({
+      document_id: "resume-2",
+      label: "Platform.docx",
+      submitted: 0,
+      responded: 0,
+      response_rate: null,
+      ci_low: null,
+      ci_high: null,
+    }),
+  ],
+  ...patch,
+});
+
+export const SEARCHES = { items: [{ id: "search-1", name: "Data roles in Texas" }] };
+
+const CHECK_OK = { passed: true, numbers: { missing: [], extra: [] }, entities: { missing: [] }, length_ratio: 1.1 };
+
+export const translation = (patch: Partial<Translation> = {}): Translation => ({
+  id: "translation-1",
+  kind: "translation",
+  source_kind: "text",
+  source_document_id: null,
+  target_lang: "es",
+  passed: true,
+  check_result: { ...CHECK_OK, untranslated: [] },
+  created_at: "2026-12-20T10:00:00Z",
+  output: { text: "Ingeniera de datos con seis años de experiencia." },
+  ...patch,
+});
+
+export const linkedInText = (): LinkedInText => {
+  const check = { passed: true, numbers: { invented: [] }, entities: { invented: [] }, consistency: null };
+  return {
+    headline: translation({
+      id: "headline-1",
+      kind: "linkedin_headline",
+      target_lang: "fr",
+      check_result: { ...check, length: { limit: 220, original: 17, truncated: false } },
+      output: { text: "Ingénieur données", english: "Data engineer" },
+    }),
+    about: translation({
+      id: "about-1",
+      kind: "linkedin_about",
+      target_lang: "fr",
+      passed: false,
+      check_result: {
+        ...check,
+        passed: false,
+        numbers: { invented: ["15"] },
+        length: { limit: 2600, original: 8, truncated: false },
+      },
+      output: { text: "À propos", english: "About me" },
+    }),
+  };
+};
+
+export const metrics = (patch: Partial<Metrics> = {}): Metrics => ({
+  days: 30,
+  start_date: null,
+  end_date: null,
+  response_rate: 0.25,
+  funnel: { tailored: 4, submitted: 4, responded: 1, interviewing: 1, offer: 0, rejected: 1, ghosted: 1 },
+  by_apply_mode: [{ key: "copilot", submitted: 4, responded: 1, response_rate: 0.25, label: null }],
+  by_rewrite_level: [
+    { key: "1", submitted: 3, responded: 1, response_rate: 0.3333, label: null },
+    { key: "3", submitted: 1, responded: 0, response_rate: 0, label: null },
+  ],
+  by_source: [
+    { key: "link", submitted: 3, responded: 1, response_rate: 0.3333, label: null },
+    { key: "unknown", submitted: 1, responded: 0, response_rate: 0, label: null },
+  ],
+  by_master_variant: [
+    {
+      key: "7d9f0c1e-0000-4000-8000-000000000001",
+      submitted: 3,
+      responded: 1,
+      response_rate: 0.3333,
+      label: "Platform resume",
+    },
+    {
+      key: "7d9f0c1e-0000-4000-8000-000000000002",
+      submitted: 1,
+      responded: 0,
+      response_rate: 0,
+      label: "Deleted resume",
+    },
+  ],
+  ...patch,
+});
+
+/** Nothing sent in the window. */
+export const noMetrics = (patch: Partial<Metrics> = {}): Metrics =>
+  metrics({
+    response_rate: 0,
+    funnel: { tailored: 2, submitted: 0, responded: 0, interviewing: 0, offer: 0, rejected: 0, ghosted: 0 },
+    by_apply_mode: [],
+    by_rewrite_level: [],
+    by_source: [],
+    by_master_variant: [],
+    ...patch,
+  });
+
+export const report = (patch: Partial<RetargetReport> = {}): RetargetReport => ({
+  id: "report-1",
+  period_start: "2026-12-07T00:00:00Z",
+  period_end: "2026-12-21T00:00:00Z",
+  created_at: "2026-12-21T00:00:00Z",
+  dismissed_count: 0,
+  suggestions: [
+    {
+      id: "search_no_response:search-1",
+      rule: "search_no_response",
+      title: "A search is not getting responses",
+      detail: 'Nothing you applied to from "<b>Data</b>" has answered. Edit its criteria.',
+      evidence: { submitted: 8, responded: 0 },
+      action: { kind: "edit_search", target_id: "search-1", value: null },
+    },
+    {
+      id: "fit_threshold:80",
+      rule: "fit_threshold",
+      title: "Low-fit applications are not answering",
+      detail: "Raise the lowest fit Hunter applies to.",
+      evidence: { responses: 5 },
+      action: { kind: "set_auto_min_fit_score", target_id: null, value: 80 },
+    },
+    {
+      id: "experiment_leader:experiment-1",
+      rule: "experiment_leader",
+      title: "A resume variant is winning",
+      detail: "Adopt it.",
+      evidence: {},
+      action: { kind: "adopt_winner", target_id: "experiment-1", value: "resume-1" },
+    },
+  ],
+  ...patch,
+});
 
 export const sponsors = (patch: Partial<Sponsors> = {}): Sponsors => ({
   data_loaded: true,

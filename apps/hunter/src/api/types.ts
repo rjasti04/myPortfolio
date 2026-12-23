@@ -208,14 +208,175 @@ export interface FetchedDescription {
   message: string | null;
 }
 
+/** A resume, or a copy of one, as `GET /hunter/documents` lists it. */
 export interface ResumeFile {
   id: string;
+  /** `master_resume` for one of the user's own, else `tailored_resume` or `cover_letter`. */
   kind: string;
   filename: string;
   label: string | null;
+  /** The base resume a copy was made from. */
+  parent_id: string | null;
+  size_bytes: number;
+  rewrite_level: number | null;
+  /** The default: Hunter tailors from it. */
   active: boolean;
+  archived_at: string | null;
+  /** False when Hunter could not read its sections. */
+  parsed: boolean;
+  created_at: string | null;
+  /** Of a tailored copy: the job that sent it, else the one that uses it. */
+  application: { id: string; title: string | null; company: string | null; status: string } | null;
   /** Of a tailored copy. Only a draft can still change. */
   state: "draft" | "approved" | "sent" | null;
+  /** Of a base resume. */
+  tailored_count: number;
+  deletable: boolean;
+  /** Why it cannot be deleted. */
+  delete_blocked: string | null;
+}
+
+/** A saved search, as far as a name for it goes. */
+export interface SearchName {
+  id: string;
+  name: string;
+}
+
+/** One resume of an experiment, and how it did. Rates are 0 to 1. */
+export interface Variant {
+  document_id: string;
+  label: string;
+  assigned: number;
+  submitted: number;
+  responded: number;
+  response_rate: number | null;
+  /** The 95% range. */
+  ci_low: number | null;
+  ci_high: number | null;
+  p_value: number | null;
+}
+
+export interface Experiment {
+  id: string;
+  name: string;
+  status: "active" | "stopped";
+  /** Null: applications from every search take part. */
+  search_id: string | null;
+  min_per_variant: number;
+  started_at: string | null;
+  stopped_at: string | null;
+  winner_document_id: string | null;
+  verdict: "collecting" | "leader" | "no_clear_winner";
+  leader_document_id: string | null;
+  p_value: number | null;
+  variants: Variant[];
+  created_at: string | null;
+}
+
+export interface NewExperiment {
+  name: string;
+  variant_document_ids: string[];
+  search_id: string | null;
+  min_per_variant: number;
+}
+
+/** What a translation's check found. Every part may be missing. */
+export interface TranslationCheck {
+  passed?: boolean;
+  numbers?: { missing?: string[]; extra?: string[] };
+  entities?: { missing?: string[] };
+  length_ratio?: number;
+  untranslated?: string[];
+}
+
+/** What the check of a LinkedIn text found. */
+export interface LinkedInCheck {
+  passed?: boolean;
+  numbers?: { invented?: string[] };
+  entities?: { invented?: string[] };
+  length?: { limit: number; original?: number; truncated?: boolean };
+  consistency?: TranslationCheck | null;
+}
+
+/** A translation, or one LinkedIn text. What the model wrote is in `output`. */
+export interface Translation {
+  id: string;
+  kind: string;
+  source_kind: string;
+  source_document_id: string | null;
+  target_lang: string;
+  passed: boolean;
+  check_result: TranslationCheck & LinkedInCheck;
+  created_at: string | null;
+  /** `text` for pasted text, `resume` for a resume; `text` and `english` for LinkedIn. */
+  output: { text?: unknown; english?: unknown; resume?: unknown };
+}
+
+export interface NewTranslation {
+  source: "document" | "text";
+  target_lang: string;
+  document_id?: string;
+  text?: string;
+}
+
+export interface LinkedInText {
+  headline: Translation;
+  about: Translation;
+}
+
+export interface NewLinkedInText {
+  target_lang: string;
+  tone: string;
+  /** Without it, the default resume. */
+  document_id?: string;
+}
+
+/** Of one part of a split. `key` of a base resume is its id: it is never shown. */
+export interface RateRow {
+  key: string;
+  submitted: number;
+  responded: number;
+  response_rate: number;
+  label: string | null;
+}
+
+export type Funnel = Record<
+  "tailored" | "submitted" | "responded" | "interviewing" | "offer" | "rejected" | "ghosted",
+  number
+>;
+
+export interface Metrics {
+  days: number;
+  start_date: string | null;
+  end_date: string | null;
+  funnel: Funnel;
+  response_rate: number;
+  by_apply_mode: RateRow[];
+  by_rewrite_level: RateRow[];
+  by_source: RateRow[];
+  by_master_variant: RateRow[];
+}
+
+export interface RetargetSuggestion {
+  /** `{rule}:{subject}`. */
+  id: string;
+  rule: string;
+  title: string;
+  detail: string;
+  /** Counts only. */
+  evidence: Record<string, number>;
+  action: { kind: string; target_id: string | null; value: number | string | null };
+}
+
+/** The latest two weeks, and what Hunter suggests from them. */
+export interface RetargetReport {
+  id: string;
+  period_start: string;
+  period_end: string;
+  created_at: string | null;
+  /** Without the dismissed ones. */
+  suggestions: RetargetSuggestion[];
+  dismissed_count: number;
 }
 
 export interface Answer {
