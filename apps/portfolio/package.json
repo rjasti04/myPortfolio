@@ -20,6 +20,8 @@
     "check:boundaries": "node scripts/check-boundaries.mjs"
   },
   "dependencies": {
+    "dompurify": "^3.5.1",
+    "marked": "^15.0.12",
     "react": "^19.1.0",
     "react-dom": "^19.1.0"
   },

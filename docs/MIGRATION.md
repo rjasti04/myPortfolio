@@ -33,11 +33,11 @@ looks: the pixel comparison is a slice of its own, and the last one.
 | Navigation (menu, swipe, shortcuts, titles, announcer, transitions), toasts, offline banner, theme and palette | Done |
 | Reveals, stats, hero, carousel, app filter, experience groups, résumé dialog, ripple, tilt, spring hover | Done |
 | Pull to refresh, analytics, error reporting, service worker | Done |
-| Contact form, terminal, command palette | Done. `ask` waits for the chat |
+| Contact form, terminal, command palette | Done |
 | Account: header menu, sign-in dialog with its 12 panels, mailed links, questions before something final | Done |
-| Chat: the AI page, the widget, saved chats, voice input | To do |
+| Chat: the AI page, the widget, saved chats, voice input | Done |
 | Activity: the owner's dashboard | To do |
-| Pixel comparison with the live page: each section, both themes, two widths, reported with numbers. The script for it, `scripts/visual-parity.mjs`, is there; the run and its report are not | To do |
+| Pixel comparison with the live page: each section, both themes, two widths, reported with numbers. The script for it, `apps/portfolio/scripts/visual-parity.mjs`, is there; the run and its report are not | To do |
 
 ## Architecture today
 

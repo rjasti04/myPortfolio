@@ -112,7 +112,8 @@ SECURITY_SENSITIVE = (
     # service worker sees every request on the origin, and its account dialog takes the
     # passwords, codes and mailed links. The confirmation dialog asks before an account is
     # signed in by a link or a session is ended. Two modules keep mailed tokens out of the
-    # statistics, which the analytics code sends. The tests that hold the policy, the chat persona
+    # statistics, which the analytics code sends. The chat turns what a model says into page
+    # content, and keeps one account's chats from the next person. The tests that hold the policy, the chat persona
     # and the network that tests may reach count too
     "apps/portfolio/e2e/support.ts",
     "apps/portfolio/playwright.config.ts",
@@ -124,6 +125,7 @@ SECURITY_SENSITIVE = (
     "apps/portfolio/src/app/errors.ts",
     "apps/portfolio/src/features/account/",
     "apps/portfolio/src/features/analytics/",
+    "apps/portfolio/src/features/chat/",
     "apps/portfolio/src/lib/private.ts",
     "apps/portfolio/tests/built/",
     "apps/portfolio/tests/unit/setup.ts",

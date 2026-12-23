@@ -8,6 +8,8 @@ import { focusableIn, trapTab } from "./focus";
 interface Layer {
   element: HTMLElement;
   onEscape: () => void;
+  /** The part that Tab goes round in. */
+  trap: HTMLElement;
 }
 
 const layers: Layer[] = [];
@@ -35,16 +37,16 @@ function syncInert(): void {
 function onKeyDown(event: KeyboardEvent): void {
   const top = layers.at(-1);
   if (!top) return;
-  if (event.key === "Tab") trapTab(event, top.element);
+  if (event.key === "Tab") trapTab(event, top.trap);
   if (event.key === "Escape" && !event.defaultPrevented) {
     event.preventDefault();
     top.onEscape();
   }
 }
 
-export function pushLayer(element: HTMLElement, onEscape: () => void): void {
+export function pushLayer(element: HTMLElement, onEscape: () => void, trap = element): void {
   if (layers.length === 0) document.addEventListener("keydown", onKeyDown);
-  layers.push({ element, onEscape });
+  layers.push({ element, onEscape, trap });
   syncInert();
 }
 
@@ -58,6 +60,7 @@ export function removeLayer(element: HTMLElement): void {
 }
 
 export const hasOpenLayer = (): boolean => layers.length > 0;
+export const isTopLayer = (element: HTMLElement): boolean => layers.at(-1)?.element === element;
 
 /** Gives focus back to `opener`, or keeps it in the top layer when the opener cannot take it. */
 export function restoreFocus(opener: Element | null): void {
