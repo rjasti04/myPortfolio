@@ -116,6 +116,8 @@ export function mergeConversations(
     const isChangedHere = JSON.stringify(row) !== was;
     const other = stored.get(row.id);
     if (!other) return isChangedHere ? [row] : [];
+    // A title alone never takes the place of the messages.
+    if (isStub(row) !== isStub(other)) return [isStub(row) ? other : row];
     const isChangedThere = JSON.stringify(other) !== was;
     return isChangedThere && (!isChangedHere || lastUsed(other) > lastUsed(row)) ? [other] : [row];
   });

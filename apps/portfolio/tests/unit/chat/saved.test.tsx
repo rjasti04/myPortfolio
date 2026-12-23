@@ -1,8 +1,9 @@
-import { screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import {
   agree,
   answers,
+  askedFor,
   askOnPage,
   byId,
   changeAccount,
@@ -21,13 +22,16 @@ import {
   refuse,
   row,
   says,
+  sendButton,
   sentTo,
   setAccount,
   shows,
   silence,
   stream,
+  toggle,
   transcript,
   uuid,
+  widgetInput,
 } from "./page";
 
 /** A chat as the server lists it. */
@@ -239,6 +243,56 @@ describe("the chats an account has on the server", () => {
     await shows("Loading this chat…");
     // The state of this moment, which another day should not begin with.
     expect(localStorage.getItem(LIST_KEY)).not.toMatch(/loadError|hydrating/);
+  });
+
+  // The server keeps what it is sent in place of what it has, so a question alone would wipe the rest.
+  it("take no question before their messages are here", async () => {
+    setAccount("ann");
+    keep(chat("one"), stub(0, "Kafka"));
+    let send = (_: Response) => {};
+    answers[`GET /chat/history/${uuid(0)}`] = () => new Promise<Response>((resolve) => (send = resolve));
+    answers["POST /chat/stream"] = says("Yes.");
+    const { user, askFromTerminal } = await open("ai", "one");
+    await user.click(row("Kafka"));
+    await shows("Loading this chat…");
+    await askOnPage(user, "And Flink?");
+    expect(sendButton()).toBeDisabled();
+    expect(sendButton()).toHaveAttribute("title", "This chat has not loaded yet");
+    await askFromTerminal("And Flink?");
+    await user.click(toggle());
+    await user.type(widgetInput(), "Hello?");
+    // Dictation does not go through the button, which is off.
+    fireEvent.submit(byId("chat-form"));
+    expect(sentTo("POST /chat/stream")).toEqual([]);
+    expect(pageInput()).toHaveValue("And Flink?");
+    expect(widgetInput()).toHaveValue("Hello?");
+
+    await act(async () => send(new Response(JSON.stringify({ messages: [{ role: "user", content: "Kafka?" }] }))));
+    await shows("Kafka?");
+    expect(sendButton()).toBeEnabled();
+    await user.click(sendButton());
+    await shows("Kafka?", "And Flink?", "Yes.");
+    expect(askedFor()).toEqual([["Kafka?", "And Flink?"]]);
+  });
+
+  it.each([
+    ["was refused", refuse(500)],
+    ["came without them", {}],
+  ])("take none either when the answer with their messages %s", async (_, answer) => {
+    setAccount("ann");
+    keep(chat("one"), stub(0, "Kafka"));
+    answers[`GET /chat/history/${uuid(0)}`] = answer;
+    const { user } = await open("ai", "one");
+    await user.click(row("Kafka"));
+    await shows("This chat couldn't be loaded. Try again.");
+    await askOnPage(user, "And Flink?");
+    expect(sentTo("POST /chat/stream")).toEqual([]);
+    expect(pageInput()).toHaveValue("And Flink?");
+    // The others are not held up by it.
+    answers["POST /chat/stream"] = says("Yes.");
+    await user.click(row("one"));
+    await user.click(sendButton());
+    await shows("one?", "one!", "And Flink?", "Yes.");
   });
 
   // As an older page listed it: without an owner.

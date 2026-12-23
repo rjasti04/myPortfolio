@@ -2,7 +2,9 @@
 import { type RefObject, useEffect, useRef } from "react";
 import { Icon } from "@/components/Icon";
 import { useIsHydrated } from "@/lib/hydrated";
+import { isStub } from "./conversation";
 import { canDictate, type Dictation } from "./dictation";
+import { activeChat, useHistory } from "./history";
 import { stop, useReply } from "./turn";
 
 interface MicButtonProps {
@@ -46,13 +48,15 @@ export function MicButton({ id, className, button, dictation }: MicButtonProps) 
 interface SendButtonProps {
   id?: string;
   className: string;
-  /** Why the message cannot be sent. */
+  /** What is wrong with the message, if it cannot be sent. */
   refusal?: string;
 }
 
 /** Sends the message, or stops the reply to the last one. */
-export function SendButton({ id, className, refusal }: SendButtonProps) {
+export function SendButton({ id, className, ...message }: SendButtonProps) {
   const isAnswering = useReply() !== null;
+  const history = useHistory();
+  const refusal = history && isStub(activeChat(history)) ? "This chat has not loaded yet" : message.refusal;
   const isHydrated = useIsHydrated();
   const label = isAnswering ? "Stop generating" : "Send message";
   return (

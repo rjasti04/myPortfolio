@@ -102,6 +102,14 @@ describe("two tabs", () => {
     expect(merge(mine, [chat("one", 2000, { title: "theirs" })])).toEqual(["one: mine"]);
   });
 
+  it("have one with its messages and one by its title, and the messages stay", () => {
+    const full = { ...chat("one", 2000), conversationId: "server-one" };
+    const listed = { ...stub("one", 9000), conversationId: "server-one" };
+    const seen = snapshotOf([full]);
+    expect(mergeConversations([full], [listed], seen)).toEqual([full]);
+    expect(mergeConversations([listed], [full], seen)).toEqual([full]);
+  });
+
   it("delete a chat, and it is gone unless the other has gone on with it", () => {
     expect(merge(before, [chat("two")])).toEqual(["two: two"]);
     expect(merge([chat("two")], before)).toEqual(["two: two"]);

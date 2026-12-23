@@ -11,7 +11,7 @@ import { activeChat, startNewChat, useHistory } from "./history";
 import { loadMessages, startHistory } from "./saved";
 import { useStatus } from "./status";
 import { Transcript } from "./Transcript";
-import { isBusy, sendQuestion, useReply } from "./turn";
+import { canAsk, isBusy, sendQuestion, useReply } from "./turn";
 import { VoiceBar } from "./VoiceBar";
 import { closeWidget, openWidget, useIsWidgetOpen } from "./widget";
 
@@ -156,7 +156,7 @@ function Heading({ onClose }: { onClose: () => void }) {
 }
 
 function send(question: string): void {
-  if (isBusy() || !question.trim()) return;
+  if (!canAsk() || !question.trim()) return;
   widgetDraft.set("");
   void sendQuestion(question.trim());
 }

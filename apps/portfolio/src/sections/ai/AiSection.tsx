@@ -7,7 +7,7 @@ import { CHAT_SUGGESTIONS } from "@/content/prompts";
 import { draft } from "@/features/chat/draft";
 import { isBlank, useHistory } from "@/features/chat/history";
 import { Transcript } from "@/features/chat/Transcript";
-import { isBusy, sendQuestion, useReply } from "@/features/chat/turn";
+import { canAsk, sendQuestion, useReply } from "@/features/chat/turn";
 import { useIsHydrated } from "@/lib/hydrated";
 import { hasOpenLayer } from "@/lib/layers";
 import { matches } from "@/lib/media";
@@ -95,7 +95,7 @@ export default function AiSection() {
 
 function Welcome() {
   const send = (prompt: string) => {
-    if (isBusy()) return;
+    if (!canAsk()) return;
     draft.set("");
     void sendQuestion(prompt);
   };

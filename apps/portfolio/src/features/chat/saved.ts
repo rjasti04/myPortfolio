@@ -95,6 +95,7 @@ export async function loadMessages(): Promise<void> {
     if (response.status === 404) return removeChat(id);
     if (!response.ok) throw new Error(`Request failed (${response.status})`);
     const { messages } = (await response.json()) as { messages?: SavedMessage[] };
+    if (!Array.isArray(messages)) throw new Error("No messages in the answer");
     if (accountId() !== owner) {
       // These are not for the account that is signed in by now, so it asks for itself.
       loading.delete(id);
@@ -102,7 +103,7 @@ export async function loadMessages(): Promise<void> {
     }
     changeChat(id, ({ ownerId }) => ({
       ownerId: owner ?? ownerId,
-      messages: (messages ?? []).map(
+      messages: messages.map(
         ({ role, content }): Message => ({
           text: String(content ?? ""),
           sender: role === "assistant" ? "bot" : "user",
