@@ -33,6 +33,7 @@
 
   --bad: #b3261e;
   --bad-strong: #921d17;
+  --bad-text: #a1221b;
   --bad-tint: #fbe7e5;
 
   --rail: #1d3b2a;
@@ -68,6 +69,7 @@
 
   --bad: #c23a32;
   --bad-strong: #a62f28;
+  --bad-text: #ffa9a2;
   --bad-tint: #41211f;
 
   --rail: #0f1713;
@@ -100,6 +102,7 @@
   --color-lake-tint: var(--lake-tint);
   --color-bad: var(--bad);
   --color-bad-strong: var(--bad-strong);
+  --color-bad-text: var(--bad-text);
   --color-bad-tint: var(--bad-tint);
   --color-rail: var(--rail);
   --color-rail-lit: var(--rail-lit);
@@ -130,6 +133,11 @@
     line-height: 1.5;
     -webkit-text-size-adjust: 100%;
     scrollbar-gutter: stable;
+    /* What gets the focus on a narrow screen is not left behind the bars. */
+    scroll-padding-block: 4rem calc(4.5rem + env(safe-area-inset-bottom));
+    @media (width >= 64rem) {
+      scroll-padding-block: 1rem;
+    }
   }
   body {
     font-size: var(--text-base);

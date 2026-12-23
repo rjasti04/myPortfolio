@@ -7,6 +7,7 @@ import { authenticatedFetch, isRejectedResponse } from "@shared/auth/session.ts"
 import { ACCESS_TOKEN_KEY, AUTH_CHANGED, getAccessToken, getTokenSubject } from "@shared/auth/tokens.ts";
 import type { User } from "@shared/types/auth.ts";
 import { HunterError } from "@/api/client";
+import { DRAFTS } from "@/lib/draft";
 import { Gate, type Closed } from "./Gate";
 
 interface Admission {
@@ -50,6 +51,8 @@ function admit(id: number, user: User, onRefused: () => void): Admission {
       mutations: { retry: false, networkMode: "always" },
     },
   });
+  // No page watches a draft while its own is closed.
+  client.setQueryDefaults([DRAFTS], { gcTime: Infinity });
   const end = () => {
     over.abort();
     client.clear();

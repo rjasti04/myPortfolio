@@ -47,12 +47,6 @@ describe("the way around", () => {
     expect(await heading(name)).toBeVisible();
     expect(screen.getByRole("link", { name: `Open ${name} in the current Hunter` })).toHaveAttribute("href", href);
   });
-
-  it("does the same for a job", async () => {
-    await open("/jobs/job-1");
-    expect(await heading("Job")).toBeVisible();
-    expect(screen.getByRole("link", { name: "Open the current Hunter" })).toHaveAttribute("href", "/hunter.html");
-  });
 });
 
 describe("the account menu", () => {

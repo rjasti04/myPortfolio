@@ -1,4 +1,5 @@
 import { clsx } from "clsx";
+import type { Stage } from "@/domain/detail";
 import { TRAIL, trailStep, type Turn, turnOf } from "@/domain/jobs";
 import { statusLabel } from "@/domain/labels";
 
@@ -17,7 +18,7 @@ const WORDS: Record<Turn, string> = {
   employer: "text-lake-text",
   offer: "text-brand-text",
   closed: "text-faint",
-  failed: "text-bad dark:text-ink",
+  failed: "text-bad-text",
 };
 
 /**
@@ -43,11 +44,41 @@ export function Trail({ status }: { status: string }) {
   );
 }
 
+export const StatusName = ({ status }: { status: string }) => (
+  <span className={clsx("text-sm font-semibold", WORDS[turnOf(status)])}>{statusLabel(status)}</span>
+);
+
 export function Status({ status }: { status: string }) {
   return (
     <span className="flex items-center gap-2.5">
       <Trail status={status} />
-      <span className={clsx("text-sm font-semibold", WORDS[turnOf(status)])}>{statusLabel(status)}</span>
+      <StatusName status={status} />
     </span>
+  );
+}
+
+/** The trail of one job, with the name of each blaze and the day it was passed. */
+export function TrailMap({ status, stages }: { status: string; stages: Stage[] }) {
+  return (
+    <ol aria-label="How far it is" className="grid grid-cols-3 gap-x-2 gap-y-3 sm:grid-cols-6">
+      {stages.map(({ name, day, is }) => (
+        <li key={name} aria-current={is === "here" ? "step" : undefined} className="flex min-w-0 gap-2">
+          <span
+            aria-hidden
+            className={clsx(
+              "w-[5px] shrink-0 rounded-[1px]",
+              is === "here" ? HERE[turnOf(status)] : is === "done" ? "bg-edge" : "bg-line",
+            )}
+          />
+          <span className="min-h-9 min-w-0 text-xs">
+            <span className={clsx("block text-sm", is === "ahead" ? "text-faint" : "font-semibold")}>
+              {name}
+              {is === "ahead" && <span className="sr-only">, not yet</span>}
+            </span>
+            {day && <span className="text-soft">{day}</span>}
+          </span>
+        </li>
+      ))}
+    </ol>
   );
 }

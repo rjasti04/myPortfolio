@@ -17,7 +17,7 @@ const LOOKS: Record<Look, string> = {
 const shape = (look: Look, isIcon: boolean, className?: string) =>
   clsx(
     "inline-flex min-h-9 shrink-0 items-center justify-center gap-2 rounded-md font-semibold whitespace-nowrap",
-    "text-sm transition-colors duration-100 pointer-coarse:min-h-11 aria-disabled:cursor-default aria-disabled:opacity-65",
+    "text-sm transition-colors duration-100 pointer-coarse:min-h-11 aria-disabled:cursor-default aria-disabled:opacity-65 disabled:pointer-events-none disabled:opacity-55",
     isIcon ? "w-9 pointer-coarse:w-11" : "px-3",
     LOOKS[look],
     className,

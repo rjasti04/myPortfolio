@@ -20,6 +20,8 @@ export default defineConfig({
           environment: "jsdom",
           environmentOptions: { jsdom: { url: "https://rjasti.com/hunter/" } },
           setupFiles: ["./tests/unit/setup.ts"],
+          // Some walk through every page, which takes a busy machine longer than the usual 5 s.
+          testTimeout: 15_000,
         },
       },
       {

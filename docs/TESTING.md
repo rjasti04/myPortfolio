@@ -292,9 +292,10 @@ screenshots of every section with the live page
 | `tests/unit/intake.test.tsx`, `share.test.ts` | Adding a job by paste, share target, extension and bookmarklet; what is believed of a link from another site |
 | `tests/unit/today.test.tsx` | Next steps, suggestions, follow-ups and setup; one part failing by itself; where the focus goes |
 | `tests/unit/jobs.test.tsx`, `filters.test.ts`, `jobs-domain.test.ts`, `export.test.ts` | The list and the board, each filter with the live page's cases, sorting, pages, moves with their questions and Undo, a job that changed elsewhere, bulk skip, downloads |
+| `tests/unit/job.test.tsx`, `detail.test.ts` | One job: every step with its question and body, what comes first at each status, claims and approval, a package that changes during its review, tailoring, a missing job text, downloads, the headline, private answers, outreach, history |
 | `tests/unit/boundaries.test.ts` | What `check:boundaries` refuses |
 | `tests/built/page.test.ts` | The live page's policy without the local API; no inline script or style; every file under `/hunter/` and there |
-| `e2e/` (Playwright, desktop and phone) | axe on each page, dialog, menu and sheet in both themes; no sideways scrolling at 360 px; keyboard and focus; no console error or missing file; logging out here and in another tab; a shared link; a download |
+| `e2e/` (Playwright, desktop and phone) | axe on each page, dialog, menu and sheet in both themes, and on the job page at every moment; no sideways scrolling at 360 px; keyboard and focus, with nothing that has it behind a bar; no console error or missing file; logging out here and in another tab; a shared link; a download |
 
 `tests/unit/page.tsx` opens the whole app with a stand-in API. Two backend tests hold the
 app to the rest of the repository: `test_hunter_app_labels_contract.py` (labels and error

@@ -42,7 +42,14 @@ from server.models.user import User
 from server.schemas.hunter import DocumentApplicationSummary, DocumentListItem, DocumentOut, DocumentsOut
 from server.services import bedrock_service as bedrock_module
 from server.services.hunter import ai_keys, budget, pipeline, profile as profile_service
-from server.services.hunter.common import coded, conflict, not_found, unprocessable, utcnow
+from server.services.hunter.common import (
+    VERSION_CONFLICT,
+    coded,
+    conflict,
+    not_found,
+    unprocessable,
+    utcnow,
+)
 
 logger = structlog.get_logger(__name__)
 
@@ -690,19 +697,57 @@ async def rename(db: AsyncSession, user: User, document_id: uuid.UUID, label: st
     return to_out(await owned(db, user_id, document_id))
 
 
+async def _applications_to_repackage(db: AsyncSession, user_id, document_id) -> list:
+    """What the package hash of each application with this document covers. 409
+    while one is being tailored (`update_target_title` says why)."""
+    rows = (
+        await db.execute(
+            select(
+                HunterApplication.id,
+                HunterApplication.status,
+                HunterApplication.version,
+                HunterApplication.rewrite_level,
+                HunterApplication.unverified_claims,
+                HunterApplication.answers_plan,
+            ).where(HunterApplication.user_id == user_id, HunterApplication.document_id == document_id)
+        )
+    ).all()
+    if any(row.status == "tailoring" for row in rows):
+        await db.rollback()
+        raise conflict("invalid_transition")
+    return rows
+
+
 async def update_target_title(
     db: AsyncSession, user: User, document_id: uuid.UUID, target_title: str
 ) -> DocumentOut:
-    """Updates target professional headline on an unlocked tailored resume and re-renders file content."""
-    from server.services.hunter import render
+    """Updates target professional headline on an unlocked tailored resume and re-renders file content.
 
-    document = await owned(db, user.id, document_id)
+    The package hash an approval names covers the file, so it follows the new
+    one. A stale hash would let a screen that shows the old headline approve,
+    and would stop the worker before its click (`package_changed`).
+
+    An approval may land while the file is rendered. The document is written
+    only while it is still unlocked, and the application only at the version
+    read here, which then goes up: whichever of the two comes second is a 409.
+    Both take the document's row first, so they cannot block each other.
+
+    Tailoring takes the application's row first and holds its version while it
+    works, so a job that is being tailored is left alone: another version would
+    leave it in `tailoring` for good. Its draft is about to be replaced anyway.
+    """
+    from server.services.hunter import render, tailor
+
+    user_id = user.id
+    document = await owned(db, user_id, document_id)
     if document.kind != "tailored_resume":
         raise conflict("not_a_tailored_resume")
     if document.locked_at is not None:
         raise conflict("document_locked")
     if not document.structured:
         raise conflict("document_not_structured")
+
+    await _applications_to_repackage(db, user_id, document_id)
 
     struct = ResumeStructure.model_validate(document.structured)
     struct.target_title = target_title.strip()[:200]
@@ -711,13 +756,47 @@ async def update_target_title(
         new_content = await asyncio.to_thread(render.render_pdf, struct)
     else:
         new_content = await asyncio.to_thread(render.render_docx, struct)
+    sha256 = hashlib.sha256(new_content).hexdigest()
 
-    document.structured = struct.model_dump(mode="json")
-    document.content = new_content
-    document.size_bytes = len(new_content)
-    document.sha256 = hashlib.sha256(new_content).hexdigest()
+    written = await db.execute(
+        update(HunterDocument)
+        .where(
+            HunterDocument.id == document_id,
+            HunterDocument.user_id == user_id,
+            HunterDocument.locked_at.is_(None),
+        )
+        .values(
+            structured=struct.model_dump(mode="json"),
+            content=new_content,
+            size_bytes=len(new_content),
+            sha256=sha256,
+        )
+        .execution_options(synchronize_session=False)
+    )
+    if written.rowcount != 1:
+        await db.rollback()
+        await owned(db, user_id, document_id)  # 404 when it is gone
+        raise conflict("document_locked")
+
+    for application in await _applications_to_repackage(db, user_id, document_id):
+        moved = await db.execute(
+            update(HunterApplication)
+            .where(HunterApplication.id == application.id, HunterApplication.version == application.version)
+            .values(
+                package_sha256=tailor.package_sha256(
+                    sha256, application.rewrite_level or 0, application.unverified_claims or [],
+                    application.answers_plan or [],
+                ),
+                version=application.version + 1,
+            )
+            .execution_options(synchronize_session=False)
+        )
+        if moved.rowcount != 1:
+            await db.rollback()
+            raise conflict(VERSION_CONFLICT)
 
     await db.commit()
+    await db.refresh(document)
     return to_out(document)
 
 

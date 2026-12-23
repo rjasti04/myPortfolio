@@ -64,8 +64,8 @@ SECURITY_SENSITIVE = (
     "server/services/recovery_codes.py",
     "server/services/seeder.py",
     # Hunter: the secret broker and vault, whatever opens a mail, AI or portal
-    # credential or a sealed answer, whatever asks for a step-up, the guard on outgoing
-    # requests, and the worker, whose browser types the passwords in
+    # credential or a sealed answer, whatever asks for a step-up, what an approval covers,
+    # the guard on outgoing requests, and the worker, whose browser types the passwords in
     "server/routes/hunter_ai_routes.py",
     "server/routes/hunter_automation_routes.py",
     "server/routes/hunter_routes.py",
@@ -75,6 +75,7 @@ SECURITY_SENSITIVE = (
     "server/services/hunter/broker.py",
     "server/services/hunter/broker_protocol.py",
     "server/services/hunter/budget.py",
+    "server/services/hunter/documents.py",
     "server/services/hunter/fetch.py",
     "server/services/hunter/job_search_api.py",
     "server/services/hunter/mail_auth.py",
@@ -137,24 +138,27 @@ SECURITY_SENSITIVE = (
     # The new Hunter: the gate that decides who sees the page and drops one account's jobs
     # before the next, and the client that tells a refusal from a failure. Links come in
     # from other sites through the inbox and the share code, and AddJob draws the one
-    # javascript: address. App keeps everything an account has seen inside the gate, the
-    # changes and the export stop a download that is no longer theirs, and FollowUps checks
-    # a link the server sent. The tests hold all that. Its lint rules refuse raw HTML. The
-    # rest is as for the Portfolio
+    # javascript: address. App keeps everything an account has seen inside the gate, and
+    # the drafts are part of that. The changes and the export stop a download that is no
+    # longer theirs, and FollowUps checks a link the server sent. The job page says what an
+    # approval covers, and shows private answers. The tests hold all that. Its lint rules
+    # refuse raw HTML. The rest is as for the Portfolio
     "apps/hunter/e2e/support.ts",
     "apps/hunter/eslint.config.js",
     "apps/hunter/playwright.config.ts",
     "apps/hunter/public/",
     "apps/hunter/scripts/",
-    "apps/hunter/src/api/changes.ts",
-    "apps/hunter/src/api/client.ts",
+    "apps/hunter/src/api/",
     "apps/hunter/src/app/AddJob.tsx",
     "apps/hunter/src/app/App.tsx",
     "apps/hunter/src/app/Gate.tsx",
     "apps/hunter/src/app/inbox.ts",
     "apps/hunter/src/app/session.tsx",
+    "apps/hunter/src/domain/detail.ts",
     "apps/hunter/src/domain/export.ts",
     "apps/hunter/src/domain/share.ts",
+    "apps/hunter/src/lib/draft.ts",
+    "apps/hunter/src/pages/job/",
     "apps/hunter/src/pages/today/FollowUps.tsx",
     "apps/hunter/tests/",
     "apps/hunter/vite.config.ts",

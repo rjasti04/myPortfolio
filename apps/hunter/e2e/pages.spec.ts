@@ -1,10 +1,11 @@
 import type { Application } from "@/api/types";
-import { applications, job, setup } from "../tests/stand-in";
+import { applications, CLAIMS, detail, job, outreach, posting, setup, sponsors, tailored } from "../tests/stand-in";
 import { accessibilityProblems, API, answer, expect, type Page, serve, test } from "./support";
 
 const PAGES = [
   ["", "9 things need you"],
   ["jobs", "Jobs"],
+  ["jobs/job-4", "Staff Data Engineer"],
   ["resumes", "Resumes"],
   ["nowhere", "There is no such page"],
 ] as const;
@@ -17,6 +18,18 @@ const sideways = (page: Page) =>
     return window.scrollX;
   });
 
+/** What the job page looks like at other moments than the review. */
+const MOMENTS = {
+  "a job that needs its text": detail(
+    "needs_input",
+    { package: null, answers_plan: [], posting: posting({ target: "linkedin" }) },
+    { block_reason: "jd_text_required" },
+  ),
+  "a job that may be submitted": detail("submit_uncertain", { executor: "form_bot" }),
+  "a failed job": detail("failed", { allowed_actions: ["tailor", "skip"] }),
+  "an offer": detail("offer", {}, { ghosted: true }),
+};
+
 for (const theme of ["light", "dark"]) {
   test(`every page is accessible, ${theme}`, async ({ page, problems }) => {
     await page.addInitScript((value) => localStorage.setItem("theme", value), theme);
@@ -25,6 +38,17 @@ for (const theme of ["light", "dark"]) {
       await expect(heading(page, name)).toBeVisible();
       await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
       expect(await accessibilityProblems(page), path).toEqual([]);
+    }
+    expect(problems).toEqual([]);
+  });
+
+  test(`the job page is accessible at every moment, ${theme}`, async ({ page, problems }) => {
+    await page.addInitScript((value) => localStorage.setItem("theme", value), theme);
+    for (const [name, json] of Object.entries(MOMENTS)) {
+      await serve(page, "/hunter/applications/job-4", json);
+      await page.goto("jobs/job-4");
+      await expect(page.getByRole("heading", { name: "Next step" })).toBeVisible();
+      expect(await accessibilityProblems(page), name).toEqual([]);
     }
     expect(problems).toEqual([]);
   });
@@ -47,6 +71,18 @@ for (const theme of ["light", "dark"]) {
     await expect(page.getByRole("menu")).toBeVisible();
     expect(await accessibilityProblems(page), "a menu").toEqual([]);
     await page.keyboard.press("Escape");
+
+    await page.goto("jobs/job-4");
+    await page.getByRole("button", { name: "Edit headline" }).click();
+    for (const fold of await page.locator("summary").all()) await fold.click();
+    await expect(page.getByRole("combobox", { name: "Base resume" })).toBeVisible();
+    expect(await accessibilityProblems(page), "the job, with all of it open").toEqual([]);
+
+    const changed = { package: tailored({ package_sha256: "b".repeat(64), unverified_claims: CLAIMS }) };
+    await serve(page, "/hunter/applications/job-4", detail("ready_for_review", changed));
+    await page.getByRole("button", { name: "Refresh" }).filter({ visible: true }).click();
+    await expect(page.getByText(/^This package changed since you opened it/)).toBeVisible();
+    expect(await accessibilityProblems(page), "a package that changed").toEqual([]);
 
     if (isMobile) {
       await page.getByRole("button", { name: "More", exact: true }).click();
@@ -76,6 +112,25 @@ test("no page scrolls sideways at 360 pixels, whatever the names", async ({ page
   expect(await sideways(page)).toBe(0);
   await page.goto("vault");
   await expect(heading(page, "Vault")).toBeVisible();
+  expect(await sideways(page)).toBe(0);
+
+  const long = tailored({ filename: `${title}.pdf`, target_title: title, unverified_claims: CLAIMS });
+  const [claim] = CLAIMS as [(typeof CLAIMS)[0]];
+  const everything = detail("ready_for_review", {
+    posting: posting({ title, company: title, locations: [title], employer_match_state: "late" }),
+    package: {
+      ...long,
+      unverified_claims: [{ ...claim, text: title }],
+      diff: long.diff.map((item) => ({ ...item, text: title })),
+    },
+    outreach_drafts: outreach({ linkedin_dm: { text: title, word_count: 1 } }),
+  });
+  await serve(page, "/hunter/applications/job-4", everything);
+  await serve(page, "/hunter/sponsors/lookup?application_id=job-4", sponsors({ company: title, employers: [] }));
+  await page.goto("jobs/job-4");
+  await expect(heading(page, title)).toBeVisible();
+  await page.getByRole("button", { name: "Edit headline" }).click();
+  for (const fold of await page.locator("summary").all()) await fold.click();
   expect(await sideways(page)).toBe(0);
 });
 
@@ -171,4 +226,74 @@ test("after a move the next job's button has the focus", async ({ page, isMobile
   await page.keyboard.press("Enter");
   await expect(page.getByText("Moved Two to Rejected.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Move Three" })).toBeFocused();
+});
+
+test("a job is reviewed and approved with the keyboard alone", async ({ page, isMobile }) => {
+  test.skip(isMobile, "no keyboard");
+  const approvals = await serve(
+    page,
+    "/hunter/applications/job-4/approve",
+    detail("awaiting_submission", { package: tailored({ unverified_claims: CLAIMS }) }),
+  );
+  await page.goto("jobs");
+  await page.getByRole("link", { name: "Staff Data Engineer" }).first().focus();
+  await page.keyboard.press("Enter");
+  // The page's name is read out.
+  await expect(heading(page, "Staff Data Engineer")).toBeFocused();
+  await page.getByRole("button", { name: "Confirm 2 claims first" }).focus();
+  await page.keyboard.press("Enter");
+  const boxes = page.getByRole("checkbox");
+  await expect(boxes.first()).toBeFocused();
+  await expect(boxes.first()).toBeInViewport();
+  await page.keyboard.press("Space");
+  await page.keyboard.press("Tab");
+  await expect(boxes.last()).toBeFocused();
+  await page.keyboard.press("Space");
+  await page.keyboard.press("Control+Enter");
+  await expect(page.getByText(/^Approved\. Submit it/)).toBeVisible();
+  expect(approvals.map((request) => request.postDataJSON().accepted_claims)).toEqual([["claim-1", "claim-2"]]);
+});
+
+test("after a step the focus is at what comes next", async ({ page, isMobile }) => {
+  test.skip(isMobile, "no keyboard");
+  await serve(page, "/hunter/applications/job-4", detail("awaiting_submission"));
+  await serve(page, "/hunter/applications/job-4/applied", detail("submitted"));
+  await page.goto("jobs/job-4");
+  await page.getByRole("button", { name: "I applied" }).focus();
+  await page.keyboard.press("Enter");
+  await page.getByRole("button", { name: "Mark applied" }).press("Enter");
+  await expect(page.getByText("Marked as applied.")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Next step" })).toBeFocused();
+});
+
+test("the next step stays in reach while the changes are read", async ({ page, isMobile }) => {
+  test.skip(isMobile, "one column");
+  await page.goto("jobs/job-4");
+  const approve = page.getByRole("button", { name: "Approve" });
+  await expect(approve).toBeVisible();
+  await page.getByRole("heading", { name: "Outreach" }).scrollIntoViewIfNeeded();
+  await page.mouse.wheel(0, 600);
+  await expect(approve).toBeInViewport();
+});
+
+test("whatever gets the focus is in view, and not behind a bar", async ({ page }) => {
+  await page.goto("jobs/job-4");
+  await expect(page.getByRole("button", { name: "Approve" })).toBeVisible();
+  await page.locator("main a").first().focus();
+  const covered: string[] = [];
+  for (let press = 0; press < 40; press += 1) {
+    const seen = await page.evaluate(() => {
+      const at = document.activeElement;
+      if (!at?.closest("main")) return null;
+      const box = at.getBoundingClientRect();
+      const top = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+      return { name: at.textContent, isInView: Boolean(top && (at.contains(top) || top.contains(at))) };
+    });
+    if (!seen) break;
+    if (!seen.isInView) covered.push(String(seen.name));
+    await page.keyboard.press("Tab");
+  }
+  expect(covered).toEqual([]);
+  // It got to the end of the page.
+  await expect(page.locator("main :focus")).toHaveCount(0);
 });
