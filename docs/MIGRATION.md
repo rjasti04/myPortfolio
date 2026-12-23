@@ -1,0 +1,197 @@
+# Four-Application Migration
+
+The audit, target and plan for turning the site into four React applications
+(Portfolio, Quant, Hunter, Admin) on one FastAPI backend. The decision is
+[ADR-039](ADR.md); the requirements are
+`.claude/specs/2026-12-22-four-app-architecture.md`.
+
+**Production still serves `frontend/`.** Nothing here changes what a visitor
+gets until the owner approves a cutover (see [Cutover](#cutover)).
+
+## Implementation plan
+
+The ordered steps, their files and the checks that close them are in section 7 of
+the spec.
+
+| Phase | Delivers | State |
+| :--- | :--- | :--- |
+| 1 Audit | This document | Done |
+| 2 Foundation | `apps/portfolio/`, `shared/`, CI job, guard rails | Done: `shared/` with tests, the `apps/portfolio/` package, its CI job and guard rails |
+| 3 Portfolio | The SPA, then the Dev Tools and `/privacy`, in React | In progress: the whole page is prerendered from React and matches the live markup; behaviour is being ported slice by slice (below) |
+| 4 Hunter | Feature-parity redesign in `apps/hunter/` | Not started |
+| 5 Admin | Feature-parity redesign in `apps/admin/` | Not started |
+| 6 Integration | Cutover, `quant/` → `apps/quant/`, removal of replaced files | Not started; needs approval |
+
+### Portfolio progress
+
+`npm run test:dist` holds the built page to the live one. That compares markup, not
+looks: the pixel comparison is a slice of its own, and the last one.
+
+| Slice | State |
+| :--- | :--- |
+| Page, metadata, structured data, policy, section switching, lazy loading | Done |
+| Navigation (menu, swipe, shortcuts, titles, announcer, transitions), toasts, offline banner, theme and palette | Done |
+| Reveals, stats, hero, carousel, app filter, experience groups, résumé dialog, ripple, tilt, spring hover | Done |
+| Pull to refresh, analytics, error reporting, service worker | Done |
+| Contact form, terminal, command palette | Done. `ask` waits for the chat |
+| Account: header menu, sign-in dialog with its 12 panels, mailed links, questions before something final | Done |
+| Chat: the AI page, the widget, saved chats, voice input | To do |
+| Activity: the owner's dashboard | To do |
+| Pixel comparison with the live page: each section, both themes, two widths, reported with numbers. The script for it, `scripts/visual-parity.mjs`, is there; the run and its report are not | To do |
+
+## Architecture today
+
+```mermaid
+flowchart TB
+  B[Browser] --> A[Apache: rjasti.com]
+  A -->|/| D["dist/ (esbuild of frontend/)"]
+  A -->|/quant/| Q["dist/quant/ (Vite build of quant/)"]
+  A -->|/api/*, prefix stripped| F[FastAPI, one Uvicorn process]
+  D --- P[index.html: Portfolio SPA]
+  D --- AD[admin.html]
+  D --- HU[hunter.html]
+  D --- DT["arcade, cron, crypto, json, diff"]
+  D --- PR["ucl, worldcup, privacy"]
+  F --> PG[(PostgreSQL: public, hunter, quant)]
+  F --> BR[Amazon Bedrock]
+  F --> KA[Kafka or simulator]
+  HW[Hunter browser worker] --> PG
+  HW -->|Unix socket broker| F
+  QW[Quant worker] --> PG
+```
+
+One merge to `main` builds both frontends, stages them into a single tree and
+`rsync --delete`s it to the web root. Any unfinished app in that tree would go
+live, which is why the new apps stay out of it until cutover.
+
+## Feature inventory
+
+### Portfolio
+
+`frontend/index.html`: 2,842 lines, eight hash-routed sections, all present in
+the document and toggled by `.active`.
+
+| Area | Features | Source |
+| :--- | :--- | :--- |
+| Shell | Hash routing with per-section title, canonical and `og:url`; deep state such as `#activity/ip`; View Transitions; number-key shortcuts and `?` overlay; swipe between sections; pull to refresh; offline banner; route announcer; scroll to top | `navigation.js`, `app-logic.js`, `swipe-handler.js`, `main.js` |
+| Theme | Light and dark, following the system until the visitor chooses; palette customiser with presets, saved themes, randomise, contrast check and undo; site default from `GET /theme`; pre-paint bootstrap | `theme.js`, `theme-customizer.js`, `theme-palette.js`, `site-theme.js` |
+| Home | Kinetic name, portrait that turns, About and Resume routes with the PDF download, icon row with Contact, AI, profiles and theme shuffle | `hero-title.js`, `home-portrait.js` |
+| About | Stat counters; the command prompt with history, completion, a palette and generated search index | `animations.js`, `terminal/*`, `search-index.js` |
+| Resume | Experience generated from `content/resume.json`, role grouping, skills carousel, PDF dialog | `experience-groups.js`, `skills-carousel.js`, `resume-pdf.js` |
+| Hobbies, Apps | Cards; app filter | `apps-filter.js` |
+| Activity | This session's events: brushable strip, families, path ranking, search, grouped pages, live SSE with the pipeline chain and latency; the public App activity tab over `/analytics/app/*` | `activity.js`, `activity-charts.js`, `app-activity.js`, `admin-overview.js` |
+| Chat | Two surfaces (widget and `#ai`) on one state; streaming with stop; up to 50 local conversations merged with server history and across tabs; summaries; edit, regenerate, copy, feedback; voice input; usage totals; free-message cap; sanitised Markdown with highlighted code | `chat.js`, `syntax-highlighter.js` |
+| Contact | First-party `POST /contact`, FormSubmit fallback, honeypot, prompts, counter | `form.js` |
+| Account | Register, verify, log in, 2FA with QR and recovery codes, magic link, reset, sessions, username, delete account | `auth.js`, `auth-ui.js` |
+| Platform | Session analytics and event queue, client-error reports, installable manifest, service worker with an update banner | `analytics.js`, `error-handler.js`, `sw.js` |
+| Dev Tools | Arcade (6 games), Cron and Regex, Crypto and Encode, JSON/YAML/JSONPath, Diff and Patch | `arcade/`, `cron/`, `crypto/`, `json/`, `diff/` |
+| Static | `/privacy`; `/ucl` and `/worldcup`, which are single-file exceptions by decision and are carried over byte for byte | — |
+
+### Quant
+
+`quant/`: React 19, strict TypeScript, Vite 6, 41 endpoints under `/quant`.
+Login with 2FA, Overview, Deployments (wizard and workspace), Backtests,
+Compare, Validation, Paper, Risk with the kill switch, Data, Alerts. Step-up
+before any trading control. **Protected: no redesign, no refactor.**
+
+### Hunter
+
+`frontend/hunter.html`, 26 modules, about 15,400 lines, 110 endpoints. Every
+router takes `require_hunter` except the two OAuth callbacks.
+
+| Tab | Features |
+| :--- | :--- |
+| Home | Link intake (paste, PWA share target, bookmarklet), setup checklist, next steps, suggestions inbox, status board and eight-column board, filters, bulk skip, follow-ups, CSV and XLSX export |
+| Review card | Job text, tailoring with claims and coverage, outreach, approve, employer switch, applied, outcome, undo, uncertain-submission resolution |
+| Insights | Response rate, funnel, splits, retargeting suggestions |
+| Network, Prep | Contacts with import, interactions and drafts; practice sessions; cited company briefs |
+| Resumes | Upload, parse, activate, rename, download, experiments, translate, LinkedIn text |
+| Profile, Answers | Profile, automation consent, the user's own Bedrock keys, question catalogue |
+| Searches, Email, Vault | Saved searches, boards, discovery; Google, Microsoft, IMAP and forwarding; encrypted portal accounts with step-up reveal, rotate and export |
+
+### Admin
+
+`frontend/admin.html`, nine modules. Tabs are built per permission (ADR-037):
+
+| Tab | Who | Endpoints |
+| :--- | :--- | :--- |
+| Overview | `owner_analytics` or `client_errors` | `/admin/analytics/overview`, `funnel`, `locations`, `llm`, `errors` |
+| Visitors | `visitor_ips` | `/admin/analytics/ip-activity` |
+| Users | admin | `/admin/users`, `/admin/users/{id}/permissions` |
+| Inbox | admin | `/admin/contact` |
+| Theme | admin | `/admin/theme`, `/admin/theme/presets` |
+| Logs | admin | `/admin/logs` |
+
+## Dependency map
+
+| Shared thing | Portfolio | Admin | Hunter | Quant | Consequence |
+| :--- | :---: | :---: | :---: | :---: | :--- |
+| `styles.css` | ✓ | ✓ | ✓ | | Cannot be deleted before Hunter and Admin move |
+| `admin.css` | App activity tab | ✓ | ✓ | | Same |
+| `auth.js`, `analytics.js`, `modal.js`, `utils.js`, theme modules | ✓ | ✓ | ✓ | | Copied into `shared/` or the app, not moved |
+| `admin-overview.js`, `admin-ui.js` | App activity tab | ✓ | UI helpers | | The new Portfolio carries its own version |
+| `rj_access_token`, `rj_refresh_token`, Web Lock `rj-auth-refresh` | ✓ | ✓ | ✓ | ✓ | A frozen contract: every app must use the same keys and lock |
+| `theme`, `rj_theme_palette`, `rj_theme_default`, `rj_theme_library` | ✓ | ✓ | ✓ | `quant_theme` | Frozen for the three |
+| Service worker, scope `/` | ✓ | cached | cached | bypassed | New app paths need the same bypass as `/quant` |
+| `manifest.json` | ✓ | | share target | | `/hunter.html` must keep answering |
+| FastAPI contract | ✓ | ✓ | ✓ | ✓ | No endpoint changes in this migration |
+
+## Risks
+
+| # | Risk | Severity | Planned handling |
+| ---: | :--- | :--- | :--- |
+| 1 | A merge deploys an unfinished app | High | New apps are built and tested in CI but are not in the release until cutover |
+| 2 | Losing a behaviour nobody listed | High | Port module by module, tests with each; `frontend/` stays until the owner approves its removal |
+| 3 | React slows first paint | High | Prerender the page to HTML, keep the pre-paint scripts, lazy-load account, chat, activity and customiser; a size budget in CI |
+| 4 | Two sources drift while both exist | Medium | A parity test compares the prerendered markup with `frontend/index.html` on every run |
+| 5 | Token refresh races between apps | High | Same storage keys and the same Web Lock, with tests on both |
+| 6 | Service worker serves old HTML after cutover, or intercepts another app | High | Same worker URL and cache-name scheme, `/api/` and `/quant` bypasses, rollback restores the previous tree |
+| 7 | CSP weakened by a build tool | High | Same policy and the same three pinned hashes, checked on the built page |
+| 8 | Guard rails and CI skip the new paths | Medium | Risk paths, autopilot policy, Dependabot and lockfile guards are extended with the app |
+| 9 | Moving `quant/` breaks a live product | Medium | Its own mechanical change, after approval |
+
+## Target architecture
+
+```text
+apps/
+  portfolio/     React + TS + Vite, base "/"         (new)
+  hunter/        base "/hunter/"                      (Phase 4)
+  admin/         base "/admin/"                       (Phase 5)
+  quant/         base "/quant/"                       (moves from quant/ in Phase 6)
+shared/          framework-free TypeScript, no React, no CSS
+  api-client/    API address, JSON requests, error messages
+  auth/          token storage, refresh with the shared lock, session events
+  types/         wire types used by more than one app
+  utils/         clipboard, timing
+frontend/        live until cutover, then removed page by page
+server/  tests/  scripts/  docs/
+```
+
+- **Each app stands alone**: own `package.json`, lockfile, config, tests,
+  budget. `shared/` is source, imported through the `@shared/*` alias and
+  compiled by whichever app uses it. It is not a published package.
+- **Shared code is limited to contracts that must not differ** between apps:
+  the token keys, the refresh lock, the API address. UI is never shared.
+- **Quant keeps its own client.** Moving it onto `shared/` would be a refactor
+  of a protected app for no user benefit.
+- **The backend stays the only authority.** Hiding a control is presentation;
+  every guard remains a FastAPI dependency.
+
+## Cutover
+
+Not part of the current work. Each step needs the owner's approval, because a
+merge to `main` is a production deploy.
+
+1. The release takes `apps/portfolio/dist` over `dist/` for the pages it
+   replaces. `admin.html`, `hunter.html` and their assets keep coming from
+   `frontend/`.
+2. Smoke tests, the manifest check and rollback are unchanged.
+3. After a stable period, the replaced files leave `frontend/`.
+4. `/hunter/` and `/admin/` follow the same path with their own Apache
+   fallback, as `quant/public/.htaccess` does today.
+
+## Decisions waiting for the owner
+
+- Cut the Portfolio over to React in production.
+- Move `quant/` to `apps/quant/`.
+- Delete a page's files from `frontend/` once its replacement is live.

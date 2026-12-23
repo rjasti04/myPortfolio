@@ -1480,8 +1480,8 @@ def ci_gates() -> list[str]:
             command = (step.get("run") or "").strip()
             if not command or "\n" in command or command.startswith(NOT_A_GATE):
                 continue
-            if folder == "quant":
-                command = command.replace("npm ", "npm --prefix quant ", 1)
+            if folder:
+                command = command.replace("npm ", f"npm --prefix {folder} ", 1)
             if command.split()[0] in ("npm", "ruff", "pytest", "python", "python3") or "alembic check" in command:
                 # pytest's options differ on purpose: CI's are for its runner.
                 gates.append("PYTHONPATH=. pytest" if command.startswith("pytest ") else command)
@@ -1491,7 +1491,7 @@ def ci_gates() -> list[str]:
 def test_verifier_lists_every_gate_ci_runs():
     """A gate CI gained and the verifier did not is a PASS that CI then refuses."""
     gates = ci_gates()
-    assert {"npm test", "npm --prefix quant test", "PYTHONPATH=. pytest", "PYTHONPATH=.. alembic check",
+    assert {"npm test", "npm --prefix quant test", "npm --prefix apps/portfolio test", "PYTHONPATH=. pytest", "PYTHONPATH=.. alembic check",
             "python scripts/check_quant_worker_grants.py"} <= set(gates), "the workflow was not read"
     text = (ROOT / ".claude/agents/verifier.md").read_text(encoding="utf-8")
     # `npm test` runs the build, and the verifier's file says so.

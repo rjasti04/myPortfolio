@@ -56,6 +56,7 @@ BLOCKED = [
     "echo {} > quant/package-lock.json",
     "rm package-lock.json",
     "rm quant/package-lock.json",
+    "echo {} > apps/portfolio/package-lock.json",
     "rm -f server/requirements.txt",
     "mv /tmp/x server/requirements-dev.txt",
     "printf x | tee server/requirements.txt",

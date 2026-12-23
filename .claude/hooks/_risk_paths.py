@@ -104,6 +104,31 @@ SECURITY_SENSITIVE = (
     "quant/src/api/auth.ts",
     "quant/src/auth/",
     "quant/vite.config.ts",
+    # Every app's session code, and the client that addresses and reads its requests (ADR-039)
+    "shared/api-client/",
+    "shared/auth/",
+    # The React Portfolio: its build writes and checks the page's policy, its boundary
+    # check keeps the apps apart, and it serves the live page's response headers. Its
+    # service worker sees every request on the origin, and its account dialog takes the
+    # passwords, codes and mailed links. The confirmation dialog asks before an account is
+    # signed in by a link or a session is ended. Two modules keep mailed tokens out of the
+    # statistics, which the analytics code sends. The tests that hold the policy, the chat persona
+    # and the network that tests may reach count too
+    "apps/portfolio/e2e/support.ts",
+    "apps/portfolio/playwright.config.ts",
+    "apps/portfolio/public/.htaccess",
+    "apps/portfolio/scripts/",
+    "apps/portfolio/service-worker/",
+    "apps/portfolio/src/app/ConfirmDialog.tsx",
+    "apps/portfolio/src/app/confirm.ts",
+    "apps/portfolio/src/app/errors.ts",
+    "apps/portfolio/src/features/account/",
+    "apps/portfolio/src/features/analytics/",
+    "apps/portfolio/src/lib/private.ts",
+    "apps/portfolio/tests/built/",
+    "apps/portfolio/tests/unit/setup.ts",
+    "apps/portfolio/vite.config.ts",
+    "apps/portfolio/vitest.config.ts",
     # The SPA's session code, response headers and cross-origin allowlist
     "frontend/.htaccess",
     "frontend/js/auth.js",
@@ -142,7 +167,8 @@ PLAN_DIRS = (".claude/intents/", ".claude/specs/")
 
 CODE_SUFFIXES = {".py", ".js", ".mjs", ".cjs", ".sh", ".ts", ".tsx", ".jsx"}
 VENDORED = ("frontend/vendor/",)
-TEST_DIRS = ("tests/", "frontend/tests/", "scripts/tests/", "quant/src/test/", "quant/e2e/")
+TEST_DIRS = ("tests/", "frontend/tests/", "scripts/tests/", "quant/src/test/", "quant/e2e/", "shared/tests/",
+             "apps/portfolio/tests/", "apps/portfolio/e2e/")
 TEST_SUFFIXES = (".test.js", ".test.ts", ".test.tsx", ".spec.ts", ".spec.tsx")
 
 # A page's own policy. The page counts as sensitive only as far as this tag: most
@@ -181,7 +207,8 @@ def cross_layer(paths: set[str]) -> list[str]:
     if not any(p.startswith("server/") and is_code(p) for p in paths):
         return []
     return [label for frontend, label in (("frontend/", "frontend + backend code"),
-                                          ("quant/", "Quant frontend + backend code"))
+                                          ("quant/", "Quant frontend + backend code"),
+                                          ("apps/", "app + backend code"))
             if any(p.startswith(frontend) and is_code(p) for p in paths)]
 
 
@@ -195,7 +222,8 @@ def is_security_sensitive(path: str) -> bool:
 
 def may_carry_policy(path: str) -> bool:
     """A page that can declare its own Content Security Policy."""
-    return path == "quant/index.html" or (path.startswith("frontend/") and path.endswith(".html"))
+    return (path in ("quant/index.html", "apps/portfolio/index.html")
+            or (path.startswith("frontend/") and path.endswith(".html")))
 
 
 def csp_policy(text: str) -> str:

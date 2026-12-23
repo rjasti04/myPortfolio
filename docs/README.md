@@ -23,6 +23,7 @@ Reference documentation for `rjWebApp`. Start with the root
 | [`QUANT_DESIGN.md`](QUANT_DESIGN.md) | Quant independent `--q-*` design tokens, typography, Radix component standards, ECharts rules, and WCAG 2.2 AA accessibility (ADR-038) |
 | [`QUANT_FRONTEND.md`](QUANT_FRONTEND.md) | Standalone React/TS/Vite Quant frontend (`quant/`): routes, auth/step-up, wire parity, strict CSP, bundle budgets, and `/quant/` cutover (ADR-038) |
 | [`ADR.md`](ADR.md) | Why a decision was made, and whether it still holds |
+| [`MIGRATION.md`](MIGRATION.md) | The four-application migration (ADR-039): audit, feature inventory, risks, target layout, phases and what needs approval |
 | [`AUTOPILOT.md`](AUTOPILOT.md) | PR Autopilot: how a labelled pull request is driven from a failing check to merge, its setup, security model, ledger and recovery |
 | [`ECC.md`](ECC.md) | What of Everything Claude Code is vendored into `.claude/`, what was refused, and how to upgrade or remove it |
 | [`COMMANDS.md`](COMMANDS.md) | Local commands cheat sheet: launching services, frontend, migrations, Faker data seeding, and quality gates |
@@ -46,6 +47,7 @@ this repository, including context-efficient navigation of the large files.
 | Diagnose a failing deploy | [`OPERATIONS.md`](OPERATIONS.md#runbook) |
 | Configure or reason about a Quant strategy | [`QUANT.md`](QUANT.md) → [`API.md`](API.md#quant-) |
 | Edit Quant UI, charts, or `--q-*` tokens (`quant/`) | [`QUANT_DESIGN.md`](QUANT_DESIGN.md) → [`QUANT_FRONTEND.md`](QUANT_FRONTEND.md) |
+| Work on `apps/` or `shared/`, or plan a cutover | [`MIGRATION.md`](MIGRATION.md) |
 | Understand a past decision | [`ADR.md`](ADR.md) |
 | Write a test | [`TESTING.md`](TESTING.md#writing-new-tests) |
 | Set up, operate or recover PR Autopilot | [`AUTOPILOT.md`](AUTOPILOT.md) → [`OPERATIONS.md`](OPERATIONS.md#pr-autopilot) → [`SECURITY.md`](SECURITY.md#pr-autopilot) |

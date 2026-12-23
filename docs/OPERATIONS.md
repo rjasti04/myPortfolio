@@ -311,6 +311,25 @@ Quant's own frontend (ADR-038), run from `quant/` against its own lockfile:
 9. `npm audit --omit=dev --audit-level=high` — **blocking**, over the packages
    that ship. An unreachable advisory endpoint is a warning, not a failure
 
+### `portfolio-frontend-check` (20 min, Node 22)
+
+The React Portfolio (ADR-039), run from `apps/portfolio/`. It is not deployed.
+`portfolio-changes` runs first and skips it on a pull request that touches none of
+`apps/portfolio/`, `shared/`, `content/`, `ci.yml` or `frontend/` (its scripts and
+tests aside). A skipped job satisfies a required check. Anything else, a failed
+comparison or a push to `main` included, runs it.
+
+1. `npm ci --no-audit --no-fund`
+2. `npm run typecheck` — also covers `shared/`
+3. `npm run lint` — also covers `shared/`
+4. `npm test` — Vitest
+5. `npm run build` — the prerendered page
+6. `npm run test:dist` — the built page against `frontend/index.html`: markup,
+   metadata, security policy and inline-script hashes
+7. `npm run check:budget`, `npm run check:boundaries`
+8. `npx playwright install --with-deps chromium`, then `npm run test:e2e`
+9. `npm audit --omit=dev --audit-level=high` — **blocking**, as for Quant
+
 ### `backend-check` (15 min, Python 3.11)
 
 Python 3.11 because the production host runs 3.11.14: the suite tests the

@@ -224,6 +224,57 @@ run against a real build.
 
 ---
 
+## Shared module tests
+
+`shared/tests/` covers the TypeScript in `shared/` (ADR-039) with Node's own test
+runner, which strips the types, so nothing has to be installed:
+
+```bash
+node --test shared/tests/*.test.ts
+```
+
+| File | Covers |
+| :--- | :--- |
+| `session.test.ts` | Refresh rotation: one refresh for concurrent 401s and for two tabs under the lock, adopting another tab's pair, signing out only on a 401 or 403, and a refresh that is answered after somebody signed out or in |
+| `account.test.ts` | The `/auth/*` calls: what each sends, what stores tokens, what logout ends |
+| `shared.test.ts` | API address, error text, token claims, permissions, timing; that the keys and lock match `frontend/` and `quant/`, the permissions match the server, and `shared/` imports nothing outside itself |
+
+`browser.ts` stands in for `localStorage`, `window` and `fetch`. CI runs the
+suite in the `Frontend Lint & Tests` job. Node strips types without checking
+them; `apps/portfolio`'s `typecheck` and `lint` cover these files.
+
+---
+
+## React Portfolio tests
+
+`apps/portfolio/` (ADR-039) runs in CI as **`Portfolio App Lint, Tests & E2E`**
+([OPERATIONS.md](OPERATIONS.md#portfolio-frontend-check-20-min-node-22)).
+
+| Suite | Covers |
+| :--- | :--- |
+| `tests/unit/navigation.test.tsx` (Vitest, jsdom, as the rest of `tests/unit/`) | Which section a fragment shows, its title and address, focus, the slide between sections, the menu, swipes, shortcuts and their overlay |
+| `tests/unit/theme/` | The pre-paint script, derived and random colours, saved themes, the site default, light and dark, and the palette panel |
+| `tests/unit/sections/` | One file per section: the app filter and its address, experience groups, the skills carousel, the figures that count up, the hero's name and portrait, the résumé dialog, and the contact form: what it refuses, both ways it is sent, its openers and its copy buttons |
+| `tests/unit/effects.test.ts` | Reveals, ripple, spring hover and tilt, and that each stays still for a visitor who asks for less motion |
+| `tests/unit/analytics/` | A visit's beginning, heartbeat, replacement and end; what it records; its event queue, with retries, the size limit of a closing page, and no event sent twice or for another visit |
+| `tests/unit/errors.test.tsx`, `updates.test.tsx`, `pull-to-refresh.test.tsx` | Error reports, and that one broken part leaves the rest; the offer of a newer build; each gesture that must not reload the page |
+| `tests/unit/account/` | Each account flow against a stand-in API: sign-in in one and two steps, registering, forgotten and new passwords, mailed links, 2FA with its recovery codes, username, devices, deletion, sign-out. What each sends, where the focus goes, what an answer does that comes after the visitor has left, and that no secret stays in a field |
+| `tests/unit/dialog.test.tsx` | The question before something final, and every way to say no to it; swiping a dialog away |
+| `tests/unit/terminal.test.tsx` | Every command and what it answers, history, completion, each key; the palette: order, keys, focus, where a result leads, and that it finds the same text as the live one |
+| `tests/unit/toasts.test.tsx`, `private.test.ts`, `boundaries.test.ts` | Notifications; what is recorded of an address, and that no unit test reaches the network; what `check:boundaries` refuses |
+| `tests/built/parity.test.ts` | The built page against `frontend/index.html`: every element, attribute, text and link, the head and the structured data. Each allowed difference is listed with its reason, and a listed difference that is gone fails |
+| `tests/built/csp.test.ts` | The live policy without the loopback API; inline scripts byte-identical and matching their hashes |
+| `tests/built/bundle.test.ts` | Every referenced file exists; the chat persona is in no script |
+| `tests/built/service-worker.test.ts` | The built `sw.js`: its file list, the order of cache and network, updates, expiry, no address with a query stored, and `/api/` and `/quant` left alone |
+| `e2e/` (Playwright, desktop and phone) | Each section opened directly and reloaded with no console error or missing file, axe, back and forward, moving by header and keyboard, the shortcuts overlay, a chosen theme before the app's code, the palette panel's layout, the carousel, app filter, experience groups, résumé preview and reveals in a real layout, the contact form's errors, both ways it is sent and its copy buttons, the terminal and the command palette, signing in and out with the keyboard, a mailed sign-in link, recovery codes, every account panel's fit and accessibility, hydration that keeps the prerendered markup, the page without JavaScript, a recorded visit, pull to refresh, the page without a network, and the move to a newer build |
+
+Browser tests refuse every request outside the preview server: with no local API
+the site falls back to production. `e2e/support.ts` does that, and answers for the
+API. `scripts/visual-parity.mjs` refuses them too. It
+is run by hand and compares screenshots of every section with the live page.
+
+---
+
 ## Quant frontend tests
 
 `quant/` ([ADR-038](ADR.md)) owns an independent test and gate suite driven in

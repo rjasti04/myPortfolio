@@ -1,0 +1,1 @@
+../../.claude/rules/apps-migration.md

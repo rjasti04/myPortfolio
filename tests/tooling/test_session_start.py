@@ -87,6 +87,16 @@ def test_a_failed_install_is_reported_and_links_nothing(project):
     assert "Quant's npm ci failed" in stderr
 
 
+def test_the_portfolio_app_is_installed_once(project):
+    executable(project / SERVER)
+    app = project / "apps/portfolio"
+    app.mkdir(parents=True)
+    (app / "package-lock.json").write_text("{}\n", encoding="utf-8")
+    assert start(project)[0] == ["--prefix apps/portfolio ci --no-audit --no-fund"]
+    (app / "node_modules").mkdir()
+    assert len(start(project)[0]) == 1, "the second start installs nothing"
+
+
 def test_a_server_installed_by_hand_is_left_alone(project):
     link = project.parent / "home/.local/bin/typescript-language-server"
     executable(link, "#!/bin/sh\n# mine\n")

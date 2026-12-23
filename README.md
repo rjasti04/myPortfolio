@@ -146,6 +146,8 @@ Instrument Explorer, and Alerts, deployed into `dist/quant/` with legacy
 │   ├── tests/                   # Node test runner + jsdom suites (112 `*.test.js` files, incl. `uiux-flows.test.js`)
 │   ├── worldcup.html            # Standalone side project, served at /worldcup (2026 World Cup bracket predictor, retired)
 │   └── ucl.html                 # Standalone side project, served at /ucl (2026/27 Champions League bracket predictor)
+├── apps/portfolio/              # React version of the SPA (ADR-039): built and tested in CI, not deployed yet; see its README
+├── shared/                      # Framework-free TypeScript for the four-app migration (ADR-039): API address, session contract, wire types; not used in production yet
 ├── quant/                       # Independent Quant UI (ADR-038, PRs 1–4 complete; `base: '/quant/'`, staged into `dist/quant/`)
 │   ├── index.html / public/     # Strict CSP, `noindex, nofollow`, `.htaccess`, `quant-prepaint.js`
 │   ├── src/                     # `--q-*` dark/light tokens, UI primitives, lazy ECharts suite, typed `quant.py` client, Web-Lock JWT SSO + Password/2FA Login, Step-Up TOTP, Job Tracker, `Cmd+K` palette, `AppShell`, all 11 Desk/Research/Paper/Risk/Data/Alerts pages, 13 Vitest/`vitest-axe` suites
@@ -640,6 +642,7 @@ and **342 KiB JS / 60 KiB CSS** for Hunter's standalone bundle
 - a gitleaks secret scan of the checked-out tree (pull requests only; gitleaks 8.30.1 built with `go install` at a pinned version, configured by `.gitleaks.toml`)
 - frontend lint, Prettier formatting check, test, build, CSP and the shipped-package audit
 - Quant frontend (`Quant Frontend Lint, Tests & E2E`, ADR-038; in `.github/pr-autopilot.json`): typecheck, lint, Vitest + `vitest-axe`, build, `check:budget`, `check:boundaries`, Playwright E2E and shipped audit
+- React Portfolio (`Portfolio App Lint, Tests & E2E`, ADR-039), when it or what it is built from changes: typecheck, lint, Vitest, build, comparison with the live page, `check:budget`, `check:boundaries`, Playwright E2E and shipped audit
 - backend lint, `pip-audit` and pytest, on Python 3.11
 - migrations and `alembic check` drift detection against a real PostgreSQL,
   plus the `quant` schema and `quant_worker` grant assertions
