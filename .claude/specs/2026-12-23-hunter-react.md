@@ -1,7 +1,7 @@
 # Technical Specification: Hunter in React, redesigned
 
 **Date**: 2026-12-23
-**Status**: Approved. Steps A and B are merged (#402, #403); step C is planned below
+**Status**: Approved. Steps A to C are merged (#402, #403, #405); step D is planned below
 **Related Intent**: `.claude/intents/2026-12-23-hunter-react.md`
 **Target Audience**: Owner, Work Sample
 
@@ -35,8 +35,13 @@
 | R30 | Insights has a window of 30 days, 90 days or a year, or a custom range of dates with the start no later than the end. It shows the response rate of what was sent ("—" with nothing sent), the funnel's seven stages, and the rate split by apply mode, rewrite level, source and base resume: a split with fewer than two parts is left out, a part with no value reads "Not recorded", and a resume is named, never shown by its id. Each window has its own empty state. Figures on screen stay, marked busy, until the new window's arrive | `insights.test.tsx` |
 | R31 | Retargeting suggestions show the latest two-week report's period and each suggestion's title, rule, detail and evidence as a sentence. Its action opens Searches or Profile, or makes an experiment's winner the default after a question. Dismiss shows the report the server answers with. A server without the route (404) shows nothing there | `insights.test.tsx` (the live `evidenceText` cases) |
 | R32 | Resumes' explanatory note can be hidden, and stays hidden under `hunter.notes.dismissed`, a list of note names. With storage blocked it stays hidden for the session | `notes.test.ts`, `private.test.tsx` |
-| R20 | Profile, automation, AI model, Answers, step-up (D rows). The 403 `totp_required_for_step_up` says two-step login is not set up, and must not close the page as a refusal does (`isDenied` in `client.ts`) | Step 4 |
+| R20 | Profile, automation, AI model, Answers, step-up (D rows), in full as R33–R37 | R33–R37 |
 | R21 | Searches, Email, Vault (E rows) | Step 5 |
+| R33 | A sensitive action the server refuses with 403 `step_up_required` opens one step-up dialog: the account password, and the 6-digit code when `/auth/me` says two-step login is on. A grant retries the action once; Cancel leaves it undone and says so. One dialog is open at a time, and ending the session closes it. 403 `totp_required_for_step_up` says two-step login is not set up, and does not close the page as a refusal does (`isDenied` in `client.ts`). The password and code live only in the dialog, are cleared when it closes, and never reach the query cache, a draft, the address or web storage | `stepup.test.tsx`, `private.test.tsx` |
+| R34 | Profile has About you (identity, contact, address with a country list, links, up to 20 regions from the catalog's codes, up to 200 skills with years and level) and Pace & budget (no-reply and follow-up windows, pace and per-company limits, next-slot preview; no AI budget field, as on the live page, whose form never draws the one its comment names), every field with the live page's limits, checked while typing. Save waits until all pass, and a field the server refuses says why beside it. Unsaved edits stay in memory while the user moves around the app, the page says so and offers Discard, and closing or reloading the tab asks first | `profile.test.tsx` |
+| R35 | How Hunter works has the mode picker, rewrite level, auto fit score and cover letters. The automatic modes are offered only when the worker is enabled, otherwise they sit under "Coming later (Phase 2)". Choosing one shows the terms, which go on only with the box ticked, and Save sends `automation_terms_ack` (with a step-up when asked). Moving to Autonomous from another automatic mode asks again. The worker's state, the consent with its expiry and "Confirm again", the warm-up count, a pause in words with Resume (unless the account's lifecycle set it), "Pause everything" outside Copilot, and Autonomous's waiting list are shown. When the status cannot be read, the automatic modes stay unavailable | `automation.test.tsx` |
+| R36 | AI model lists "System key" and each saved key with its model, region, last four characters, whether it reads files, its last error and its use ("1 call · 1,200 in / 340 out tokens"). Choosing one makes it active, and a refusal puts the previous choice back. Test probes a key again; Delete asks first. Adding one needs a step-up, and the key field is emptied before the request leaves, whatever the answer. Without a sealing key on the server, one sentence replaces the form; at the most keys allowed, the form is hidden. The key is never in the query cache, a draft, the address or web storage | `ai-keys.test.tsx`, `private.test.tsx` |
+| R37 | Answers lists the catalog for the profile's regions with the saved answers: the key questions first with their progress and a done state, the rest by category. Each control is named by its question and sends what the server stores (an option's text, a list for several). A special-category question shows neither control nor value until Show, Hide takes both off the page, and it says that Hunter never sends that answer to the AI. Each save says how it went | `answers.test.tsx` |
 | R22 | Keyboard and screen reader: one `h1` a page, focus after every action goes somewhere useful, results are announced, no serious axe finding in both themes | E2E on every page; `jobs.test.tsx` for focus |
 | R23 | Works from 360 px up without sideways scrolling of the page | E2E, phone and 360 px |
 | R24 | First load stays bounded | `check:budget` |
@@ -97,6 +102,14 @@ already names the hash that it covers.
 upload is multipart, so `respond` gains a `FormData` body, sent without a `Content-Type` of
 its own. No server change and no new npm package (`package.json` and the lockfile stay as
 they are).
+
+**Step D** calls only routes the live page calls: `/step-up` (`POST`), `/profile` (get,
+`PUT`), `/automation/status`, `/automation/confirm`, `/automation/pause`,
+`/automation/resume`, `/discovery/status`, `/catalog?regions=`, `/answers` (get) and
+`/answers/{question_key}` (`PUT`), and `/ai-keys` (get, `POST`), `/ai-keys/active` (`PUT`),
+`/ai-keys/{id}/test` (`POST`) and `/ai-keys/{id}` (`DELETE`). The server asks for a step-up
+on adding a key, turning an automatic mode on, "Confirm again" and Resume, and every grant is
+spent by one action. No server change and no new npm package.
 
 ## 3. Database Schema & Migration Plan
 None.
@@ -181,6 +194,21 @@ Changed on purpose, on Resumes and Insights:
 | The empty Insights has "Go to Home" | "Open Jobs", where a job is marked as applied |
 | A suggestion's action opens the Searches or Profile tab | It opens that page. Until steps D and E, that page says it is not built yet and links to the live one |
 
+Changed on purpose, on Profile and Answers:
+
+| Live page | New app |
+| :--- | :--- |
+| One form in three fieldsets, with AI model as a card below it | Profile has four parts, About you, How Hunter works, Pace & budget and AI model, each with its own heading and address (`/profile`, `/profile#automation`, `/profile#pace`, `/profile#ai-model`). AI model stays outside the form and its unsaved edits |
+| Unsaved edits hold Refresh behind a question | They stay in memory while the user moves around the app, until saved, discarded or the session ends. Closing or reloading the tab still asks |
+| The step-up is the live page's own modal | The app's dialog, with the same fields, rules and single retry |
+| Answers' categories are chips | A category filter with a count on each |
+| A step-up whose own request is refused for want of access says "That password or code was not accepted." | The dialog closes and the session asks `/auth/me` again, as every other refusal does (R6) |
+| The pace preview says "Save to update it" but reloads only when the mode changes | It reloads after every save |
+| Job intake is a fourth fieldset of the Profile form | It is a "Job intake" sub-heading under How Hunter works, same fields and wording |
+| `/discovery/status` is asked on every Profile load | It is asked only in Autonomous mode, the one place that reads it |
+| A field the server refuses is only marked | The server's words also appear beside it (a refused skill row gets only the sentence under Save, since blank rows are dropped) |
+| Answers shows every question as unanswered when `GET /answers` fails | It says the saved answers could not be loaded, offers Try again, and shows no question to save over them |
+
 ---
 
 ## 5. Design
@@ -212,7 +240,7 @@ painted marks that show a trail goes on.
 | ID | Test / gate | Command |
 | :--- | :--- | :--- |
 | R2 | Empty diff | as in the table |
-| R3, R6–R8, R11–R17, R19, R28–R32 | Vitest, `tsc`, ESLint | `npm --prefix apps/hunter run typecheck && npm --prefix apps/hunter run lint && npm --prefix apps/hunter test` |
+| R3, R6–R8, R11–R17, R19, R28–R37 | Vitest, `tsc`, ESLint | `npm --prefix apps/hunter run typecheck && npm --prefix apps/hunter run lint && npm --prefix apps/hunter test` |
 | R4, R24 | Boundaries, budget | `npm --prefix apps/hunter run check:boundaries && npm --prefix apps/hunter run check:budget` |
 | R5 | Built page | `npm --prefix apps/hunter run build && npm --prefix apps/hunter run test:dist` |
 | R9, R10, R25, R26 | Backend and tooling tests | `PYTHONPATH=. pytest tests/tooling tests/backend/unit/test_hunter_app_labels_contract.py tests/backend/integration/test_frontend_api_contract.py` |
@@ -229,7 +257,7 @@ R2–R12, R22–R27 for what exists by then.
 | A | Package, design system, gate, shell, Today, Jobs, CI and guard rails | R1–R17, R22–R27 |
 | B | The job page | R18 |
 | C | Resumes and Insights (below) | R19, R28–R32 |
-| D | Profile and Answers, step-up | R20 |
+| D | Profile and Answers, step-up (below) | R20, R33–R37 |
 | E | Searches, Email, Vault | R21 |
 | Then | The cutover, prepared as its own pull request. Merging it is the owner's approval | – |
 
@@ -253,3 +281,25 @@ R2–R12, R22–R27 for what exists by then.
    edit the same lines. R27.
 5. Gates (section 7), then `security-reviewer` (an upload, and model output on screen),
    then `verifier` on R2–R12, R19, R22–R32.
+
+**Step D, in order.** One draft pull request from `claude/great-babbage-951akp`.
+
+1. The shared layer: `src/api/types.ts`, `src/api/queries.ts` (profile, automation and
+   discovery status, catalog, answers, AI keys), the mutations, the step-up dialog and the
+   hook that asks and retries once (`src/app/`), `src/domain/` modules for what the live
+   modules compute (modes, skills and regions, the pause in words, the pace preview, key
+   use, the question control), with unit tests ported from the live ones; the
+   `/profile` and `/answers` routes in `src/app/App.tsx` and `liveTab` taken off both in
+   `src/app/pages.ts`, each page a stub that says it is loading. Owner:
+   `frontend-implementer`. R33 and the domain cases of R34–R37.
+2. `src/pages/profile/` (About you, How Hunter works with the terms, Pace & budget, AI model)
+   and `tests/unit/{profile,automation,ai-keys}.test.tsx`. Owner: `frontend-implementer`,
+   after step 1. R34–R36.
+3. `src/pages/answers/` and `tests/unit/answers.test.tsx`. Owner: `frontend-implementer`,
+   after step 1, beside step 2: neither touches the other's files. R37.
+4. `tests/unit/stepup.test.tsx`, `private.test.tsx` and `shell.test.tsx` brought up to date,
+   and both pages added to `e2e/pages.spec.ts` (both themes, axe, 360 px). Owner: the step 1
+   `frontend-implementer`, after steps 2 and 3. R8, R12, R22, R23, R33.
+5. `docs/MIGRATION.md`: the progress row. Owner: the orchestrator. R27.
+6. Gates (section 7), then `security-reviewer` (the step-up, AI keys, consent and special
+   answers), then `verifier` on R2–R12, R20, R22–R27, R33–R37.

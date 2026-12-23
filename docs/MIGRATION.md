@@ -37,7 +37,7 @@ A page that is not built yet says so and leads to the live one.
 | Jobs: list and board, search, filters, sorting, moves with Undo, bulk skip, downloads | Done |
 | The job page: text, tailoring, approval, answers, outreach, outcomes | Done |
 | Resumes with experiments and translation, Insights | Done |
-| Profile with automation and AI keys, Answers | To do |
+| Profile with automation and AI keys, Answers | Done |
 | Searches, Email, Vault | To do |
 
 ### Portfolio progress

@@ -24,10 +24,13 @@ export class HunterError extends Error {
     this.status = status;
     this.code = typeof detail === "string" ? detail : null;
     this.problems = problems;
-    // This 403 asks for the password, and is answered by a dialog.
-    this.isDenied = isRefused && detail !== "step_up_required";
+    // These 403s are about the step-up: one asks for the password, which a dialog answers,
+    // and the other says that two-step login is not set up. Neither takes Hunter away.
+    this.isDenied = isRefused && !NOT_REFUSALS.has(detail as string);
   }
 }
+
+const NOT_REFUSALS = new Set(["step_up_required", "totp_required_for_step_up"]);
 
 function problemsIn(detail: unknown): Problem[] {
   if (!Array.isArray(detail)) return [];

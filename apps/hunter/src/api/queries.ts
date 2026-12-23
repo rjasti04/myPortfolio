@@ -1,17 +1,23 @@
 import { type QueryClient, queryOptions } from "@tanstack/react-query";
 import { HunterError, request } from "./client";
 import type {
+  AIKeys,
   Application,
   Applications,
+  AutomationStatus,
+  Catalog,
+  DiscoveryStatus,
   Experiment,
   FollowUp,
   JobDetail,
   Metrics,
+  Profile,
   ResumeFile,
   RetargetReport,
   SearchName,
   Setup,
   Sponsors,
+  StoredAnswer,
   Suggestion,
 } from "./types";
 
@@ -81,6 +87,37 @@ export const retargetingQuery = queryOptions({
     }
   },
 });
+
+export const profileQuery = queryOptions({ queryKey: ["profile"], queryFn: () => request<Profile>("/profile") });
+
+/** The worker, the consent, a pause and the pace. Profile reads it, and does without it when it fails. */
+export const automationQuery = queryOptions({
+  queryKey: ["automation-status"],
+  queryFn: () => request<AutomationStatus>("/automation/status"),
+});
+
+/** Profile reads only its employer match, for Autonomous mode's waiting list. */
+export const discoveryQuery = queryOptions({
+  queryKey: ["discovery-status"],
+  queryFn: () => request<DiscoveryStatus>("/discovery/status"),
+});
+
+/** The questions for these regions, as the profile names them (`US`, `EU`). */
+export const catalogQuery = (regions: string[]) =>
+  queryOptions({
+    queryKey: ["catalog", regions.join(",")],
+    queryFn: () => request<Catalog>(`/catalog?regions=${encodeURIComponent(regions.join(","))}`),
+  });
+
+/** Every saved answer. Answers shows the ones for every employer. */
+export const answersQuery = queryOptions({
+  queryKey: ["answers"],
+  queryFn: () => request<{ items: StoredAnswer[] }>("/answers"),
+  select: ({ items }) => items,
+});
+
+/** The user's own Bedrock keys, without the keys themselves. */
+export const aiKeysQuery = queryOptions({ queryKey: ["ai-keys"], queryFn: () => request<AIKeys>("/ai-keys") });
 
 /** One job with all there is about it. `id` is whatever the address says. */
 export const jobQuery = (id: string) =>

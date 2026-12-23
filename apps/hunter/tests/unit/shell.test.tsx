@@ -1,6 +1,17 @@
 import { within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { applications, followUp, job, metrics, suggestion, user } from "../stand-in";
+import {
+  aiKeys,
+  applications,
+  automationStatus,
+  followUp,
+  job,
+  metrics,
+  profile,
+  question,
+  suggestion,
+  user,
+} from "../stand-in";
 import { heading, open, screen, status, waitFor } from "./page";
 
 const rail = () => screen.getAllByRole("navigation", { name: "Hunter" })[0] as HTMLElement;
@@ -36,8 +47,6 @@ describe("the way around", () => {
 
   it.each([
     ["/searches", "Searches", "/hunter.html#searches"],
-    ["/profile", "Profile", "/hunter.html#profile"],
-    ["/answers", "Answers", "/hunter.html#answers"],
     ["/email", "Email", "/hunter.html#mail"],
     ["/vault", "Vault", "/hunter.html#vault"],
   ])("says at %s that the page is still to come, and leads to the current one", async (path, name, href) => {
@@ -48,9 +57,18 @@ describe("the way around", () => {
 });
 
 describe("the pages that are built", () => {
+  const catalog = {
+    version: "2026-10",
+    count: 1,
+    regions: ["US"],
+    questions: [question({ key: "work_auth_us", core: true, answer_type: "boolean", options: ["Yes", "No"] })],
+  };
+
   it.each([
     ["/resumes", "Resumes", "Experiments"],
     ["/insights", "Insights", "Funnel"],
+    ["/profile", "Profile", "About you"],
+    ["/answers", "Answers", "Key questions"],
   ])("has %s in the new Hunter, with no way to the current one", async (path, name, part) => {
     await open(path, {
       "GET /hunter/documents": { items: [] },
@@ -58,9 +76,15 @@ describe("the pages that are built", () => {
       "GET /hunter/searches": { items: [] },
       "GET /hunter/metrics?days=30": metrics(),
       "GET /hunter/insights/retargeting": status(404),
+      "GET /hunter/profile": profile(),
+      "GET /hunter/automation/status": automationStatus({ worker_enabled: false }),
+      "GET /hunter/ai-keys": aiKeys(),
+      "GET /hunter/catalog?regions=US": catalog,
+      "GET /hunter/answers": { items: [] },
     });
     expect(await heading(name)).toBeVisible();
-    expect(await screen.findByRole("heading", { level: 2, name: new RegExp(`^${part}`) })).toBeVisible();
+    // A page may draw its parts while it loads, and again once it has its data.
+    await waitFor(() => expect(screen.getByRole("heading", { level: 2, name: new RegExp(`^${part}`) })).toBeVisible());
     expect(screen.queryByText(/is not in the new Hunter yet/)).toBeNull();
     expect(screen.queryByRole("link", { name: /in the current Hunter/ })).toBeNull();
   });

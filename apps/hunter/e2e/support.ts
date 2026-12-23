@@ -1,7 +1,10 @@
 import AxeBuilder from "@axe-core/playwright";
 import { test as base, expect, type Page, type Request, type Route } from "@playwright/test";
 import {
+  aiKey,
+  aiKeys,
   applications,
+  automationStatus,
   CLAIMS,
   detail,
   DOCUMENTS,
@@ -11,15 +14,57 @@ import {
   metrics,
   NOW,
   outreach,
+  profile,
+  question,
   report,
   SEARCHES,
   setup,
   sponsors,
+  storedAnswer,
   suggestion,
   tailored,
   tokenFor,
   user,
 } from "../tests/stand-in";
+
+/** Profile's regions ask for these: a key question of each kind, a sealed one, and one of the rest. */
+export const CATALOG = {
+  version: "2026-10",
+  count: 4,
+  regions: ["US"],
+  questions: [
+    question({
+      key: "work_auth_us",
+      typical_phrasings: ["Are you legally authorized to work in the United States?"],
+      answer_type: "boolean",
+      options: ["Yes", "No"],
+      core: true,
+    }),
+    question({
+      key: "protected_veteran_status",
+      category: "eeo_self_id",
+      typical_phrasings: ["Veteran Status"],
+      answer_type: "single_select",
+      sensitivity: "special_category",
+      default_mode: "decline",
+      options: ["I am not a protected veteran", "I don't wish to answer"],
+      core: true,
+    }),
+    question({
+      key: "desired_employment_type",
+      category: "logistics_availability",
+      typical_phrasings: ["What type of employment are you seeking?"],
+      answer_type: "multi_select",
+      options: ["Full-time", "Part-time", "Contract", "Internship"],
+    }),
+    question({
+      key: "skills_list",
+      category: "experience_skills",
+      typical_phrasings: ["Skills"],
+      answer_type: "multi_select",
+    }),
+  ],
+};
 
 /** The page's own policy stops its look for an API on this machine, so it settles on production's. */
 export const API = "https://rjasti.com/api";
@@ -76,6 +121,17 @@ export const test = base.extend<{ problems: string[] }>({
       "/hunter/searches": SEARCHES,
       "/hunter/metrics?days=30": metrics(),
       "/hunter/insights/retargeting": report(),
+      "/hunter/profile": profile(),
+      "/hunter/automation/status": automationStatus({ worker_enabled: false, worker_online: false }),
+      "/hunter/discovery/status": { items: [], employer_match: null, known_boards: [], search_api: null },
+      "/hunter/ai-keys": aiKeys({ keys: [aiKey(), aiKey({ id: "k2", label: "Lab", last_error: "ai_key_refused" })] }),
+      "/hunter/catalog?regions=US": CATALOG,
+      "/hunter/answers": {
+        items: [
+          storedAnswer({ question_key: "work_auth_us", value: "Yes" }),
+          storedAnswer({ question_key: "protected_veteran_status", value: "I am not a protected veteran" }),
+        ],
+      },
     };
     for (const [path, json] of Object.entries(answers)) {
       await context.route(`${API}${path}`, (route) => answer(route, json));
