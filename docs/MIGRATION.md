@@ -24,8 +24,8 @@ the spec.
 
 ### Portfolio progress
 
-`npm run test:dist` holds the built page to the live one, and
-`scripts/visual-parity.mjs` measures what still looks different.
+`npm run test:dist` holds the built page to the live one. That compares markup, not
+looks: the pixel comparison is a slice of its own, and the last one.
 
 | Slice | State |
 | :--- | :--- |
@@ -34,9 +34,10 @@ the spec.
 | Reveals, stats, hero, carousel, app filter, experience groups, résumé dialog, ripple, tilt, spring hover | Done |
 | Pull to refresh, analytics, error reporting, service worker | Done |
 | Contact form, terminal, command palette | Done. `ask` waits for the chat |
-| Account | To do |
-| Chat | To do |
-| Activity | To do |
+| Account: header menu, sign-in dialog with its 12 panels, mailed links, questions before something final | Done |
+| Chat: the AI page, the widget, saved chats, voice input | To do |
+| Activity: the owner's dashboard | To do |
+| Pixel comparison with the live page: each section, both themes, two widths, reported with numbers. The script for it, `scripts/visual-parity.mjs`, is there; the run and its report are not | To do |
 
 ## Architecture today
 

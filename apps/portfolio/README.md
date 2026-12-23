@@ -93,6 +93,25 @@ The live page is the reference for behaviour. These are corrections:
   out of reach while it is open.
 - **Ctrl+C in the terminal's prompt** copies what is selected there. The live one
   drops the line.
+- **A dialog** takes the focus each time it opens. On the live page the résumé preview
+  never does, nor does the question before something final from the second time on:
+  they are still hidden when the script tries.
+- **After signing out** from the account menu the header works at once. On the live
+  page its other buttons stay dimmed, and the next click only wakes them.
+- **Closing the account dialog** empties its passwords and codes, and signing in or out
+  empties all of its forms. The live page keeps a password that was typed for signing
+  in with a second step, or for a change that was given up, and the next person at that
+  screen can have it shown.
+- **When the server ends a session** under an open account panel, the sign-in panel
+  takes its place and says so. The live page leaves the panel open and filled in. A
+  token refresh that was still out at sign-out no longer signs the visitor in again.
+- **New recovery codes** that arrive after their panel was closed open it again. On the
+  live page they are lost, and the server sends them only once.
+- **An account panel** starts fresh each time. The live page keeps some errors and
+  buttons of the last visit. An answer that comes after the visitor left the panel is
+  dropped, and the timer that closes a panel after its good news closes only that one.
+- **An older mailed link** has its token in the query string. That leaves the address
+  bar at once, and on the live page only after the answer of the server or the visitor.
 - **`stats` in the terminal** prints the final numbers. The live one reads them off
   the page, and gets unfinished ones while they count up.
 
