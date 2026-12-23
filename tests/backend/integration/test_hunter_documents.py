@@ -794,6 +794,162 @@ async def test_update_target_title_lifecycle(async_client, bedrock):
     assert res_locked.json()["detail"] == "document_locked"
 
 
+HEADLINE_PLAN = [{
+    "question_key": "work_auth", "question_text": "Are you authorised to work?", "source": "saved",
+    "answer_mode": "saved", "sensitivity": "normal", "value": "Yes", "masked": False, "required": True,
+}]
+
+
+async def _package_to_review(async_client, owner):
+    """A tailored copy and the job that waits for its approval: both ids, and the hash on screen."""
+    from server.services.hunter import render, tailor
+
+    master = (await _upload(async_client, owner, PDF_BYTES, name="Master.pdf")).json()
+    struct = documents_service.assign_ids(documents_service.ResumeStructure(**copy.deepcopy(SAMPLE_RESUME)))
+    struct.target_title = "Initial Target"
+    content = render.render_pdf(struct)
+    sha256 = hashlib.sha256(content).hexdigest()
+    document_id = uuid.uuid4()
+    async with db_session() as db:
+        db.add(HunterDocument(
+            id=document_id, user_id=owner.user_id, kind="tailored_resume", parent_id=uuid.UUID(master["id"]),
+            mime="application/pdf", filename="Tailored.pdf", label="Tailored", content=content,
+            size_bytes=len(content), sha256=sha256, structured=struct.model_dump(mode="json"), rewrite_level=2,
+        ))
+        await db.commit()
+    shown = tailor.package_sha256(sha256, 2, [], HEADLINE_PLAN)
+    application_id = await make_application(
+        owner.user_id, status="ready_for_review", document_id=document_id, rewrite_level=2,
+        answers_plan=HEADLINE_PLAN, unverified_claims=[], package_sha256=shown,
+    )
+    return document_id, application_id, shown
+
+
+async def _new_headline(async_client, owner, document_id):
+    return await async_client.patch(
+        f"/api/hunter/documents/{document_id}/target-title",
+        json={"target_title": "Senior Staff Architect"},
+        headers=owner.headers,
+    )
+
+
+def _while_rendering(monkeypatch, change):
+    """Runs `change(db)` once the new file is made and before it is written."""
+    async def to_thread(function, *args):
+        content = function(*args)
+        async with db_session() as db:
+            await change(db)
+            await db.commit()
+        return content
+
+    monkeypatch.setattr(documents_service.asyncio, "to_thread", to_thread)
+
+
+@pytest.mark.asyncio
+async def test_a_new_headline_is_part_of_the_package_that_is_approved(async_client, bedrock):
+    """The package hash covers the file. Before, it named the one from before the edit, so the
+    worker refused the submission at the click (`package_changed`)."""
+    from server.services.hunter import tailor
+
+    owner = await make_account(async_client, "docs-title-package")
+    document_id, application_id, shown = await _package_to_review(async_client, owner)
+    other_id = await make_application(owner.user_id, status="ready_for_review", package_sha256=shown)
+    async with db_session() as db:
+        before = (await db.get(HunterApplication, application_id)).version
+
+    renamed = await _new_headline(async_client, owner, document_id)
+    assert renamed.status_code == 200, renamed.text
+    assert renamed.json()["target_title"] == "Senior Staff Architect"
+
+    async with db_session() as db:
+        document = await db.get(HunterDocument, document_id)
+        application = await db.get(HunterApplication, application_id)
+        other = await db.get(HunterApplication, other_id)
+        # As the broker computes it before the click (`op_pre_click`).
+        assert application.package_sha256 == tailor.package_sha256(document.sha256, 2, [], HEADLINE_PLAN) != shown
+        assert other.package_sha256 == shown
+        version = application.version
+        assert version == before + 1
+
+    # A screen from before the edit approves nothing, with its version or without one.
+    url = f"/api/hunter/applications/{application_id}/approve"
+    for body, code in (({"version": before}, "version_conflict"), ({}, "snapshot_mismatch")):
+        stale = await async_client.post(url, json={"package_sha256": shown, **body}, headers=owner.headers)
+        assert (stale.status_code, stale.json()["detail"]) == (409, code)
+    detail = (await async_client.get(f"/api/hunter/applications/{application_id}", headers=owner.headers)).json()
+    assert detail["package"]["target_title"] == "Senior Staff Architect"
+    approved = await async_client.post(
+        url, json={"package_sha256": detail["package"]["package_sha256"], "version": version}, headers=owner.headers
+    )
+    assert approved.status_code == 200, approved.text
+    async with db_session() as db:
+        application = await db.get(HunterApplication, application_id)
+        assert application.approved_snapshot_sha256 == application.package_sha256
+
+
+@pytest.mark.asyncio
+async def test_a_headline_comes_too_late_for_a_copy_approved_meanwhile(async_client, bedrock, monkeypatch):
+    """What was approved stays as it was: the file, its hash and the package's."""
+    owner = await make_account(async_client, "docs-title-approved")
+    document_id, application_id, shown = await _package_to_review(async_client, owner)
+    async with db_session() as db:
+        document = await db.get(HunterDocument, document_id)
+        before = (document.sha256, document.content, document.structured)
+
+    async def approve(db):
+        (await db.get(HunterDocument, document_id)).locked_at = documents_service.utcnow()
+
+    _while_rendering(monkeypatch, approve)
+    late = await _new_headline(async_client, owner, document_id)
+    assert (late.status_code, late.json()["detail"]) == (409, "document_locked")
+    async with db_session() as db:
+        document = await db.get(HunterDocument, document_id)
+        assert (document.sha256, document.content, document.structured) == before
+        assert (await db.get(HunterApplication, application_id)).package_sha256 == shown
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("when", ["before", "meanwhile"])
+async def test_a_headline_leaves_a_job_alone_that_is_being_tailored(async_client, bedrock, monkeypatch, when):
+    """Tailoring ends with a compare-and-set on the version it read: with another one the job
+    would stay in `tailoring`, which nothing leads out of."""
+    owner = await make_account(async_client, f"docs-title-tailoring-{when}")
+    document_id, application_id, shown = await _package_to_review(async_client, owner)
+    async with db_session() as db:
+        before = (await db.get(HunterDocument, document_id)).sha256
+        version = (await db.get(HunterApplication, application_id)).version
+
+    async def tailor_again(db):
+        (await db.get(HunterApplication, application_id)).status = "tailoring"
+
+    if when == "before":
+        async with db_session() as db:
+            await tailor_again(db)
+            await db.commit()
+    else:
+        _while_rendering(monkeypatch, tailor_again)
+    refused = await _new_headline(async_client, owner, document_id)
+    assert (refused.status_code, refused.json()["detail"]) == (409, "invalid_transition")
+    async with db_session() as db:
+        assert (await db.get(HunterDocument, document_id)).sha256 == before
+        application = await db.get(HunterApplication, application_id)
+        assert (application.version, application.package_sha256) == (version, shown)
+
+
+@pytest.mark.asyncio
+async def test_a_headline_for_a_copy_deleted_meanwhile_is_not_found(async_client, bedrock, monkeypatch):
+    owner = await make_account(async_client, "docs-title-deleted")
+    document_id, application_id, _shown = await _package_to_review(async_client, owner)
+
+    async def delete(db):
+        (await db.get(HunterApplication, application_id)).document_id = None
+        await db.flush()
+        await db.delete(await db.get(HunterDocument, document_id))
+
+    _while_rendering(monkeypatch, delete)
+    assert (await _new_headline(async_client, owner, document_id)).status_code == 404
+
+
 @pytest.mark.asyncio
 async def test_normalize_resume_data_handles_loose_formats():
     """Verify normalize_resume_data converts non-standard LLM outputs into valid ResumeStructure."""
