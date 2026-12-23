@@ -1,6 +1,6 @@
 import { type QueryClient, queryOptions } from "@tanstack/react-query";
 import { request } from "./client";
-import type { Application, Applications, FollowUp, Setup, Suggestion } from "./types";
+import type { Application, Applications, FollowUp, JobDetail, ResumeFile, Setup, Sponsors, Suggestion } from "./types";
 
 /** One query per endpoint. Pages that show the same thing share its answer. */
 export const applicationsQuery = queryOptions({
@@ -22,10 +22,32 @@ export const followUpsQuery = queryOptions({
 
 export const setupQuery = queryOptions({ queryKey: ["setup"], queryFn: () => request<Setup>("/setup") });
 
+export const documentsQuery = queryOptions({
+  queryKey: ["documents"],
+  queryFn: () => request<{ items: ResumeFile[] }>("/documents"),
+  select: ({ items }) => items,
+});
+
+/** One job with all there is about it. `id` is whatever the address says. */
+export const jobQuery = (id: string) =>
+  queryOptions({
+    queryKey: ["job", id],
+    queryFn: () => request<JobDetail>(`/applications/${encodeURIComponent(id)}`),
+  });
+
+export const sponsorsQuery = (id: string) =>
+  queryOptions({
+    queryKey: ["sponsors", id],
+    queryFn: () => request<Sponsors>(`/sponsors/lookup?application_id=${encodeURIComponent(id)}`),
+  });
+
 /** After a change to a job. What is on screen is asked for again, the rest when it is next opened. */
 export const refreshJobs = (client: QueryClient): Promise<unknown> =>
+  Promise.all([refreshLists(client), client.invalidateQueries({ queryKey: ["job"] })]);
+
+const refreshLists = (client: QueryClient): Promise<unknown> =>
   Promise.all(
-    [applicationsQuery, suggestionsQuery, followUpsQuery, setupQuery].map(({ queryKey }) =>
+    [applicationsQuery, suggestionsQuery, followUpsQuery, setupQuery, documentsQuery].map(({ queryKey }) =>
       client.invalidateQueries({ queryKey }),
     ),
   );
@@ -42,4 +64,14 @@ export function putJob(client: QueryClient, job: Application): void {
     }
     return { items: data.items.map((item) => (item.id === job.id ? job : item)), counts };
   });
+}
+
+/** Shows a job as the server has just answered it, whole. The lists follow. */
+export function putDetail(client: QueryClient, id: string, detail: JobDetail): void {
+  const { queryKey } = jobQuery(id);
+  // An answer that is still on its way is older than this one.
+  void client.cancelQueries({ queryKey });
+  client.setQueryData(queryKey, detail);
+  putJob(client, detail.application);
+  void refreshLists(client);
 }

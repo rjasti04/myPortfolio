@@ -1,5 +1,21 @@
 /** Made-up answers of the API, in its own shapes. No name here is of a real person or job. */
-import type { Application, Applications, FollowUp, Setup, Suggestion } from "@/api/types";
+import type {
+  Answer,
+  Application,
+  Applications,
+  Change,
+  FollowUp,
+  JobDetail,
+  JobEvent,
+  OutreachDrafts,
+  Package,
+  PlannedAnswer,
+  Posting,
+  ResumeFile,
+  Setup,
+  Sponsors,
+  Suggestion,
+} from "@/api/types";
 import type { User } from "@shared/types/auth.ts";
 
 export const NOW = Date.parse("2026-12-23T09:00:00Z");
@@ -149,3 +165,281 @@ export const manyJobs = (): Application[] =>
       ...patch,
     });
   });
+
+/** What the server offers on the job page, by status. */
+const ACTIONS: Record<string, string[]> = {
+  queued: ["tailor", "skip"],
+  needs_input: ["tailor", "skip"],
+  ready_for_review: ["tailor", "approve", "skip"],
+  awaiting_submission: ["tailor", "applied", "skip"],
+  scheduled: ["unschedule"],
+  submit_uncertain: ["resolve_uncertain"],
+  submitted: ["outcome"],
+  responded: ["outcome"],
+  interviewing: ["outcome"],
+  offer: ["outcome"],
+  rejected: ["reopen"],
+  skipped: ["reopen"],
+};
+const OUTCOMES: Record<string, string[]> = {
+  submitted: ["responded", "interviewing", "offer", "rejected", "withdrawn"],
+  responded: ["interviewing", "offer", "rejected", "withdrawn"],
+  interviewing: ["offer", "rejected", "withdrawn"],
+  offer: ["rejected", "withdrawn"],
+};
+
+export const change = (patch: Partial<Change> = {}): Change => ({
+  section: "e1",
+  section_label: "Senior Engineer · Northwind",
+  bullet_id: "e1-b1",
+  kind: "reworded",
+  text: "Built a streaming pipeline on Kafka that feeds 40 dashboards.",
+  master_text: "Built a data pipeline that feeds 40 dashboards.",
+  flags: [],
+  ...patch,
+});
+
+export const tailored = (patch: Partial<Package> = {}): Package => ({
+  document_id: "copy-1",
+  filename: "Sam-Example-Tailspin-Energy.pdf",
+  rewrite_level: 2,
+  package_sha256: "a".repeat(64),
+  diff: [
+    change({
+      section: "summary",
+      section_label: "Summary",
+      bullet_id: "s-b1",
+      text: "Data engineer who builds and runs streaming platforms for energy trading.",
+      master_text: "Data engineer who builds and runs data platforms.",
+    }),
+    change({ flags: ["technology:Kafka"] }),
+    change({
+      bullet_id: "e1-b2",
+      kind: "added",
+      text: "Cut the cost of the warehouse by a third by moving cold data to object storage.",
+      master_text: null,
+      flags: ["number:third"],
+    }),
+    change({ bullet_id: "e1-b3", kind: "kept", text: "Led a team of four engineers.", master_text: null }),
+    change({
+      section: "e2",
+      section_label: "Engineer · Contoso",
+      bullet_id: "e2-b1",
+      kind: "removed",
+      text: "Maintained the internal wiki.",
+      master_text: null,
+    }),
+    change({
+      section: "e2",
+      section_label: "Engineer · Contoso",
+      bullet_id: "e2-b2",
+      kind: "kept",
+      text: "Wrote the ingestion service that loads 2 TB a day.",
+      master_text: null,
+    }),
+  ],
+  unverified_claims: [],
+  verification: {
+    coverage: {
+      supported: ["airflow", "kafka", "python", "terraform"],
+      covered: ["kafka", "python", "airflow"],
+      missing: ["terraform"],
+      score: 0.75,
+    },
+    tailoring: { requested_level: 2, applied_level: 2, fallback_reason: null, jd_truncated: false },
+  },
+  target_title: "Staff Data Engineer",
+  ...patch,
+});
+
+export const CLAIMS = [
+  { id: "claim-1", text: "Built a streaming pipeline on Kafka that feeds 40 dashboards.", reason: "new_technology" },
+  {
+    id: "claim-2",
+    text: "Cut the cost of the warehouse by a third by moving cold data to object storage.",
+    reason: "new_number_scope_verb;not_in_source",
+  },
+];
+
+export const plannedAnswer = (patch: Partial<PlannedAnswer> = {}): PlannedAnswer => ({
+  question_key: "work_authorization",
+  question_text: "Are you authorised to work in this country?",
+  source: "saved",
+  answer_mode: "saved",
+  sensitivity: "normal",
+  value: "Yes",
+  masked: false,
+  required: true,
+  ...patch,
+});
+
+/** A private answer that the user has saved. */
+export const savedAnswer = (patch: Partial<Answer> = {}): Answer => ({
+  question_key: "gender",
+  scope: "global",
+  question_text: null,
+  answer_mode: "saved",
+  value: "Rather not say",
+  ...patch,
+});
+
+export const PLAN: PlannedAnswer[] = [
+  plannedAnswer(),
+  plannedAnswer({
+    question_key: "notice",
+    question_text: "How much notice do you have to give?",
+    source: "ask",
+    answer_mode: "ask",
+    value: null,
+  }),
+  plannedAnswer({
+    question_key: "gender",
+    question_text: "Gender",
+    sensitivity: "special",
+    masked: true,
+    value: null,
+    required: false,
+  }),
+  plannedAnswer({
+    question_key: "veteran",
+    question_text: "Veteran status",
+    source: "catalog_default",
+    answer_mode: "decline",
+    value: null,
+    required: false,
+  }),
+];
+
+export const outreach = (patch: Partial<OutreachDrafts> = {}): OutreachDrafts => ({
+  application_note: {
+    text: "Your team moves energy data in real time, which is what I have built for six years.",
+    char_count: 84,
+  },
+  linkedin_dm: {
+    text: "Hello, I applied for the Staff Data Engineer role and would like to hear what the team works on.",
+    word_count: 18,
+  },
+  cold_email: {
+    subject: "Staff Data Engineer: six years of streaming data",
+    body: "Hello,\n\nI applied for the role & would like to show you what I built.\n\nKind regards\nSam",
+    word_count: 17,
+  },
+  ...patch,
+});
+
+export const event = (patch: Partial<JobEvent> = {}): JobEvent => {
+  made += 1;
+  return {
+    id: made,
+    event_type: "transition",
+    from_status: null,
+    to_status: null,
+    actor: "system",
+    reason_code: null,
+    created_at: daysAgo(5),
+    details: null,
+    ...patch,
+  };
+};
+
+export const posting = (patch: Partial<Posting> = {}): Posting => ({
+  title: "Staff Data Engineer",
+  company: "Tailspin Energy",
+  target: "ashby",
+  source: "search",
+  source_kind: "job_alert",
+  locations: ["Austin, TX", "Denver, CO"],
+  workplace_type: "hybrid",
+  employment_type: "FULL_TIME",
+  salary_min: "170000.00",
+  salary_max: "205000.00",
+  salary_currency: "USD",
+  shared_url: null,
+  canonical_url: "https://jobs.ashbyhq.com/tailspin/1",
+  apply_url: "https://jobs.ashbyhq.com/tailspin/1/application",
+  fit_score: 88,
+  fit_detail: {
+    title: { points: 40, max: 40 },
+    skills: { points: 31, max: 40, missing: ["flink", "scala"] },
+    seniority: { points: 10, max: 10 },
+    location: { points: 7, max: 10 },
+  },
+  employer_match_state: null,
+  employer_target: null,
+  found_on: null,
+  ...patch,
+});
+
+/** A job as its own page gets it. `status` decides what can be done, unless told. */
+export function detail(status: string, patch: Partial<JobDetail> = {}, own: Partial<Application> = {}): JobDetail {
+  return {
+    application: job({
+      id: "job-4",
+      title: "Staff Data Engineer",
+      company: "Tailspin Energy",
+      target: "ashby",
+      status,
+      fit_score: 88,
+      rewrite_level: 2,
+      ...own,
+    }),
+    posting: posting(),
+    package: tailored(),
+    answers_plan: PLAN,
+    outreach_drafts: null,
+    events: [
+      event({ event_type: "created", created_at: daysAgo(9), actor: "user" }),
+      event({ from_status: "queued", to_status: "tailoring", created_at: daysAgo(8), actor: "user" }),
+      event({ from_status: "tailoring", to_status: "ready_for_review", created_at: daysAgo(8) }),
+    ],
+    allowed_actions: ACTIONS[status] ?? [],
+    allowed_outcomes: OUTCOMES[status] ?? [],
+    executor: "user",
+    scheduled_at: null,
+    ...patch,
+  };
+}
+
+export const resumeFile = (patch: Partial<ResumeFile> = {}): ResumeFile => ({
+  id: "resume-1",
+  kind: "master_resume",
+  filename: "Sam-Example.docx",
+  label: "Data roles 2026",
+  active: true,
+  state: null,
+  ...patch,
+});
+
+/** Two resumes of the user's own, and the copy that `tailored()` shows. */
+export const DOCUMENTS = {
+  items: [
+    resumeFile(),
+    resumeFile({ id: "resume-2", label: null, filename: "Platform.docx", active: false }),
+    resumeFile({ id: "copy-1", kind: "tailored_resume", label: "Staff Data Engineer", active: false, state: "draft" }),
+  ],
+};
+
+export const sponsors = (patch: Partial<Sponsors> = {}): Sponsors => ({
+  data_loaded: true,
+  imports: [{ source: "uscis_hub", fiscal_year: 2025 }],
+  company: "Tailspin Energy",
+  match: "exact",
+  employers: [
+    {
+      display_name: "TAILSPIN ENERGY LLC",
+      state: "TX",
+      years: [
+        {
+          source: "uscis_hub",
+          fiscal_year: 2025,
+          initial_approvals: 80,
+          continuing_approvals: 1040,
+          lca_certified: null,
+        },
+        { source: "dol_lca", fiscal_year: 2025, initial_approvals: null, continuing_approvals: null, lca_certified: 1 },
+      ],
+    },
+  ],
+  disclaimer: "Public records of past filings. They do not say whether this role is sponsored.",
+  ...patch,
+});

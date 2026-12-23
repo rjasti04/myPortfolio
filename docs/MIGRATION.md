@@ -35,7 +35,7 @@ A page that is not built yet says so and leads to the live one.
 | Frame: access, navigation, themes, "Add a job", links shared from elsewhere | Done |
 | Today: next steps, suggestions from mail, follow-ups, setup | Done |
 | Jobs: list and board, search, filters, sorting, moves with Undo, bulk skip, downloads | Done |
-| The job page: text, tailoring, approval, answers, outreach, outcomes | To do |
+| The job page: text, tailoring, approval, answers, outreach, outcomes | Done |
 | Resumes with experiments and translation, Insights | To do |
 | Profile with automation and AI keys, Answers | To do |
 | Searches, Email, Vault | To do |

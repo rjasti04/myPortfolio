@@ -1,6 +1,21 @@
 import AxeBuilder from "@axe-core/playwright";
 import { test as base, expect, type Page, type Request, type Route } from "@playwright/test";
-import { applications, followUp, manyJobs, NOW, setup, suggestion, tokenFor, user } from "../tests/stand-in";
+import {
+  applications,
+  CLAIMS,
+  detail,
+  DOCUMENTS,
+  followUp,
+  manyJobs,
+  NOW,
+  outreach,
+  setup,
+  sponsors,
+  suggestion,
+  tailored,
+  tokenFor,
+  user,
+} from "../tests/stand-in";
 
 /** The page's own policy stops its look for an API on this machine, so it settles on production's. */
 export const API = "https://rjasti.com/api";
@@ -46,6 +61,13 @@ export const test = base.extend<{ problems: string[] }>({
       "/hunter/suggestions": { items: [suggestion()] },
       "/hunter/follow-ups": { items: [followUp()] },
       "/hunter/setup": setup(),
+      "/hunter/documents": DOCUMENTS,
+      // "Staff Data Engineer", the fourth in the list, waits for a review.
+      "/hunter/applications/job-4": detail("ready_for_review", {
+        package: tailored({ unverified_claims: CLAIMS }),
+        outreach_drafts: outreach(),
+      }),
+      "/hunter/sponsors/lookup?application_id=job-4": sponsors(),
     };
     for (const [path, json] of Object.entries(answers)) {
       await context.route(`${API}${path}`, (route) => answer(route, json));
@@ -79,11 +101,18 @@ export const test = base.extend<{ problems: string[] }>({
   },
 });
 
-/** The rules that the page breaks, with the elements that do. */
+/**
+ * The rules that the page breaks, with the elements that do. The window is as tall as the
+ * page for it: what a fixed bar happens to cover is otherwise taken for too small to press.
+ */
 export async function accessibilityProblems(page: Page): Promise<string[]> {
+  const size = page.viewportSize();
+  const height = await page.evaluate(() => document.documentElement.scrollHeight);
+  if (size) await page.setViewportSize({ ...size, height: Math.max(size.height, height) });
   const { violations } = await new AxeBuilder({ page })
     .withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"])
     .analyze();
+  if (size) await page.setViewportSize(size);
   return violations
     .filter(({ impact }) => impact === "serious" || impact === "critical")
     .map(({ id, nodes }) => `${id}: ${nodes.map(({ target }) => target).join(", ")}`);

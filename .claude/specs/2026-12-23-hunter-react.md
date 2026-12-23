@@ -12,7 +12,7 @@
 | ID | Requirement | Deterministic check |
 | :--- | :--- | :--- |
 | R1 | Every capability of the live page is in the inventory (section 4) with its new place and step | Section 4 covers every module under `frontend/js/hunter/` |
-| R2 | Production output is unchanged | `git diff origin/main -- frontend server quant extension scripts/build.mjs .github/workflows/deploy.yml` is empty |
+| R2 | Production output is unchanged, but for one server fix in step B (section 2) | `git diff origin/main -- frontend server quant extension scripts/build.mjs .github/workflows/deploy.yml` is empty, or shows only `update_target_title` in `server/services/hunter/documents.py` |
 | R3 | `apps/hunter` installs, type-checks, lints, tests and builds on its own, with base `/hunter/` | Its npm scripts pass; the built page names only `/hunter/` files |
 | R4 | It imports only its own files, `shared/` and npm packages | `check:boundaries` |
 | R5 | The page's policy is the live Hunter page's without the local API addresses: no inline script or style element | `tests/built/page.test.ts` on the built page; E2E fails on any console error |
@@ -28,7 +28,7 @@
 | R15 | Jobs lists every job with search, all the live filters, sorting, pages, list and board, and hides skipped ones until asked | `filters.test.ts` (the live cases), `jobs.test.tsx` |
 | R16 | Skip, Reopen, "Move to" and bulk skip work, with Undo where the server offers it, a question before a closing move, and the job as it is now after a conflict | `jobs.test.tsx` |
 | R17 | CSV and Excel downloads, named by the server, with the 5,000-row warning | `export.test.ts` |
-| R18 | The job page does everything the review card does (section 4, B rows) | Step 2 |
+| R18 | The job page does everything the review card does (section 4, B rows): each step the server allows, the one it waits for first, with its question, the version that was on screen and the job as it is after a conflict. Approve waits for every claim and names the package's hash. A package that changes while it is on screen has to be looked at again. A private answer is fetched when it is asked for and dropped when it is hidden | `job.test.tsx`, `detail.test.ts`, `private.test.tsx`; E2E: a review by keyboard, focus after a step, every moment of the page in both themes; `test_hunter_documents.py` for the hash |
 | R19 | Resumes, experiments, translation, Insights (C rows) | Step 3 |
 | R20 | Profile, automation, AI model, Answers, step-up (D rows). The 403 `totp_required_for_step_up` says two-step login is not set up, and must not close the page as a refusal does (`isDenied` in `client.ts`) | Step 4 |
 | R21 | Searches, Email, Vault (E rows) | Step 5 |
@@ -70,6 +70,20 @@ with fresh data for every page it touches, by invalidating those queries.
 
 ## 2. API Contract & Schemas
 None added or changed.
+
+**One fix, in step B.** `PATCH /hunter/documents/{id}/target-title` rendered the file again
+but left the application's `package_sha256` as it was. An approval after it names the old
+hash, so the worker stops before the click with `package_changed`, and a screen that still
+shows the old headline can approve. The live page never gets that far, because its request
+fails (section 4). This app's works, so the route now brings the hash up to date.
+
+An approval can land while the file is rendered. The route therefore writes the document
+only while it is unlocked, and the application only at the version it read, which goes up by
+one. Whichever comes second gets a 409: `document_locked` for a late headline,
+`version_conflict` for a late approval. While the job is being tailored again the route
+answers `invalid_transition`, because tailoring ends with the version it began with, and the
+draft is about to be replaced. No event is recorded: the approval's own event
+already names the hash that it covers.
 
 ## 3. Database Schema & Migration Plan
 None.
@@ -129,7 +143,20 @@ Bugs found while reading it. The live page is not changed here; the owner is tol
 | A | A shared link is lost when the visitor has to log in first | It waits in the address for the log-in, until an account is let in or refused |
 | A | "Skip selected" also skips jobs that a filter has hidden since they were ticked, and fails on more than 100 | Only what the filters still show counts, on every page. More than 100 go in turns |
 | B | "Draft Outreach", "Copy Note", "Copy DM" and "Copy Email" do nothing | They work |
-| B | Editing the target headline fails, because it is not sent as JSON | It works, in a field instead of a browser prompt |
+| B | Editing the target headline fails, because it is not sent as JSON | It works, in a field instead of a browser prompt, for as long as the copy is a draft |
+| B | "Show answer" shows the private answer that is for every employer, also where one for this employer goes out | It finds the answer as the server does: this employer's, then the one for all, then one to a question in the same words. One that is not set to "saved" shows as declined, which is what Hunter does with it |
+
+Changed on purpose, on the job page:
+
+| Live page | New app |
+| :--- | :--- |
+| Location, pay and the parts of the fit score are not shown | They are, when the server has them, and so is the day the job came to each stage |
+| "Skip" asks first | It does not ask. It offers Undo, as the list does |
+| Tailoring says that it started | It says what came of it, also to a reader who has gone to another page |
+| A pasted job description is lost when the page is left | It stays, in memory, until the session ends |
+| `Ctrl`+`Enter` approves wherever the focus is | Not on a link, a button or a field, where it means something else |
+| A package that was changed in another tab is refused when it is approved | That too. When the page has loaded the new one by then, the claims start over and Approve waits until "I have looked through it" |
+| "You know N people" there | Left out, with Network |
 
 ---
 

@@ -595,7 +595,46 @@ export const blockReasonLabel = (code: Code): string => label(BLOCK_REASONS, cod
 export const vendorLabel = (vendor: Code): string => label(VENDORS, vendor);
 export const rewriteLevelLabel = (level: Code): string => label(REWRITE_LEVELS, level);
 export const applyModeLabel = (mode: Code): string => label(APPLY_MODES, mode);
+export const fallbackReasonLabel = (reason: Code): string => label(FALLBACK_REASONS, reason);
 export const mailProviderLabel = (provider: Code): string => label(MAIL_PROVIDERS, provider);
+
+/** A flag on a tailored bullet, such as "number:40%". */
+export function flagLabel(flag: string): string {
+  const at = flag.indexOf(":");
+  if (at < 0) return humanize(flag);
+  const name = label(FLAG_KINDS, flag.slice(0, at));
+  const token = flag.slice(at + 1);
+  return token ? `${name}: ${token}` : name;
+}
+
+const NEW_KINDS = Object.keys(FLAG_KINDS).sort((a, b) => b.length - a.length);
+
+/** "number_scope_verb" -> its two kinds, or null for words that are none. */
+function newKinds(text: string): string[] | null {
+  const kinds: string[] = [];
+  for (let rest = text; rest; ) {
+    const kind = NEW_KINDS.find((name) => rest === name || rest.startsWith(`${name}_`));
+    if (!kind) return null;
+    kinds.push(kind);
+    rest = rest.slice(kind.length + 1);
+  }
+  return kinds.length ? kinds : null;
+}
+
+/** "new_number_scope_verb;not_in_source" -> "New number, new scope verb and not supported by your resume". */
+export function claimReasons(reason: string): string {
+  const parts = reason
+    .split(";")
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .flatMap((part) => {
+      const kinds = part.startsWith("new_") ? newKinds(part.slice(4)) : null;
+      return kinds?.map((kind) => label(FLAG_KINDS, kind)) ?? [label(CLAIM_REASONS, part)];
+    })
+    .map((words, at) => (at ? words.charAt(0).toLowerCase() + words.slice(1) : words));
+  const last = parts.pop() ?? "";
+  return parts.length ? `${parts.join(", ")} and ${last}` : last;
+}
 
 interface Provenance {
   source?: string | null;

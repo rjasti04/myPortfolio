@@ -4,6 +4,7 @@ import type { Application } from "@/api/types";
 import { fitBand } from "@/domain/filters";
 import { ageOf, titleOf } from "@/domain/jobs";
 import { employerLabel, provenanceLabel } from "@/domain/labels";
+import { Tag } from "@/ui/Tag";
 
 /** The role, as the way to the job. */
 export function JobLink({ job, className }: { job: Application; className?: string }) {
@@ -60,8 +61,4 @@ export function Source({ job }: { job: Application }) {
   );
 }
 
-export const NoReply = () => (
-  <span className="rounded border border-line px-1.5 text-xs leading-5 font-semibold whitespace-nowrap text-soft">
-    No reply
-  </span>
-);
+export const NoReply = () => <Tag>No reply</Tag>;

@@ -1,5 +1,15 @@
 import { expect, it, vi } from "vitest";
-import { applications, followUp, manyJobs, setup, suggestion } from "../stand-in";
+import {
+  applications,
+  detail,
+  DOCUMENTS,
+  followUp,
+  manyJobs,
+  setup,
+  savedAnswer,
+  sponsors,
+  suggestion,
+} from "../stand-in";
 import { act, heading, open, screen } from "./page";
 
 /**
@@ -18,6 +28,10 @@ it("writes nothing to the browser but the theme and the session", async () => {
     "GET /hunter/suggestions": { items: [suggestion()] },
     "GET /hunter/follow-ups": { items: [followUp()] },
     "GET /hunter/setup": setup(),
+    "GET /hunter/documents": DOCUMENTS,
+    "GET /hunter/applications/job-4": detail("needs_input", {}, { block_reason: "jd_text_required" }),
+    "GET /hunter/sponsors/lookup?application_id=job-4": sponsors(),
+    "GET /hunter/answers": { items: [savedAnswer()] },
   });
   written.length = 0;
   await heading("9 things need you");
@@ -28,6 +42,12 @@ it("writes nothing to the browser but the theme and the session", async () => {
   await user.selectOptions(screen.getByRole("combobox", { name: "Status" }), "group:progress");
   await user.click(screen.getByRole("button", { name: "Board" }));
   await user.click(screen.getAllByRole("button", { name: "Use dark colours" })[0] as HTMLElement);
+  await user.clear(screen.getByRole("searchbox", { name: "Search" }));
+  await user.selectOptions(screen.getByRole("combobox", { name: "Status" }), "");
+  await user.click(screen.getByRole("link", { name: "Staff Data Engineer" }));
+  await user.type(await screen.findByRole("textbox", { name: "Job description" }), "We build Fabrikam");
+  await user.click(screen.getByRole("button", { name: "Show answer: Gender" }));
+  await screen.findByText("Rather not say");
   await act(async () => {});
 
   expect(written).toEqual(["theme"]);

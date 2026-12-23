@@ -26,7 +26,8 @@ cutover that the owner approves.
 - **Explicit Non-Goals**:
   - Changing what production serves. The current Hunter stays live and unchanged.
   - Any change to `server/`, the database, an API contract, an environment variable, the
-    browser worker or the browser extension.
+    browser worker or the browser extension. One exception, added on 2026-12-23 in step B: a
+    new headline has to reach the package hash (R2 in the spec says why).
   - New features the server does not have.
   - **Network and Prep.** The owner took both tabs off the page on 2026-11-02 (#349).
     Their server routes remain. They come back only if the owner asks.

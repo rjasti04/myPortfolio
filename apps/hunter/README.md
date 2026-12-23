@@ -38,7 +38,12 @@ no API on this machine it asks production, which refuses other origins.
   page, loaded when it is first opened. A page that is not built yet leads to the live one.
 - **`src/styles/app.css`** has the design's tokens for light and dark. Green is for the
   frame and for actions. Orange means one thing: this waits for you.
-- **`src/lib/keep-focus.ts`** keeps the keyboard's place in a list whose rows go away.
+- **`src/pages/job/`** is one job. `src/api/steps.ts` has the steps the server takes for it,
+  each with the version that was on screen, and `src/domain/detail.ts` says which one the
+  job waits for. The page shows what a step answers.
+- **`src/lib/keep-focus.ts`** keeps the keyboard's place where rows and buttons go away.
+- **`src/lib/draft.ts`** keeps what was typed when a page is left. In memory only: it ends
+  with the session.
 - **`tests/unit/page.tsx`** opens the whole app with a stand-in API, so most tests act on
   the page as a user does. **`e2e/support.ts`** cuts the browser off from the network.
 

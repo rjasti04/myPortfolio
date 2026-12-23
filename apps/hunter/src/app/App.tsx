@@ -15,6 +15,7 @@ import { Shell } from "./Shell";
 
 const Today = lazy(() => import("@/pages/today/Today"));
 const Jobs = lazy(() => import("@/pages/jobs/Jobs"));
+const Job = lazy(() => import("@/pages/job/Job"));
 const Later = lazy(() => import("@/pages/later/Later"));
 
 export function App({ inbox }: { inbox: Inbox }) {
@@ -29,7 +30,7 @@ export function App({ inbox }: { inbox: Inbox }) {
                   <Routes>
                     <Route path="/" element={<Today />} />
                     <Route path="/jobs" element={<Jobs />} />
-                    <Route path="/jobs/:id" element={<Later name="Job" />} />
+                    <Route path="/jobs/:id" element={<Job />} />
                     {[...MAIN_PAGES, ...SETUP_PAGES].map(
                       ({ path, name, liveTab }) =>
                         liveTab && <Route key={path} path={path} element={<Later name={name} tab={liveTab} />} />,

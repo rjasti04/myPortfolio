@@ -5,11 +5,13 @@ interface PageHeadProps {
   /** For the window's title. */
   name: string;
   title: ReactNode;
+  /** Goes with the title, such as the company of a job. */
+  line?: ReactNode;
   children?: ReactNode;
 }
 
 /** A page's title. After a change of page it takes the focus, so that a screen reader starts there. */
-export function PageHead({ name, title, children }: PageHeadProps) {
+export function PageHead({ name, title, line, children }: PageHeadProps) {
   const heading = useRef<HTMLHeadingElement>(null);
   const { key } = useLocation();
   // The first page of a visit has this key. There the browser decides.
@@ -30,9 +32,12 @@ export function PageHead({ name, title, children }: PageHeadProps) {
 
   return (
     <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
-      <h1 ref={heading} tabIndex={-1} className="text-2xl font-extrabold tracking-tight sm:text-3xl">
-        {title}
-      </h1>
+      <div className="min-w-0 [overflow-wrap:anywhere]">
+        <h1 ref={heading} tabIndex={-1} className="text-2xl font-extrabold tracking-tight sm:text-3xl">
+          {title}
+        </h1>
+        {line && <p className="mt-1 text-lg text-soft">{line}</p>}
+      </div>
       {children}
     </div>
   );
