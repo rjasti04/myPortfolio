@@ -33,8 +33,14 @@ function applyFixes(document: Document) {
   const chips = document.getElementById("terminal-chips");
   expect(chips?.hasAttribute("role"), "the live page has this fix now: drop it here").toBe(false);
   chips?.setAttribute("role", "group");
+  // The time on show includes the server's: nothing is taken off it.
+  const latency = document.querySelector(".act-chain-latency");
+  expect(latency?.getAttribute("title"), "the live page has this fix now: drop it here").toMatch(
+    /, minus server time$/,
+  );
+  latency?.setAttribute("title", "Round-trip time of the last API request");
   // React writes the value of a field it controls. An empty one is the same as none.
-  for (const id of ["sidebar-search-input", "chat-input"]) {
+  for (const id of ["sidebar-search-input", "chat-input", "act-search-input"]) {
     const field = document.getElementById(id);
     expect(field?.getAttribute("value"), `the live #${id} has a value now: drop it here`).toBeNull();
     field?.setAttribute("value", "");

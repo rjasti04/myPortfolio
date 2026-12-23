@@ -242,6 +242,8 @@
       "apps/portfolio/src/features/analytics/**",
       "apps/portfolio/src/features/chat/**",
       "apps/portfolio/src/lib/private.ts",
+      "apps/portfolio/src/sections/activity/**",
+      "apps/portfolio/src/sections/ai/**",
       "apps/portfolio/tests/**",
       "apps/portfolio/vite.config.ts",
       "apps/portfolio/vitest.config.ts",

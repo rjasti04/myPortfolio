@@ -1,5 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { test as base, expect, type Page, type Request, type Route } from "@playwright/test";
+import { REPORT } from "./report";
 
 /** The page's own policy stops its look for an API on this machine, so it settles on production's. */
 export const API = "https://rjasti.com/api";
@@ -26,6 +27,13 @@ export const test = base.extend<{ problems: string[] }>({
     await context.route(`${API}/sessions/*/*`, (route) => answer(route, {}));
     await context.route(`${API}/chat/history`, (route) => answerAfterPreflight(route, { conversations: [] }));
     await context.route(`${API}/events/bulk`, (route) => answer(route, { inserted: 1, rejected: [] }));
+    await context.route(
+      (url) => url.href.startsWith(`${API}/analytics/app/`),
+      (route) => {
+        const part = new URL(route.request().url()).pathname.split("/").at(-1) as string;
+        return answerAfterPreflight(route, REPORT[part]);
+      },
+    );
     await provide(context);
   },
   /** What the browser complained about: errors, warnings, failed files. */

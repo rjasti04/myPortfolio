@@ -141,6 +141,17 @@ port. `frontend/` is not changed: the owner is told about each.
 | R12 | Renaming or deleting a chat loses the keyboard focus, and a chat's menu button says "expanded" after a click elsewhere closed the menu | The focus goes to the renamed chat, or to "New chat". The button is right |
 | R12 | A reply can hold video, audio, SVG and table backgrounds that name files elsewhere. Only the page's policy stops the requests | A reply holds what Markdown makes and a little plain HTML. Of anything else the text stays |
 | R12 | A reply can hold a label for one of the page's own buttons. A click on its words presses that button: signs out, for one | Takes labels out, and every attribute that names or moves a part of the page |
+| R13 | A selected bar of the timeline keeps its number while the bars move on with the time, so the list says that nothing matches, at once or after a while | The selection is a stretch of time, and keeps its events |
+| R13 | Refresh, "Clear all", "Retry" and a paging button that has no further page lose the keyboard focus | It stays, or goes to the nearest button that works |
+| R13 | "Retry" on a card empties the "Updated" time | Keeps it, and sets it when the answer is there |
+| R13 | Where no visit could be started, Refresh never starts one: "No session yet." stays | Starts one |
+| R13 | The calendar leaves the focus on its button, and Tab goes to the page behind it. It can reach past the window. To a screen reader it is a grid without rows | A dialog like the others, always inside the window. Each day is a button with its full date |
+| R13 | The calendar takes a range of 366 days, which the server refuses | Days that would make more than 365 are off |
+| R13 | "Clear all" within the 140 ms that a search waits for a pause in the typing does not stop that search | Stops it |
+| R13 | A 401 or 403 for one part of the App activity report empties the whole tab, without a word and without "Retry" | That part says that it did not load, and offers "Retry" |
+| R13 | The App activity report, which is public, is asked for with the token of a visitor who is signed in | Asked for without it |
+| R13 | The latency's description says that the server's time is taken off, but the figure is the whole round trip | Says what it is |
+| R13 | The list of events holds parts that are no list items, and on a phone the row of stages scrolls but not with the keyboard | A proper list, and the row takes the focus where it scrolls |
 
 One difference comes with React. On the live page a section whose code throws keeps
 its text and loses only that feature. React takes the section away, so the port shows
@@ -174,7 +185,7 @@ while that check is running.
 | R8, R20 | Playwright | `npm --prefix apps/portfolio run test:e2e` |
 | R17 | Budget | `npm --prefix apps/portfolio run check:budget` |
 | R18, R19 | Tooling tests | `PYTHONPATH=. pytest tests/tooling` |
-| R21 | Pixel comparison | `node apps/portfolio/scripts/visual-parity.mjs` |
+| R21 | Pixel comparison | `npm --prefix apps/portfolio run test:visual` |
 
 ---
 

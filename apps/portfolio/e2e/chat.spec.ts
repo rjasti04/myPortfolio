@@ -235,6 +235,12 @@ test("the list of chats is a drawer on a phone and a column on a wide screen", a
   await page.keyboard.type("Renamed");
   await page.keyboard.press("Enter");
   await expect(page.locator("#ai-thread-title")).toHaveText("Renamed");
+  // Escape keeps the name, also where the field loses the focus as it goes.
+  await rail.getByRole("button", { name: "Options for Renamed" }).click();
+  await page.getByRole("menuitem", { name: "Rename" }).click();
+  await page.keyboard.type("Dropped");
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#ai-thread-title")).toHaveText("Renamed");
   await rail.getByRole("button", { name: "Options for Renamed" }).click();
   await page.getByRole("menuitem", { name: "Delete" }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Delete" }).click();

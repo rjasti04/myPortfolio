@@ -7,6 +7,7 @@
 import { pagePath } from "@/lib/private";
 import { readStorage, writeStorage } from "@/lib/storage";
 import type { Track } from "@/lib/track";
+import { recordLatency } from "./latency";
 import { currentVisit, visitFetch } from "./visit";
 
 interface VisitEvent {
@@ -91,9 +92,13 @@ export async function flush(reason: "threshold" | "timer"): Promise<void> {
   const batch = queue.filter((event) => !unanswered.has(event));
   if (!batch.length) return;
   drop(batch);
+  const sentAt = performance.now();
   try {
     const response = await visitFetch("/events/bulk", { method: "POST", body: bodyOf(batch, reason) });
-    if (response.ok) return await reportRejected(response);
+    if (response.ok) {
+      recordLatency(performance.now() - sentAt, response);
+      return await reportRejected(response);
+    }
     if (!canRetry(response.status)) {
       const types = batch.map((event) => event.event_type);
       console.error(`Analytics: the server answered ${response.status}; dropped`, types);

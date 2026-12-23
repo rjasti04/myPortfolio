@@ -13,7 +13,7 @@ npm run typecheck && npm run lint && npm test
 npm run test:dist         # the built page against frontend/index.html
 npm run check:budget && npm run check:boundaries
 npm run test:e2e          # Playwright, on the built page
-node scripts/visual-parity.mjs   # pixel comparison with the live page
+npm run test:visual       # pixel comparison of the built page with the live one
 ```
 
 Set `CHROMIUM_PATH` for the last two where Playwright's own browser is not
@@ -138,6 +138,23 @@ The live page is the reference for behaviour. These are corrections:
   and only the browser's policy keeps them from asking other hosts for files. It can also
   hold a label for one of the page's own buttons, and a click on its words presses that
   button: the one to sign out, for example.
+- **A bar selected in Activity's timeline** keeps its events. The live page remembers the
+  bar's number, and the bars move on with the time, so its list can say that nothing matches.
+- **The keyboard focus in Activity** stays after Refresh, "Clear all", "Retry" and the last
+  page of a list. The live page loses it.
+- **Refresh in Activity** also starts a visit where none could be started before, and "Retry"
+  on a card keeps the "Updated" time.
+- **The calendar in Activity** is a dialog like the others and stays inside the window. It
+  offers no range over 365 days, which the server refuses.
+- **"Clear all" in Activity** also drops a search that was only just typed. On the live page
+  that one still takes effect.
+- **A part of the App activity report that is denied** (401 or 403) says that it did not load,
+  with "Retry". The live page empties the whole tab without a word.
+- **The App activity report** is public, and asked for without the visitor's sign-in token.
+  The live page sends the token along.
+- **What Activity tells a screen reader** is right: the calendar's days by their full date,
+  the events as one list, and the latency as the whole round trip, which it is. On a phone
+  the row of stages also scrolls with the keyboard.
 
 Two differences are no corrections. When a section's code throws, React takes the section
 away, and a line in its place asks to reload. The live page keeps the text. And on
