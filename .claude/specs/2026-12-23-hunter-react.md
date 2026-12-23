@@ -1,0 +1,184 @@
+# Technical Specification: Hunter in React, redesigned
+
+**Date**: 2026-12-23
+**Status**: Approved
+**Related Intent**: `.claude/intents/2026-12-23-hunter-react.md`
+**Target Audience**: Owner, Work Sample
+
+---
+
+## Requirements & Acceptance Criteria
+
+| ID | Requirement | Deterministic check |
+| :--- | :--- | :--- |
+| R1 | Every capability of the live page is in the inventory (section 4) with its new place and step | Section 4 covers every module under `frontend/js/hunter/` |
+| R2 | Production output is unchanged | `git diff origin/main -- frontend server quant extension scripts/build.mjs .github/workflows/deploy.yml` is empty |
+| R3 | `apps/hunter` installs, type-checks, lints, tests and builds on its own, with base `/hunter/` | Its npm scripts pass; the built page names only `/hunter/` files |
+| R4 | It imports only its own files, `shared/` and npm packages | `check:boundaries` |
+| R5 | The page's policy is the live Hunter page's without the local API addresses: no inline script or style element | `tests/built/page.test.ts` on the built page; E2E fails on any console error |
+| R6 | No `/hunter` request before `/auth/me` admits the account. Signed out, refused and unreachable each have their own state. A refusal from a Hunter route asks `/auth/me` again and ends in "no access" without looping | `session.test.tsx` |
+| R7 | Signing out, signing in as somebody else (this tab or another) or losing access removes everything that was on the page and drops late answers | `session.test.tsx`, with an answer that arrives after the change |
+| R8 | Nothing Hunter shows is written to web storage | `private.test.tsx` fails on any write other than the theme, the note names and the session |
+| R9 | The labels and error sentences are the live ones and cover the server's codes | `tests/backend/unit/test_hunter_app_labels_contract.py`: every map equals the live one, which `test_hunter_labels_contract.py` holds to the server |
+| R10 | Every API path the app calls is served | `tests/backend/integration/test_frontend_api_contract.py`, app part |
+| R11 | Old addresses work: `#dashboard`, `#resumes`, `#profile`, `#answers`, `#searches`, `#mail`, `#vault`, and `?url&text&title&source` | `addresses.test.tsx` |
+| R12 | A page that is not built yet says so and links to the live one | `shell.test.tsx` |
+| R13 | A link is added by paste, share target, extension and bookmarklet, with the live rules for what is believed. A link that arrives early waits for admission, and is dropped on refusal | `intake.test.tsx`, `share.test.ts` |
+| R14 | Today shows what needs the user, most urgent first: next steps, suggestions, follow-ups, setup. One part failing does not hide the others | `today.test.tsx` |
+| R15 | Jobs lists every job with search, all the live filters, sorting, pages, list and board, and hides skipped ones until asked | `filters.test.ts` (the live cases), `jobs.test.tsx` |
+| R16 | Skip, Reopen, "Move to" and bulk skip work, with Undo where the server offers it, a question before a closing move, and the job as it is now after a conflict | `jobs.test.tsx` |
+| R17 | CSV and Excel downloads, named by the server, with the 5,000-row warning | `export.test.ts` |
+| R18 | The job page does everything the review card does (section 4, B rows) | Step 2 |
+| R19 | Resumes, experiments, translation, Insights (C rows) | Step 3 |
+| R20 | Profile, automation, AI model, Answers, step-up (D rows). The 403 `totp_required_for_step_up` says two-step login is not set up, and must not close the page as a refusal does (`isDenied` in `client.ts`) | Step 4 |
+| R21 | Searches, Email, Vault (E rows) | Step 5 |
+| R22 | Keyboard and screen reader: one `h1` a page, focus after every action goes somewhere useful, results are announced, no serious axe finding in both themes | E2E on every page; `jobs.test.tsx` for focus |
+| R23 | Works from 360 px up without sideways scrolling of the page | E2E, phone and 360 px |
+| R24 | First load stays bounded | `check:budget` |
+| R25 | CI builds and tests the app only when it, `shared/` or the live modules its tests read change, and required checks still report | `ci.yml` job; `tests/tooling` |
+| R26 | Guard rails know the new paths | Risk paths, lockfile guard, session start, autopilot policy, Dependabot; tooling tests |
+| R27 | Documentation matches, and says that the Portfolio conversion was dropped | `check_docs.py`, `check_agent_config.py` |
+
+---
+
+## 1. Structure
+
+```text
+apps/hunter/
+  index.html          head and policy; a prepaint script sets the theme
+  public/             .htaccess (own fallback and headers), prepaint, icon
+  scripts/            size budget, boundaries
+  src/app/            session gate, shell, addresses, theme, notices, questions
+  src/api/            requests, error sentences, wire types, queries
+  src/domain/         labels, filters, job helpers, shared links, export: no React
+  src/ui/             buttons, panels, dialogs, menus, states, the trail
+  src/pages/          one folder per page, loaded when first opened
+  tests/unit  tests/built  e2e
+```
+
+**Session.** `SessionGate` asks `/auth/me`, then renders the admitted part of the app with a
+`QueryClient` of its own. That part is keyed by the admission: when the session ends or
+changes it is unmounted, and the client, the filters, the notices and every open dialog go
+with it. An answer that comes later has nowhere to go.
+
+**Requests.** `request(path, …)` over `shared/`'s `authenticatedFetch`. It throws a
+`HunterError` with the status, the server's code and a sentence for the reader. A refusal
+goes to the gate. A 401 whose renewal only failed for want of a connection is not a refusal.
+
+**Server data.** One query per endpoint, shared by the pages that show it. A change answers
+with fresh data for every page it touches, by invalidating those queries.
+
+## 2. API Contract & Schemas
+None added or changed.
+
+## 3. Database Schema & Migration Plan
+None.
+
+---
+
+## 4. Feature inventory
+
+Where each capability goes. "Step" is the delivery step in section 8.
+
+| Live place | Capability | New place | Step |
+| :--- | :--- | :--- | :--- |
+| `hunter.js` | Sign-in, no access, unreachable, loading; re-check on sign-in changes in this or another tab; role and name; links to Admin and Quant by permission, and to the site; log out | Gate, account menu | A |
+| `hunter.js` | Tabs with a fragment each, badge on Home, Refresh with a guard for unsaved edits | Navigation with counts, page addresses, Refresh | A |
+| `hunter.js` | Light and dark from the site's choice | Same key, button in the shell | A |
+| `hunter-share.js` | Paste form with Paste button, share target, extension, bookmarklet, result with "Open it" | "Add a job" in the frame of every page, and beside the next steps on a wide Today | A |
+| `hunter-pipeline.js` | Figures: active, needs attention, with employers, each a filter | Summary on Today, linking to Jobs with the filter set | A |
+| `hunter-pipeline.js` | Setup checklist, hidden when complete or not available | Today | A |
+| `hunter-pipeline.js` | Next steps by urgency with the reason, pages, "Auto-fill details" | Today | A |
+| `hunter-pipeline.js` | Suggestions from mail: accept (asks first where it closes or records), dismiss, decided elsewhere | Today | A |
+| `hunter-followups.js` | Follow-ups due: draft, mail link, copy, sent, dismiss | Today | A |
+| `hunter-pipeline.js`, `hunter-board.js` | List and board, groups, Closed fold, pages, age, fit, source, employer move, "No reply", `j`/`k` | Jobs | A |
+| `hunter-filters.js` | Search, status and groups, attention, no reply, show skipped, eight more filters offered only where they can narrow, result line, clear | Jobs | A |
+| `hunter-pipeline.js`, `hunter-board.js` | Skip, reopen, move with questions, undo, conflict, bulk skip | Jobs | A |
+| `hunter-board.js` | CSV and Excel export | Jobs | A |
+| `hunter-review.js` | Job facts, links, source, employer match, sponsor record with its disclaimer | Job page | B |
+| `hunter-review.js` | Job text, fetch, paste, LinkedIn auto-fill | Job page | B |
+| `hunter-review.js` | Tailor with base resume and rewrite level; changes, claims, coverage, warnings; PDF and Word; target headline | Job page | B |
+| `hunter-review.js` | Approve with claims ticked and the package's hash, `Ctrl`+`Enter`; employer switch; applied; outcome; reopen; undo; skip; unschedule; resolve uncertain | Job page | B |
+| `hunter-review.js` | Planned answers with sensitive ones shown on request; outreach drafts; sent claims; history; conflicts | Job page | B |
+| `hunter-resumes.js` | Upload, parse, default, rename, download, delete, tailored copies with their job | Resumes | C |
+| `hunter-experiments.js`, `hunter-translate.js` | Experiments; translation with its check, Word file; LinkedIn text | Resumes | C |
+| `hunter-dashboard.js`, `hunter-insights.js` | Response rate, funnel, splits, window; retargeting suggestions | Insights | C |
+| `hunter-stepup.js` | Password, and code, before a sensitive action | Dialog used by D and E | D |
+| `hunter-profile.js` | About you, regions, skills, intake, mode, rewrite level, budget, pace, unsaved-edits guard | Profile | D |
+| `hunter-automation.js` | Terms, consent, worker state, pause, resume, confirm, pace preview, waiting list | Profile | D |
+| `hunter-ai-keys.js` | Own Bedrock keys: add, choose, test, delete, usage | Profile | D |
+| `hunter-answers.js` | Key questions, categories, modes, sensitive answers | Answers | D |
+| `hunter-searches.js` | Searches with criteria, boards, scope, caps, polling, job search; watched companies: add, mute | Searches | E |
+| `hunter-mail.js` | Gmail, Outlook, IMAP, forwarding; setup, reconnect, disconnect; recent mail; return from sign-in | Email | E |
+| `hunter-vault.js`, `hunter-portal.js` | Accounts: add, reveal for 30 seconds, rotate, forget, export; portal consent, Autonomous accounts, sign-in and status switches | Vault | E |
+| `hunter-api.js` | Requests with the session; the server's codes as sentences; conflicts; no access told apart from a failure | `src/api/` | A |
+| `hunter-api.js` | A question before a change, results read out, busy buttons, checked mail links, downloads | `questions.tsx`, `notices.tsx`, `src/ui/`, `src/domain/export.ts` | A |
+| `hunter-api.js` | Fields that say what is wrong with them, a picker of several values, the calls for AI keys | `src/ui/Field.tsx`, which grows with each step that has a form; the last two in Profile | A–E |
+| `hunter-labels.js` | The words for every status, reason, source, mode and provider | `src/domain/labels.ts`, without those of Network and Prep | A |
+| `hunter-ui.js` | Notes that stay dismissed (`hunter.notes.dismissed`) | Same key | C |
+| `hunter-network.js`, `hunter-prep.js` | Not on the live page since #349 | Left out | – |
+
+### Differences from the live page
+
+Bugs found while reading it. The live page is not changed here; the owner is told.
+
+| Step | Live page | New app |
+| :--- | :--- | :--- |
+| A | A 401 whose renewal failed only for want of a connection reads as "no access" | Says that it could not connect, and keeps the page |
+| A | The figure "in progress" also counts jobs that are with employers | It counts those in progress, and the list it opens shows as many |
+| A | A shared link is lost when the visitor has to log in first | It waits in the address for the log-in, until an account is let in or refused |
+| A | "Skip selected" also skips jobs that a filter has hidden since they were ticked, and fails on more than 100 | Only what the filters still show counts, on every page. More than 100 go in turns |
+| B | "Draft Outreach", "Copy Note", "Copy DM" and "Copy Email" do nothing | They work |
+| B | Editing the target headline fails, because it is not sent as JSON | It works, in a field instead of a browser prompt |
+
+---
+
+## 5. Design
+
+**Subject.** A long search on foot: Hunter follows many trails and says which one needs you
+now. The look is park signage: painted boards, plain lettering, and blazes, the upright
+painted marks that show a trail goes on.
+
+- **Colour.** Hunter green for the frame and for actions. Blaze orange means one thing only:
+  this waits for you. Blue means it is with the employer. Grey is closed. Never colour alone.
+- **Type.** National Park for headings and figures, Public Sans for everything that is read.
+- **The trail.** Each job carries six blazes: added, prepared, applied, reply, interview,
+  offer. Painted ones are behind it, and the current one takes the colour of whose turn it
+  is. It is the one ornament, and it says where the job is before its label is read.
+- **Structure.** A side rail from 1024 px, with a count on what waits. Below that, a bar at the
+  bottom with Today, Jobs, Searches and Insights, and a sheet for the rest.
+- **Density.** Rows, not cards. A table from 1024 px, and two-line rows below.
+- **Both themes** from the site's setting, each meeting WCAG AA.
+
+## 6. Security & Rate Limiting Review
+- [x] No raw HTML: ESLint refuses it, and React writes text.
+- [x] Links from the server are used only as `https:`, `http:` or `mailto:`.
+- [x] Session contract, step-up and consent rules unchanged.
+- [x] Same request rate: no polling. A return to the tab refreshes data older than a minute.
+- [x] `security-reviewer` on each step.
+
+## 7. Verification Map
+
+| ID | Test / gate | Command |
+| :--- | :--- | :--- |
+| R2 | Empty diff | as in the table |
+| R3, R6–R8, R11–R17 | Vitest, `tsc`, ESLint | `npm --prefix apps/hunter run typecheck && npm --prefix apps/hunter run lint && npm --prefix apps/hunter test` |
+| R4, R24 | Boundaries, budget | `npm --prefix apps/hunter run check:boundaries && npm --prefix apps/hunter run check:budget` |
+| R5 | Built page | `npm --prefix apps/hunter run build && npm --prefix apps/hunter run test:dist` |
+| R9, R10, R25, R26 | Backend and tooling tests | `PYTHONPATH=. pytest tests/tooling tests/backend/unit/test_hunter_app_labels_contract.py tests/backend/integration/test_frontend_api_contract.py` |
+| R22, R23 | Playwright | `npm --prefix apps/hunter run test:e2e` |
+| R27 | Docs | `python3 scripts/check_docs.py && python3 scripts/check_agent_config.py` |
+
+## 8. Delivery Plan
+
+One draft pull request per step. Each is verified against the requirements it closes, and
+R2–R12, R22–R27 for what exists by then.
+
+| Step | Delivers | Closes |
+| :--- | :--- | :--- |
+| A | Package, design system, gate, shell, Today, Jobs, CI and guard rails | R1–R17, R22–R27 |
+| B | The job page | R18 |
+| C | Resumes and Insights | R19 |
+| D | Profile and Answers, step-up | R20 |
+| E | Searches, Email, Vault | R21 |
+| Then | The cutover, prepared as its own pull request. Merging it is the owner's approval | – |

@@ -47,13 +47,15 @@ elif [ -f quant/package-lock.json ]; then
     npm --prefix quant ci --no-audit --no-fund >&2 || note "session-start: Quant's npm ci failed; run it by hand before judging a Quant failure."
 fi
 
-# The React Portfolio (ADR-039), the same way.
-if [ -d apps/portfolio/node_modules ]; then
-    note "session-start: apps/portfolio/node_modules present, skipping npm ci."
-elif [ -f apps/portfolio/package-lock.json ]; then
-    note "session-start: installing the Portfolio app's npm dependencies..."
-    npm --prefix apps/portfolio ci --no-audit --no-fund >&2 || note "session-start: the Portfolio app's npm ci failed; run it by hand before judging one of its failures."
-fi
+# The React Portfolio and the new Hunter (ADR-039), the same way.
+for app in portfolio hunter; do
+    if [ -d "apps/$app/node_modules" ]; then
+        note "session-start: apps/$app/node_modules present, skipping npm ci."
+    elif [ -f "apps/$app/package-lock.json" ]; then
+        note "session-start: installing the npm dependencies of apps/$app..."
+        npm --prefix "apps/$app" ci --no-audit --no-fund >&2 || note "session-start: npm ci in apps/$app failed; run it by hand before judging one of its failures."
+    fi
+done
 
 # The typescript-lsp plugin starts `typescript-language-server` from PATH. Linked,
 # not copied: the server finds TypeScript beside its own real location, which is the

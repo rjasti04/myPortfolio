@@ -279,6 +279,29 @@ screenshots of every section with the live page
 
 ---
 
+## Hunter app tests
+
+`apps/hunter/` (ADR-039) runs in CI as **`Hunter App Lint, Tests & E2E`**
+([OPERATIONS.md](OPERATIONS.md#hunter-frontend-check-20-min-node-22)).
+
+| Suite | Covers |
+| :--- | :--- |
+| `tests/unit/session.test.tsx` (Vitest, jsdom, as the rest of `tests/unit/`) | Who gets in, and that nothing of Hunter is asked for before; signing out, another account and a refusal, each clearing the page; answers that come too late |
+| `tests/unit/private.test.tsx` | That nothing Hunter shows is written to web storage or the address |
+| `tests/unit/addresses.test.tsx`, `shell.test.tsx` | Old addresses; navigation, counts, the account menu by permission, Refresh, pages still to come |
+| `tests/unit/intake.test.tsx`, `share.test.ts` | Adding a job by paste, share target, extension and bookmarklet; what is believed of a link from another site |
+| `tests/unit/today.test.tsx` | Next steps, suggestions, follow-ups and setup; one part failing by itself; where the focus goes |
+| `tests/unit/jobs.test.tsx`, `filters.test.ts`, `jobs-domain.test.ts`, `export.test.ts` | The list and the board, each filter with the live page's cases, sorting, pages, moves with their questions and Undo, a job that changed elsewhere, bulk skip, downloads |
+| `tests/unit/boundaries.test.ts` | What `check:boundaries` refuses |
+| `tests/built/page.test.ts` | The live page's policy without the local API; no inline script or style; every file under `/hunter/` and there |
+| `e2e/` (Playwright, desktop and phone) | axe on each page, dialog, menu and sheet in both themes; no sideways scrolling at 360 px; keyboard and focus; no console error or missing file; logging out here and in another tab; a shared link; a download |
+
+`tests/unit/page.tsx` opens the whole app with a stand-in API. Two backend tests hold the
+app to the rest of the repository: `test_hunter_app_labels_contract.py` (labels and error
+sentences are the live page's) and `test_frontend_api_contract.py` (every call is served).
+
+---
+
 ## Quant frontend tests
 
 `quant/` ([ADR-038](ADR.md)) owns an independent test and gate suite driven in

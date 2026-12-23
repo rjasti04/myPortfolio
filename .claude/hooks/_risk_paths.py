@@ -134,6 +134,31 @@ SECURITY_SENSITIVE = (
     "apps/portfolio/tests/unit/setup.ts",
     "apps/portfolio/vite.config.ts",
     "apps/portfolio/vitest.config.ts",
+    # The new Hunter: the gate that decides who sees the page and drops one account's jobs
+    # before the next, and the client that tells a refusal from a failure. Links come in
+    # from other sites through the inbox and the share code, and AddJob draws the one
+    # javascript: address. App keeps everything an account has seen inside the gate, the
+    # changes and the export stop a download that is no longer theirs, and FollowUps checks
+    # a link the server sent. The tests hold all that. Its lint rules refuse raw HTML. The
+    # rest is as for the Portfolio
+    "apps/hunter/e2e/support.ts",
+    "apps/hunter/eslint.config.js",
+    "apps/hunter/playwright.config.ts",
+    "apps/hunter/public/",
+    "apps/hunter/scripts/",
+    "apps/hunter/src/api/changes.ts",
+    "apps/hunter/src/api/client.ts",
+    "apps/hunter/src/app/AddJob.tsx",
+    "apps/hunter/src/app/App.tsx",
+    "apps/hunter/src/app/Gate.tsx",
+    "apps/hunter/src/app/inbox.ts",
+    "apps/hunter/src/app/session.tsx",
+    "apps/hunter/src/domain/export.ts",
+    "apps/hunter/src/domain/share.ts",
+    "apps/hunter/src/pages/today/FollowUps.tsx",
+    "apps/hunter/tests/",
+    "apps/hunter/vite.config.ts",
+    "apps/hunter/vitest.config.ts",
     # The SPA's session code, response headers and cross-origin allowlist
     "frontend/.htaccess",
     "frontend/js/auth.js",
@@ -173,7 +198,7 @@ PLAN_DIRS = (".claude/intents/", ".claude/specs/")
 CODE_SUFFIXES = {".py", ".js", ".mjs", ".cjs", ".sh", ".ts", ".tsx", ".jsx"}
 VENDORED = ("frontend/vendor/",)
 TEST_DIRS = ("tests/", "frontend/tests/", "scripts/tests/", "quant/src/test/", "quant/e2e/", "shared/tests/",
-             "apps/portfolio/tests/", "apps/portfolio/e2e/")
+             "apps/portfolio/tests/", "apps/portfolio/e2e/", "apps/hunter/tests/", "apps/hunter/e2e/")
 TEST_SUFFIXES = (".test.js", ".test.ts", ".test.tsx", ".spec.ts", ".spec.tsx")
 
 # A page's own policy. The page counts as sensitive only as far as this tag: most
@@ -227,7 +252,7 @@ def is_security_sensitive(path: str) -> bool:
 
 def may_carry_policy(path: str) -> bool:
     """A page that can declare its own Content Security Policy."""
-    return (path in ("quant/index.html", "apps/portfolio/index.html")
+    return (path in ("quant/index.html", "apps/portfolio/index.html", "apps/hunter/index.html")
             or (path.startswith("frontend/") and path.endswith(".html")))
 
 

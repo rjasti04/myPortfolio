@@ -1491,7 +1491,8 @@ def ci_gates() -> list[str]:
 def test_verifier_lists_every_gate_ci_runs():
     """A gate CI gained and the verifier did not is a PASS that CI then refuses."""
     gates = ci_gates()
-    assert {"npm test", "npm --prefix quant test", "npm --prefix apps/portfolio test", "PYTHONPATH=. pytest", "PYTHONPATH=.. alembic check",
+    assert {"npm test", "npm --prefix quant test", "npm --prefix apps/portfolio test", "npm --prefix apps/hunter test",
+            "PYTHONPATH=. pytest", "PYTHONPATH=.. alembic check",
             "python scripts/check_quant_worker_grants.py"} <= set(gates), "the workflow was not read"
     text = (ROOT / ".claude/agents/verifier.md").read_text(encoding="utf-8")
     # `npm test` runs the build, and the verifier's file says so.

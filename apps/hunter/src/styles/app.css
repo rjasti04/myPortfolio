@@ -1,0 +1,188 @@
+@import "tailwindcss" source("../");
+@import "@fontsource-variable/national-park/wght.css";
+@import "@fontsource-variable/public-sans/wght.css";
+
+/*
+ * Hunter's look: park signage. Green boards, plain lettering, and blazes, the painted
+ * marks that say a trail goes on. Orange means one thing: this waits for you.
+ */
+:root {
+  color-scheme: light;
+  --ground: #eef3ef;
+  --panel: #ffffff;
+  --inset: #f5f9f6;
+  --line: #d2dcd5;
+  --edge: #7b8b81;
+  --ink: #15201a;
+  --soft: #445349;
+  --faint: #596860;
+
+  --brand: #27603f;
+  --brand-strong: #1d4b30;
+  --brand-text: #23593a;
+  --brand-tint: #dfece3;
+  --on-brand: #ffffff;
+
+  --blaze: #f47b2a;
+  --blaze-text: #a83c06;
+  --blaze-tint: #fdeadc;
+
+  --lake: #2f7fae;
+  --lake-text: #1c5a81;
+  --lake-tint: #e0edf5;
+
+  --bad: #b3261e;
+  --bad-strong: #921d17;
+  --bad-tint: #fbe7e5;
+
+  --rail: #1d3b2a;
+  --rail-lit: #2f5842;
+  --on-rail: #eaf2ec;
+  --rail-soft: #b4cbbc;
+
+  --shade: 0 12px 32px rgb(16 32 24 / 0.22);
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+  --ground: #141d18;
+  --panel: #1c2721;
+  --inset: #18221d;
+  --line: #314138;
+  --edge: #7c9085;
+  --ink: #e8efea;
+  --soft: #b6c4bb;
+  --faint: #9aaba1;
+
+  --brand: #357c52;
+  --brand-strong: #2c6945;
+  --brand-text: #8bd0a7;
+  --brand-tint: #22392c;
+
+  --blaze-text: #ffa56b;
+  --blaze-tint: #3b2719;
+
+  --lake: #4c9ccc;
+  --lake-text: #90c7e8;
+  --lake-tint: #1b3343;
+
+  --bad: #c23a32;
+  --bad-strong: #a62f28;
+  --bad-tint: #41211f;
+
+  --rail: #0f1713;
+  --rail-lit: #26392e;
+  --rail-soft: #a3baab;
+
+  --shade: 0 12px 32px rgb(0 0 0 / 0.5);
+}
+
+@theme inline {
+  --color-*: initial;
+  --color-ground: var(--ground);
+  --color-panel: var(--panel);
+  --color-inset: var(--inset);
+  --color-line: var(--line);
+  --color-edge: var(--edge);
+  --color-ink: var(--ink);
+  --color-soft: var(--soft);
+  --color-faint: var(--faint);
+  --color-brand: var(--brand);
+  --color-brand-strong: var(--brand-strong);
+  --color-brand-text: var(--brand-text);
+  --color-brand-tint: var(--brand-tint);
+  --color-on-brand: var(--on-brand);
+  --color-blaze: var(--blaze);
+  --color-blaze-text: var(--blaze-text);
+  --color-blaze-tint: var(--blaze-tint);
+  --color-lake: var(--lake);
+  --color-lake-text: var(--lake-text);
+  --color-lake-tint: var(--lake-tint);
+  --color-bad: var(--bad);
+  --color-bad-strong: var(--bad-strong);
+  --color-bad-tint: var(--bad-tint);
+  --color-rail: var(--rail);
+  --color-rail-lit: var(--rail-lit);
+  --color-on-rail: var(--on-rail);
+  --color-rail-soft: var(--rail-soft);
+  --color-transparent: transparent;
+  --color-current: currentColor;
+
+  --font-sans: "Public Sans Variable", system-ui, sans-serif;
+  --font-sign: "National Park Variable", "Public Sans Variable", system-ui, sans-serif;
+  --shadow-float: var(--shade);
+
+  --text-xs: 0.75rem;
+  --text-sm: 0.8125rem;
+  --text-base: 0.9375rem;
+  --text-lg: 1.125rem;
+  --text-xl: 1.375rem;
+  --text-2xl: 1.75rem;
+  --text-3xl: 2.125rem;
+}
+
+@layer base {
+  html {
+    background: var(--ground);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    font-size: 100%;
+    line-height: 1.5;
+    -webkit-text-size-adjust: 100%;
+    scrollbar-gutter: stable;
+  }
+  body {
+    font-size: var(--text-base);
+    min-height: 100dvh;
+  }
+  /* A modal dialog leaves the page behind it where it is. */
+  html:has(dialog:modal) {
+    overflow: hidden;
+  }
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-sign);
+    line-height: 1.2;
+    text-wrap: balance;
+  }
+  button,
+  select,
+  summary,
+  [role="menuitem"] {
+    cursor: pointer;
+  }
+  :focus-visible {
+    outline: 2px solid var(--brand-text);
+    outline-offset: 2px;
+  }
+  /* Focus goes to a heading after a page changes. It is not a control. */
+  h1:focus,
+  h2:focus {
+    outline: none;
+  }
+  ::selection {
+    background: var(--brand);
+    color: var(--on-brand);
+  }
+  dialog::backdrop {
+    background: rgb(8 16 12 / 0.55);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    ::before,
+    ::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+/* On the green rail the usual ring has too little contrast. */
+@utility on-rail {
+  &:focus-visible,
+  & :focus-visible {
+    outline-color: var(--on-rail);
+  }
+}

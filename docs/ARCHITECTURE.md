@@ -245,8 +245,23 @@ The React version of the SPA: React 19, strict TypeScript, Vite 6, its own
 lockfile and tests. CI builds it; production does not serve it yet. The build
 prerenders the page and React hydrates it. Until the cutover it reads the live
 stylesheets, fonts, images and `.htaccess` from `frontend/`, through the `@site`
-alias and links in `public/`. See its [README](../apps/portfolio/README.md) and
-[`MIGRATION.md`](MIGRATION.md).
+alias and links in `public/`. The owner dropped that cutover on 2026-12-23. See its
+[README](../apps/portfolio/README.md) and [`MIGRATION.md`](MIGRATION.md).
+
+### `apps/hunter/` — the new Hunter (ADR-039)
+
+Hunter redesigned in React, for `/hunter/`: React 19, React Router, TanStack Query,
+Tailwind CSS v4, its own lockfile and tests. It calls the same API and keeps the same
+session. CI builds it; production serves `frontend/hunter.html` until the cutover.
+
+| Path | What it is |
+| :--- | :--- |
+| `src/app/` | Who gets in, the frame around the pages, addresses, theme, notices and questions |
+| `src/api/`, `src/domain/` | Requests and their error sentences; labels, filters and rules without React |
+| `src/ui/`, `src/pages/` | The parts pages are built from; one folder per page, loaded when first opened |
+| `scripts/` | The size budget and the boundary check |
+
+See its [README](../apps/hunter/README.md).
 
 ### `shared/` — code the applications must agree on (ADR-039)
 

@@ -52,6 +52,7 @@ LOCKFILES = (
     "package-lock.json",
     "quant/package-lock.json",
     "apps/portfolio/package-lock.json",
+    "apps/hunter/package-lock.json",
     "server/requirements.txt",
     "server/requirements-dev.txt",
 )

@@ -13,6 +13,8 @@
     "Quant Frontend Lint, Tests & E2E",
     "Detect Portfolio Changes",
     "Portfolio App Lint, Tests & E2E",
+    "Detect Hunter Changes",
+    "Hunter App Lint, Tests & E2E",
     "Backend Lint & Pytest (py3.11)",
     "Migrations & Schema Drift"
   ],
@@ -59,6 +61,20 @@
         "npm --prefix apps/portfolio run test:dist",
         "npm --prefix apps/portfolio run check:budget",
         "npm --prefix apps/portfolio run check:boundaries"
+      ]
+    },
+    "Detect Hunter Changes": {
+      "remediate": false
+    },
+    "Hunter App Lint, Tests & E2E": {
+      "validate": [
+        "npm --prefix apps/hunter run typecheck",
+        "npm --prefix apps/hunter run lint",
+        "npm --prefix apps/hunter test",
+        "npm --prefix apps/hunter run build",
+        "npm --prefix apps/hunter run test:dist",
+        "npm --prefix apps/hunter run check:budget",
+        "npm --prefix apps/hunter run check:boundaries"
       ]
     },
     "Backend Lint & Pytest (py3.11)": {
@@ -247,6 +263,25 @@
       "apps/portfolio/tests/**",
       "apps/portfolio/vite.config.ts",
       "apps/portfolio/vitest.config.ts",
+      "apps/hunter/e2e/**",
+      "apps/hunter/eslint.config.js",
+      "apps/hunter/index.html",
+      "apps/hunter/playwright.config.ts",
+      "apps/hunter/public/**",
+      "apps/hunter/scripts/**",
+      "apps/hunter/src/api/changes.ts",
+      "apps/hunter/src/api/client.ts",
+      "apps/hunter/src/app/AddJob.tsx",
+      "apps/hunter/src/app/App.tsx",
+      "apps/hunter/src/app/Gate.tsx",
+      "apps/hunter/src/app/inbox.ts",
+      "apps/hunter/src/app/session.tsx",
+      "apps/hunter/src/domain/export.ts",
+      "apps/hunter/src/domain/share.ts",
+      "apps/hunter/src/pages/today/FollowUps.tsx",
+      "apps/hunter/tests/**",
+      "apps/hunter/vite.config.ts",
+      "apps/hunter/vitest.config.ts",
       "deploy/**",
       "extension/**",
       ".claude/**",
@@ -315,6 +350,12 @@
         "apps/portfolio/vitest.config.ts",
         "apps/portfolio/playwright.config.ts",
         "apps/portfolio/public/**",
+        "apps/hunter/scripts/**",
+        "apps/hunter/eslint.config.js",
+        "apps/hunter/vite.config.ts",
+        "apps/hunter/vitest.config.ts",
+        "apps/hunter/playwright.config.ts",
+        "apps/hunter/public/**",
         ".gitleaks*",
         "**/ruff.toml",
         "**/.ruff.toml",
@@ -362,6 +403,8 @@
         "quant/public/.htaccess",
         "apps/portfolio/scripts/**",
         "apps/portfolio/public/**",
+        "apps/hunter/scripts/**",
+        "apps/hunter/public/**",
         ".gitleaks*",
         "**/ruff.toml",
         "**/.ruff.toml",

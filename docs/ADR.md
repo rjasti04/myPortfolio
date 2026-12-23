@@ -56,7 +56,7 @@ superseded` section, and cut the body back to a summary.
 | 036 | PR Autopilot: a deterministic orchestrator drives pull requests from task to merge, with agents that only write patches | Accepted |
 | 037 | Superuser access is an explicit set of per-area permissions | Accepted |
 | 038 | Quant uses an independent React, TypeScript, and Vite frontend isolated in `quant/` | Accepted |
-| 039 | Four React applications on one backend, migrated page by page | Accepted |
+| 039 | Four React applications on one backend, migrated page by page | Amended (the Portfolio stays in `frontend/`) |
 
 ---
 
@@ -1851,7 +1851,8 @@ requirements are `.claude/specs/2026-12-19-quant-ui-redesign.md`.
 
 ## ADR-039: Four React applications on one backend, migrated page by page
 
-**Status**: Accepted (amends ADR-001 and ADR-038)
+**Status**: Amended (amends ADR-001 and ADR-038; on 2026-12-23 the owner dropped the
+Portfolio's conversion, so `frontend/index.html` stays the Portfolio and ADR-001 holds for it)
 
 ### Context
 The owner asked for the site to become four independently built applications -
