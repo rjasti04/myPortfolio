@@ -114,6 +114,30 @@ The live page is the reference for behaviour. These are corrections:
   bar at once, and on the live page only after the answer of the server or the visitor.
 - **`stats` in the terminal** prints the final numbers. The live one reads them off
   the page, and gets unfinished ones while they count up.
+- **A chat message over the token limit** stays in the field when Enter is pressed. The
+  live page sends it, though its Send button is off.
+- **Whose chat it is** is stored with the first question, not with the reply. On the live
+  page a question can stay behind after signing out, if the page was closed or reloaded
+  before the reply came. A list of saved chats that arrives after another account signed
+  in is dropped, where the live page gives the titles to that account. The same goes for
+  the messages of a saved chat that an older page stored without its account.
+- **A saved chat** that comes up because the open one was deleted loads its messages, and
+  "Try again" shows that it is loading. The live page can say "Loading this chat…" for
+  ever, and keeps the old error on show.
+- **Two notes in the chat**: that the server could not delete the chats is shown, where
+  the live page hides it with the empty AI page, and the one about free messages goes away
+  on signing in.
+- **When the free messages are used up** while the chat widget is closed, only the sign-in
+  dialog opens. The live page opens the widget on top of it, which leaves it out of reach.
+  A reply without a word opens a closed widget, as every other failure does on both.
+- **Renaming a chat** ends with Escape without saving. The live page saves, and on a phone
+  closes the list of chats as well. After renaming or deleting, the focus stays in the
+  list, and a menu that a click elsewhere closed no longer counts as open.
+- **A reply in the chat** holds what Markdown makes and a little plain HTML. Of anything else
+  the text stays. On the live page a reply can hold video, audio, SVG and table backgrounds,
+  and only the browser's policy keeps them from asking other hosts for files. It can also
+  hold a label for one of the page's own buttons, and a click on its words presses that
+  button: the one to sign out, for example.
 
 Two differences are no corrections. When a section's code throws, React takes the section
 away, and a line in its place asks to reload. The live page keeps the text. And on

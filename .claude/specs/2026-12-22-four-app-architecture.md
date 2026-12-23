@@ -127,11 +127,28 @@ port. `frontend/` is not changed: the owner is told about each.
 | R15 | The page behind the palette can still be reached by a screen reader, though the palette says it is modal | It is inert, as behind every dialog |
 | R15 | Ctrl+C in the prompt drops the line even where part of it is selected to be copied | Copies the selection |
 | R15 | `stats` prints the numbers as they stand on the page, so while they count up it prints unfinished ones | Prints the final numbers |
+| R12 | Enter sends a message that is over the token limit, though the Send button is off and the page says to shorten it | It stays in the field |
+| R12 | The first question of a chat is stored without the account that asked it until the reply is there. If the page is closed or reloaded before that, signing out later leaves the question in the browser | Stored with the account from the start |
+| R12 | When another account signs in while the list of saved chats is on its way, the new account gets the titles of the old one's | The late list is dropped |
+| R12 | A saved chat that an older page stored without its account keeps that gap when its messages arrive. An account that signed in meanwhile can read them, and they stay in the browser after signing out | Stored with the account that loaded them, and dropped when another one is signed in by then |
+| R12 | After the open chat is deleted, the next one can say "Loading this chat…" for ever, because nothing asks for it | It loads |
+| R12 | "Try again" on a chat that did not load shows the old error until the answer is there | Shows that it is loading |
+| R12 | The note that the server could not delete the chats is written where the empty AI page hides it | Shows |
+| R12 | The note about free messages stays after signing in | Goes away |
+| R12 | A 401 to a visitor whose chat widget is closed opens the sign-in dialog and then the widget on top, which leaves the dialog out of reach | Only the dialog opens |
+| R12 | A reply without a word does not open a closed widget, as every other failure does | Opens it too |
+| R12 | Escape while renaming a chat saves what was typed, and on a phone closes the list as well | Leaves the old name, and the list open |
+| R12 | Renaming or deleting a chat loses the keyboard focus, and a chat's menu button says "expanded" after a click elsewhere closed the menu | The focus goes to the renamed chat, or to "New chat". The button is right |
+| R12 | A reply can hold video, audio, SVG and table backgrounds that name files elsewhere. Only the page's policy stops the requests | A reply holds what Markdown makes and a little plain HTML. Of anything else the text stays |
+| R12 | A reply can hold a label for one of the page's own buttons. A click on its words presses that button: signs out, for one | Takes labels out, and every attribute that names or moves a part of the page |
 
 One difference comes with React. On the live page a section whose code throws keeps
 its text and loses only that feature. React takes the section away, so the port shows
 a line in its place that asks to reload. The rest of the page goes on in both, and
 both report the error.
+
+Not ported, because the server sends none of it: the chat's handling of plain-text and
+`delta` frames, `[DONE]` and the mark for a reply that was cut off.
 
 One shows only in development. On `localhost` the port's contact form first waits for
 the check whether a local API answers. The live page sends to `localhost:8000` even
