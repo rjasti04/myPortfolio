@@ -131,9 +131,8 @@ port. `frontend/` is not changed: the owner is told about each.
 | R12 | The first question of a chat is stored without the account that asked it until the reply is there. If the page is closed or reloaded before that, signing out later leaves the question in the browser | Stored with the account from the start |
 | R12 | When another account signs in while the list of saved chats is on its way, the new account gets the titles of the old one's | The late list is dropped |
 | R12 | A saved chat that an older page stored without its account keeps that gap when its messages arrive. An account that signed in meanwhile can read them, and they stay in the browser after signing out | Stored with the account that loaded them, and dropped when another one is signed in by then |
-| R12 | After the open chat is deleted, the next one can say "Loading this chat…" for ever, because nothing asks for it | It loads |
-| R12 | A question asked in a saved chat before its messages are here, or after they could not be loaded, is sent alone. The server keeps it in place of the whole chat, whose earlier messages are lost | The chat takes no question until its messages are here. What was typed stays in the field, and the button to send says why it is off. An answer without messages counts as not loaded |
-| R12 | Of two tabs, one that has only the title of a saved chat can take its messages out of the other | The messages stay |
+| R12 | While a saved chat has not loaded it takes no question, but the button to send still looks as if it did | The button is off and says why |
+| R12 | A tab with only the title of a saved chat, listed later than another tab loaded its messages, fetches them again | It takes the other tab's messages. To be brought in line with the live page, which cannot get an outdated copy this way |
 | R12 | "Try again" on a chat that did not load shows the old error until the answer is there | Shows that it is loading |
 | R12 | The note that the server could not delete the chats is written where the empty AI page hides it | Shows |
 | R12 | The note about free messages stays after signing in | Goes away |
