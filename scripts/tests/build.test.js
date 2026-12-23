@@ -423,7 +423,8 @@ describe("build: caching contract", () => {
         });
       withSw(swapQuotes, () => {
         build();
-        assert.match(readSw().cacheName, /^rj-portfolio-[a-z0-9]{8}$/);
+        // hash8 is base64url, lowercased, so "-" and "_" are in its alphabet.
+        assert.match(readSw().cacheName, /^rj-portfolio-[a-z0-9_-]{8}$/);
       });
     });
 

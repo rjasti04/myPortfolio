@@ -1215,8 +1215,7 @@ script.
 | `login.microsoftonline.com`, `graph.microsoft.com` | Token exchange and refresh; read-only Outlook mail (`Mail.Read`) | Fixed URLs; a delta `nextLink` or `deltaLink` is followed only if it points back at Graph |
 | The hosts in `HUNTER_IMAP_ALLOWED_HOSTS` | App-password mailboxes | The allowlist and port 993 |
 | SQS and S3 | Forward-only inbound mail | The configured queue, and the bucket its notifications name |
-| `en.wikipedia.org/api/rest_v1/page/summary/*` | Phase 3's one new egress: the company's summary as an optional source of a company brief (`services/hunter/briefs.py`) | The same guard; `fetch.host_allowed` admits that host for that path prefix only, and nothing at all while `HUNTER_WIKIPEDIA_ENABLED` is off. A disambiguation page, a non-200, a refusal or any failure means the brief is built without it. A note's `url` and a contact's `linkedin_url` are stored as labels and never fetched |
-| Bedrock | Resume parse, tailoring, the mail fallback, and Phase 3's practice questions and feedback, briefs, translations and LinkedIn text | On the **System key**: the instance role, `HUNTER_MODEL_ID` and server-owned prompts (ADR-023), the per-user budget ledger, and never the last 2 of the shared chat slots. On a user's **own key** (ADR-030): `bedrock-runtime.<region>.amazonaws.com` only, the region taken from the server's fixed list, bearer auth on a private botocore session with no credential provider, the model the user named, the same server-owned prompts and token ceilings and the same background-slot rule; no budget ledger and no fallback to the System key |
+| Bedrock | Resume parse, tailoring, the mail fallback, and Phase 3's translations and LinkedIn text | On the **System key**: the instance role, `HUNTER_MODEL_ID` and server-owned prompts (ADR-023), the per-user budget ledger, and never the last 2 of the shared chat slots. On a user's **own key** (ADR-030): `bedrock-runtime.<region>.amazonaws.com` only, the region taken from the server's fixed list, bearer auth on a private botocore session with no credential provider, the model the user named, the same server-owned prompts and token ceilings and the same background-slot rule; no budget ledger and no fallback to the System key |
 | The employer's application page (Greenhouse, Lever, Ashby and Workday hosts, and with Phase 3 the experimental iCIMS, SuccessFactors, Taleo, Oracle Recruiting Cloud and MyGreenhouse hosts in `portal_vendors.py`), from the **worker**, not the API | Filling and submitting an approved application | The adapter's declared hosts only, enforced on each request and redirect hop and again on the page itself - see **Browser worker** below |
 
 **AI.** A job description is untrusted text. The tailoring prompt quotes it
@@ -1672,31 +1671,14 @@ title, granted for that click, leave the browser. The origin it opens is set in
 its options (`chrome.storage.sync`): `https://` hosts, or `http://localhost` and
 `127.0.0.1` for development.
 
-**Contacts (third-party personal data).** The Network tab's contacts are people
-the user knows, entered by the user or imported from a CSV the user exported
-(LinkedIn's `Connections.csv` included). Hunter finds no one: there is no email
-finder or enrichment. A contact never reaches Bedrock, a `linkedin_url` (exactly
-`https://www.linkedin.com/in/…`) is stored and never fetched, outreach is a
-fixed-template draft with a `mailto:` the user sends from their own client, and
-nothing is sent by Hunter. The import is capped at 1 MB and 2,000 rows (and
-2,000 contacts per user), decoded as UTF-8 only and parsed by the stdlib `csv`
-module; cells are stored as typed, so any future contact export must neutralise
-formula-leading cells as the vault export does. Every contact response is
-`no-store`, and the tables are forbidden to `hunter_worker`.
-
 **Deterministic checks on AI output.** Phase 3's model output is advisory and
-checked by code, not by another model: a brief keeps a bullet only when its
-quote (8-300 characters) is found in the named source's stored text
-(`citations.py`); a translation is checked for every number (locale forms
+checked by code, not by another model: a translation is checked for every number (locale forms
 normalised), every protected entity verbatim and a length ratio
 (`translate_check.py`); LinkedIn text is checked for numbers and organisations
 the resume does not contain and for its length limits (`linkedin_text.py`). A
 failed translation or LinkedIn check stores `passed=false` with its issues
-rather than blocking. Practice feedback has no answer field, and an `answer` or
-`sample_answer` key from the model is dropped. Every prompt is server-owned
-(ADR-023) and every call goes through the per-user budget plus the per-day caps
-`HUNTER_PREP_SESSIONS_PER_DAY`, `HUNTER_BRIEFS_PER_DAY` and
-`HUNTER_TRANSLATIONS_PER_DAY`.
+rather than blocking. Every prompt is server-owned (ADR-023) and every call goes
+through the per-user budget plus the per-day cap `HUNTER_TRANSLATIONS_PER_DAY`.
 
 **Sponsor data.** `hunter.sponsor_imports` and `sponsor_employers` hold public
 USCIS and DOL figures, global and written only by the operator's CLI
@@ -2161,9 +2143,6 @@ Before merging anything that touches these areas:
       `contextMenus`, `storage`, with no host permission, content script,
       `scripting` or credential; it opens the share target and reads no page
       (`frontend/tests/hunter-extension.test.js`, ADR-029).
-- [ ] **Touching contacts?** No contact field reaches Bedrock or any outbound
-      request, a URL is stored and never fetched, drafts are never sent, the
-      import caps hold, and any new export neutralises formula-leading cells.
 - [ ] **New AI feature or source?** A server-owned prompt through
       `budget.run_metered`, a per-day cap, and a deterministic check of the
       output; a new fetched source is one allowlisted host and path in

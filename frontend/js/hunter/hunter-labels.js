@@ -480,61 +480,8 @@ export const FALLBACK_REASONS = {
   coverage_floor: "the draft covered fewer job requirements than reordering your bullets",
 };
 
-/* Phase 3 (Revision 4). Contacts: `CONTACT_RELATIONSHIPS` and
-   `INTERACTION_KINDS` in `server/models/hunter/network.py`, the draft
-   `TEMPLATES` in `server/services/hunter/outreach.py` and the import's row
-   codes in `contacts.py`. Prep: `InterviewKind` and the brief source kinds in
-   `server/schemas/hunter_prep.py`. Sponsors: `SponsorSource` and
-   `SponsorMatch` in `server/schemas/hunter_sponsors.py`. */
-export const CONTACT_RELATIONSHIPS = {
-  former_colleague: "Former colleague",
-  friend: "Friend",
-  alumni: "Fellow alum",
-  recruiter: "Recruiter",
-  hiring_manager: "Hiring manager",
-  referral: "Referral",
-  other: "Other",
-};
-
-export const INTERACTION_KINDS = {
-  email_drafted: "Email drafted",
-  email_sent: "Email sent",
-  call: "Call",
-  meeting: "Meeting",
-  message: "Message",
-  referral_requested: "Referral requested",
-  referral_given: "Referral given",
-  note: "Note",
-};
-
-export const DRAFT_TEMPLATES = {
-  referral_request: "Ask for a referral",
-  informational: "Ask for an informational chat",
-  reconnect: "Reconnect",
-  thank_you: "Say thank you",
-};
-
-export const CONTACT_IMPORT_ERRORS = {
-  name_required: "No name",
-  invalid_email: "The email address is not valid",
-  invalid_linkedin_url: "The LinkedIn address is not a linkedin.com/in/ profile link",
-  invalid_relationship: "The relationship is not one Hunter knows",
-  value_too_long: "A value is too long",
-  contacts_limit: "The 2,000-contact limit was reached",
-};
-
-export const PREP_KINDS = {
-  behavioral: "Behavioral",
-  technical: "Technical",
-  role_fit: "Role fit",
-};
-
-export const BRIEF_SOURCE_KINDS = {
-  job_description: "Job description",
-  note: "Your note",
-  wikipedia: "Wikipedia",
-};
-
+/* Phase 3 (Revision 4). Sponsors: `SponsorSource` and `SponsorMatch` in
+   `server/schemas/hunter_sponsors.py`. */
 export const SPONSOR_SOURCES = {
   uscis_hub: "USCIS H-1B Employer Data Hub",
   dol_lca: "DOL LCA disclosure data",

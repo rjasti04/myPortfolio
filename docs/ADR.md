@@ -884,6 +884,14 @@ API host (ADR-012). The plan is `.claude/intents/2026-10-03-hunter.md` and
   and a daily cap are set); `hunter.html`'s CSP and the SPA are
   unchanged. Nine tables join the `hunter` schema (26), all forbidden to
   `hunter_worker`, and no dependency is added.
+- **Amended 2026-12-23 — Network and Prep removed.** The contacts CRM, interview
+  practice and cited company briefs are gone, with their routes, services and
+  settings (`HUNTER_PREP_SESSIONS_PER_DAY`, `HUNTER_BRIEFS_PER_DAY`,
+  `HUNTER_WIKIPEDIA_ENABLED`). Revision `e6f7a8b9c0d2` drops `contacts`,
+  `contact_interactions`, `interview_sessions` and `company_briefs` (`hunter`
+  has 27 tables), and the Wikipedia egress is closed: `fetch.host_allowed` no
+  longer admits `en.wikipedia.org`. No host, setting, route or permission is
+  added (`.claude/specs/2026-12-23-hunter-remove-network-prep.md`).
 
 ---
 

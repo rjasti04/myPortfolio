@@ -27,7 +27,7 @@ Guidelines and schema expectations for PostgreSQL and Alembic in `rjWebApp`.
    - `contact_messages`: Contact-form submissions (third-party PII: no IP, no session or user link), read by the admin only, purged after 365 days by `contact-retention`.
 
 2. **Dedicated `hunter` Schema** (ADR-027):
-   - 31 tables defined under `server/models/hunter/` representing job applications, ATS syncs, message threads, credentials, and company tracking.
+   - 27 tables defined under `server/models/hunter/` representing job applications, ATS syncs, message threads, credentials, and company tracking.
    - Authoritative reference is `docs/DATABASE.md` (wins if models and docs disagree).
 
 3. **Dedicated `quant` Schema** (ADR-035):

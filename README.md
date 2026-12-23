@@ -31,8 +31,6 @@ V3 extension (`extension/hunter/`). Phase 3 (ADR-029) adds:
 - the "Send to Hunter" extension, which holds no credential and only opens
   Hunter's share target;
 - resume experiments with A/B statistics, and retargeting suggestions;
-- a contacts CRM whose outreach is drafts only — nothing is sent;
-- practice interviews and cited company briefs;
 - H-1B / LCA sponsor data from public USCIS and DOL files;
 - translation and LinkedIn-ready profile text.
 
@@ -126,7 +124,7 @@ Instrument Explorer, and Alerts, deployed into `dist/quant/` with legacy
 │   │   ├── cron/                # Cron expression inspector and schedule previewer
 │   │   ├── crypto/              # Cryptographic algorithms, hashing, HMAC, and ciphers
 │   │   ├── diff/                # Text diff calculation, tokenisation, and line alignment
-│   │   ├── hunter/              # Hunter tabs: pipeline (KPI quick-filters & `j`/`k` board nav), review, portal, vault, plus network, prep, experiments, translate, insights (Phase 3); hunter-ai-keys.js for Profile → AI model
+│   │   ├── hunter/              # Hunter tabs: pipeline (KPI quick-filters & `j`/`k` board nav), review, portal, vault, plus experiments, translate, insights (Phase 3); hunter-ai-keys.js for Profile → AI model
 │   │   ├── json/                # JSON parser, validator, JSONPath engine, and converters
 │   │   └── terminal/            # Command prompt: registry, output, history, keymap, palette
 │   ├── arcade.html / arcade.css # Standalone retro arcade games (2048, Tetris, Flapper, Stack, Snake, Breaker)
@@ -158,12 +156,12 @@ Instrument Explorer, and Alerts, deployed into `dist/quant/` with legacy
 │   ├── main.py                  # App factory, middleware stack, dual-prefix router mounting
 │   ├── config/                  # env readers, settings, Bedrock clients + concurrency slots
 │   ├── db/                      # database.py (async engine, session factory, declarative Base), types.py, and the hunter/quant worker grant matrices
-│   ├── models/                  # SQLAlchemy ORM models (models/hunter/: the `hunter` schema, 31 tables; models/quant/: the `quant` schema, 28 tables)
+│   ├── models/                  # SQLAlchemy ORM models (models/hunter/: the `hunter` schema, 27 tables; models/quant/: the `quant` schema, 28 tables)
 │   ├── schemas/                 # Pydantic request/response models (hunter*.py per Hunter area; quant.py)
-│   ├── routes/                  # APIRouter definitions (hunter_*_routes.py: automation, network, prep, insights, language, sponsors, ai, ...; quant_routes.py: the /quant API, research for the `quant` permission, trading admin-only)
+│   ├── routes/                  # APIRouter definitions (hunter_*_routes.py: automation, insights, language, sponsors, ai, ...; quant_routes.py: the /quant API, research for the `quant` permission, trading admin-only)
 │   ├── controllers/             # Session, event and system handlers
 │   ├── services/                # auth, bedrock, chat history, kafka/ingest, hibp, email, contact inbox, 2FA recovery codes; services/hunter/ for Hunter
-│   │                            #   (Phase 3: portal_vendors, variants/abstats, retarget, contacts/outreach, prep, briefs/citations, sponsors, translate, linkedin_text; ai_keys for personal Bedrock keys;
+│   │                            #   (Phase 3: portal_vendors, variants/abstats, retarget, sponsors, translate, linkedin_text; ai_keys for personal Bedrock keys;
 │   │                            #   employer match: board_registry, board_resolver, employer_match, board_directory, job_search_api)
 │   │                            #   services/quant/ for the Quant API: deployments, limits, monitoring, presets, preset_check (a read-only operator CLI), research, tickers, instruments_catalog, alerts (the `quant-alert-watcher` lifespan task); limits also runs the `quant-arming` lifespan task, which publishes the API's half of the paper-trading gate
 │   ├── hunter_worker/           # Hunter's Playwright browser worker (no AWS credential; secrets via the broker socket)

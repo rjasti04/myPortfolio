@@ -177,8 +177,6 @@ SECURITY_SENSITIVE = (
     "frontend/js/chat.js",
     "frontend/js/hunter/hunter-api.js",
     "frontend/js/hunter/hunter-followups.js",
-    "frontend/js/hunter/hunter-network.js",
-    "frontend/js/hunter/hunter-prep.js",
     "frontend/js/hunter/hunter-review.js",
     "frontend/js/syntax-highlighter.js",
     "frontend/js/utils.js",

@@ -764,7 +764,7 @@ describe("Hunter page gate (R26)", () => {
       for (const [name, text] of sources) {
         for (const call of code(text).matchAll(/\bdismiss(?:ible)?Note\(([^)]*)\)/g)) {
           if (name === "hunter-ui.js") continue;
-          assert.match(call[1], /,\s*"(prep|resumes|searches|network)"\s*$/, `${name}: ${call[0]}`);
+          assert.match(call[1], /,\s*"(resumes|searches)"\s*$/, `${name}: ${call[0]}`);
         }
       }
     });

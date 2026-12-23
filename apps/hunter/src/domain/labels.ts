@@ -4,7 +4,6 @@
  * Every map is the live page's, word for word (`frontend/js/hunter/hunter-labels.js`),
  * and every key is a value the server sends.
  * `tests/backend/unit/test_hunter_app_labels_contract.py` holds all three together.
- * The maps of the Network and Prep tabs are left out: neither is on the page (#349).
  */
 
 export type Tone = "muted" | "info" | "new" | "ok" | "warn" | "danger";

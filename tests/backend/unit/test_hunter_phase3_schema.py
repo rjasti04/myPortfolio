@@ -16,11 +16,7 @@ from sqlalchemy.exc import IntegrityError
 
 from server.models.hunter import (
     HunterApplication,
-    HunterCompanyBrief,
-    HunterContact,
-    HunterContactInteraction,
     HunterDocument,
-    HunterInterviewSession,
     HunterPosting,
     HunterResumeExperiment,
     HunterRetargetReport,
@@ -41,28 +37,6 @@ SHA = "0" * 64
 def _experiment(user_id, **values):
     return HunterResumeExperiment(
         user_id=user_id, name="A/B", variant_document_ids=[str(uuid.uuid4()), str(uuid.uuid4())], **values
-    )
-
-
-def _contact(user_id, **values):
-    return HunterContact(user_id=user_id, full_name="Grace Example", **values)
-
-
-def _interaction(user_id, **values):
-    return HunterContactInteraction(user_id=user_id, contact_id=uuid.uuid4(), kind=values.pop("kind", "note"), **values)
-
-
-def _session(user_id, **values):
-    return HunterInterviewSession(
-        user_id=user_id, application_id=uuid.uuid4(), kind=values.pop("kind", "behavioral"), questions=[], turns=[],
-        **values,
-    )
-
-
-def _brief(user_id, **values):
-    return HunterCompanyBrief(
-        user_id=user_id, application_id=uuid.uuid4(), status=values.pop("status", "ready"), sources=[], sections=[],
-        **values,
     )
 
 
@@ -97,14 +71,6 @@ REFUSED = [
     ("experiment status", _experiment, {"status": "paused"}),
     ("experiment minimum low", _experiment, {"min_per_variant": 9}),
     ("experiment minimum high", _experiment, {"min_per_variant": 201}),
-    ("contact relationship", _contact, {"relationship": "boss"}),
-    ("contact source", _contact, {"source": "scraped"}),
-    ("contact notes", _contact, {"notes": "x" * 4001}),
-    ("interaction kind", _interaction, {"kind": "tweet"}),
-    ("interaction note", _interaction, {"note": "x" * 2001}),
-    ("session kind", _session, {"kind": "voice"}),
-    ("session status", _session, {"status": "paused"}),
-    ("brief status", _brief, {"status": "draft"}),
     ("import source", _import, {"source": "h1bdata"}),
     ("import year low", _import, {"fiscal_year": 1999}),
     ("import year high", _import, {"fiscal_year": 2101}),
@@ -118,10 +84,6 @@ REFUSED = [
 ACCEPTED = [
     ("experiment minimum 10", _experiment, {"min_per_variant": 10, "status": "stopped"}),
     ("experiment minimum 200", _experiment, {"min_per_variant": 200, "status": "stopped"}),
-    ("contact", _contact, {"relationship": "alumni", "source": "csv_import", "notes": "x" * 4000}),
-    ("interaction", _interaction, {"kind": "referral_requested", "note": "x" * 2000}),
-    ("session", _session, {"kind": "role_fit", "status": "completed"}),
-    ("brief", _brief, {"status": "empty"}),
     ("import", _import, {"source": "dol_lca"}),
     ("employer", _employer, {"lca_certified": 3}),
     ("translation", _translation, {"kind": "linkedin_about", "source_kind": "document"}),
@@ -164,14 +126,12 @@ async def test_each_phase_3_check_accepts_its_edges(async_client, label, factory
 @pytest.mark.asyncio
 async def test_defaults_fill_what_the_service_may_omit(async_client):
     account = await make_account(async_client, "p3-defaults")
-    experiment, contact = _experiment(account.user_id), _contact(account.user_id)
+    experiment = _experiment(account.user_id)
     async with db_session() as db:
-        db.add_all([experiment, contact])
+        db.add(experiment)
         await db.commit()
         await db.refresh(experiment)
-        await db.refresh(contact)
     assert (experiment.status, experiment.min_per_variant, experiment.started_at is not None) == ("active", 20, True)
-    assert (contact.relationship, contact.source) == ("other", "manual")
 
 
 @pytest.mark.asyncio

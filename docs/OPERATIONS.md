@@ -416,7 +416,8 @@ against production. This job closes that gap:
 3. `alembic upgrade head` against real PostgreSQL
 4. **`alembic check`** — compares the models against the schema the migrations
    just built and fails if they disagree
-5. **Assert the Hunter schema** — exactly 31 tables in `hunter`, and no
+5. **Assert the Hunter schema** — exactly 27 tables in `hunter` since revision
+   `e6f7a8b9c0d2` (the workflow's `EXPECTED`), and no
    `public` table sharing a name with one. `alembic check` cannot see where a
    table landed: a model and a migration that both lost `schema="hunter"`
    would still agree

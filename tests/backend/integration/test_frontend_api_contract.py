@@ -96,19 +96,8 @@ HUNTER_PATHS = [
     "/hunter/portal-automation",
     "/hunter/vault/accounts/{}/bot-access",
     "/hunter/vault/accounts/{}/status-checks",
-    # Phase 3 (R122-R125): contacts, practice and briefs, sponsors, experiments,
-    # retargeting, translation and LinkedIn text.
-    "/hunter/contacts",
-    "/hunter/contacts/import",
-    "/hunter/contacts/{}",
-    "/hunter/contacts/{}/draft",
-    "/hunter/contacts/{}/interactions",
-    "/hunter/prep/sessions",
-    "/hunter/prep/sessions/{}",
-    "/hunter/prep/sessions/{}/answers",
-    "/hunter/prep/sessions/{}/complete",
-    "/hunter/prep/briefs",
-    "/hunter/prep/briefs/{}",
+    # Phase 3 (R122-R125): sponsors, experiments, retargeting, translation and
+    # LinkedIn text. Its contacts, practice and briefs were removed (spec 2026-12-23).
     "/hunter/sponsors/lookup",
     "/hunter/sponsors/status",
     "/hunter/experiments",

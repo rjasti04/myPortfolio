@@ -15,13 +15,6 @@ ROOT = Path(__file__).resolve().parents[3]
 LIVE = ROOT / "frontend/js/hunter"
 APP = ROOT / "apps/hunter/src"
 
-# The Network and Prep tabs are not on the live page (#349), so the app has none of their words.
-LEFT_OUT = {
-    "CONTACT_RELATIONSHIPS", "INTERACTION_KINDS", "DRAFT_TEMPLATES", "CONTACT_IMPORT_ERRORS",
-    "PREP_KINDS", "BRIEF_SOURCE_KINDS",
-}
-
-
 def maps(path: Path) -> dict[str, str]:
     """Every exported object and list of a file, by name, without comments and line breaks."""
     text = re.sub(r"^\s*(//.*|/\*[\s\S]*?\*/)$", "", path.read_text(encoding="utf-8"), flags=re.M)
@@ -31,12 +24,11 @@ def maps(path: Path) -> dict[str, str]:
 
 def test_the_app_has_every_map_of_the_live_page():
     live, app = maps(LIVE / "hunter-labels.js"), maps(APP / "domain/labels.ts")
-    assert len(live) > 40
-    assert set(live) - set(app) == LEFT_OUT
-    assert set(app) <= set(live)
+    assert len(live) >= 40
+    assert set(app) == set(live)
 
 
-@pytest.mark.parametrize("name", sorted(maps(LIVE / "hunter-labels.js").keys() - LEFT_OUT))
+@pytest.mark.parametrize("name", sorted(maps(LIVE / "hunter-labels.js")))
 def test_every_label_is_the_live_one(name):
     assert maps(APP / "domain/labels.ts")[name] == maps(LIVE / "hunter-labels.js")[name]
 

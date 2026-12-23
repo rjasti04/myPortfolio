@@ -254,11 +254,8 @@ HUNTER_CEILINGS = [
     ("server.services.hunter.tailor", "TAILOR_MAX_TOKENS"),
     ("server.services.hunter.mail_classify", "MAX_TOKENS"),
     ("server.services.hunter.postings", "EXTRACT_MAX_TOKENS"),
-    ("server.services.hunter.briefs", "BRIEF_MAX_TOKENS"),
     ("server.services.hunter.linkedin_text", "LINKEDIN_MAX_TOKENS"),
     ("server.services.hunter.translate", "TRANSLATE_MAX_TOKENS"),
-    ("server.services.hunter.prep", "QUESTIONS_MAX_TOKENS"),
-    ("server.services.hunter.prep", "FEEDBACK_MAX_TOKENS"),
 ]
 
 

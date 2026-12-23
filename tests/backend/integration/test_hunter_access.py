@@ -22,8 +22,6 @@ from server.routes import (
     hunter_export_routes,
     hunter_insights_routes,
     hunter_language_routes,
-    hunter_network_routes,
-    hunter_prep_routes,
     hunter_routes,
     hunter_sponsor_routes,
 )
@@ -77,8 +75,6 @@ def test_every_route_but_the_callbacks_carries_the_hunter_permission():
         hunter_export_routes.router,
         # Phase 3 (Revision 4, section 2.1b).
         hunter_insights_routes.router,
-        hunter_network_routes.router,
-        hunter_prep_routes.router,
         hunter_sponsor_routes.router,
         hunter_language_routes.router,
     ):
@@ -160,6 +156,43 @@ async def test_another_users_application_is_404_not_403(async_client):
             headers=other.headers,
         )
         assert response.status_code == 404, (suffix, response.text)
+
+
+# Network and Prep were removed (spec 2026-12-23, N1): every path their two
+# route modules served, each with every method it took there.
+REMOVED_NETWORK_AND_PREP = [
+    ("GET", "/hunter/contacts"), ("POST", "/hunter/contacts"), ("POST", "/hunter/contacts/import"),
+    ("GET", "/hunter/contacts/{id}"), ("PATCH", "/hunter/contacts/{id}"), ("DELETE", "/hunter/contacts/{id}"),
+    ("GET", "/hunter/contacts/{id}/interactions"), ("POST", "/hunter/contacts/{id}/interactions"),
+    ("POST", "/hunter/contacts/{id}/draft"),
+    ("GET", "/hunter/prep/sessions"), ("POST", "/hunter/prep/sessions"), ("GET", "/hunter/prep/sessions/{id}"),
+    ("DELETE", "/hunter/prep/sessions/{id}"), ("POST", "/hunter/prep/sessions/{id}/answers"),
+    ("POST", "/hunter/prep/sessions/{id}/complete"),
+    ("GET", "/hunter/prep/briefs"), ("POST", "/hunter/prep/briefs"), ("GET", "/hunter/prep/briefs/{id}"),
+    ("DELETE", "/hunter/prep/briefs/{id}"),
+]
+
+
+def test_no_route_of_network_or_prep_is_registered():
+    """Neither mount (under `/api`, and the root copy kept out of the schema)
+    has a route for `/hunter/contacts*` or `/hunter/prep*`."""
+    paths = {getattr(route, "path", "") for route in app.routes}
+    for prefix in ("/api/hunter", "/hunter"):
+        assert not {p for p in paths if p.startswith((f"{prefix}/contacts", f"{prefix}/prep"))}, prefix
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mount", ["/api", ""])
+async def test_every_removed_network_and_prep_path_is_404(async_client, mount):
+    """A superuser holding Hunter is let through every Hunter router, so a 404
+    here is the path being gone, not a permission refusal in disguise."""
+    account = await make_account(async_client, f"access-removed{mount.strip('/')}", permissions=[Permission.HUNTER])
+    for method, path in REMOVED_NETWORK_AND_PREP:
+        url = mount + path.replace("{id}", PLACEHOLDER_ID)
+        response = await async_client.request(
+            method, url, json={} if method in ("POST", "PATCH") else None, headers=account.headers
+        )
+        assert response.status_code == 404, (method, url, response.status_code, response.text)
 
 
 @pytest.mark.asyncio
