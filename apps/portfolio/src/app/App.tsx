@@ -6,6 +6,7 @@ import { lazyPart } from "@/lib/lazy-part";
 import { Header } from "./Header";
 import { RouteAnnouncer } from "./RouteAnnouncer";
 
+const AccountDialog = lazyPart(() => import("@/features/account/AccountDialog"));
 const AfterLoad = lazyPart(() => import("./AfterLoad"));
 const ChatWidget = lazyPart(() => import("@/features/chat/ChatWidget"));
 const KeyboardOverlay = lazyPart(() => import("./KeyboardOverlay"));
@@ -62,6 +63,9 @@ export function App() {
           <ChatWidget />
         </Deferred>
       </div>
+      <Deferred name="accountDialog">
+        <AccountDialog />
+      </Deferred>
       <Deferred name="shortcuts">
         <KeyboardOverlay />
       </Deferred>

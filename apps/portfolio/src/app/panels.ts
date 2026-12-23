@@ -4,7 +4,7 @@ import { matches } from "@/lib/media";
 import { createStore } from "@/lib/store";
 
 /** The header's panels. One is open at a time. */
-export type PanelName = "menu" | "customizer";
+export type PanelName = "menu" | "customizer" | "account";
 
 const openPanel = createStore<PanelName | null>(null);
 
@@ -19,18 +19,19 @@ export const closePanel = (): void => setPanel(null);
 export const togglePanel = (name: PanelName): void => setPanel(openPanel.get() === name ? null : name);
 export const useOpenPanel = openPanel.useValue;
 
-/** Closes an open panel on Escape and on a click outside it, and keeps Tab inside. */
+/** Closes an open panel on Escape and on a click outside it, and keeps Tab inside unless told not to. */
 export function usePanelDismissal(
   isOpen: boolean,
   panel: RefObject<HTMLElement | null>,
   trigger: RefObject<HTMLElement | null>,
+  { trapsTab = true } = {},
 ): void {
   useEffect(() => {
     if (!isOpen) return;
     const onKeyDown = (event: KeyboardEvent) => {
       // A dialog over the panel has the keyboard, and gives focus back to it.
       if (panel.current?.closest("[inert]")) return;
-      if (event.key === "Tab" && panel.current) trapTab(event, panel.current);
+      if (trapsTab && event.key === "Tab" && panel.current) trapTab(event, panel.current);
       if (event.key !== "Escape" || event.defaultPrevented) return;
       closePanel();
       trigger.current?.focus();
@@ -46,5 +47,5 @@ export function usePanelDismissal(
       document.removeEventListener("keydown", onKeyDown);
       document.removeEventListener("click", onClick);
     };
-  }, [isOpen, panel, trigger]);
+  }, [isOpen, panel, trapsTab, trigger]);
 }

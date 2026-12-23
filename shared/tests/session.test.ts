@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
 import { apiBase, resetApiBase } from "../api-client/base.ts";
 import { authenticatedFetch, isCredentialRejection, isRejectedResponse } from "../auth/session.ts";
+import { clearTokens, setTokens } from "../auth/tokens.ts";
 import { answer, installBrowser, installFetch, type SentRequest } from "./browser.ts";
 
 const API = "https://rjasti.com/api";
@@ -142,6 +143,31 @@ test("the bearer cannot be sent anywhere but the API", async () => {
     assert.equal(sent.length, 3);
   }
 });
+
+for (const [event, leaves] of Object.entries({
+  "somebody signed out": [null, null],
+  "somebody else signed in": ["access-other", "refresh-other"],
+})) {
+  test(`a refresh does not undo that ${event} meanwhile`, async () => {
+    const sent = installFetch((request) => {
+      if (!isRefresh(request)) return answer(401);
+      clearTokens();
+      setTokens(...(leaves as [string | null, string | null]));
+      return answer(200, { access_token: "access-1", refresh_token: "refresh-1" });
+    });
+
+    const response = await authenticatedFetch("/auth/me");
+
+    assert.deepEqual([localStorage.getItem("rj_access_token"), localStorage.getItem("rj_refresh_token")], leaves);
+    // The request was the old session's, so it is not sent again as anybody else.
+    assert.deepEqual(
+      sent.map((request) => request.url.replace(API, "")),
+      ["/auth/me", "/auth/refresh", "/auth/logout"],
+    );
+    assert.deepEqual(sent[2]?.body, { refresh_token: "refresh-1" });
+    assert.equal(isRejectedResponse(response), false);
+  });
+}
 
 test("losing the race to another tab adopts its pair", async () => {
   const sent = installFetch((request) => {

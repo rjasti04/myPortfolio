@@ -96,9 +96,13 @@ test("the résumé opens in a dialog where the browser can show it", async ({ pa
   await expect(dialog).toBeVisible();
   const src = await dialog.locator("iframe").getAttribute("src");
   expect((await page.request.get(src ?? "")).headers()["content-type"]).toContain("pdf");
-  await page.keyboard.press("Escape");
-  await expect(dialog).toBeHidden();
-  await expect(page.locator("#resume-pdf-view")).toBeFocused();
+  for (const time of ["first", "second"]) {
+    await expect(dialog.getByRole("button", { name: "Close" }), time).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await expect(page.locator("#resume-pdf-view")).toBeFocused();
+    await page.keyboard.press("Enter");
+  }
 });
 
 test("a filtered shelf has an address, and Back leaves it", async ({ page, problems }) => {

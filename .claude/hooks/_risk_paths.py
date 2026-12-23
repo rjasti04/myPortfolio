@@ -109,13 +109,22 @@ SECURITY_SENSITIVE = (
     "shared/auth/",
     # The React Portfolio: its build writes and checks the page's policy, its boundary
     # check keeps the apps apart, and it serves the live page's response headers. Its
-    # service worker sees every request on the origin. The tests that hold the policy, the
-    # chat persona and the network that tests may reach count too
+    # service worker sees every request on the origin, and its account dialog takes the
+    # passwords, codes and mailed links. The confirmation dialog asks before an account is
+    # signed in by a link or a session is ended. Two modules keep mailed tokens out of the
+    # statistics, which the analytics code sends. The tests that hold the policy, the chat persona
+    # and the network that tests may reach count too
     "apps/portfolio/e2e/support.ts",
     "apps/portfolio/playwright.config.ts",
     "apps/portfolio/public/.htaccess",
     "apps/portfolio/scripts/",
     "apps/portfolio/service-worker/",
+    "apps/portfolio/src/app/ConfirmDialog.tsx",
+    "apps/portfolio/src/app/confirm.ts",
+    "apps/portfolio/src/app/errors.ts",
+    "apps/portfolio/src/features/account/",
+    "apps/portfolio/src/features/analytics/",
+    "apps/portfolio/src/lib/private.ts",
     "apps/portfolio/tests/built/",
     "apps/portfolio/tests/unit/setup.ts",
     "apps/portfolio/vite.config.ts",

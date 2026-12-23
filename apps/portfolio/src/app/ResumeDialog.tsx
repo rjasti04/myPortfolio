@@ -8,8 +8,9 @@ import { closeResume, useResumeOpen } from "./resume";
 export default function ResumeDialog() {
   const isOpen = useResumeOpen();
   const dialog = useRef<HTMLDivElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
   const close = useRef<HTMLButtonElement>(null);
-  useDialog(dialog, isOpen, { onClose: closeResume, initialFocus: close });
+  useDialog(dialog, isOpen, { onClose: closeResume, initialFocus: () => close.current, swipePanel: panel });
   return (
     <div
       ref={dialog}
@@ -20,7 +21,7 @@ export default function ResumeDialog() {
       aria-labelledby="resume-pdf-modal-title"
       aria-hidden={!isOpen}
     >
-      <div className="pdf-modal-panel">
+      <div className="pdf-modal-panel" ref={panel}>
         <div className="pdf-modal-bar">
           <h2 className="pdf-modal-title" id="resume-pdf-modal-title">
             <Icon name="file-lines" />

@@ -6,6 +6,7 @@ import { useIsHydrated } from "@/lib/hydrated";
 import { matches, useMedia } from "@/lib/media";
 import { readStorage, writeStorage } from "@/lib/storage";
 import { onHorizontalSwipe } from "@/lib/swipe";
+import { ConfirmDialog } from "./ConfirmDialog";
 import { reportProblem } from "./errors";
 import { startPointerEffects } from "./pointer-effects";
 import { PullToRefresh } from "./PullToRefresh";
@@ -65,6 +66,7 @@ export default function AfterLoad() {
       <PullToRefresh />
       <UpdateBanner />
       <CommandPalette />
+      <ConfirmDialog />
     </>
   );
 }

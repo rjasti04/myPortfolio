@@ -11,11 +11,6 @@ import { builtHtml, describeElement, liveHtml, parse } from "./pages";
 const live = parse(liveHtml);
 const built = parse(builtHtml);
 
-/** On the live page and not here yet. Each leaves this list in the commit that ports it. */
-const NOT_PORTED_YET: Record<string, string> = {
-  "#auth-modal": "the account dialog comes with the account feature",
-};
-
 /** On the live page and not needed here. */
 const REPLACED: Record<string, string> = {
   "script[src='vendor/purify.min.js']": "an npm package, bundled with the chat",
@@ -49,7 +44,7 @@ function removeListed(document: Document, listed: Record<string, string>) {
 }
 
 describe("body", () => {
-  removeListed(live, { ...NOT_PORTED_YET, ...REPLACED });
+  removeListed(live, REPLACED);
   applyFixes(live);
   const root = built.getElementById("root");
   root?.replaceWith(...root.childNodes);

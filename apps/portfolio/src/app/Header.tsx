@@ -11,6 +11,7 @@ import { useView } from "./route";
 
 const COMPACT_AFTER_PX = 32;
 
+const AccountMenu = lazyPart(() => import("@/features/account/AccountMenu"));
 const ThemeCustomizer = lazyPart(() => import("@/features/theme/ThemeCustomizer"));
 const ThemeToggle = lazyPart(() => import("@/features/theme/ThemeToggle"));
 
@@ -23,6 +24,11 @@ const customizer = (
 const themeToggle = (
   <Deferred name="theme">
     <ThemeToggle />
+  </Deferred>
+);
+const accountMenu = (
+  <Deferred name="account">
+    <AccountMenu />
   </Deferred>
 );
 
@@ -114,17 +120,7 @@ export function Header() {
           <Icon name="trophy" />
         </a>
         {themeToggle}
-        <div className="nav-auth-container" id="nav-auth-container">
-          <button
-            type="button"
-            className="header-icon-btn nav-auth-btn"
-            id="nav-login-btn"
-            title="Sign in"
-            aria-label="Sign in"
-          >
-            <Icon name="right-to-bracket" />
-          </button>
-        </div>
+        {accountMenu}
       </div>
     </header>
   );

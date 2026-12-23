@@ -1,4 +1,5 @@
-import { test as base, expect, type Page, type Route } from "@playwright/test";
+import AxeBuilder from "@axe-core/playwright";
+import { test as base, expect, type Page, type Request, type Route } from "@playwright/test";
 
 /** The page's own policy stops its look for an API on this machine, so it settles on production's. */
 export const API = "https://rjasti.com/api";
@@ -34,8 +35,16 @@ export const test = base.extend<{ problems: string[] }>({
       if (["error", "warning"].includes(message.type()) && !isExpected) problems.push(message.text());
     });
     page.on("pageerror", (error) => problems.push(error.message));
+    // What is still on its way when the page is left or reloaded is dropped, which is no problem.
+    let ofThisPage = new WeakSet<Request>();
+    page.on("request", (request) => {
+      if (request.isNavigationRequest()) ofThisPage = new WeakSet();
+      ofThisPage.add(request);
+    });
     page.on("requestfailed", (request) => {
-      if (request.url() !== LOCAL_API) problems.push(`failed: ${request.url()}`);
+      const reason = request.failure()?.errorText;
+      const isLeftBehind = reason === "net::ERR_ABORTED" && !ofThisPage.has(request);
+      if (request.url() !== LOCAL_API && !isLeftBehind) problems.push(`failed: ${request.url()} (${reason})`);
     });
     page.on("response", (response) => {
       if (response.status() >= 400) problems.push(`${response.status()}: ${response.url()}`);
@@ -47,6 +56,50 @@ export const test = base.extend<{ problems: string[] }>({
 /** An API answer, which comes from another origin here. */
 export const answer = (route: Route, json: unknown, status = 200) =>
   route.fulfill({ status, json, headers: { "Access-Control-Allow-Origin": "*" } });
+
+/**
+ * Answers one address, and the question a browser asks first about JSON, a token or a
+ * method that a plain form cannot send. Returns the requests as they come in.
+ */
+export async function serve(page: Page, url: string, json: unknown = {}, status = 200): Promise<Request[]> {
+  const requests: Request[] = [];
+  await page.route(url, async (route) => {
+    if (route.request().method() === "OPTIONS") {
+      await route.fulfill({
+        headers: {
+          "Access-Control-Allow-Origin": "*",
+          "Access-Control-Allow-Headers": "authorization, content-type",
+          "Access-Control-Allow-Methods": "DELETE, PATCH",
+        },
+      });
+      return;
+    }
+    requests.push(route.request());
+    await answer(route, json, status);
+  });
+  return requests;
+}
+
+/** Puts a finger on the screen and moves it down. Returns how to lift it. */
+export async function pullDown(page: Page, from: number, distance: number): Promise<() => Promise<unknown>> {
+  const touch = await page.context().newCDPSession(page);
+  const send = (type: "touchStart" | "touchMove" | "touchEnd", y?: number) =>
+    touch.send("Input.dispatchTouchEvent", { type, touchPoints: y === undefined ? [] : [{ x: 200, y }] });
+  await send("touchStart", from);
+  for (let moved = 10; moved <= distance; moved += 10) await send("touchMove", from + moved);
+  return () => send("touchEnd");
+}
+
+/** The rules that part of the page breaks, or all of it, with the elements that do. */
+export async function accessibilityProblems(page: Page, selector = "html"): Promise<string[]> {
+  const { violations } = await new AxeBuilder({ page })
+    .include(selector)
+    .withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"])
+    .analyze();
+  return violations
+    .filter(({ impact }) => impact === "serious" || impact === "critical")
+    .map(({ id, nodes }) => `${id}: ${nodes.map(({ target }) => target).join(", ")}`);
+}
 
 /** React has taken over an element once it carries React's own key. */
 export const hydrated = (page: Page, selector: string) =>

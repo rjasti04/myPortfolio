@@ -1,6 +1,5 @@
-import AxeBuilder from "@axe-core/playwright";
 import { SECTIONS } from "../src/content/sections";
-import { expect, hydrated, test } from "./support";
+import { accessibilityProblems, expect, hydrated, test } from "./support";
 
 for (const { id } of SECTIONS) {
   test(`#${id} opens directly, survives a reload and has no serious accessibility problem`, async ({
@@ -20,13 +19,7 @@ for (const { id } of SECTIONS) {
       await expect(page.locator(`#${id}`)).toBeVisible();
       await expect(page.locator("#nav-menu a[aria-current=page]")).toHaveAttribute("href", `#${id}`);
     }
-    const { violations } = await new AxeBuilder({ page })
-      .withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"])
-      .analyze();
-    const serious = violations.filter(({ impact }) => impact === "serious" || impact === "critical");
-    expect(serious.map(({ id: rule, nodes }) => `${rule}: ${nodes.map(({ target }) => target).join(", ")}`)).toEqual(
-      [],
-    );
+    expect(await accessibilityProblems(page)).toEqual([]);
     expect(problems).toEqual([]);
   });
 }

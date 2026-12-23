@@ -1,5 +1,5 @@
 import type { Request } from "@playwright/test";
-import { API, expect, hydrated, type Page, test } from "./support";
+import { API, expect, hydrated, type Page, pullDown, test } from "./support";
 
 /** What the page tells the API about the visit. */
 function record(page: Page) {
@@ -51,12 +51,8 @@ test("everything works where recording is blocked", async ({ page }) => {
   expect(failures).toEqual([]);
 });
 
-test("pulling down reloads the page, and the AI view within its frame", async ({ page, context, isMobile }) => {
+test("pulling down reloads the page, and the AI view within its frame", async ({ page, isMobile }) => {
   test.skip(!isMobile, "it needs a touch screen");
-  const touch = await context.newCDPSession(page);
-  const send = (type: "touchStart" | "touchMove" | "touchEnd", y?: number) =>
-    touch.send("Input.dispatchTouchEvent", { type, touchPoints: y === undefined ? [] : [{ x: 200, y }] });
-
   for (const [address, scroller, own] of [
     ["/", "#home", ".ptr-indicator--viewport"],
     ["/#ai", "#ai .ai-content-area", "#ai .ptr-indicator"],
@@ -66,10 +62,9 @@ test("pulling down reloads the page, and the AI view within its frame", async ({
     await expect(indicator).toBeAttached();
     await page.evaluate(() => (document.documentElement.dataset.before = ""));
     const start = ((await page.locator(scroller).boundingBox())?.y ?? 0) + 60;
-    await send("touchStart", start);
-    for (let distance = 10; distance <= 120; distance += 10) await send("touchMove", start + distance);
+    const lift = await pullDown(page, start, 120);
     await expect(indicator).toHaveAttribute("style", /--ptr-progress: 1;/);
-    await send("touchEnd");
+    await lift();
     await expect(page.locator("html")).not.toHaveAttribute("data-before");
   }
 });

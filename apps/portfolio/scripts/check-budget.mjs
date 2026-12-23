@@ -3,7 +3,8 @@
  * Holds the first load to a size: the scripts, stylesheets and HTML a visitor
  * needs before the page works. Sizes are minified bytes, as in scripts/build.mjs,
  * so they compare with the live page (226.5 KiB of JS and 227.6 KiB of CSS when
- * this was written). React is about 210 KiB of the JS.
+ * this was written). React is about 210 KiB of the JS. The HTML has every panel of
+ * the account dialog, as the live page's 157 KiB has.
  *
  * Everything else loads after the page shows. Before raising a ceiling, see
  * whether the new code can do the same.
@@ -13,7 +14,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const DIST = fileURLToPath(new URL("../dist", import.meta.url));
-const CEILING_KIB = { js: 240, css: 230, html: 95 };
+const CEILING_KIB = { js: 240, css: 230, html: 110 };
 
 const page = join(DIST, "index.html");
 if (!existsSync(page)) {
