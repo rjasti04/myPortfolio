@@ -27,15 +27,10 @@ export function logIn(id = user().id): void {
 }
 
 /**
- * Opens an address of the app, with an API that answers as told. Returns the requests as
- * they are sent, so a test can say what was asked and what was not.
+ * Stands in for the API: each route answers as told, and the app's own routes have an
+ * answer unless the test gives another. Returns the requests as they are sent.
  */
-export async function open(
-  address: string,
-  answers: Record<string, Answer> = {},
-  { isLoggedIn = true }: { isLoggedIn?: boolean } = {},
-) {
-  if (isLoggedIn) logIn();
+export function serve(answers: Record<string, Answer> = {}) {
   const routes: Record<string, Answer> = {
     "GET /auth/me": user(),
     "GET /hunter/applications": applications([]),
@@ -61,18 +56,30 @@ export async function open(
     return result instanceof Response ? result.clone() : Response.json(result);
   };
 
-  window.history.replaceState(null, "", `/hunter${address}`);
-  const inbox = createInbox(window);
-  onTestFinished(() => inbox.close());
-  const view = render(<App inbox={inbox} />);
   return {
-    ...view,
-    user: userEvent.setup(),
     sent,
     routes,
     /** The requests to one route. */
     to: (route: string) => sent.filter((request) => request.route === route),
   };
+}
+
+/**
+ * Opens an address of the app, with an API that answers as told. Returns the requests as
+ * they are sent, so a test can say what was asked and what was not.
+ */
+export async function open(
+  address: string,
+  answers: Record<string, Answer> = {},
+  { isLoggedIn = true }: { isLoggedIn?: boolean } = {},
+) {
+  if (isLoggedIn) logIn();
+  const api = serve(answers);
+  window.history.replaceState(null, "", `/hunter${address}`);
+  const inbox = createInbox(window);
+  onTestFinished(() => inbox.close());
+  const view = render(<App inbox={inbox} />);
+  return { ...view, ...api, user: userEvent.setup() };
 }
 
 export const address = () => window.location.pathname + window.location.search + window.location.hash;

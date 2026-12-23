@@ -58,12 +58,18 @@ export function Field({ label, hint, problem, className, children }: FieldProps)
 interface SelectProps extends Omit<SelectHTMLAttributes<HTMLSelectElement>, "onChange"> {
   options: [value: string, text: string][];
   onPick: (value: string) => void;
+  ref?: Ref<HTMLSelectElement>;
 }
 
 /** The browser's own select: it is the one that works with every keyboard and every phone. */
-export function Select({ options, onPick, className, ...rest }: SelectProps) {
+export function Select({ options, onPick, className, ref, ...rest }: SelectProps) {
   return (
-    <select className={clsx(box, "px-2.5", className)} onChange={(event) => onPick(event.target.value)} {...rest}>
+    <select
+      ref={ref}
+      className={clsx(box, "px-2.5", className)}
+      onChange={(event) => onPick(event.target.value)}
+      {...rest}
+    >
       {options.map(([value, text]) => (
         <option key={value} value={value}>
           {text}

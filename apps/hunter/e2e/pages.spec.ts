@@ -1,6 +1,7 @@
 import type { Application } from "@/api/types";
 import {
   applications,
+  automationStatus,
   CLAIMS,
   copyFile,
   detail,
@@ -9,6 +10,7 @@ import {
   linkedInText,
   outreach,
   posting,
+  profile,
   resumeFile,
   setup,
   sponsors,
@@ -23,6 +25,8 @@ const PAGES = [
   ["jobs/job-4", "Staff Data Engineer"],
   ["resumes", "Resumes"],
   ["insights", "Insights"],
+  ["profile", "Profile"],
+  ["answers", "Answers"],
   ["nowhere", "There is no such page"],
 ] as const;
 
@@ -137,6 +141,28 @@ for (const theme of ["light", "dark"]) {
     expect(await accessibilityProblems(page), "the custom range").toEqual([]);
     expect(problems).toEqual([]);
   });
+
+  test(`Profile and Answers are accessible with all of them open, ${theme}`, async ({ page, problems }) => {
+    await page.addInitScript((value) => localStorage.setItem("theme", value), theme);
+    await serve(page, "/hunter/automation/status", automationStatus({ effective_mode: "review_each" }));
+    await serve(page, "/hunter/profile", profile({ apply_mode: "review_each" }));
+    await page.goto("profile");
+    await expect(page.getByRole("button", { name: "Save profile" })).toBeVisible();
+    for (const fold of await page.locator("details:not([open]) > summary").all()) await fold.click();
+    await page.getByRole("textbox", { name: "City" }).fill("Austin, TX");
+    await expect(page.getByText(/^You have unsaved changes/)).toBeVisible();
+    expect(await accessibilityProblems(page), "profile, with all of it open and an edit").toEqual([]);
+    await page.getByRole("radio", { name: /^Auto \(everything\)/ }).check();
+    await expect(page.getByRole("dialog", { name: "Turn on automatic submission?" })).toBeVisible();
+    expect(await accessibilityProblems(page), "the terms").toEqual([]);
+    await page.keyboard.press("Escape");
+
+    await page.goto("answers");
+    await page.getByRole("button", { name: "Show answer: Veteran Status" }).click();
+    await expect(page.getByRole("group", { name: "Veteran Status" })).toBeVisible();
+    expect(await accessibilityProblems(page), "answers, with a special one shown").toEqual([]);
+    expect(problems).toEqual([]);
+  });
 }
 
 test("no page scrolls sideways at 360 pixels, whatever the names", async ({ page }) => {
@@ -186,6 +212,19 @@ test("no page scrolls sideways at 360 pixels, whatever the names", async ({ page
   await page.getByRole("button", { name: "Custom" }).click();
   expect(await sideways(page)).toBe(0);
   await page.keyboard.press("Escape");
+
+  await serve(
+    page,
+    "/hunter/profile",
+    profile({ city: title, current_title: title, links: [{ label: title, url: `https://example.com/${title}` }] }),
+  );
+  await page.goto("profile");
+  await expect(page.getByRole("button", { name: "Save profile" })).toBeVisible();
+  for (const fold of await page.locator("details:not([open]) > summary").all()) await fold.click();
+  expect(await sideways(page)).toBe(0);
+  await page.goto("answers");
+  await page.getByRole("button", { name: "Show answer: Veteran Status" }).click();
+  expect(await sideways(page)).toBe(0);
 
   const long = tailored({ filename: `${title}.pdf`, target_title: title, unverified_claims: CLAIMS });
   const [claim] = CLAIMS as [(typeof CLAIMS)[0]];

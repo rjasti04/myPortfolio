@@ -404,3 +404,266 @@ export interface Sponsors {
   employers: { display_name: string; state: string | null; years: SponsorYear[] }[];
   disclaimer: string;
 }
+
+/** A saved answer as `/answers` lists it (`AnswerOut`). */
+export interface StoredAnswer extends Answer {
+  answer_mode: "saved" | "ask" | "decline";
+  /** "special" for a special-category question, whose value the page keeps out of sight. */
+  sensitivity: "normal" | "special";
+  value_kind: string;
+  source: string;
+  use_count: number;
+  last_used_at: string | null;
+  updated_at: string | null;
+}
+
+/** `AnswerIn`: what `PUT /answers/{question_key}` takes. */
+export interface NewAnswer {
+  scope: "global";
+  answer_mode: "saved" | "ask" | "decline";
+  value_kind: "text" | "boolean" | "select" | "multi_select" | "number" | "date";
+  /** Only with `answer_mode` "saved". */
+  value?: string | number | boolean | string[];
+}
+
+/** One question of the catalog (`CatalogQuestion`). */
+export interface CatalogQuestion {
+  key: string;
+  category: string;
+  typical_phrasings: string[];
+  answer_type: string;
+  sensitivity: "standard" | "personal" | "special_category";
+  voluntary: boolean;
+  truth_critical: boolean;
+  ai_may_draft: boolean;
+  default_mode: "saved" | "ask" | "decline";
+  options: string[] | null;
+  regions: string[];
+  /** For the people who keep the catalog. The page never shows it. */
+  notes: string | null;
+  /** One of the questions nearly every application asks. */
+  core: boolean;
+}
+
+export interface Catalog {
+  version: string;
+  count: number;
+  regions: string[];
+  questions: CatalogQuestion[];
+}
+
+export interface SkillItem {
+  name: string;
+  years?: number | null;
+  level?: "familiar" | "proficient" | "expert" | null;
+}
+
+export interface LinkItem {
+  label: string;
+  url: string;
+}
+
+/** `ProfileOut`. */
+export interface Profile {
+  legal_first_name: string | null;
+  legal_middle_name: string | null;
+  legal_last_name: string | null;
+  preferred_name: string | null;
+  contact_email: string;
+  phone_e164: string | null;
+  city: string | null;
+  region: string | null;
+  postal_code: string | null;
+  country: string | null;
+  links: LinkItem[];
+  current_employer: string | null;
+  current_title: string | null;
+  apply_mode: string;
+  auto_min_fit_score: number;
+  default_rewrite_level: number;
+  cover_letter_mode: string;
+  pace_max_per_day: number;
+  pace_min_interval_minutes: number;
+  /** Minutes after midnight. */
+  pace_active_start_min: number;
+  /** Minutes after midnight, 1440 for the end of the day. */
+  pace_active_end_min: number;
+  pace_timezone: string;
+  /** Bit i is weekday i, Monday = 1 ... Sunday = 64. */
+  pace_active_days: number;
+  per_company_cap_30d: number;
+  max_open_per_company: number;
+  max_ready_backlog: number;
+  /** The API sends a decimal as text. */
+  ai_daily_budget_usd: string;
+  ai_daily_budget_ceiling_usd: string;
+  ghost_after_days: number;
+  regions: string[];
+  skills_inventory: SkillItem[];
+  narrative_anchors?: { domain_trigger: string; pain_point: string; proof_points: string }[] | null;
+  use_plus_alias: boolean;
+  job_checking_enabled: boolean;
+  jobs_per_day_searches: number;
+  jobs_per_day_alerts: number;
+  auto_enrich_enabled: boolean;
+  enrich_batch_size: number;
+  enrich_retry_minutes: number;
+  paused_at: string | null;
+  paused_reason: string | null;
+  follow_up_after_days: number;
+  auto_mode_confirmed_at: string | null;
+  warmup_remaining: number;
+  parse_max_tokens: number | null;
+  tailor_max_tokens: number | null;
+  preferred_format: "pdf" | "docx";
+  /** The modes this server can run. Without its worker, the automatic ones are not among them. */
+  available_modes: string[];
+}
+
+/** `ProfileIn`: any part of the profile, as `PUT /profile` takes it. */
+export type ProfileChange = Partial<
+  Omit<
+    Profile,
+    | "contact_email"
+    | "ai_daily_budget_ceiling_usd"
+    | "paused_at"
+    | "paused_reason"
+    | "auto_mode_confirmed_at"
+    | "warmup_remaining"
+    | "available_modes"
+  >
+> & {
+  contact_email?: string;
+};
+
+/** One portal an account may let Hunter use (`PortalVendorStatusOut`). */
+export interface PortalVendorStatus {
+  vendor: string;
+  label: string;
+  /** False for one that only reads statuses. */
+  applies: boolean;
+  experimental: boolean;
+  enabled: boolean;
+  available: boolean;
+  consent_text: string;
+  consent_version: string;
+  consent_expires_at: string | null;
+  autonomous_enabled: boolean;
+  autonomous_consent_text: string;
+  autonomous_consent_version: string | null;
+  autonomous_expires_at: string | null;
+}
+
+/** `AutomationStatusOut`: what `/automation/status` and its three changes answer. */
+export interface AutomationStatus {
+  worker_enabled: boolean;
+  worker_online: boolean;
+  last_ping_at: string | null;
+  consent_state: "ok" | "expiring" | "expired";
+  consent_expires_at: string | null;
+  paused_at: string | null;
+  paused_reason: string | null;
+  warmup_remaining: number;
+  effective_mode: string;
+  /** The next moment the pace allows a submission, or null when it allows none. */
+  next_slot: string | null;
+  clicks_today: number;
+  portal_automation_available: boolean;
+  portal_automation_offered: boolean;
+  portal_automation_enabled: boolean;
+  portal_consent_text: string;
+  portal_consent_version: string;
+  portal_consent_expires_at: string | null;
+  portal_vendors: PortalVendorStatus[];
+}
+
+/** `SearchDiscoveryOut`. */
+export interface SearchDiscovery {
+  search_id: string;
+  name: string;
+  paused: boolean;
+  boards: number;
+  last_polled_at: string | null;
+  next_poll_at: string | null;
+  last_error: string | null;
+  found_last_24h: number;
+  found_today: number;
+  daily_cap: number | null;
+  last_matched_at: string | null;
+}
+
+/** How the employer match is doing with the LinkedIn and Indeed jobs (`EmployerMatchStatusOut`). */
+export interface EmployerMatchStatus {
+  enabled: boolean;
+  matched_7d: number;
+  pending: number;
+  late: number;
+  unmatched: number;
+}
+
+export interface KnownBoard {
+  id: string;
+  ats: string;
+  token: string;
+  site: string | null;
+  company_name: string | null;
+  origin: string;
+  muted: boolean;
+}
+
+/** `DiscoveryStatusOut`. */
+export interface DiscoveryStatus {
+  items: SearchDiscovery[];
+  employer_match: EmployerMatchStatus | null;
+  known_boards: KnownBoard[];
+  search_api: { enabled: boolean; calls_today: number; cap: number } | null;
+}
+
+/** One of the user's own Bedrock API keys (`AIKeyOut`). The key itself never comes back. */
+export interface AIKey {
+  id: string;
+  label: string;
+  region: string;
+  model_id: string;
+  /** The key's last four characters. */
+  key_hint: string;
+  reads_documents: boolean;
+  active: boolean;
+  created_at: string;
+  last_used_at: string | null;
+  last_checked_at: string | null;
+  /** One of the `ai_key_*` codes. */
+  last_error: string | null;
+  calls: number;
+  input_tokens: number;
+  output_tokens: number;
+}
+
+/** `AIKeysOut`. */
+export interface AIKeys {
+  /** False while the server has no key to seal them with. */
+  configured: boolean;
+  /** Null for the System key. */
+  active_key_id: string | null;
+  system_model_id: string;
+  max_keys: number;
+  regions: string[];
+  model_suggestions: string[];
+  /** Oldest first. */
+  keys: AIKey[];
+}
+
+/** `AIKeyIn`. `api_key` is emptied as soon as it has been sent. */
+export interface NewAIKey {
+  label: string;
+  region: string;
+  model_id: string;
+  api_key: string;
+  activate: boolean;
+}
+
+/** `StepUpOut`. */
+export interface StepUpGrant {
+  step_up_expires_at: string;
+  max_age_seconds: number;
+}

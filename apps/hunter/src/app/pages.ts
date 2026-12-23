@@ -28,8 +28,8 @@ export const MAIN_PAGES: PageInfo[] = [
 
 export const SETUP_PAGES: PageInfo[] = [
   { path: "/resumes", name: "Resumes", icon: FileText },
-  { path: "/profile", name: "Profile", icon: UserRound, liveTab: "profile" },
-  { path: "/answers", name: "Answers", icon: MessageSquareText, liveTab: "answers" },
+  { path: "/profile", name: "Profile", icon: UserRound },
+  { path: "/answers", name: "Answers", icon: MessageSquareText },
   { path: "/email", name: "Email", icon: Mail, liveTab: "mail" },
   { path: "/vault", name: "Vault", icon: KeyRound, liveTab: "vault" },
 ];

@@ -12,12 +12,15 @@ import { SETUP_PAGES, MAIN_PAGES } from "./pages";
 import { Questions } from "./questions";
 import { SessionGate } from "./session";
 import { Shell } from "./Shell";
+import { StepUps } from "./stepup";
 
 const Today = lazy(() => import("@/pages/today/Today"));
 const Jobs = lazy(() => import("@/pages/jobs/Jobs"));
 const Job = lazy(() => import("@/pages/job/Job"));
 const Resumes = lazy(() => import("@/pages/resumes/Resumes"));
 const Insights = lazy(() => import("@/pages/insights/Insights"));
+const Profile = lazy(() => import("@/pages/profile/Profile"));
+const Answers = lazy(() => import("@/pages/answers/Answers"));
 const Later = lazy(() => import("@/pages/later/Later"));
 
 export function App({ inbox }: { inbox: Inbox }) {
@@ -26,24 +29,28 @@ export function App({ inbox }: { inbox: Inbox }) {
       <SessionGate onClosed={inbox.drop}>
         <JobsViewProvider>
           <Questions>
-            <Notices>
-              <Shell inbox={inbox}>
-                <Page>
-                  <Routes>
-                    <Route path="/" element={<Today />} />
-                    <Route path="/jobs" element={<Jobs />} />
-                    <Route path="/jobs/:id" element={<Job />} />
-                    <Route path="/resumes" element={<Resumes />} />
-                    <Route path="/insights" element={<Insights />} />
-                    {[...MAIN_PAGES, ...SETUP_PAGES].map(
-                      ({ path, name, liveTab }) =>
-                        liveTab && <Route key={path} path={path} element={<Later name={name} tab={liveTab} />} />,
-                    )}
-                    <Route path="*" element={<Nowhere />} />
-                  </Routes>
-                </Page>
-              </Shell>
-            </Notices>
+            <StepUps>
+              <Notices>
+                <Shell inbox={inbox}>
+                  <Page>
+                    <Routes>
+                      <Route path="/" element={<Today />} />
+                      <Route path="/jobs" element={<Jobs />} />
+                      <Route path="/jobs/:id" element={<Job />} />
+                      <Route path="/resumes" element={<Resumes />} />
+                      <Route path="/insights" element={<Insights />} />
+                      <Route path="/profile" element={<Profile />} />
+                      <Route path="/answers" element={<Answers />} />
+                      {[...MAIN_PAGES, ...SETUP_PAGES].map(
+                        ({ path, name, liveTab }) =>
+                          liveTab && <Route key={path} path={path} element={<Later name={name} tab={liveTab} />} />,
+                      )}
+                      <Route path="*" element={<Nowhere />} />
+                    </Routes>
+                  </Page>
+                </Shell>
+              </Notices>
+            </StepUps>
           </Questions>
         </JobsViewProvider>
       </SessionGate>
