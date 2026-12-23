@@ -2,13 +2,14 @@ import { flushSync } from "react-dom";
 import { SECTIONS, sectionLabel, type SectionId } from "@/content/sections";
 import { matches } from "@/lib/media";
 import { createStore } from "@/lib/store";
+import { announcement } from "./announcer";
 import { closePanel } from "./panels";
 
 const SITE = "https://rjasti.com/";
 
-interface View {
+export interface View {
   section: SectionId;
-  /** False until the first navigation: the section a visitor landed on neither animates in nor is announced. */
+  /** False until the first navigation: the section a visitor landed on does not animate in. */
   navigated: boolean;
   /** Set when a view transition brought the section in, which then replaces its own entrance animation. */
   transitioned: boolean;
@@ -17,6 +18,7 @@ interface View {
 const view = createStore<View>({ section: "home", navigated: false, transitioned: false });
 
 export const useView = view.useValue;
+export const currentView = view.get;
 export const currentSection = (): SectionId => view.get().section;
 
 /** What the browser tab and a screen reader call a view. */
@@ -43,7 +45,11 @@ function describePage(section: SectionId): void {
 
 function show(section: SectionId, transitioned: boolean): void {
   // The DOM has to be final before focus moves and before a transition takes its picture.
-  flushSync(() => view.set({ section, navigated: true, transitioned }));
+  flushSync(() => {
+    view.set({ section, navigated: true, transitioned });
+    // Only a new view is announced, not the one the visitor landed on.
+    announcement.set(viewName(section));
+  });
   describePage(section);
   document.getElementById(section)?.focus({ preventScroll: true });
 }

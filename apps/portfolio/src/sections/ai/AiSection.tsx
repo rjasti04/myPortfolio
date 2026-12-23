@@ -1,151 +1,82 @@
-import { useRef } from "react";
+import { type RefObject, useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { PullToRefresh } from "@/app/PullToRefresh";
+import { useView } from "@/app/route";
 import { Icon } from "@/components/Icon";
-import { VoiceBar, VoiceIcon } from "@/components/VoiceBar";
 import { CHAT_SUGGESTIONS } from "@/content/prompts";
+import { draft } from "@/features/chat/draft";
+import { isBlank, useHistory } from "@/features/chat/history";
+import { Transcript } from "@/features/chat/Transcript";
+import { isBusy, sendQuestion, useReply } from "@/features/chat/turn";
 import { useIsHydrated } from "@/lib/hydrated";
+import { hasOpenLayer } from "@/lib/layers";
+import { matches } from "@/lib/media";
+import { readStorage, writeStorage } from "@/lib/storage";
+import { Composer, Quota } from "./Composer";
+import { HistoryRail } from "./HistoryRail";
+import { TopBar } from "./TopBar";
+
+const RAIL_KEY = "rj_sidebar_hidden";
 
 export default function AiSection() {
   const scroller = useRef<HTMLDivElement>(null);
+  const openButton = useRef<HTMLButtonElement>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
   const isHydrated = useIsHydrated();
+  const isOnShow = useView().section === "ai";
+  const isAnswering = useReply() !== null;
+  const history = useHistory();
+  const [choice, setChoice] = useState<boolean | null>(null);
+  const isRailHidden = choice ?? !(isHydrated && readStorage(RAIL_KEY) === "false");
+
+  /** The button that did it goes with it, so the focus moves to the one that undoes it. */
+  const hideRail = (isHidden: boolean, isKept: boolean) => {
+    flushSync(() => setChoice(isHidden));
+    (isHidden ? openButton : closeButton).current?.focus();
+    if (isKept) writeStorage(RAIL_KEY, String(isHidden));
+  };
+
+  // On a small screen the rail lies over the chat, like a dialog.
+  useEffect(() => {
+    if (isRailHidden) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented || hasOpenLayer() || !matches("tablet")) return;
+      hideRail(true, false);
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [isRailHidden]);
+
   return (
     <>
       <h1 className="sr-only">Ask my AI</h1>
-      <div className="ai-container sidebar-hidden" id="ai-layout">
-        <div className="ai-sidebar-scrim" id="ai-sidebar-scrim" aria-hidden="true" />
-        <aside className="ai-sidebar" id="ai-sidebar" aria-label="Chat history">
-          <div className="ai-sidebar-header">
-            <button type="button" className="new-chat-btn" id="new-chat-btn" data-spring-hover="">
-              <Icon name="plus" />
-              <span>New chat</span>
-            </button>
-            <button
-              type="button"
-              className="ai-close-btn"
-              id="sidebar-close-btn"
-              aria-label="Close chat history"
-              aria-controls="ai-sidebar"
-              aria-expanded="true"
-            >
-              <Icon name="chevron-left" />
-            </button>
-          </div>
-          <div className="ai-sidebar-search hidden" id="ai-sidebar-search-container">
-            <div className="sidebar-search-wrapper">
-              <Icon name="search" className="search-icon" />
-              <input
-                type="search"
-                id="sidebar-search-input"
-                className="sidebar-search-input"
-                placeholder="Search chats"
-                aria-label="Search chats"
-                autoComplete="off"
-              />
-            </div>
-          </div>
-          <div className="ai-sidebar-history" id="ai-sidebar-history" />
-          <div className="ai-sidebar-footer">
-            <button type="button" className="btn-clear" id="clear-all-btn">
-              <Icon name="trash-alt" />
-              <span>Delete all chats</span>
-            </button>
-          </div>
-        </aside>
-        <div className="ai-main empty-state" id="ai-page-container">
-          <div className="ai-topbar">
-            <button
-              type="button"
-              className="ai-sidebar-toggle"
-              id="sidebar-open-btn"
-              aria-label="Open chat history"
-              aria-controls="ai-sidebar"
-              aria-expanded="false"
-            >
-              <Icon name="bars" />
-            </button>
-            <p className="ai-thread-title" id="ai-thread-title">
-              New chat
-            </p>
-            <div className="ai-topbar-meta">
-              <dl className="ai-usage" id="ai-usage" hidden title="Totals for this chat">
-                <div className="ai-usage-stat">
-                  <dt className="ai-usage-label">Tokens in / out</dt>
-                  <dd className="ai-usage-value" id="ai-usage-tokens">
-                    0 / 0
-                  </dd>
-                </div>
-                <div className="ai-usage-stat">
-                  <dt className="ai-usage-label">Average reply time</dt>
-                  <dd className="ai-usage-value" id="ai-usage-latency">
-                    —
-                  </dd>
-                </div>
-              </dl>
-              <span className="ai-topbar-status" id="ai-topbar-status" data-state="online">
-                Online
-              </span>
-              <span className="ai-topbar-model" id="ai-topbar-model">
-                AI assistant
-              </span>
-            </div>
-          </div>
+      <div className={isRailHidden ? "ai-container sidebar-hidden" : "ai-container"} id="ai-layout">
+        <div
+          className="ai-sidebar-scrim"
+          id="ai-sidebar-scrim"
+          aria-hidden="true"
+          onClick={() => hideRail(true, false)}
+        />
+        <HistoryRail
+          isHidden={isRailHidden}
+          closeButton={closeButton}
+          onClose={() => hideRail(true, true)}
+          onChosen={() => {
+            if (matches("tablet")) setChoice(true);
+          }}
+        />
+        <div className={!history || isBlank(history) ? "ai-main empty-state" : "ai-main"} id="ai-page-container">
+          <TopBar isRailHidden={isRailHidden} openButton={openButton} onOpenRail={() => hideRail(false, true)} />
           <div className="ai-content-area" ref={scroller}>
-            <div className="ai-empty-view">
-              <span className="ai-hero-icon" aria-hidden="true">
-                <Icon name="robot" />
-              </span>
-              <h2 className="ai-heading" id="ai-page-heading">
-                Ask me anything
-              </h2>
-              <p className="ai-subtitle" id="ai-page-subtitle">
-                Ask about Rajeev's work, or anything else.
-              </p>
-              <div className="ai-suggestions" id="ai-suggested-prompts" role="group" aria-labelledby="ai-page-heading">
-                {CHAT_SUGGESTIONS.map(({ icon, label, prompt }) => (
-                  <button key={label} type="button" className="ai-suggestion-card" data-prompt={prompt}>
-                    <Icon name={icon} />
-                    <span>{label}</span>
-                  </button>
-                ))}
-              </div>
+            <Welcome />
+            <div className="ai-messages" id="ai-page-messages" aria-live="polite" aria-busy={isAnswering || undefined}>
+              <Transcript place="page" scroller={scroller} isOnShow={isOnShow} />
             </div>
-            <div className="ai-messages" id="ai-page-messages" aria-live="polite" />
           </div>
           <div className="ai-input-container">
-            <button type="button" className="ai-jump-btn" id="ai-jump-btn" hidden>
-              <Icon name="arrow-down" />
-              <span>Jump to latest</span>
-            </button>
-            <form className="ai-input-form" id="ai-page-form">
-              <textarea
-                id="ai-page-input"
-                className="ai-textarea"
-                placeholder="Ask anything…"
-                autoComplete="off"
-                rows={1}
-                aria-label="Message Rajeev's AI"
-                required
-              />
-              <div className="ai-input-actions">
-                <span className="ai-tokens" id="ai-token-counter" hidden>
-                  0 tokens
-                </span>
-                <button
-                  type="button"
-                  className="ai-mic-btn"
-                  id="ai-page-mic-btn"
-                  aria-label="Voice input"
-                  title="Voice input"
-                >
-                  <VoiceIcon />
-                </button>
-                <button type="submit" className="ai-send-btn" id="ai-page-send-btn" aria-label="Send message">
-                  <Icon name="arrow-up" />
-                </button>
-              </div>
-              <VoiceBar id="ai-page-voice-bar" />
-            </form>
-            <p className="ai-quota" id="ai-quota" hidden />
+            <JumpButton scroller={scroller} />
+            <Composer />
+            <Quota />
             <p className="ai-disclaimer">AI can make mistakes. Check important info.</p>
           </div>
           {isHydrated && <PullToRefresh scroller={scroller} />}
@@ -159,5 +90,73 @@ export default function AiSection() {
         </div>
       </noscript>
     </>
+  );
+}
+
+function Welcome() {
+  const send = (prompt: string) => {
+    if (isBusy()) return;
+    draft.set("");
+    void sendQuestion(prompt);
+  };
+  return (
+    <div className="ai-empty-view">
+      <span className="ai-hero-icon" aria-hidden="true">
+        <Icon name="robot" />
+      </span>
+      <h2 className="ai-heading" id="ai-page-heading">
+        Ask me anything
+      </h2>
+      <p className="ai-subtitle" id="ai-page-subtitle">
+        Ask about Rajeev's work, or anything else.
+      </p>
+      <div className="ai-suggestions" id="ai-suggested-prompts" role="group" aria-labelledby="ai-page-heading">
+        {CHAT_SUGGESTIONS.map(({ icon, label, prompt }) => (
+          <button
+            key={label}
+            type="button"
+            className="ai-suggestion-card"
+            data-prompt={prompt}
+            onClick={() => send(prompt)}
+          >
+            <Icon name={icon} />
+            <span>{label}</span>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** Far enough from the end that going back is work. A reply that grows below a reader at the end stays under it. */
+const FAR_PX = 260;
+
+function JumpButton({ scroller }: { scroller: RefObject<HTMLElement | null> }) {
+  const [isFar, setIsFar] = useState(false);
+  // Each of these can change the height without a scroll.
+  useHistory();
+  useReply();
+  useView();
+
+  useEffect(() => {
+    const element = scroller.current;
+    if (!element) return;
+    const measure = () => setIsFar(element.scrollHeight - element.scrollTop - element.clientHeight >= FAR_PX);
+    measure();
+    element.addEventListener("scroll", measure, { passive: true });
+    return () => element.removeEventListener("scroll", measure);
+  });
+
+  const jump = () => {
+    const element = scroller.current;
+    element?.scrollTo({ top: element.scrollHeight, behavior: matches("reducedMotion") ? "auto" : "smooth" });
+    document.getElementById("ai-page-input")?.focus();
+    setIsFar(false);
+  };
+  return (
+    <button type="button" className="ai-jump-btn" id="ai-jump-btn" hidden={!isFar} onClick={jump}>
+      <Icon name="arrow-down" />
+      <span>Jump to latest</span>
+    </button>
   );
 }

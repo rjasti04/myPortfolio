@@ -240,6 +240,7 @@
       "apps/portfolio/src/app/errors.ts",
       "apps/portfolio/src/features/account/**",
       "apps/portfolio/src/features/analytics/**",
+      "apps/portfolio/src/features/chat/**",
       "apps/portfolio/src/lib/private.ts",
       "apps/portfolio/tests/**",
       "apps/portfolio/vite.config.ts",

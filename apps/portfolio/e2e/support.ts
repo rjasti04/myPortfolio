@@ -24,6 +24,7 @@ export const test = base.extend<{ problems: string[] }>({
       answer(route, { session_id: "11111111-1111-4111-8111-111111111111", session_token: "token" }, 201),
     );
     await context.route(`${API}/sessions/*/*`, (route) => answer(route, {}));
+    await context.route(`${API}/chat/history`, (route) => answerAfterPreflight(route, { conversations: [] }));
     await context.route(`${API}/events/bulk`, (route) => answer(route, { inserted: 1, rejected: [] }));
     await provide(context);
   },
@@ -38,7 +39,7 @@ export const test = base.extend<{ problems: string[] }>({
     // What is still on its way when the page is left or reloaded is dropped, which is no problem.
     let ofThisPage = new WeakSet<Request>();
     page.on("request", (request) => {
-      if (request.isNavigationRequest()) ofThisPage = new WeakSet();
+      if (request.isNavigationRequest() && request.frame() === page.mainFrame()) ofThisPage = new WeakSet();
       ofThisPage.add(request);
     });
     page.on("requestfailed", (request) => {
@@ -58,24 +59,29 @@ export const answer = (route: Route, json: unknown, status = 200) =>
   route.fulfill({ status, json, headers: { "Access-Control-Allow-Origin": "*" } });
 
 /**
- * Answers one address, and the question a browser asks first about JSON, a token or a
- * method that a plain form cannot send. Returns the requests as they come in.
+ * The same, and the answer to what a browser asks first about JSON, a token or a method
+ * that a plain form cannot send. Returns whether this was the request itself.
  */
+export async function answerAfterPreflight(route: Route, json: unknown, status = 200): Promise<boolean> {
+  if (route.request().method() !== "OPTIONS") {
+    await answer(route, json, status);
+    return true;
+  }
+  await route.fulfill({
+    headers: {
+      "Access-Control-Allow-Origin": "*",
+      "Access-Control-Allow-Headers": "authorization, content-type, x-session-id, x-session-token",
+      "Access-Control-Allow-Methods": "DELETE, PATCH",
+    },
+  });
+  return false;
+}
+
+/** Answers one address. Returns the requests as they come in. */
 export async function serve(page: Page, url: string, json: unknown = {}, status = 200): Promise<Request[]> {
   const requests: Request[] = [];
   await page.route(url, async (route) => {
-    if (route.request().method() === "OPTIONS") {
-      await route.fulfill({
-        headers: {
-          "Access-Control-Allow-Origin": "*",
-          "Access-Control-Allow-Headers": "authorization, content-type",
-          "Access-Control-Allow-Methods": "DELETE, PATCH",
-        },
-      });
-      return;
-    }
-    requests.push(route.request());
-    await answer(route, json, status);
+    if (await answerAfterPreflight(route, json, status)) requests.push(route.request());
   });
   return requests;
 }

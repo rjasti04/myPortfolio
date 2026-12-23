@@ -4,6 +4,7 @@ import { startAnalytics } from "@/features/analytics/tracker";
 import { CommandPalette } from "@/features/terminal/CommandPalette";
 import { useIsHydrated } from "@/lib/hydrated";
 import { matches, useMedia } from "@/lib/media";
+import { watchNetwork } from "@/lib/network";
 import { readStorage, writeStorage } from "@/lib/storage";
 import { onHorizontalSwipe } from "@/lib/swipe";
 import { ConfirmDialog } from "./ConfirmDialog";
@@ -98,15 +99,6 @@ function NavigationTip() {
       </button>
     </aside>
   );
-}
-
-function watchNetwork(onChange: () => void): () => void {
-  window.addEventListener("online", onChange);
-  window.addEventListener("offline", onChange);
-  return () => {
-    window.removeEventListener("online", onChange);
-    window.removeEventListener("offline", onChange);
-  };
 }
 
 function OfflineBanner() {

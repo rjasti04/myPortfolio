@@ -3,7 +3,7 @@ import reactHooks from "eslint-plugin-react-hooks";
 import globals from "globals";
 import tseslint from "typescript-eslint";
 
-/** React writes text. HTML goes in through one sanitising component, added with the chat. */
+/** React writes text. The one place with HTML, a reply in the chat, adds nodes that were sanitised (features/chat/reply.ts). */
 const noRawHtml = [
   { selector: "JSXAttribute[name.name='dangerouslySetInnerHTML']", message: "Render text, not HTML." },
   { selector: "MemberExpression[property.name=/^(inner|outer)HTML$/]", message: "Render text, not HTML." },

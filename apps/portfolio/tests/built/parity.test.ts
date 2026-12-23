@@ -27,12 +27,18 @@ const HEAD_REPLACED: Record<string, string> = {
   'link[rel="stylesheet"][href="fonts.css"]': "bundled into the one stylesheet",
 };
 
-/** Corrected here. Applied to the live page, so the comparison still covers the element. */
+/** Corrected or written differently here. Applied to the live page, so the comparison still covers the element. */
 function applyFixes(document: Document) {
   // A label on a plain div is ignored by screen readers.
   const chips = document.getElementById("terminal-chips");
   expect(chips?.hasAttribute("role"), "the live page has this fix now: drop it here").toBe(false);
   chips?.setAttribute("role", "group");
+  // React writes the value of a field it controls. An empty one is the same as none.
+  for (const id of ["sidebar-search-input", "chat-input"]) {
+    const field = document.getElementById(id);
+    expect(field?.getAttribute("value"), `the live #${id} has a value now: drop it here`).toBeNull();
+    field?.setAttribute("value", "");
+  }
 }
 
 function removeListed(document: Document, listed: Record<string, string>) {

@@ -42,3 +42,9 @@ export function visitFetch(path: string, init: RequestInit): Promise<Response> {
   if (token) headers["X-Session-Token"] = token;
   return fetch(apiUrl(path), { ...init, headers });
 }
+
+/** Names the visit to an API path that takes requests from anywhere. */
+export function visitHeaders(): Record<string, string> {
+  const current = currentVisit();
+  return current ? { "X-Session-ID": current.id, "X-Session-Token": current.token } : {};
+}
