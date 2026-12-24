@@ -6,6 +6,8 @@ export interface Question {
   title: string;
   body: string;
   confirm: string;
+  /** The way back, when "Cancel" would not say it: "Keep editing". */
+  cancel?: string;
   /** Removes or replaces something. */
   isDestructive?: boolean;
 }
@@ -41,7 +43,7 @@ export function Questions({ children }: { children: ReactNode }) {
           footer={
             <>
               {/* First, so that it has the focus: Enter by habit changes nothing. */}
-              <Button onClick={() => asked.answer(false)}>Cancel</Button>
+              <Button onClick={() => asked.answer(false)}>{asked.question.cancel ?? "Cancel"}</Button>
               <Button look={asked.question.isDestructive ? "danger" : "primary"} onClick={() => asked.answer(true)}>
                 {asked.question.confirm}
               </Button>

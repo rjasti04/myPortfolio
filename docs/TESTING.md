@@ -291,6 +291,8 @@ screenshots of every section with the live page
 | `tests/unit/today.test.tsx` | Next steps, suggestions, follow-ups and setup; one part failing by itself; where the focus goes |
 | `tests/unit/jobs.test.tsx`, `filters.test.ts`, `jobs-domain.test.ts`, `export.test.ts` | The list and the board, each filter with the live page's cases, sorting, pages, moves with their questions and Undo, a job that changed elsewhere, bulk skip, downloads |
 | `tests/unit/job.test.tsx`, `detail.test.ts` | One job: every step with its question and body, what comes first at each status, claims and approval, a package that changes during its review, tailoring, a missing job text, downloads, the headline, private answers, outreach, history |
+| `tests/unit/users.test.tsx`, `users-domain.test.ts` | Every account in the live six columns with its access as named chips, filters and search through the API, 50 to a page, the panel with five switches beside the table or as a sheet at 1024 px and below, the configured admin and blocked accounts held with their reason, Save named by what it does and asked first, the whole set sent, a 409 and a failure in the live sentences, nothing of one session painted in the next |
+| `tests/unit/inbox.test.tsx`, `inbox-domain.test.ts` | The contact messages, 50 to a page, archived ones left out unless asked, the 90-character preview, Archive and Unarchive, Delete asked first, the reply link from a fixed `mailto:` scheme, failures in the live sentences, the step back from a page left empty, every visitor-typed field as text |
 | `tests/unit/boundaries.test.ts` | What `check:boundaries` refuses |
 | `tests/built/page.test.ts` | The live page's policy without the local API; no inline script or style; every file under `/hunter/` and there |
 | `e2e/` (Playwright, desktop and phone) | axe on each page, dialog, menu and sheet in both themes, and on the job page at every moment; no sideways scrolling at 360 px; keyboard and focus, with nothing that has it behind a bar; no console error or missing file; logging out here and in another tab; a shared link; a download |
@@ -304,8 +306,8 @@ sentences are the live page's) and `test_frontend_api_contract.py` (every call i
 ## Admin app tests
 
 `apps/admin/` (ADR-039) runs in CI as **`Admin App Lint, Tests & E2E`**
-([OPERATIONS.md](OPERATIONS.md#admin-frontend-check-20-min-node-22)). Step A covers the
-frame, Overview and Visitors; the other tabs' tests come with them.
+([OPERATIONS.md](OPERATIONS.md#admin-frontend-check-20-min-node-22)). Steps A and B cover
+the frame, Overview, Visitors, Users and Inbox; Theme's and Logs' tests come with them.
 
 | Suite | Covers |
 | :--- | :--- |
@@ -314,13 +316,18 @@ frame, Overview and Visitors; the other tabs' tests come with them.
 | `tests/unit/window-domain.test.ts` | The window Overview and Visitors share: rolling and custom, the query it sends, the limits of a custom range |
 | `tests/unit/overview.test.tsx`, `overview-domain.test.ts` | Every panel for the window, headline figures and their changes, the trend and device charts by keyboard, places as text, a panel failing by itself and retried alone, only the latest window painted, paging, which requests each permission makes |
 | `tests/unit/visitors.test.tsx`, `visitors-domain.test.ts` | Each address with its figures, the live columns, sorts and caveats and nothing that names an account, search and sorting through the API, 25 to a page, empty and failed states, only the latest window painted |
+| `tests/unit/users.test.tsx`, `users-domain.test.ts` | Every account in the live six columns with its access as named chips, filters and search through the API, 50 to a page, the panel with five switches beside the table or as a sheet at 1024 px and below, the configured admin and blocked accounts held with their reason, Save named by what it does and asked first, the whole set sent, a 409 and a failure in the live sentences, nothing of one session painted in the next |
+| `tests/unit/inbox.test.tsx`, `inbox-domain.test.ts` | The contact messages, 50 to a page, archived ones left out unless asked, the 90-character preview, Archive and Unarchive, Delete asked first, the reply link from a fixed `mailto:` scheme, failures in the live sentences, the step back from a page left empty, every visitor-typed field as text |
 | `tests/unit/boundaries.test.ts` | What `check:boundaries` refuses |
 | `tests/built/` | The built page: the live page's policy, no inline script or style, every file it names under `/admin/` and there |
 | `e2e/` (Playwright, on the built page) | The tabs in a real browser; every request outside the preview server refused |
+| `e2e/users.spec.ts`, `e2e/inbox.spec.ts` | Users and Inbox accessible in both themes with a panel or question open, no sideways scroll at 360 px; the Users panel a modal sheet on a phone with the page behind inert, and beside the table above 1024 px; Inbox archiving, deleting after the question and keeping a visitor's markup as text |
 
 `tests/unit/page.tsx` opens the whole app with a stand-in API (`tests/stand-in.ts`). Two
 backend tests hold the app to the rest of the repository: `test_admin_app_labels_contract.py`
-(every label map equals the live modules') and the admin part of
+(every label map in `src/domain/labels/`, `PERMISSION_INFO` from `labels/permissions.ts`
+among them, equals the live modules', and every sentence of Inbox's `INBOX_WORDS` in
+`src/domain/inbox.ts` is one `frontend/js/admin-inbox.js` says) and the admin part of
 `test_frontend_api_contract.py` (every path the app calls is served, and is one the live
 page calls).
 

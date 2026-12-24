@@ -10,9 +10,9 @@ import {
   includesPanel,
   isStaff,
   otherPages,
-  PERMISSION_INFO,
   PERMISSIONS,
 } from "@/domain/permissions";
+import { PERMISSION_INFO } from "@/domain/labels/permissions";
 import { TAB_LABELS } from "@/domain/labels/shell";
 import { PERMISSION_OPTIONS } from "@/domain/labels/users";
 

@@ -171,8 +171,8 @@ describe("Updated and Refresh", () => {
   });
 
   it("say nothing on a tab with nothing loaded, and ask for nothing there", async () => {
-    const { sent, user: person } = await open("/users", adminRoutes());
-    await heading("Users");
+    const { sent, user: person } = await open("/theme", adminRoutes());
+    await heading("Theme");
     expect(screen.queryByText(/^Updated /)).toBeNull();
     await person.click(screen.getByRole("button", { name: "Refresh this tab" }));
     await settle();

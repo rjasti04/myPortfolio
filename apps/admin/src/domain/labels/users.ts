@@ -3,7 +3,8 @@
  * `tests/backend/unit/test_admin_app_labels_contract.py` (R9): change one here only
  * with its live twin.
  */
-import { PERMISSION_INFO, PERMISSIONS } from "../permissions";
+import { PERMISSIONS } from "../permissions";
+import { PERMISSION_INFO } from "./permissions";
 import type { Tone } from "./shell";
 
 /** `admin-users.js`: `ROLE_OPTIONS`. */

@@ -3,8 +3,9 @@
  * and the tab rules of `frontend/js/admin.js`.
  *
  * The rule itself (`PERMISSIONS`, `ADMIN_PAGE_PERMISSIONS`, the admin holding all five) is
- * `shared/`'s, so that no two apps can differ on it. The words are the live page's, held to
- * it by `tests/backend/unit/test_admin_app_labels_contract.py`.
+ * `shared/`'s, so that no two apps can differ on it. What each permission is called and
+ * grants is in `labels/permissions.ts`: only the Users tab shows it, and the first load
+ * imports this file.
  *
  * These checks decide what the page offers, never what is allowed: the server asks the same
  * question on every route (`require_permission`, `require_admin`).
@@ -14,38 +15,6 @@ import type { User } from "@shared/types/auth.ts";
 
 export { ADMIN_PAGE_PERMISSIONS, holds, holdsAny, PERMISSIONS, type Permission };
 export { permissionsOf } from "@shared/auth/permissions.ts";
-
-export interface PermissionInfo {
-  label: string;
-  description: string;
-  /** Shown with a warning wherever it is granted. */
-  sensitive?: boolean;
-}
-
-/** Word for word `js/permissions.js`'s `PERMISSION_INFO`, without its Font Awesome glyphs. */
-export const PERMISSION_INFO: Record<Permission, PermissionInfo> = {
-  owner_analytics: {
-    label: "Owner analytics",
-    description: "Traffic, paths, visitor cities and AI usage on the Overview tab.",
-  },
-  client_errors: {
-    label: "Client error report",
-    description: "Grouped JavaScript errors visitors hit, with stack heads.",
-  },
-  visitor_ips: {
-    label: "Visitor IP activity",
-    description: "Sensitive: the full IP address of every anonymous visitor, with an approximate location.",
-    sensitive: true,
-  },
-  hunter: {
-    label: "Hunter",
-    description: "The job-search copilot, with their own profile, mailbox and applications.",
-  },
-  quant: {
-    label: "Quant (research)",
-    description: "Deployments, backtests and shadow runs. Paper-trading controls stay yours.",
-  },
-};
 
 /** The tabs, in the live page's order. */
 export const TABS = ["overview", "visitors", "users", "inbox", "theme", "logs"] as const;

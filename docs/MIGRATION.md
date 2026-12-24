@@ -47,15 +47,15 @@ A redesign with the live page's tabs and permissions, in a design of its own: an
 operator console with its own tokens, the system fonts and charts drawn in the page
 (owner, 2026-12-24). Each tab has its own address (`/admin/overview`,
 `/admin/visitors`, …), and the live page's `admin.html#tab` addresses lead to it. It
-is delivered in three steps. Until the last two land, Users, Inbox, Theme and Logs
-say they are still to come and link to the live tab.
+is delivered in three steps. Until step C lands, Theme and Logs say they are still to
+come and link to the live tab.
 
 | Step | State |
 | :--- | :--- |
-| Frame: access by permission, tabs and their addresses, the shared window, theme, CI and guard rails | In review (step A) |
-| Overview | In review (step A) |
-| Visitors | In review (step A) |
-| Users, Inbox | Step B |
+| Frame: access by permission, tabs and their addresses, the shared window, theme, CI and guard rails | Done (#409) |
+| Overview | Done (#409) |
+| Visitors | Done (#409) |
+| Users, Inbox | Built, in review (step B) |
 | Theme with saved themes, Logs | Step C |
 
 ### Portfolio progress

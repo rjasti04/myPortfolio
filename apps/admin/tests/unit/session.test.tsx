@@ -7,7 +7,19 @@ import { AUTH_CHANGED } from "@shared/auth/tokens.ts";
 import { describe, expect, it, vi } from "vitest";
 import { adminRoutes, overviewReport } from "../answers";
 import { superuser, tokenFor, user } from "../stand-in";
-import { act, fromAnotherTab, heading, later, open, type Sent, screen, settle, status, waitFor } from "./page";
+import {
+  act,
+  fromAnotherTab,
+  heading,
+  later,
+  open,
+  openMenu,
+  type Sent,
+  screen,
+  settle,
+  status,
+  waitFor,
+} from "./page";
 
 const OTHER_ID = "33333333-3333-4333-8333-333333333333";
 
@@ -125,7 +137,7 @@ describe("the end of a session", () => {
     const ending = later<unknown>();
     const { user: person, to } = await open("/", { ...adminData(), "POST /auth/logout": () => ending.answer });
     await screen.findByText(ADMIN_FIGURE);
-    await person.click(screen.getByRole("button", { name: "Account menu for owner" }));
+    await openMenu(person, "Account menu for owner");
     await person.click(await screen.findByRole("menuitem", { name: "Logout" }));
     await waitFor(isGone);
     ending.give({ message: "ok" });

@@ -12,6 +12,8 @@ import type {
   LocationsReport,
   OverviewReport,
 } from "@/api/types";
+import { type Permission, PERMISSIONS } from "@/domain/permissions";
+import type { AdminUser, AdminUserList, PermissionsUpdate } from "@/domain/users";
 
 const today = () => new Date().toISOString().slice(0, 10);
 const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
@@ -117,6 +119,177 @@ export const ipReport = (items: IpActivityItem[] = [ipRow()], patch: Partial<IpA
   ...patch,
 });
 
+/** An account as `GET /admin/users` lists it: a verified, active plain user unless told otherwise. */
+export const account = (patch: Partial<AdminUser> = {}): AdminUser => ({
+  id: "44444444-4444-4444-8444-444444444441",
+  email: "delegate@example.com",
+  username: "delegate",
+  created_at: "2026-09-01T00:00:00Z",
+  last_login: minutesAgo(60 * 26),
+  email_verified_at: "2026-09-01T00:00:00Z",
+  is_active: true,
+  deleted_at: null,
+  role: "user",
+  status: "active",
+  is_totp_enabled: false,
+  locked_until: null,
+  live_sessions: 2,
+  superuser_granted_at: null,
+  permissions: [],
+  ...patch,
+});
+
+/** The live test's five: the admin, a plain user, an unverified one, a deleted one, a superuser. */
+export const accounts = (): AdminUser[] => [
+  account({
+    id: "44444444-4444-4444-8444-444444444440",
+    email: "owner@example.com",
+    username: "owner",
+    role: "admin",
+    is_totp_enabled: true,
+    permissions: ["owner_analytics", "client_errors", "visitor_ips", "hunter", "quant"],
+  }),
+  account(),
+  account({
+    id: "44444444-4444-4444-8444-444444444442",
+    email: "new@example.com",
+    username: null,
+    status: "unverified",
+    email_verified_at: null,
+  }),
+  account({
+    id: "44444444-4444-4444-8444-444444444443",
+    email: "gone@example.com",
+    username: "gone",
+    status: "deleted",
+    deleted_at: "2026-09-20T00:00:00Z",
+    is_active: false,
+  }),
+  account({
+    id: "44444444-4444-4444-8444-444444444444",
+    email: "su@example.com",
+    username: "su",
+    role: "superuser",
+    superuser_granted_at: "2026-09-02T00:00:00Z",
+    permissions: ["visitor_ips", "hunter"],
+  }),
+];
+
+export const usersPage = (items: AdminUser[] = accounts(), patch: Partial<AdminUserList> = {}): AdminUserList => ({
+  items,
+  total: items.length,
+  offset: 0,
+  limit: 50,
+  ...patch,
+});
+
+/** What `PUT /admin/users/{id}/permissions` answers for `account` given `permissions`. */
+export const permissionsSaved = (target: AdminUser, permissions: Permission[]): PermissionsUpdate => ({
+  user_id: target.id,
+  role: permissions.length ? "superuser" : "user",
+  superuser_granted_at: permissions.length ? target.superuser_granted_at || new Date().toISOString() : null,
+  permissions,
+  changed: target.permissions.join() !== permissions.join(),
+});
+
+/** `GET /admin/contact`, one message (`server/schemas/contact.py`, `ContactMessageOut`). */
+export interface ContactMessage {
+  id: string;
+  name: string;
+  email: string;
+  message: string;
+  status: "sent" | "pending" | "failed";
+  created_at: string;
+  delivered_at: string | null;
+  archived_at: string | null;
+}
+
+export const contactMessage = (patch: Partial<ContactMessage> = {}): ContactMessage => ({
+  id: "55555555-5555-4555-8555-555555555551",
+  name: "Ada Example",
+  email: "ada@example.com",
+  message: "Hello, I saw your portfolio and would like to talk about a role on our team next month.",
+  status: "sent",
+  created_at: minutesAgo(90),
+  delivered_at: minutesAgo(89),
+  archived_at: null,
+  ...patch,
+});
+
+/** Three messages, one of each email status; the second's text and name carry markup, which must stay text. */
+export const contactMessages = (): ContactMessage[] => [
+  contactMessage(),
+  contactMessage({
+    id: "55555555-5555-4555-8555-555555555552",
+    name: "<b>Grace</b> Example",
+    email: "grace@example.com",
+    message: '<img src=x onerror="alert(1)"> Could we meet? <script>alert(2)</script>',
+    status: "pending",
+    created_at: minutesAgo(60 * 5),
+    delivered_at: null,
+  }),
+  contactMessage({
+    id: "55555555-5555-4555-8555-555555555553",
+    name: "Linus Example",
+    email: "linus@example.com",
+    message: "A short note.",
+    status: "failed",
+    created_at: minutesAgo(60 * 24 * 3),
+    delivered_at: null,
+  }),
+];
+
+/** `GET /admin/contact` (`ContactMessageList`): the total and the page, no offset or limit. */
+export const contactPage = (items: ContactMessage[] = contactMessages()) => ({ total: items.length, items });
+
+/** Why a grant is refused, by account status (`admin_routes.py`, `_GRANT_REFUSALS`). A revoke always passes. */
+const GRANT_REFUSALS: Partial<Record<AdminUser["status"], string>> = {
+  deleted: "Deleted accounts cannot be granted superuser access.",
+  inactive: "Inactive accounts cannot be granted superuser access.",
+  unverified: "Unverified accounts cannot be granted superuser access.",
+};
+
+/**
+ * What the admin routes that write answer, for the browser tests: `PUT
+ * /admin/users/{id}/permissions`, `PATCH /admin/contact/{id}` (`{ archived }`) and `DELETE
+ * /admin/contact/{id}`. Null for a request that is none of them, or names no known row.
+ */
+export function adminWrite(method: string, path: string, json: unknown): { status: number; json?: unknown } | null {
+  const permissions = path.match(/^\/admin\/users\/([^/]+)\/permissions$/);
+  if (method === "PUT" && permissions) {
+    // `PermissionsUpdate`: validated before the route runs, so a bad body is a 422 first.
+    const body = json as Record<string, unknown> | null;
+    const sent = body?.permissions;
+    const isWhole =
+      typeof body === "object" &&
+      body !== null &&
+      !Array.isArray(body) &&
+      Object.keys(body).join() === "permissions" &&
+      Array.isArray(sent) &&
+      sent.every((key) => (PERMISSIONS as readonly unknown[]).includes(key)) &&
+      new Set(sent).size === sent.length;
+    if (!isWhole) return { status: 422, json: { detail: [{ loc: ["body", "permissions"], msg: "is not valid" }] } };
+    const target = accounts().find(({ id }) => id === decodeURIComponent(permissions[1] ?? ""));
+    if (!target) return { status: 404, json: { detail: "User not found." } };
+    if (target.role === "admin")
+      return { status: 409, json: { detail: "The configured admin account cannot be changed." } };
+    const refusal = GRANT_REFUSALS[target.status];
+    if (sent.length && refusal) return { status: 409, json: { detail: refusal } };
+    return { status: 200, json: permissionsSaved(target, sent as Permission[]) };
+  }
+  const contact = path.match(/^\/admin\/contact\/([^/]+)$/);
+  if (contact) {
+    const row = contactMessages().find(({ id }) => id === decodeURIComponent(contact[1] ?? ""));
+    if (!row) return { status: 404, json: { detail: "Message not found." } };
+    if (method === "DELETE") return { status: 204 };
+    if (method === "PATCH") {
+      const isArchived = Boolean((json as { archived?: boolean } | null)?.archived);
+      return { status: 200, json: { ...row, archived_at: isArchived ? new Date().toISOString() : null } };
+    }
+  }
+  return null;
+}
+
 /** The Overview panels, by their path under `/admin/analytics/`. */
 export const OVERVIEW_PANELS = ["overview", "funnel", "locations", "llm", "errors"] as const;
 
@@ -128,6 +301,8 @@ export const adminAnswers = (): Record<string, unknown> => ({
   "/admin/analytics/llm": llmReport(),
   "/admin/analytics/errors": errorsReport(),
   "/admin/analytics/ip-activity": ipReport(),
+  "/admin/users": usersPage(),
+  "/admin/contact": contactPage(),
 });
 
 /** The same, as the unit tests' stand-in API names them: `GET /admin/…`. */

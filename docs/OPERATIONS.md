@@ -350,7 +350,7 @@ The new Hunter (ADR-039), run from `apps/hunter/`. It is not deployed.
 
 The new Admin (ADR-039), run from `apps/admin/`. It is not deployed.
 `admin-changes` skips it on a pull request that touches none of `apps/admin/`,
-`shared/`, `frontend/admin.html`, `frontend/js/permissions.js` or `ci.yml`, as above. Both are required checks in
+`shared/`, `frontend/admin.html`, `frontend/js/permissions.js`, `frontend/js/admin-users.js` or `ci.yml`, as above. Both are required checks in
 `.github/pr-autopilot.json`.
 
 1. `npm ci --no-audit --no-fund`
