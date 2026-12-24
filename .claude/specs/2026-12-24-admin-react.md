@@ -19,22 +19,22 @@
 | R6 | No `/admin` request before `/auth/me` admits the account. Signed out, refused and unreachable each have their own state. A superuser holding none of owner analytics, the client error report or visitor IP activity gets "nothing here" with links to the pages they do hold. A refusal from an admin route asks `/auth/me` again and ends in "no access" without looping | `session.test.tsx` |
 | R7 | Signing out, signing in as somebody else (this tab or another) or losing access removes everything that was on the page and drops late answers | `session.test.tsx`, with an answer that arrives after the change |
 | R8 | Nothing the page shows is written to web storage: only the theme and the session are stored | `private.test.tsx` fails on any other write |
-| R9 | The labels and sentences are the live ones: the permission names and descriptions equal `js/permissions.js`'s `PERMISSION_INFO`, and the tab, role, status and level labels equal the live modules' | `tests/backend/unit/test_admin_app_labels_contract.py` |
+| R9 | The labels and sentences are the live ones: the permission names and descriptions equal `js/permissions.js`'s `PERMISSION_INFO`, the tab, role, status and level labels equal the live modules', and each action's failure sentence ("Could not save the theme. Try again.") is the live one. The general request-failure sentences in `src/api/messages.ts` are new: the live page has none | `tests/backend/unit/test_admin_app_labels_contract.py` |
 | R10 | Every API path the app calls is one the live page calls, and is served | `tests/backend/integration/test_frontend_api_contract.py`, admin app part |
 | R11 | Tabs follow ADR-037 as the live page does: Overview for owner analytics or the client error report, with only the panels each holds; Visitors for visitor IP activity; Users, Inbox, Theme and Logs for the admin alone. A tab or panel not shown is never requested. The first tab is the first one allowed | `tabs.test.tsx`, a case per role and permission set |
 | R12 | Old addresses work: `admin.html`, `admin.html#overview`, `#visitors`, `#users`, `#inbox`, `#theme`, `#logs` and `#logs?…` with its filters. A tab the account may not open goes to the first allowed one | `addresses.test.tsx` |
 | R13 | The header shows the tab's "Updated" time and Refresh, and Overview and Visitors share one window: 7, 30 or 90 days, a year, or a custom range with the start no later than the end. Only the latest window's answers paint | `window.test.tsx` |
-| R14 | Overview reads as the live report: five headline figures each with its change against the previous window; events over time, daily and weekly past 90 days, beside the device split, both drawn as DOM from tokens; what visitors did; visitors by city, for preset windows of at least 7 days; client errors (client error report holders and the admin); AI use and cost by model, paged 5 to a card. One panel failing leaves the others | `overview.test.tsx` (the live `formatDelta`, `eventSeries`, `toWindowQuery` cases) |
+| R14 | Overview reads as the live report: four headline figures (Sessions, Distinct IPs, Live now, Events), each but Live now with its change against the previous window; events over time, daily and weekly past 90 days, beside the device split, both drawn as DOM from tokens; what visitors did; visitors by city for every window, with the live sentence when the server refuses a window shorter than 7 days or a custom range; client errors (client error report holders and the admin), paged 5 to a card; AI use by model (turns and tokens, as the live page shows). One panel failing leaves the others, and its Retry asks again for that panel | `overview.test.tsx`, `overview-domain.test.ts` (the live `formatDelta` and `eventSeries` cases), `window-domain.test.ts` (`toWindowQuery`) |
 | R15 | Visitors has one row per IP that opened a session in the window, 25 to a page, with the live sorts and columns (address in full, location, events, sign-ins, devices) and the live caveats. Nothing links an address to an account | `visitors.test.tsx` |
 | R16 | Users lists every account, 50 to a page, with the live search and the role, status and access filters, and one chip per held permission. Opening an account shows its details and five permission switches; Save sends the whole set (empty revokes superuser, the first grants it). The configured admin and an unverified, inactive or deleted account have their switches disabled with the reason, and a 409 says why. At 1024 px and below the panel is a full-screen modal sheet with the page behind it inert and its scroll locked; above, it sits beside the table, which stays usable | `users.test.tsx` |
 | R17 | Inbox lists the contact messages, 50 to a page, each with its sender, a 90-character preview, date and email status (Emailed, Sending, Email failed), "Show archived", Archive and Delete (asked first), and a reply link `mailto:` with the address and the subject "Re: your message on rjasti.com" encoded. Every visitor-typed field is text, and an open message stays open across a repaint | `inbox.test.tsx` |
 | R18 | Theme edits the site default palette (primary, secondary, accent) and mode, checks each colour against `^#[0-9a-fA-F]{6}$` while typing with the live message, previews only colours that pass, publishes with Save, and resets the default after a question | `theme.test.tsx` |
 | R19 | Saved themes lists up to 24 named palettes (names 1 to 40 characters), saves the editor's draft under a name (replacing one of the same name after a question), loads one into the editor without publishing, marks the one equal to the published default, and deletes after a question. A preset whose colours fail the check is not drawn | `theme-library.test.tsx` |
-| R20 | Logs filters by service, level, search (up to 200 characters, after a 300 ms pause) and request id (`^[A-Za-z0-9-]{1,64}$`), shows 100 rows a page up to 1,000 with "Load older", tails live every 3 s and backs off 3, 6, 12 and 30 s on failure, and expands a row into its drawer. The toolbar is never rebuilt, so the focus stays in the search box while rows repaint. The filters live in the address (`#logs?…` before the cutover, the query after it). Every log string is text | `logs.test.tsx` (the live cases) |
+| R20 | Logs filters by service, level, search (up to 200 characters, after a 300 ms pause) and request id (`^[A-Za-z0-9-]{1,64}$`), shows 100 rows a page up to 1,000 with "Load older", tails live every 3 s and backs off 3, 6, 12 and 30 s on failure, and expands a row into its drawer. The toolbar is never rebuilt, so the focus stays in the search box while rows repaint. The filters live in the address's query, and an old `#logs?…` address carries them over. Every log string is text | `logs.test.tsx` (the live cases) |
 | R21 | Keyboard and screen reader: one `h1` a page, focus after every action goes somewhere useful, results are announced, no serious axe finding in both themes | E2E on every tab |
 | R22 | Works from 360 px up without sideways scrolling of the page; wide tables scroll inside their own region | E2E, phone and 360 px |
-| R23 | First load stays bounded, and each tab loads when first opened | `check:budget` |
-| R24 | A design of its own: the app's colours, sizes and type come from tokens defined in `apps/admin/src/styles/`, in light and dark; no colour literal appears outside that folder | `tokens.test.ts`; E2E in both themes |
+| R23 | First load stays bounded (360 KiB of JS, 32 KiB of CSS, 2 KiB of HTML), each tab loads when first opened and costs at most 40 KiB more, nothing of a tab is preloaded, and the menus' library loads on first use. A tab's words and pieces live in modules the first load does not import | `check:budget`; `test:dist` |
+| R24 | A design of its own: the app's colours, sizes and type come from tokens defined in `apps/admin/src/styles/`, in light and dark; no colour literal appears in `src/` or `index.html` outside that folder (the icon in `public/` is a picture, not styling) | `tokens.test.ts`; E2E in both themes |
 | R25 | CI builds and tests the app only when it, `shared/` or the live modules its tests read change, and required checks still report | `ci.yml` job; `tests/tooling` |
 | R26 | Guard rails know the new paths | Risk paths, lockfile guard, session start, autopilot policy, Dependabot; tooling tests |
 | R27 | Documentation matches | `check_docs.py`, `check_agent_config.py` |
@@ -111,6 +111,18 @@ None.
 | :--- | :--- |
 | Wears a copy of the SPA header with the visitor palette customiser | Its own header: the account menu, light and dark, a link back to the site |
 | A design shared with the SPA (`styles.css`, `admin.css`) | A design of its own (section 5) |
+| Tabs are ARIA tabs addressed as `#tab`, and Logs keeps its filters after the name | Each tab has its own address (`/admin/visitors`), as links in a `nav` with `aria-current`; every old `#tab` address, `admin.html#…` and `#logs?…` included, is replaced by it, with Logs' filters in the query |
+| The custom range is a calendar popover | A dialog with two date fields, From and To, under the same rules (no day after today, at most 365 days, start no later than end) |
+| "No access" and "nothing here" have the SPA header's account menu | They carry their own Logout; "Couldn't check access" retries in place |
+| The window picker is hidden but kept in the layout on tabs without a window | It is left out there |
+| Overview paints once, under one skeleton | Each panel loads, fails and retries on its own; the region is busy while any is out |
+| Narrow tables turn into cards (`data-label`) | Tables scroll inside their own region (R22) |
+| A `theme-color` meta tag | None, so no colour is written outside `src/styles/` |
+| A failed request with no sentence of its own shows the server's detail or a fixed card | A sentence by kind of failure (unreachable, session not renewed, no access, not found, changed meanwhile, not valid, too many, other), from `src/api/messages.ts` |
+
+Two things for the cutover. The build writes `dist/.vite/manifest.json` for the budget check; the
+copy that ships leaves `.vite/` out. And `/admin.html` lies outside `/admin/`: the server has to redirect it to
+`/admin/`, which keeps the fragment, and the app then reads the old `#tab` address.
 
 Bugs found in the live page while porting are listed here and told to the owner. The live
 page is not changed.
@@ -206,3 +218,7 @@ R2–R12, R21–R27 for what exists by then.
    permissions, user-controlled output), then `verifier` on R1–R15, R21–R27.
 
 Steps B and C are planned here, in order, when step A merges.
+
+For step B: `PERMISSION_INFO` sits in `src/domain/permissions.ts`, which the first load imports.
+When Users uses its descriptions they would join the first load, and `test:dist` fails; move it
+beside the Users words then, and point the labels contract test at it.

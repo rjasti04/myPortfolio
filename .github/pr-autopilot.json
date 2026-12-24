@@ -15,6 +15,8 @@
     "Portfolio App Lint, Tests & E2E",
     "Detect Hunter Changes",
     "Hunter App Lint, Tests & E2E",
+    "Detect Admin Changes",
+    "Admin App Lint, Tests & E2E",
     "Backend Lint & Pytest (py3.11)",
     "Migrations & Schema Drift"
   ],
@@ -75,6 +77,20 @@
         "npm --prefix apps/hunter run test:dist",
         "npm --prefix apps/hunter run check:budget",
         "npm --prefix apps/hunter run check:boundaries"
+      ]
+    },
+    "Detect Admin Changes": {
+      "remediate": false
+    },
+    "Admin App Lint, Tests & E2E": {
+      "validate": [
+        "npm --prefix apps/admin run typecheck",
+        "npm --prefix apps/admin run lint",
+        "npm --prefix apps/admin test",
+        "npm --prefix apps/admin run build",
+        "npm --prefix apps/admin run test:dist",
+        "npm --prefix apps/admin run check:budget",
+        "npm --prefix apps/admin run check:boundaries"
       ]
     },
     "Backend Lint & Pytest (py3.11)": {
@@ -283,6 +299,21 @@
       "apps/hunter/tests/**",
       "apps/hunter/vite.config.ts",
       "apps/hunter/vitest.config.ts",
+      "apps/admin/e2e/**",
+      "apps/admin/eslint.config.js",
+      "apps/admin/index.html",
+      "apps/admin/playwright.config.ts",
+      "apps/admin/public/**",
+      "apps/admin/scripts/**",
+      "apps/admin/src/api/**",
+      "apps/admin/src/app/**",
+      "apps/admin/src/domain/**",
+      "apps/admin/src/lib/**",
+      "apps/admin/src/main.tsx",
+      "apps/admin/src/tabs/**",
+      "apps/admin/tests/**",
+      "apps/admin/vite.config.ts",
+      "apps/admin/vitest.config.ts",
       "deploy/**",
       "extension/**",
       ".claude/**",
@@ -357,6 +388,12 @@
         "apps/hunter/vitest.config.ts",
         "apps/hunter/playwright.config.ts",
         "apps/hunter/public/**",
+        "apps/admin/scripts/**",
+        "apps/admin/eslint.config.js",
+        "apps/admin/vite.config.ts",
+        "apps/admin/vitest.config.ts",
+        "apps/admin/playwright.config.ts",
+        "apps/admin/public/**",
         ".gitleaks*",
         "**/ruff.toml",
         "**/.ruff.toml",
@@ -406,6 +443,8 @@
         "apps/portfolio/public/**",
         "apps/hunter/scripts/**",
         "apps/hunter/public/**",
+        "apps/admin/scripts/**",
+        "apps/admin/public/**",
         ".gitleaks*",
         "**/ruff.toml",
         "**/.ruff.toml",

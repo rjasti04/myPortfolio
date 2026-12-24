@@ -4,7 +4,8 @@ The audit, target and plan for turning the site into four React applications
 (Portfolio, Quant, Hunter, Admin) on one FastAPI backend. The decision is
 [ADR-039](ADR.md); the requirements are
 `.claude/specs/2026-12-22-four-app-architecture.md` for the foundation and the
-Portfolio, and `.claude/specs/2026-12-23-hunter-react.md` for Hunter.
+Portfolio, `.claude/specs/2026-12-23-hunter-react.md` for Hunter and
+`.claude/specs/2026-12-24-admin-react.md` for Admin.
 
 **The Portfolio stays as it is.** On 2026-12-23 the owner dropped its conversion: the
 page works, and React would change nothing for a visitor. `apps/portfolio/` stays in the
@@ -23,7 +24,7 @@ The ordered steps and the checks that close them are in each spec's delivery pla
 | 2 Foundation | `apps/portfolio/`, `shared/`, CI job, guard rails | Done: `shared/` with tests, the `apps/portfolio/` package, its CI job and guard rails |
 | 3 Portfolio | The SPA, then the Dev Tools and `/privacy`, in React | Dropped by the owner on 2026-12-23. The SPA was ported and matched the live page (below); the Dev Tools and `/privacy` were not started |
 | 4 Hunter | Feature-parity redesign in `apps/hunter/` | In progress (below) |
-| 5 Admin | Feature-parity redesign in `apps/admin/` | Not started |
+| 5 Admin | Feature-parity redesign in `apps/admin/` | In progress (below) |
 | 6 Integration | Cutovers, `quant/` → `apps/quant/`, removal of replaced files | Not started; needs approval |
 
 ### Hunter progress
@@ -39,6 +40,23 @@ Every page is built. The cutover, its own pull request, is what remains.
 | Resumes with experiments and translation, Insights | Done |
 | Profile with automation and AI keys, Answers | Done |
 | Searches, Email, Vault | Done |
+
+### Admin progress
+
+A redesign with the live page's tabs and permissions, in a design of its own: an
+operator console with its own tokens, the system fonts and charts drawn in the page
+(owner, 2026-12-24). Each tab has its own address (`/admin/overview`,
+`/admin/visitors`, …), and the live page's `admin.html#tab` addresses lead to it. It
+is delivered in three steps. Until the last two land, Users, Inbox, Theme and Logs
+say they are still to come and link to the live tab.
+
+| Step | State |
+| :--- | :--- |
+| Frame: access by permission, tabs and their addresses, the shared window, theme, CI and guard rails | In review (step A) |
+| Overview | In review (step A) |
+| Visitors | In review (step A) |
+| Users, Inbox | Step B |
+| Theme with saved themes, Logs | Step C |
 
 ### Portfolio progress
 
@@ -221,7 +239,8 @@ server/  tests/  scripts/  docs/
 ## Cutover
 
 Each one needs the owner's approval, because a merge to `main` is a production deploy.
-Hunter is first, as its own pull request once every page is built.
+Hunter is first, as its own pull request once every page is built; Admin follows,
+in its own pull request once steps B and C are in.
 
 1. The release adds `apps/hunter/dist` to the tree as `hunter/`, with its own Apache
    fallback, as `quant/public/.htaccess` does today. The rest keeps coming from
@@ -231,12 +250,16 @@ Hunter is first, as its own pull request once every page is built.
    The service worker has to leave `/hunter/` alone, as it does `/quant`.
 3. Smoke tests, the manifest check and rollback are unchanged.
 4. After a stable period, the replaced files leave `frontend/`.
-5. `/admin/` follows the same path.
+5. `/admin/` follows the same path, from `apps/admin/dist`. At its cutover the server
+   must redirect `/admin.html` to `/admin/`, and the app already leads the live page's
+   `#tab` addresses to their tab.
 
 ## Decisions waiting for the owner
 
 - Keep or remove `apps/portfolio/`, now that it will not be served.
 - Cut Hunter over to React in production, once it is complete.
+- Cut Admin over to React in production, with the `/admin.html` redirect, once steps B
+  and C are in.
 - Move `quant/` to `apps/quant/`.
 - Delete a page's files from `frontend/` once its replacement is live.
 

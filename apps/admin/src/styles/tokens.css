@@ -1,0 +1,101 @@
+/*
+ * Admin's look: an operator console. A cool neutral base, one raised level for
+ * panels, hairlines instead of shadows, and one accent for where you are, focus and
+ * the main action. Good, warn and bad are status tones and never the accent.
+ *
+ * This folder is the only place a colour is written (R24). Every other file names a
+ * token through Tailwind (`bg-surface`, `text-fg-soft`, `bg-series-2`).
+ *
+ * Contrast, worked out for the light and the dark set alike: fg-soft and fg-faint are
+ * at least 4.5:1 on canvas, surface and sunken; edge (control borders) at least 3:1 on
+ * surface; on-accent at least 4.5:1 on accent and on bad.
+ */
+:root {
+  color-scheme: light;
+
+  /* Surfaces: the page, a panel on it, and a well inside a panel. */
+  --canvas: #f3f5f8;
+  --surface: #ffffff;
+  --sunken: #eef1f5;
+  --hover: #e8ecf2;
+  /* Hairline between parts, and the border of a control. */
+  --line: #d9dee6;
+  --edge: #8a94a6;
+
+  /* Text. */
+  --fg: #141a23;
+  --fg-soft: #475266;
+  --fg-faint: #5c687a;
+
+  /* The one accent. */
+  --accent: #3451c6;
+  --accent-strong: #2a43a8;
+  --accent-fg: #2c47b5;
+  --accent-tint: #e6ebfb;
+  --on-accent: #ffffff;
+
+  /* Status. `-fg` is text on a surface, the plain name a fill, `-tint` a wash. */
+  --good: #1f8a4c;
+  --good-fg: #17673a;
+  --good-tint: #e2f3e8;
+  --warn: #c98a0b;
+  --warn-fg: #7f5200;
+  --warn-tint: #fbf0d6;
+  --bad: #b42318;
+  --bad-strong: #93190f;
+  --bad-fg: #a5200f;
+  --bad-tint: #fde7e4;
+
+  /* Data series for charts: the accent first, then three that stay apart from it. */
+  --series-1: #3451c6;
+  --series-2: #0f8486;
+  --series-3: #8a4fd0;
+  --series-4: #8a94a6;
+
+  /* What sits under a dialog or a sheet, and the one shadow they cast. */
+  --scrim: rgb(12 17 24 / 0.48);
+  --lift: 0 18px 48px rgb(12 17 24 / 0.22);
+  /* The small one, for what sits on a control or a chart: a switch's thumb, a tooltip. */
+  --raise: 0 1px 3px rgb(12 17 24 / 0.24);
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  --canvas: #0e1217;
+  --surface: #161b22;
+  --sunken: #11151b;
+  --hover: #1f2630;
+  --line: #29303a;
+  --edge: #6b7686;
+
+  --fg: #e5e9ef;
+  --fg-soft: #b1bac8;
+  --fg-faint: #929dad;
+
+  --accent: #3f5fe0;
+  --accent-strong: #3552c8;
+  --accent-fg: #a3b5ff;
+  --accent-tint: #1b2444;
+  --on-accent: #ffffff;
+
+  --good: #3fae6e;
+  --good-fg: #79d6a0;
+  --good-tint: #14301f;
+  --warn: #d9a12c;
+  --warn-fg: #f1c66b;
+  --warn-tint: #33280f;
+  --bad: #c0392b;
+  --bad-strong: #a52f23;
+  --bad-fg: #ff9e94;
+  --bad-tint: #3a1a17;
+
+  --series-1: #5b78f0;
+  --series-2: #2fb0b2;
+  --series-3: #a77ee6;
+  --series-4: #6b7686;
+
+  --scrim: rgb(0 0 0 / 0.6);
+  --lift: 0 18px 48px rgb(0 0 0 / 0.55);
+  --raise: 0 1px 3px rgb(0 0 0 / 0.5);
+}
