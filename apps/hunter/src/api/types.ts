@@ -242,6 +242,189 @@ export interface SearchName {
   name: string;
 }
 
+/** A public job board a search polls (`SearchBoard`). Only Lever has a region. */
+export interface SearchBoard {
+  ats: string;
+  token: string;
+  region: string;
+}
+
+/** Where a search looks (`SearchScope`). */
+export type SearchScope = "listed" | "known" | "all";
+
+/** `SearchCriteria`, as the server answers it: every key, with its defaults. */
+export interface SearchCriteria {
+  roles: string[];
+  keywords: string[];
+  exclude_keywords: string[];
+  locations: string[];
+  workplace_types: string[];
+  employment_types: string[];
+  seniority: string[];
+  min_salary: number | null;
+  salary_currency: string | null;
+  boards: SearchBoard[];
+  hide_ghost: boolean;
+  require_salary: boolean;
+  require_sponsor: boolean;
+  scope: SearchScope;
+  use_search_api: boolean;
+}
+
+/** `SearchOut`. */
+export interface Search extends SearchName {
+  criteria: SearchCriteria;
+  auto_queue: boolean;
+  master_document_id: string | null;
+  rewrite_level_override: number | null;
+  apply_mode_override: string | null;
+  poll_interval_minutes: number;
+  max_new_per_day: number | null;
+  last_matched_at: string | null;
+  paused_at: string | null;
+  created_at: string | null;
+}
+
+/** `SearchIn`, as the live page sends it: no key whose value is null. */
+export interface NewSearch {
+  name: string;
+  criteria: Partial<SearchCriteria>;
+  max_new_per_day?: number;
+}
+
+/** `SearchPatch`: only what changed. `max_new_per_day: null` takes the limit off. */
+export interface SearchChange {
+  name?: string;
+  criteria?: SearchCriteria;
+  max_new_per_day?: number | null;
+  auto_queue?: boolean;
+  paused?: boolean;
+}
+
+/** `PollNowOut`. */
+export interface PollNow {
+  search_id: string;
+  boards: number;
+  next_poll_at: string;
+}
+
+/** `SponsorStatusOut`: whether the H-1B filter has data to filter by. */
+export interface SponsorStatus {
+  data_loaded: boolean;
+  imports: { source: string; fiscal_year: number; imported_at: string; employers: number }[];
+}
+
+/** `MailStatusOut`. `state` is null, `pending`, `active`, `error` or `revoked`. */
+export interface MailStatus {
+  connected: boolean;
+  provider: string | null;
+  address: string | null;
+  state: string | null;
+  inbound_address: string | null;
+  scopes_granted: string | null;
+  last_sync_at: string | null;
+  last_success_at: string | null;
+  last_error_code: string | null;
+  /** By `google`, `ms_graph_oauth`, `imap` and `forward`, or the provider's own name. */
+  providers_available: Record<string, boolean>;
+  imap_allowed_hosts: string[];
+  operator_access_notice: string;
+  /** False where the provider keeps its grant after a disconnect (Microsoft). */
+  provider_revoked_on_disconnect?: boolean | null;
+  disconnect_notice?: string | null;
+}
+
+/** `GoogleStartOut` and `MicrosoftStartOut`: where the browser goes to sign in. */
+export interface MailSignIn {
+  auth_url: string;
+}
+
+/** `ImapIn` without its app password, which goes separately and is emptied once sent. */
+export interface ImapDetails {
+  host: string;
+  username: string;
+}
+
+/** `ForwardOut`. */
+export interface ForwardAddress {
+  inbound_address: string;
+}
+
+/** `MailMessageOut`. The subject and excerpt are redacted on the server. */
+export interface MailMessage {
+  id: string;
+  received_at: string | null;
+  from_domain: string | null;
+  subject_redacted: string | null;
+  message_class: string;
+  class_source: string;
+  confidence: string | number | null;
+  application_id: string | null;
+  dkim_aligned: boolean;
+  excerpt_redacted: string | null;
+}
+
+/** `PortalAccountOut`. The password never comes with it. */
+export interface PortalAccount {
+  id: string;
+  vendor: string;
+  company_name: string | null;
+  tenant_host: string | null;
+  login_url: string | null;
+  login_email: string;
+  username: string | null;
+  origin: string;
+  state: string;
+  auth_kind: string;
+  rotation_recommended: boolean;
+  has_password: boolean;
+  secret_version: number | null;
+  created_at: string | null;
+  last_login_at: string | null;
+  purged_at: string | null;
+  bot_access_enabled: boolean;
+  status_checks_enabled: boolean;
+  last_status_check_at: string | null;
+  next_status_check_at: string | null;
+}
+
+/** `PortalAccountsOut`. */
+export interface PortalAccounts {
+  items: PortalAccount[];
+  operator_access_notice: string;
+}
+
+/** `PortalAccountIn` without its password, which goes separately and is emptied once sent. */
+export interface NewPortalAccount {
+  mode: "import" | "generate";
+  vendor: string;
+  login_url: string;
+  login_email: string;
+  username?: string;
+  company_name?: string;
+}
+
+/** `PortalAccountCreatedOut`. The generated password is taken out before anything keeps it. */
+export interface PortalAccountCreated {
+  account: PortalAccount;
+  generated_password: string | null;
+}
+
+/** `RevealOut`. */
+export interface Revealed {
+  login_url: string;
+  login_email: string;
+  username: string | null;
+  password: string;
+}
+
+/** `PortalAutomationIn` and `PortalAutonomousIn`. The version is the one the status served. */
+export interface PortalSwitch {
+  vendor: string;
+  enabled: boolean;
+  consent_version?: string | null;
+}
+
 /** One resume of an experiment, and how it did. Rates are 0 to 1. */
 export interface Variant {
   document_id: string;

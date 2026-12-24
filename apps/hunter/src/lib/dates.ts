@@ -17,3 +17,15 @@ export function momentOf(iso: string | null): string | null {
     minute: "2-digit",
   });
 }
+
+/** "Dec 3, 2:05 PM", without the year: for a check hours or days away. Or null. */
+export function shortMomentOf(iso: string | null): string | null {
+  const time = iso ? Date.parse(iso) : NaN;
+  if (Number.isNaN(time)) return null;
+  return new Date(time).toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}

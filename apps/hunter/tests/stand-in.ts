@@ -8,22 +8,31 @@ import type {
   AutomationStatus,
   CatalogQuestion,
   Change,
+  DiscoveryStatus,
   Experiment,
   FollowUp,
   JobDetail,
   JobEvent,
+  KnownBoard,
   LinkedInText,
+  MailMessage,
+  MailStatus,
   Metrics,
   OutreachDrafts,
   Package,
   PlannedAnswer,
+  PortalAccount,
+  PortalAccounts,
   PortalVendorStatus,
   Posting,
   Profile,
   ResumeFile,
   RetargetReport,
+  Search,
+  SearchDiscovery,
   Setup,
   Sponsors,
+  SponsorStatus,
   StoredAnswer,
   Suggestion,
   Translation,
@@ -802,3 +811,310 @@ export const storedAnswer = (patch: Partial<StoredAnswer> & Pick<StoredAnswer, "
   updated_at: "2026-12-20T10:00:00Z",
   ...patch,
 });
+
+// --- Searches, Email and Vault (step E) -------------------------------------------------------
+
+export const SEARCH_ID = "44444444-4444-4444-8444-444444444444";
+
+/** A saved search as `/searches` lists it: every criterion the server sends, two listed boards. */
+export const search = (patch: Partial<Search> = {}): Search => ({
+  id: SEARCH_ID,
+  name: "Data roles",
+  criteria: {
+    roles: ["Data engineer"],
+    keywords: ["Spark", "Kafka"],
+    exclude_keywords: ["Perl"],
+    locations: ["London"],
+    workplace_types: ["onsite", "remote"],
+    employment_types: [],
+    seniority: [],
+    min_salary: 120000,
+    salary_currency: "USD",
+    boards: [
+      { ats: "lever", token: "acme", region: "eu" },
+      { ats: "ashby", token: "beta", region: "global" },
+    ],
+    hide_ghost: true,
+    require_salary: false,
+    require_sponsor: false,
+    scope: "listed",
+    use_search_api: false,
+  },
+  auto_queue: false,
+  master_document_id: null,
+  rewrite_level_override: null,
+  apply_mode_override: null,
+  poll_interval_minutes: 360,
+  max_new_per_day: null,
+  last_matched_at: "2026-12-20T12:00:00Z",
+  paused_at: null,
+  created_at: "2026-12-01T00:00:00Z",
+  ...patch,
+});
+
+/** A search that looks at the companies Hunter watches, and lists no board of its own. */
+export const watchingSearch = (patch: Partial<Search> = {}): Search =>
+  search({
+    id: "55555555-5555-4555-8555-555555555555",
+    name: "Platform roles",
+    criteria: { ...search().criteria, boards: [], scope: "known" },
+    ...patch,
+  });
+
+/** One search's polling, as `/discovery/status` has it. */
+export const searchDiscovery = (patch: Partial<SearchDiscovery> = {}): SearchDiscovery => ({
+  search_id: SEARCH_ID,
+  name: "Data roles",
+  paused: false,
+  boards: 2,
+  last_polled_at: "2026-12-23T06:00:00Z",
+  next_poll_at: "2026-12-23T12:00:00Z",
+  last_error: null,
+  found_last_24h: 3,
+  found_today: 2,
+  daily_cap: 10,
+  last_matched_at: null,
+  ...patch,
+});
+
+/** A company Hunter watches. */
+export const knownBoard = (patch: Partial<KnownBoard> = {}): KnownBoard => ({
+  id: "66666666-6666-4666-8666-666666666666",
+  ats: "greenhouse",
+  token: "acme",
+  site: null,
+  company_name: "Acme Analytics",
+  origin: "manual",
+  muted: false,
+  ...patch,
+});
+
+/** Two watched companies, newest first: one added by hand, one muted from a job seen, with no name. */
+export const KNOWN_BOARDS: KnownBoard[] = [
+  knownBoard(),
+  knownBoard({
+    id: "77777777-7777-4777-8777-777777777777",
+    ats: "workday",
+    token: "globex",
+    site: "External",
+    company_name: null,
+    origin: "harvested",
+    muted: true,
+  }),
+];
+
+/** `/discovery/status`: the search's polling, the watched companies, and the job search off. */
+export const discoveryStatus = (patch: Partial<DiscoveryStatus> = {}): DiscoveryStatus => ({
+  items: [searchDiscovery()],
+  employer_match: null,
+  known_boards: KNOWN_BOARDS,
+  search_api: { enabled: false, calls_today: 0, cap: 0 },
+  ...patch,
+});
+
+export const sponsorStatus = (patch: Partial<SponsorStatus> = {}): SponsorStatus => ({
+  data_loaded: true,
+  imports: [{ source: "uscis", fiscal_year: 2026, imported_at: "2026-12-01T00:00:00Z", employers: 1200 }],
+  ...patch,
+});
+
+/** `/mail` with nothing connected: Gmail and IMAP offered, forwarding and Outlook not. */
+export const mailStatus = (patch: Partial<MailStatus> = {}): MailStatus => ({
+  connected: false,
+  provider: null,
+  address: null,
+  state: null,
+  inbound_address: null,
+  scopes_granted: null,
+  last_sync_at: null,
+  last_success_at: null,
+  last_error_code: null,
+  providers_available: { google: true, imap: true, forward: false, ms_graph_oauth: false },
+  imap_allowed_hosts: ["imap.gmail.com", "outlook.office365.com"],
+  operator_access_notice: "The operator can technically read connected mail.",
+  provider_revoked_on_disconnect: null,
+  disconnect_notice: null,
+  ...patch,
+});
+
+/** The mailbox in each of the four states, and two more ways of being connected. */
+export const MAIL = {
+  none: mailStatus(),
+  pending: mailStatus({ provider: "gmail_oauth", state: "pending" }),
+  active: mailStatus({
+    connected: true,
+    provider: "gmail_oauth",
+    address: "sam@example.com",
+    state: "active",
+    last_sync_at: "2026-12-23T08:00:00Z",
+    last_success_at: "2026-12-23T08:00:00Z",
+    provider_revoked_on_disconnect: true,
+  }),
+  error: mailStatus({
+    provider: "gmail_oauth",
+    address: "sam@example.com",
+    state: "error",
+    last_error_code: "grant_revoked",
+    last_sync_at: "2026-12-22T08:00:00Z",
+    last_success_at: "2026-12-21T08:00:00Z",
+  }),
+  /** Outlook keeps its grant after a disconnect, and the server says what is left to do there. */
+  outlook: mailStatus({
+    connected: true,
+    provider: "ms_graph_oauth",
+    address: "sam@example.org",
+    state: "active",
+    providers_available: { google: true, imap: true, forward: false, ms_graph_oauth: true },
+    provider_revoked_on_disconnect: false,
+    disconnect_notice: "Remove Hunter in your Microsoft account under Apps and services.",
+  }),
+  forwarding: mailStatus({
+    connected: true,
+    provider: "forward_inbound",
+    state: "active",
+    inbound_address: "jobs-1a2b3c@in.example.com",
+    providers_available: { google: true, imap: true, forward: true, ms_graph_oauth: false },
+  }),
+} satisfies Record<string, MailStatus>;
+
+/** A reply from an employer, matched to the first job. */
+export const mailMessage = (patch: Partial<MailMessage> = {}): MailMessage => ({
+  id: "88888888-8888-4888-8888-888888888888",
+  received_at: "2026-12-22T15:30:00Z",
+  from_domain: "acme.example",
+  subject_redacted: "Your application to Acme Analytics",
+  message_class: "interview_invite",
+  class_source: "rules",
+  confidence: "0.92",
+  application_id: job().id,
+  dkim_aligned: true,
+  excerpt_redacted: "We would like to set up a call next week.",
+  ...patch,
+});
+
+export const MAIL_MESSAGES = {
+  items: [
+    mailMessage(),
+    mailMessage({
+      id: "99999999-9999-4999-8999-999999999999",
+      from_domain: null,
+      subject_redacted: null,
+      message_class: "job_alert",
+      application_id: null,
+      dkim_aligned: false,
+      excerpt_redacted: null,
+    }),
+  ],
+};
+
+/** A Workday account with a password, Hunter's sign-in off and daily checks on. */
+export const portalAccount = (patch: Partial<PortalAccount> = {}): PortalAccount => ({
+  id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+  vendor: "workday",
+  company_name: "Acme Analytics",
+  tenant_host: "acme.wd5.myworkdayjobs.com",
+  login_url: "https://acme.wd5.myworkdayjobs.com/en-US/careers/login",
+  login_email: "sam@example.com",
+  username: null,
+  origin: "imported",
+  state: "active",
+  auth_kind: "password",
+  rotation_recommended: false,
+  has_password: true,
+  secret_version: 1,
+  created_at: "2026-12-01T00:00:00Z",
+  last_login_at: null,
+  purged_at: null,
+  bot_access_enabled: false,
+  status_checks_enabled: true,
+  last_status_check_at: "2026-12-23T06:00:00Z",
+  next_status_check_at: "2026-12-23T18:00:00Z",
+  ...patch,
+});
+
+/** One account of each kind: Workday, a form vendor, an emailed-code portal with no password, and one removed. */
+export const ACCOUNTS: PortalAccount[] = [
+  portalAccount(),
+  portalAccount({
+    id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+    vendor: "greenhouse",
+    company_name: "Globex",
+    tenant_host: null,
+    login_url: "https://boards.greenhouse.io/globex",
+    username: "sam-g",
+    origin: "generated",
+    rotation_recommended: true,
+    last_login_at: "2026-12-10T09:00:00Z",
+    status_checks_enabled: false,
+    last_status_check_at: null,
+    next_status_check_at: null,
+  }),
+  portalAccount({
+    id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+    vendor: "oracle",
+    company_name: null,
+    tenant_host: "initech.fa.oraclecloud.com",
+    login_url: "https://initech.fa.oraclecloud.com/sign-in",
+    auth_kind: "email_code",
+    has_password: false,
+    secret_version: null,
+    state: "needs_attention",
+    status_checks_enabled: false,
+    last_status_check_at: null,
+    next_status_check_at: null,
+  }),
+  portalAccount({
+    id: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+    vendor: "lever",
+    company_name: "Gone Ltd",
+    state: "purged",
+    has_password: false,
+    purged_at: "2026-12-15T00:00:00Z",
+  }),
+];
+
+export const portalAccounts = (items: PortalAccount[] = ACCOUNTS): PortalAccounts => ({
+  items,
+  operator_access_notice: "The site operator can technically decrypt stored passwords.",
+});
+
+/** `/automation/status` with portal automation offered: Workday on, iCIMS off and experimental, MyGreenhouse reading statuses. */
+export const portalStatus = (patch: Partial<AutomationStatus> = {}): AutomationStatus =>
+  automationStatus({
+    effective_mode: "autonomous",
+    portal_automation_available: true,
+    portal_automation_offered: true,
+    portal_automation_enabled: true,
+    portal_consent_text: "Workday terms restrict automated use.\nHunter creates an account in your name.",
+    portal_consent_version: "wd-2026-10",
+    portal_consent_expires_at: new Date(NOW + 20 * 86_400_000).toISOString(),
+    portal_vendors: [
+      portalVendor({ autonomous_consent_text: "Workday: Hunter creates accounts on its own." }),
+      portalVendor({
+        vendor: "icims",
+        label: "iCIMS",
+        experimental: true,
+        enabled: false,
+        available: false,
+        consent_text: "iCIMS terms.",
+        consent_version: "icims-v1",
+        consent_expires_at: null,
+        autonomous_consent_text: "iCIMS: Hunter creates accounts on its own.",
+        autonomous_consent_version: "icims-auto-v1",
+      }),
+      portalVendor({
+        vendor: "mygreenhouse",
+        label: "MyGreenhouse",
+        applies: false,
+        experimental: true,
+        enabled: false,
+        available: false,
+        consent_text: "MyGreenhouse terms.",
+        consent_version: "mygreenhouse-v1",
+        consent_expires_at: null,
+        autonomous_consent_text: "",
+        autonomous_consent_version: null,
+      }),
+    ],
+    ...patch,
+  });

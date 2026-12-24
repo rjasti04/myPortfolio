@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 import { movedTo } from "@/app/addresses";
+import { MAIL } from "../stand-in";
 import { address, heading, open, screen, waitFor } from "./page";
 
 it.each([
@@ -17,9 +18,14 @@ it.each([
 });
 
 it("takes the return from a mailbox sign-in to Email, with its result", async () => {
-  await open("/?mail=error&reason=denied");
+  await open("/?mail=error&reason=denied", {
+    "GET /hunter/mail": MAIL.none,
+    "GET /hunter/mail/messages": { items: [] },
+  });
   expect(await heading("Email")).toBeVisible();
-  expect(address()).toBe("/hunter/email?mail=error&reason=denied");
+  // Email says the result once, then takes it off the address.
+  expect(await screen.findByText(/^Your mailbox was not connected\./)).toBeVisible();
+  await waitFor(() => expect(address()).toBe("/hunter/email"));
 });
 
 it("leaves every other address alone", () => {

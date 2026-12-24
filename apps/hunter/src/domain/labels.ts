@@ -596,6 +596,13 @@ export const rewriteLevelLabel = (level: Code): string => label(REWRITE_LEVELS, 
 export const applyModeLabel = (mode: Code): string => label(APPLY_MODES, mode);
 export const fallbackReasonLabel = (reason: Code): string => label(FALLBACK_REASONS, reason);
 export const mailProviderLabel = (provider: Code): string => label(MAIL_PROVIDERS, provider);
+export const mailStateLabel = (state: Code): string => label(MAIL_STATES, state);
+export const mailStateTone = (state: Code): Tone =>
+  state !== null && state !== undefined && Object.hasOwn(MAIL_STATES, state)
+    ? (MAIL_STATES[state] as Toned).tone
+    : "muted";
+export const mailClassLabel = (cls: Code): string => label(MAIL_CLASSES, cls);
+export const workplaceLabel = (type: Code): string => label(WORKPLACE_TYPES, type);
 
 /** A flag on a tailored bullet, such as "number:40%". */
 export function flagLabel(flag: string): string {
