@@ -200,7 +200,7 @@ describe("Inbox", () => {
     expect(await screen.findByText("Message deleted.")).toBeVisible();
   });
 
-  it("says a failed archive, restore or delete in the live sentences, and keeps the row", async () => {
+  it("says a failed archive, restore or delete in the old page's sentences, and keeps the row", async () => {
     const { answers } = inboxServer();
     answers["PATCH /admin/contact/msg-1"] = status(500);
     answers["PATCH /admin/contact/msg-old"] = status(500);

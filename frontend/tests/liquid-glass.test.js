@@ -336,7 +336,6 @@ const PILLS = {
   ".app-tile-trait": "var(--wash-raise)",
   ".act-session": "var(--wash-raise)",
   ".act-chain": "var(--wash-raise)",
-  ".admin-chip": "var(--wash-raise)",
   ".admin-window": "var(--surface-soft)",
   ".admin-refresh": "var(--surface-soft)",
 };
@@ -400,7 +399,6 @@ test("A9: every control state that paints a fill wears the rim; one without a fi
     [".header-icon-btn:hover", ""],
     [".nav-user-profile:hover", ""],
     [".dropdown-panel-close", ""],
-    [".admin-tab:hover", ""],
     [".app-tile-cta", ""],
     [".act-refresh", ""],
   ]) {
@@ -499,7 +497,6 @@ const CONTENT = [
   ".act-card",
   ".act-bar",
   ".ai-container",
-  ".admin-state-card",
   ".admin-card",
   ".admin-kpi",
 ];
@@ -590,20 +587,4 @@ test("R18: token placement, code-copy pill, update-refresh contrast, and forced-
   assert.equal(value(".admin-calendar-popover", "backdrop-filter"), "var(--glass-filter)");
   assert.equal(value(".admin-combo-menu", "background"), "var(--glass-sheen), var(--glass-dense)");
   assert.equal(value(".admin-combo-menu", "backdrop-filter"), "var(--glass-filter)");
-});
-
-test("R25 (superuser permissions): the Users panel is a Tier A card, and a Tier B sheet with a blurring scrim at 1024px and below", () => {
-  assert.equal(value(".admin-drawer", "background"), "var(--glass-sheen), var(--card-bg)");
-  assert.equal(value(".admin-drawer", "box-shadow"), "var(--glass-rim), var(--elev-1)");
-  assert.equal(value(".admin-drawer", "border-radius"), "var(--radius)");
-  assert.equal(value(".admin-drawer", "isolation"), "isolate");
-  const SHEET = /width <= 1024px/;
-  for (const at of ["", SHEET]) {
-    assert.equal(value(".admin-drawer", "backdrop-filter", at), undefined, "no glass on glass");
-  }
-  assert.match(value(".admin-drawer", "box-shadow", SHEET) ?? "", /^var\(--glass-rim\), var\(--elev-4\)$/);
-  const blur = value(".admin-drawer-scrim", "backdrop-filter", SHEET);
-  assert.ok(blur, "the scrim owns the blur");
-  assert.equal(value(".admin-drawer-scrim", "-webkit-backdrop-filter", SHEET), blur);
-  assert.equal(value(".admin-switch", "min-height"), "var(--min-touch-target)");
 });

@@ -16,7 +16,7 @@ export type ReportWindow = number | CustomRange;
 
 export const DEFAULT_WINDOW = 30;
 
-/** `admin.html`'s window buttons, in order. */
+/** The old `admin.html`'s window buttons, in order. */
 export const PRESETS: readonly { days: number; label: string }[] = [
   { days: 7, label: "7 days" },
   { days: 30, label: "30 days" },
@@ -29,7 +29,7 @@ export const MAX_SPAN_DAYS = 365;
 
 const DAY_MS = 86_400_000;
 
-/** The live page's window shape, also with the server's snake_case names. */
+/** The old page's window shape, also with the server's snake_case names. */
 type Loose = ReportWindow | string | { days?: number; start_date?: string; end_date?: string } | null | undefined;
 
 /**

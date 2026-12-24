@@ -25,7 +25,7 @@ The ordered steps and the checks that close them are in each spec's delivery pla
 | 3 Portfolio | The SPA, then the Dev Tools and `/privacy`, in React | Dropped by the owner on 2026-12-23. The SPA was ported and matched the live page (below); the Dev Tools and `/privacy` were not started |
 | 4 Hunter | Feature-parity redesign in `apps/hunter/` | In progress (below) |
 | 5 Admin | Feature-parity redesign in `apps/admin/` | In progress (below) |
-| 6 Integration | Cutovers, `quant/` → `apps/quant/`, removal of replaced files | In progress: Hunter and Admin cut over, Hunter's old page removed (below) |
+| 6 Integration | Cutovers, `quant/` → `apps/quant/`, removal of replaced files | In progress: Hunter and Admin cut over, both old pages removed (below) |
 
 ### Hunter progress
 
@@ -42,16 +42,17 @@ Every page is built, and Hunter is cut over: the release serves `apps/hunter/` a
 | Profile with automation and AI keys, Answers | Done |
 | Searches, Email, Vault | Done |
 | Cutover: `/hunter/` in the release, the service worker, links, share target, extension | Done (#411) |
-| Removal: `frontend/hunter.html`, `hunter.css`, `js/hunter/` and their tests leave `frontend/` | Done; pull request pending merge |
+| Removal: `frontend/hunter.html`, `hunter.css`, `js/hunter/` and their tests leave `frontend/` | Done (#415) |
 
 ### Admin progress
 
-A redesign with the live page's tabs and permissions, in a design of its own: an
+A redesign with the old page's tabs and permissions, in a design of its own: an
 operator console with its own tokens, the system fonts and charts drawn in the page
 (owner, 2026-12-24). Each tab has its own address (`/admin/overview`,
-`/admin/visitors`, …), and the live page's `admin.html#tab` addresses lead to it. It
+`/admin/visitors`, …), and the old page's `admin.html#tab` addresses lead to it. It
 is delivered in three steps, and with step C every tab is built. Admin is cut over: the
-release serves `apps/admin/` at `/admin/`. Its pull request is pending merge.
+release serves `apps/admin/` at `/admin/` (#413, deployed 2026-12-24), and the old page
+has left `frontend/`.
 
 | Step | State |
 | :--- | :--- |
@@ -60,7 +61,8 @@ release serves `apps/admin/` at `/admin/`. Its pull request is pending merge.
 | Visitors | Done (#409) |
 | Users, Inbox | Done (#410) |
 | Theme with saved themes, Logs | Done (#412) |
-| Cutover: `/admin/` in the release, the service worker, links | Done; pull request pending merge |
+| Cutover: `/admin/` in the release, the service worker, links | Done (#413) |
+| Removal: `frontend/admin.html`, `js/admin.js`, `js/admin-{inbox,logs,theme,theme-library,users,visitors}.js` and their tests leave `frontend/`; `admin.css` keeps only what App activity uses | Done; pull request pending merge |
 
 ### Portfolio progress
 
@@ -109,7 +111,6 @@ flowchart TB
   A -->|/quant/| Q["dist/quant/ (Vite build of quant/)"]
   A -->|/api/*, prefix stripped| F[FastAPI, one Uvicorn process]
   D --- P[index.html: Portfolio SPA]
-  D --- AD[admin.html]
   D --- DT["arcade, cron, crypto, json, diff"]
   D --- PR["ucl, worldcup, privacy"]
   F --> PG[(PostgreSQL: public, hunter, quant)]
@@ -174,7 +175,10 @@ capability goes in the new app is in section 4 of its spec.
 
 ### Admin
 
-`frontend/admin.html`, nine modules. Tabs are built per permission (ADR-037):
+The old page, `frontend/admin.html` with nine modules, is gone; the tabs below are what
+`apps/admin/` carries. The SPA keeps `admin-overview.js`, `admin-ui.js`,
+`date-range-picker.js` and `admin.css` for its App activity tab. Tabs are built per
+permission (ADR-037):
 
 | Tab | Who | Endpoints |
 | :--- | :--- | :--- |
@@ -195,7 +199,7 @@ capability goes in the new app is in section 4 of its spec.
 | `admin-overview.js`, `admin-ui.js` | App activity tab | ✓ | UI helpers | | The new Portfolio carries its own version |
 | `rj_access_token`, `rj_refresh_token`, Web Lock `rj-auth-refresh` | ✓ | ✓ | ✓ | ✓ | A frozen contract: every app must use the same keys and lock |
 | `theme`, `rj_theme_palette`, `rj_theme_default`, `rj_theme_library` | ✓ | ✓ | ✓ | `quant_theme` | Frozen for the three |
-| Service worker, scope `/` | ✓ | cached | cached | bypassed | New app paths need the same bypass as `/quant` |
+| Service worker, scope `/` | ✓ | bypassed | bypassed | bypassed | `/admin`, `/hunter` and `/quant` each bypassed, old addresses included |
 | `manifest.json` | ✓ | | share target | | Points at `/hunter/`; `/hunter.html` keeps redirecting there |
 | FastAPI contract | ✓ | ✓ | ✓ | ✓ | No endpoint changes in this migration |
 
@@ -259,9 +263,12 @@ in its own pull request once steps B and C are in.
 3. Smoke tests, the manifest check and rollback are unchanged.
 4. After a stable period, the replaced files leave `frontend/`. Done for Hunter:
    `frontend/hunter.html`, `hunter.css`, `js/hunter/` and the old page's tests are
-   gone, and `/hunter.html` still 301s to `/hunter/`.
+   gone, and `/hunter.html` still 301s to `/hunter/`. Done for Admin: `frontend/admin.html`,
+   `js/admin.js`, the six tab modules and the old page's tests are gone, the rules of
+   `admin.css` App activity does not use are removed, and `/admin.html` still 301s to
+   `/admin/`.
 5. `/admin/` follows the same path, from `apps/admin/dist`. At its cutover the server
-   must redirect `/admin.html` to `/admin/`, and the app already leads the live page's
+   must redirect `/admin.html` to `/admin/`, and the app already leads the old page's
    `#tab` addresses to their tab. Done for Admin: the deploy stages it without `.vite/`
    and fails if `admin/index.html` or `admin/.htaccess` is missing; the live rules send
    `/admin.html` to `/admin`, which Apache slashes; the service worker leaves `/admin`,

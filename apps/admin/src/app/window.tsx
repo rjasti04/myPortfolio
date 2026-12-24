@@ -23,7 +23,7 @@ const WindowContext = createContext<WindowState | null>(null);
 
 /**
  * The window Overview and Visitors share (R13). It lives in the admitted part of the page,
- * so it goes with the session, and in memory only (R8): the live page keeps it nowhere either.
+ * so it goes with the session, and in memory only (R8): the old page kept it nowhere either.
  */
 export function WindowProvider({ children }: { children: ReactNode }) {
   const [reportWindow, setWindow] = useState<ReportWindow>(DEFAULT_WINDOW);
@@ -44,7 +44,7 @@ export function useReportWindow(): WindowState {
 const segment =
   "min-h-7 rounded-sm px-2 text-xs font-medium whitespace-nowrap text-fg-soft hover:text-fg pointer-coarse:min-h-10 aria-pressed:bg-surface aria-pressed:text-fg aria-pressed:ring-1 aria-pressed:ring-edge";
 
-/** `admin.html`'s window buttons: 7, 30, 90 days, a year, or a custom range. */
+/** The old `admin.html`'s window buttons: 7, 30, 90 days, a year, or a custom range. */
 export function WindowPicker() {
   const { reportWindow, setReportWindow } = useReportWindow();
   const [isPicking, setIsPicking] = useState(false);

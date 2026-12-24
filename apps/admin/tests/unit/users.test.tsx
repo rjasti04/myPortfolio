@@ -25,7 +25,7 @@ const ID = {
 };
 const put = (id: string) => `PUT /admin/users/${id}/permissions`;
 
-/** A stand-in server that keeps what is saved, as the live test's `serve` does. */
+/** A stand-in server that keeps what is saved, as the old test's `serve` does. */
 function server(rows: AdminUser[] = fiveAccounts()) {
   const answers: Record<string, unknown> = { [LIST]: () => usersPage(rows) };
   for (const row of rows) {
@@ -340,7 +340,7 @@ describe("Users", () => {
     expect(screen.getByRole("heading", { level: 1, name: "Users" })).toBeVisible();
   });
 
-  it("says the live sentence when a save fails without a reason, or never arrives", async () => {
+  it("says the old page's sentence when a save fails without a reason, or never arrives", async () => {
     const { answers } = server();
     answers[put(ID.user)] = status(500);
     const { routes, user } = await users(answers);

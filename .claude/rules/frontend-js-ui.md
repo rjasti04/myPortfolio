@@ -30,9 +30,8 @@ written twice.
   HTML that came from a user, a model or the API goes through
   `DOMPurify.sanitize()`. A URL from data is checked for an `http:` or `https:`
   scheme before it becomes an `href`.
-- **Breakpoints come from `js/config.js`** (`compactViewport`, `mobileDevice`,
-  `adminSheetViewport`). Add a missing one there rather
-  than restating a width.
+- **Breakpoints come from `js/config.js`** (`compactViewport`, `mobileDevice`).
+  Add a missing one there rather than restating a width.
 - **Durations come from the tokens**: `motionMs("fast", 120)` in `js/config.js`
   reads `--motion-fast`. Check `prefersReducedMotion` before animating.
 - **An animation loop keeps its `requestAnimationFrame` handle** and cancels it on

@@ -183,333 +183,6 @@ form; Escape and the close button are deliberate and still close.
 Loaded as its own esbuild entry so the account UI is available without waiting
 for `main.js`.
 
-### `admin.js` (592 lines)
-
-The `/admin` page entry, its own esbuild entry point. `initAdminPage()` is the
-role gate: it asks `/auth/me` before requesting or showing anything, shows the
-sign-in, denied or error state otherwise, and admits the configured `admin` or
-a `superuser` holding one of `ADMIN_PAGE_PERMISSIONS` (`owner_analytics`,
-`client_errors`, `visitor_ips`). A superuser holding only Hunter and/or Quant
-gets the `#admin-state-empty` state instead of a denial: "Nothing on this page
-for your account", with links to Hunter and Quant as held. It re-runs on `auth-changed`, and on a `storage` event
-that removes the access token or swaps it for another account's, clearing every
-tab first - so signing out here, in another tab, or through a refused refresh
-takes the figures with it, while another tab's routine token refresh for the
-same account changes nothing. A tab whose own
-request is refused sends the page back through the gate once, then shows the
-denied state rather than reloading forever.
-
-The page wears a copy of the SPA header (see `admin.html`), whose nav lists the
-staff pages instead of the portfolio's sections - Dashboard (`/admin/`, marked
-`aria-current="page"`), Hunter and View site - and drives it with
-the SPA's modules: `initTheme()`, `initThemeCustomizer()` and
-`initHeaderControls()` from `navigation.js`. Only the account menu is rendered
-here - Admin Panel, Hunter and Quant as held, Back to portfolio, Logout - with the same disclosure and
-keyboard pattern as `auth-ui.js`, because the SPA's menu lives beside dialogs
-this page does not carry. It also calls `loadSiteTheme()` (`site-theme.js`), so
-the admin page wears the site default theme like the SPA.
-
-Hunter and Quant links follow the permissions (ADR-037): the account menu adds
-Hunter for `hunter` and Quant (`#nav-quant-btn`, `/quant.html`) for `quant`, and
-`applyRole` reveals the staff nav's Hunter (`#nav-menu-hunter`) and Quant
-(`#nav-menu-quant`, `/quant`) links, both `hidden` in the markup, on the same
-rule - as `quant.html` does. `clearPrivateContent` hides both
-again whenever the gate resets or the account signs out.
-
-Six ARIA tabs (roving tabindex; arrows, Home, End) share one row with the
-reporting-window control and a refresh button: Overview for the admin or a
-superuser holding `owner_analytics` or `client_errors`, Visitors for
-`visitor_ips`, Users, Inbox, Theme and Logs for the admin alone
-(`ADMIN_ONLY_TABS`); a superuser never sees an admin-only tab or a tab it holds
-nothing for (`allowedTabs()`). The Overview is created with an `includePanel`
-that requests the four aggregate panels only with `owner_analytics` and the
-errors panel only with `client_errors`. Only `WINDOWED_TABS` are passed the
-reporting window - Users, Inbox, Theme and Logs load without one. Each tab loads when
-first opened and again only when the window it depends on changes, or when the
-refresh button forces it (`loadTab(name, {force})`); the time the open tab last
-painted is shown beside that button. Logs' live tail repaints outside
-`loadTab`, so its `onUpdate` hook stamps that time itself. The open tab is kept
-in the hash with `replaceState`. `tabFromHash()` reads the tab name before any
-`?`, so `#logs?service=httpd` opens Logs, and `selectTab()` appends the tab's own
-`hashSuffix()` (Logs keeps its filters there) and compares whole hashes, so
-switching tabs and back keeps the filters. The API enforces the same boundary on
-every route. On a tab that is not windowed (Users, Inbox, Theme, Logs) the window control is concealed, not removed:
-`admin-window--concealed` (`visibility: hidden`) plus `inert`, so the row keeps
-its width and the tab strip does not jump. The Overview gets
-`canOpenVisitors`/`onOpenVisitors`, so its Distinct IPs tile can switch to
-Visitors for a role that tab is shown to.
-
-### `admin-ui.js` (470 lines)
-
-DOM helpers shared by the three tabs: `el`, `icon`, `card`, `failureCard`,
-`statTile`, `barList`, `dataTable`, `pager`, `searchField`, `selectField`,
-`badge`, `timeCell` and date formatting. `barList` is a ranked list - label and
-value over a thin bar - with `mono` for identifiers; `pager({compact})` is the
-in-card form, a range and two icon buttons. `statTile` takes three optional
-extras, so existing callers are unchanged:
-`delta` (`{text, trend}`, a comparison line whose `trend` - up, down, flat -
-only picks the colour, the text carrying the sign), and `onClick` with `action`,
-which make the tile a `<button>` with a chevron and a screen-reader phrase
-naming what it does. Everything a visitor could have typed
-reaches the document through `textContent`; no admin module uses `innerHTML`.
-`dataTable` sets `data-label` on every cell, which `admin.css` prints above
-each value once the table reflows into cards below 640px.
-
-### `date-range-picker.js` (431 lines)
-
-`createDateRangePicker({anchor, onApply, onReset, initialRange})` - interactive
-popover calendar for custom date range selection across App activity and the Admin
-overview. Exports `toIsoDate(d)`, `parseIsoDate(str)` and `formatRangeLabel(start, end)`.
-Supports two-click range selection (start, then end with hover preview), month navigation,
-disallowing future dates and capping ranges at 365 days. Renders floating under the anchor
-on desktop and as an accessible modal sheet with backdrop on screens <= 640px.
-
-### `admin-overview.js` (878 lines)
-
-`createOverview(root, {onDenied, panels, includePanel})` - the Overview tab: headline tiles, an
-events-over-time column chart beside a stacked device split, then event mix,
-paths, visitors by city, client errors and AI usage from the five
-`/admin/analytics/*` routes. `includePanel(key)` is asked on every load, and a
-panel it refuses is neither requested nor drawn - `admin.js` passes one that
-follows the account's permissions (`owner_analytics` for the aggregates,
-`client_errors` for errors); it defaults to every panel. The Visitors by city card (`visitorsByCityCard`) ranks
-places by distinct visitors: `placeParts` names a row by its city, else region,
-else country, and puts the rest of the place and the session count in the detail;
-the header reads "X of Y located", and an `.admin-note` says how many visitors
-have no stored location, since only addresses already seen on the Visitors tab
-have one. Place names are GeoJS text and go in through `textContent`. The
-public twin refuses a window under 7 days with 422; when it does and
-`windowDays(window)` (a rolling window's days, or a custom range counted
-inclusively) is under `MIN_PLACE_WINDOW_DAYS` (7), the card shows the empty state
-"City counts are shown for windows of 7 days or more." rather than a failure
-card with Retry. A 422 over a longer window is still a failure. The Client errors card
-(`errorsCard`, staff only) lists `GET /admin/analytics/errors`'s groups five to a
-page with `pager`: each row (`errorRow`) shows the message (or "(no message)"),
-its count, name and path, distinct sessions and last seen, and a `<details>`
-"Stack trace" disclosure with the stack head in a `<pre>` ("No stack was
-recorded." when empty); the meta line is the window's total. No groups gives the
-empty state "No client errors in this window."; a failed fetch gives the usual
-failure card with Retry. Every field is visitor-posted text and goes in through
-`textContent` only. The card is drawn - and its route fetched - only when the
-`panels` passed to `createOverview` carry an `errors` key, which only the admin
-`PANELS` do. `panels` swaps the URLs: `app-activity.js` draws
-the same report in the SPA from the four `/analytics/app/*` twins, with no
-`errors` panel, since that route has no twin. `eventSeries(rows, days, now)` turns the overview's
-`daily_events` into one point per day, zero-filling the days the API omits, and
-past 90 days sums them into weeks counted back from today so a short week is
-never the latest column. The chart is DOM, one tab stop: arrow keys move a
-cursor and a live region reads each value; device colours follow the device,
-never its rank. Each URL is written out
-in full for `test_frontend_api_contract.py`. Only the latest window may paint
-(`loadSeq`): a slower 1-year query used to land after a 7-day one and sit under
-the pressed 7-day button (C14). A failed panel renders a `role="alert"` card
-with Retry, never zeroes - zeroes would report a measurement nobody took
-(`docs/review/uiux.md` finding 19). `load()` resolves `false` when every panel
-failed, and the KPI tiles' hints then read "Couldn't load" when the overview
-panel failed. Any 401/403 clears the tab and calls
-`onDenied`. The admin overview URL adds `compare=true` (the public twin never
-does), and `formatDelta(current, previous, window)` turns the `previous` block
-into the Sessions, Distinct IPs and Events tiles' delta line - "+12% vs previous
-30 days", "−5% vs previous period" for a custom range, "No change", or "New"
-when the previous window had none; null, so no line, when there is nothing to
-compare. Live now has no delta. The Distinct IPs hint reads "All sessions,
-signed in or not", and when `canOpenVisitors()` answers true at paint time the
-tile is a button calling `onOpenVisitors()`; both default off, so the App
-activity mount gets a plain tile. Replaces `owner-analytics.js`; it no longer borrows
-`renderPaths`, whose path buttons are selection toggles that mean nothing here.
-
-### `admin-visitors.js` (278 lines)
-
-`createVisitors(root, {onDenied})` - the Visitors tab, for the admin and
-superusers holding `visitor_ips`, over `GET /admin/analytics/ip-activity`: per address, its approximate
-location (city, region, country as text; "—" when the server has none), first and last
-seen, sessions, events and share, sign-ins and devices, with New, Live and Proxy
-badges, an IP-prefix search, four sort orders and 25-row pages. Its meta line
-says "anonymous sessions only", which is why its total can sit below the
-Overview's Distinct IPs (every session). The caveats on
-reading the figures sit in a `<details>` above the table, one of them that locations
-are approximate, looked up from GeoJS the first time an address appears there, and
-that private and proxy addresses have none.
-
-### `admin-users.js` (668 lines)
-
-`createUsers(root, {onDenied})` - the admin-only Users tab over
-`GET /admin/users` and `PUT /admin/users/{id}/permissions` (ADR-037). The table
-has six columns - Account, Role, Access, Status (with the lock's end), 2FA and
-Last sign-in - with search, role, status and Permission filters (each a
-`selectField` combobox; Permission adds `permission=` to the request) and
-50-row pages. Access is one icon chip per held permission, each with a text
-name ("All access" for the admin, "None" for a user). An email truncates to one
-line with the full address in `title`.
-
-Each account cell is a button (`aria-controls`, `aria-expanded`) that opens a
-side panel (`role="dialog"`, labelled by its heading): name and e-mail; role,
-status, superuser since, 2FA, signed-in devices (live refresh-token sessions),
-joined and last sign-in; and an "Access" fieldset of five
-`input[type=checkbox][role=switch]`, each labelled with the permission's name
-and a line on what it exposes (`PERMISSION_INFO`). Opening moves focus into the
-panel; Escape or Close returns it to the opener. The admin's row shows every
-switch on and disabled ("Set by ADMIN_EMAIL"); an unverified, inactive or
-deleted non-superuser shows them disabled with the reason. Such an account that
-is still a superuser keeps its switches disabled too and offers only "Revoke
-superuser", which sends the empty set, the one set the server accepts for it
-(no partial removal that would end in a 409). Otherwise Save stays disabled
-until the selection differs from the saved set and reads "Make superuser",
-"Revoke superuser" (destructive) or "Save access"; every save asks
-`confirmAction()` with the permissions added and removed - Visitor IP activity
-named as exposing full IP addresses - and sends the selection in canonical
-order. 401/403 lands on the tab's denied state; another failure toasts the
-server's `detail` and keeps the edits; success toasts, refreshes the list and
-shows the saved state. Closing with unsaved changes asks to discard them. Above
-1024 px the panel is a Tier A card beside the table; at `adminSheetViewport`
-(`config.js`, ≤ 1024 px) it is a full-screen sheet over a scrim, registered
-with `modal.js`'s layer stack (the existing 1200 z-index layer), with the page
-behind it inert and the scroll locked.
-
-### `admin-inbox.js` (334 lines)
-
-`createInbox(root, {onDenied})` - the admin-only Inbox tab over
-`GET /admin/contact`: what visitors sent through the contact form, newest
-first, 50 to a page (`PAGE_SIZE`) with the compact `pager` once there are more.
-Returns `{load, clear}`. Each message is a list item: the sender's name (or "No
-name given") and address, the received time, a status badge for the
-notification email (`sent` "Emailed", `pending` "Sending", `failed` "Email
-failed" - the message is stored whichever it is), an "Archived" badge when
-archived, and the text in a `<details>` whose summary previews the first 90
-characters; which messages are open survives a repaint. Every visitor-typed
-field reaches the page through `textContent` only. Actions per row:
-
-- **Reply** - a link built by the exported `replyHref(email)`: a fixed
-  `mailto:` scheme with the address and the subject "Re: your message on
-  rjasti.com" percent-encoded, so no value can change the scheme or add a
-  header.
-- **Archive / Unarchive** - `PATCH /admin/contact/{id}` `{archived}`.
-- **Delete…** - `confirmAction()` naming the sender, then `DELETE`.
-
-A toolbar's "Show archived" toggle (`aria-pressed`) adds archived rows. After a
-change the page reloads, focus returns to the row's control (or the panel when
-the row is gone), and an emptied later page steps back to the last real one. A
-404 on a change means the row was already gone (another tab, or the retention
-purge), so the list repaints instead of erroring; a 401/403 calls `onDenied`.
-
-### `admin-theme.js` (542 lines)
-
-`createTheme(root, {onDenied})` - the admin-only Theme tab (ADR-033): the site
-default palette and light/dark mode every visitor wears until they choose their
-own. `load()` reads `GET /api/theme` with `cache: "no-store"`, so it never edits a
-five-minute-old public copy, and feeds the answer to `applySiteTheme()` so this
-browser's cache follows. The card ("Site default theme") holds a mode control - a
-custom combobox (System, Light, Dark) over a hidden native `<select>`, built here
-because the admin page has no shared select control to borrow - and three colours (primary, secondary, accent), each a hex text field
-checked live by `isHexColor` (`aria-invalid` and an error message when it fails)
-beside a colour picker that stays in step. A preview of the page's current mode
-and three swatches repaint from the derived palette (`getDerivedPalette`); colours
-reach CSS only after the hex check, and every string goes in through `textContent`.
-
-**Randomize** rolls a new harmonious palette (`randomPalette`), fills and validates
-all three colour fields and pickers, updates the preview, and announces the new
-codes to `#admin-theme-status` without saving. **Save** refuses while a colour is invalid (toast, focus on the first bad field),
-otherwise sends `PUT /api/admin/theme` with `{mode, primary, secondary, accent}`
-lower-cased, marking the button `aria-busy` rather than `disabled`. **Reset to
-built-in** goes through `confirmAction()` and sends `DELETE`; a 404 counts as
-success. Both announce the outcome through `showToast` and update the local cache
-through `applySiteTheme`. A 401 or 403 on any request clears the tab and calls
-`onDenied`.
-
-The form's fields (mode and colours, `.admin-theme-fields`) and the preview sit
-together in `.admin-theme-editor`, two columns from 1024px with a sticky preview
-(`admin.css`). The Save/Randomize/Reset row is followed by the saved-theme
-library's **Save as theme** row, and the library's card renders below the editor
-card (`createThemeLibrary`, below). `readDraft()` is the shared validation Save and
-Save as both use (null, toast and focus on the first bad field when a hex fails);
-`loadDraft(preset)` fills mode, hex fields and pickers, repaints the preview and
-announces `Loaded "<name>" — Save to publish it.` without sending anything. After
-a Save or a Reset the library's "Live" badge is re-marked (`markLive`). Covered by
-`frontend/tests/admin-theme.test.js`.
-
-### `admin-theme-library.js` (393 lines)
-
-`createThemeLibrary({getDraft, loadDraft, getPublished, onDenied})` returns
-`{node, saveAs, load, clear, markLive}` - the Theme tab's saved themes, over the
-`require_admin` routes `/api/admin/theme/presets` (spec 2026-11-03, ADR-033 as
-amended). A preset is a draft, never the published default: loading one calls
-`loadDraft` to fill the editor and stops there; only the editor's Save writes
-`/api/admin/theme`. `admin-theme.js` places `saveAs` (a name field capped at 40
-characters, `#admin-theme-preset-name`, and a **Save as theme** button) inside
-the editor card and `node` (the "Saved themes" card, `#admin-theme-library`,
-meta `N of <limit>`) after it.
-
-`load()` reads the list with `cache: "no-store"`; a failure shows a retry card
-and leaves the editor working. Each row shows the name (as `textContent`, full
-name in `title`), three swatches, the mode label, a screen-reader colour summary,
-a "Live" badge when the preset matches `getPublished()` in mode and all three
-colours, and **Load** / **Delete** buttons. **Save as theme** refuses an empty
-name inline, takes `getDraft()` (null blocks it, as Save is blocked), and `POST`s;
-a `409 preset_exists` asks through `confirmAction()` before a `PUT` to the
-returned `preset_id`, and any other 409 (`preset_limit`) toasts the server's
-detail. **Delete** confirms destructively, treats 204 and 404 alike, and moves
-focus to the next row's Load, else the previous one, else the name field. Buttons
-are marked `aria-busy`, never `disabled`; a re-render keeps the focused row's
-button focused. `clear()` bumps an epoch so a write still in flight cannot touch
-a cleared tab. A 401 or 403 on any call calls `onDenied`. Nothing from the server
-reaches markup: names go through `textContent` and `aria-label`, and a colour
-reaches `style` only after `isHexColor` (a preset that fails it is dropped by
-`parsePreset`). Imports `analytics.js`, `auth.js`, `confirm-dialog.js`,
-`utils.js`, `theme-palette.js` and `admin-ui.js`. Covered by
-`frontend/tests/admin-theme.test.js`.
-
-### `admin-logs.js` (885 lines)
-
-`createLogs(panel, { onDenied, onUpdate })` returns `{ load, clear, hashSuffix }`:
-the admin-only Logs tab over `GET /admin/logs` (`docs/API.md` "Admin logs"), the
-Valkey buffer Vector fills from journald and the httpd and Alembic logs.
-
-- **Persistent structure.** The header (title, one **Live tail** toggle with
-  `aria-pressed` and a static label, no in-tab refresh) and the toolbar
-  (service and level filter groups, the debounced 300 ms search box capped at
-  200 characters, the request-id pill, **Reset**) are built once per sign-in and
-  never rebuilt, so focus stays in the search box mid-word. Only the rows, the
-  summary and the footer repaint, and rows repaint incrementally: live tail
-  prepends, "Load older" appends, an expand toggles one drawer.
-- **Request sequencing.** Every newest-page request takes the next `seq` and
-  aborts the one in flight (`AbortController`); a response under an older
-  number - a filter changed, or the tab was cleared - is dropped unpainted.
-  `applyFilters()` drops the old cursor so a page is never continued under new
-  filters.
-- **Live tail.** Polls every 3 s with `after=<newest id>` and prepends what is
-  new. It asks for nothing while the panel is hidden behind another tab, the
-  document is hidden, or a foreground load is running. Failures keep the rows
-  on screen, show a notice and back off (3, 6, 12, then 30 s); `gap: true`
-  reloads the newest page. A 401 or 403 switches it off and calls `onDenied`.
-- **Holding new entries.** While the owner is reading - the console scrolled
-  more than 8 px down, or any drawer open - new entries wait behind an "N new
-  entries" button instead of shifting the list; clicking it, or closing the
-  last drawer, merges them.
-- **Load older.** `before=<next_cursor>` with the current filters, appended
-  below. The footer says how far the search reached ("searched the newest N of
-  M back to …"), and a filtered miss offers Load older to search further back.
-- **1,000-row cap.** The screen holds at most `MAX_ROWS` (1,000); past it the
-  oldest rows drop, the paging position goes with them and the footer says to
-  reload.
-- **Drill-down, summary, copy.** A row with a `request_id` has a filter button
-  that narrows to that request and shows a removable pill. The summary bar shows
-  the store's status and buffer depth, and turns each service's warning/error
-  count over the newest 1,000 entries into a one-click filter. Each row copies
-  its line; each drawer (host, request id, `raw` JSON) copies the entry as JSON.
-  Outcomes are announced through a `sr-only` status region.
-- **Hash filters.** `#logs?service=…&level=…&q=…&rid=…` is read once per
-  sign-in (invalid values ignored) and written back with `replaceState` while
-  Logs is the open tab; `hashSuffix()` gives `admin.js` the same suffix.
-- **States.** Skeleton rows under an already usable toolbar on first paint,
-  `aria-busy` on reloads, a retry card naming a failed request, and distinct
-  copy for the `error`, `unconfigured` and `empty` store statuses.
-- **No markup from log data.** Every message, host, request id and metadata
-  string reaches the DOM through `textContent` (`el(...)`), never `innerHTML`.
-
-`onUpdate` fires after every paint, including live-tail ones that bypass
-`admin.js`'s `loadTab`, so the page's "Updated" stamp stays current. Covered by
-`frontend/tests/admin-logs.test.js`.
-
 ### `app-logic.js` (46 lines)
 
 A **classic script**, not a module. Assigns `window.AppLogic` and also exports
@@ -522,8 +195,8 @@ via `module.exports` so the Node test runner can `require` it.
 
 ### `theme-bootstrap.js` (112 lines)
 
-Classic script, external so it needs no CSP hash (loaded by `index.html`,
-`admin.html` and `privacy.html`). Replays a saved custom palette from
+Classic script, external so it needs no CSP hash (loaded by `index.html` and
+`privacy.html`). Replays a saved custom palette from
 `localStorage.rj_theme_palette` onto `document.body` inline properties before
 the modules run, and seeds the `theme-color` meta from that palette's
 `--accent-fill` in the same pass — otherwise a saved theme launches on the
@@ -537,7 +210,7 @@ and skips setting inline `--accent-text` so the stylesheet's high-contrast ink w
 It also applies the site default theme (ADR-033) cached by `site-theme.js` in
 `localStorage.rj_theme_default`, **under** the visitor's own choices. When no
 `theme` key exists at all, the cached `mode` sets the `dark-theme` class,
-`documentElement.style.colorScheme`, and - on the admin page, which
+`documentElement.style.colorScheme`, and - on `/privacy`, which
 carries `theme-prepaint.js`'s root attribute - `<html data-theme>`. When no
 `rj_theme_palette` exists, the cached palette for the active mode is painted
 instead. Both `rj_theme_default` and `rj_theme_palette` are validated before
@@ -550,7 +223,7 @@ theme.
 
 ## Core services
 
-### `config.js` (53 lines)
+### `config.js` (51 lines)
 
 Media queries, the contact address, and the bridge from the CSS motion scale
 into JS. **Does not** hold `API_BASE`.
@@ -561,23 +234,23 @@ into JS. **Does not** hold `API_BASE`.
 | `prefersReducedMotion` | `(prefers-reduced-motion: reduce)` |
 | `prefersDarkScheme` | `(prefers-color-scheme: dark)` |
 | `compactViewport` | `(max-width: 1150px)` |
-| `adminSheetViewport` | `(max-width: 1024px)` — where the admin Users tab's side panel becomes a full-screen sheet |
 | `supportsHover` | `(hover: hover) and (pointer: fine)` |
 | `mobileDevice` | `(pointer: coarse) and (max-width: 768px)` — phones only; iPads are 768px+ in portrait and laptops always have a fine pointer |
 | `motionMs(name, fallbackMs)` | A `--motion-*` token as milliseconds, e.g. `motionMs("base", 180)`. Reads the computed value off the root element and caches per token; returns the fallback when the property is absent or unparseable, which is the case under jsdom and before the stylesheet applies. Exists so JS animating alongside CSS reads the scale rather than restating it — see ADR-025 |
 
-### `permissions.js` (63 lines)
+### `permissions.js` (64 lines)
 
-The five permissions a superuser can hold (ADR-037), the one source for
-`admin.js`, `admin-users.js` and `quant/main.js` (`auth-ui.js`
-inlines `holds` instead, to keep it out of the SPA's critical bundle). No DOM,
-no storage, no request.
+The five permissions a superuser can hold (ADR-037). No SPA module imports it:
+`auth-ui.js` inlines `holds` to keep it out of the SPA's critical bundle, and
+the React Admin's `apps/admin/src/domain/permissions.ts` was ported from it.
+`apps/admin`'s `permissions-domain.test.ts` reads it, so the two stay in step.
+No DOM, no storage, no request.
 
 | Export | Purpose |
 | :--- | :--- |
 | `PERMISSIONS` | The five keys in the API's canonical order: `owner_analytics`, `client_errors`, `visitor_ips`, `hunter`, `quant` |
 | `PERMISSION_INFO` | Per key: `label`, a one-line `description` of what it exposes, a Font Awesome `glyph` already in the subset, and `sensitive: true` on `visitor_ips` |
-| `ADMIN_PAGE_PERMISSIONS` | The three that open something on `/admin` itself (Overview, Visitors) |
+| `ADMIN_PAGE_PERMISSIONS` | The three that open something in the Admin itself (Overview, Visitors) |
 | `permissionsOf(user)` | The held set in canonical order: all five for `role: "admin"`, the listed ones for a superuser, `[]` otherwise |
 | `holds(user, key)` · `holdsAny(user, keys)` | The page gates' and menus' question. They decide what is offered, never what is allowed - the server's `require_permission` is the control |
 
@@ -840,10 +513,11 @@ so the chain drops to its own row below 1280px only when it does not.
 
 ### `app-activity.js` (196 lines, lazy)
 
-`showAppActivity()` - the Activity section's App activity tab: the admin page's
-Overview, mounted with `createOverview` over the `/analytics/app/*` routes,
-accessible to all visitors without requiring authentication. The admin page's Visitors
-and Users tabs have no counterpart. It carries the admin page's reporting window
+`showAppActivity()` - the Activity section's App activity tab: the aggregate
+report the old admin page's Overview drew, mounted with `createOverview` over the
+`/analytics/app/*` routes, accessible to all visitors without requiring
+authentication. The Admin's Visitors and Users tabs have no counterpart. It
+carries the same reporting window
 (7, 30, 90 days or a year; figures on screen for the chosen window are not
 refetched) and a refresh with its "Updated" time, cleared when the latest load
 painted no panel. Its city panel asks for the
@@ -853,6 +527,87 @@ a custom range is sent as it is and the card explains the refusal. `admin.css` i
 `index.html` `disabled`, so the browser does not fetch it until this module
 removes the attribute before the first paint - a visitor who never opens the tab
 never downloads it.
+
+### `admin-ui.js` (472 lines)
+
+DOM helpers for `admin-overview.js` and `date-range-picker.js`, the App activity
+tab's report (written for the tabs of the old admin page, which the React Admin
+at `/admin/` replaced): `el`, `icon`, `card`, `failureCard`, `emptyState`,
+`statTile`, `barList`, `dataTable`, `pager`, `searchField`, `selectField`,
+`badge`, `timeCell`, `skeleton` and number and date formatting. `barList` is a ranked list - label and
+value over a thin bar - with `mono` for identifiers; `pager({compact})` is the
+in-card form, a range and two icon buttons. `statTile` takes three optional
+extras, so existing callers are unchanged:
+`delta` (`{text, trend}`, a comparison line whose `trend` - up, down, flat -
+only picks the colour, the text carrying the sign), and `onClick` with `action`,
+which make the tile a `<button>` with a chevron and a screen-reader phrase
+naming what it does. Everything a visitor could have typed
+reaches the document through `textContent`; no admin module uses `innerHTML`.
+`dataTable` sets `data-label` on every cell, which `admin.css` prints above
+each value once the table reflows into cards below 640px.
+
+### `date-range-picker.js` (431 lines)
+
+`createDateRangePicker({anchor, onApply, onReset, initialRange})` - interactive
+popover calendar for custom date range selection in App activity. Exports `toIsoDate(d)`, `parseIsoDate(str)` and `formatRangeLabel(start, end)`.
+Supports two-click range selection (start, then end with hover preview), month navigation,
+disallowing future dates and capping ranges at 365 days. Renders floating under the anchor
+on desktop and as an accessible modal sheet with backdrop on screens <= 640px.
+
+### `admin-overview.js` (880 lines)
+
+`createOverview(root, {onDenied, panels, includePanel})` - the aggregate report
+the old admin page's Overview tab drew and the App activity tab still draws
+(`app-activity.js`): headline tiles, an
+events-over-time column chart beside a stacked device split, then event mix,
+paths, visitors by city, client errors and AI usage from the five
+`/admin/analytics/*` routes. `includePanel(key)` is asked on every load, and a
+panel it refuses is neither requested nor drawn; it defaults to every panel (the
+old admin page passed one that followed the account's permissions). The Visitors by city card (`visitorsByCityCard`) ranks
+places by distinct visitors: `placeParts` names a row by its city, else region,
+else country, and puts the rest of the place and the session count in the detail;
+the header reads "X of Y located", and an `.admin-note` says how many visitors
+have no stored location, since only addresses already seen on the Visitors tab
+have one. Place names are GeoJS text and go in through `textContent`. The
+public twin refuses a window under 7 days with 422; when it does and
+`windowDays(window)` (a rolling window's days, or a custom range counted
+inclusively) is under `MIN_PLACE_WINDOW_DAYS` (7), the card shows the empty state
+"City counts are shown for windows of 7 days or more." rather than a failure
+card with Retry. A 422 over a longer window is still a failure. The Client errors card
+(`errorsCard`, staff only) lists `GET /admin/analytics/errors`'s groups five to a
+page with `pager`: each row (`errorRow`) shows the message (or "(no message)"),
+its count, name and path, distinct sessions and last seen, and a `<details>`
+"Stack trace" disclosure with the stack head in a `<pre>` ("No stack was
+recorded." when empty); the meta line is the window's total. No groups gives the
+empty state "No client errors in this window."; a failed fetch gives the usual
+failure card with Retry. Every field is visitor-posted text and goes in through
+`textContent` only. The card is drawn - and its route fetched - only when the
+`panels` passed to `createOverview` carry an `errors` key, which only the admin
+`PANELS` do. `panels` swaps the URLs: `app-activity.js` draws
+the same report in the SPA from the four `/analytics/app/*` twins, with no
+`errors` panel, since that route has no twin. `eventSeries(rows, days, now)` turns the overview's
+`daily_events` into one point per day, zero-filling the days the API omits, and
+past 90 days sums them into weeks counted back from today so a short week is
+never the latest column. The chart is DOM, one tab stop: arrow keys move a
+cursor and a live region reads each value; device colours follow the device,
+never its rank. Each URL is written out
+in full for `test_frontend_api_contract.py`. Only the latest window may paint
+(`loadSeq`): a slower 1-year query used to land after a 7-day one and sit under
+the pressed 7-day button (C14). A failed panel renders a `role="alert"` card
+with Retry, never zeroes - zeroes would report a measurement nobody took
+(`docs/review/uiux.md` finding 19). `load()` resolves `false` when every panel
+failed, and the KPI tiles' hints then read "Couldn't load" when the overview
+panel failed. Any 401/403 clears the tab and calls
+`onDenied`. The admin overview URL adds `compare=true` (the public twin never
+does), and `formatDelta(current, previous, window)` turns the `previous` block
+into the Sessions, Distinct IPs and Events tiles' delta line - "+12% vs previous
+30 days", "−5% vs previous period" for a custom range, "No change", or "New"
+when the previous window had none; null, so no line, when there is nothing to
+compare. Live now has no delta. The Distinct IPs hint reads "All sessions,
+signed in or not", and when `canOpenVisitors()` answers true at paint time the
+tile is a button calling `onOpenVisitors()`; both default off, so the App
+activity mount gets a plain tile. Replaces `owner-analytics.js`; it no longer borrows
+`renderPaths`, whose path buttons are selection toggles that mean nothing here.
 
 ### `activity-charts.js` (248 lines)
 
@@ -1064,8 +819,8 @@ transition settlement Promise so post-render callbacks such as
 dropdowns, Escape and the Tab trap, the compact header on scroll - and
 `initNavigation()` calls it first (also binding `.section-next-bridge a[data-target]`
 alongside `a.nav-cta[data-target]` for linear next-section links). It is split
-out so `/admin`, which carries a copy of the header but none of
-the sections, can drive it without the router.
+out so a page that carries a copy of the header but none of the sections (the
+old `/admin` page did) can drive it without the router.
 
 Hash-based section routing, header state on scroll, the hamburger menu, dropdown
 menus, the image modal, keyboard shortcuts, the mobile bottom nav, swipe
@@ -1410,15 +1165,16 @@ between `"light"` and `"dark"`, keeping light as the default theme.
 The glyph names the mode in effect (`fas fa-sun` for light, `fas fa-moon` for dark),
 and the button's accessible name and tooltip indicate the current mode and next state.
 
-### `theme-palette.js` (643 lines)
+### `theme-palette.js` (644 lines)
 
 The palette engine, loaded eagerly: everything here runs on first paint
 (`theme.js` re-applies the palette, `site-theme.js` derives the admin default,
 the landing view's shuffle rolls one). It was split out of `theme-customizer.js`
 so the ~58 KB panel UI could leave the critical path — esbuild splits by module,
-so a lazy panel needed its own file. Imported by `theme.js`, `site-theme.js`,
-`admin-theme.js`, `admin-theme-library.js`, `main.js` (for
-`initHomeThemeShuffle`) and `theme-customizer.js`.
+so a lazy panel needed its own file. Imported by `theme.js`, `site-theme.js`, `main.js` (for
+`initHomeThemeShuffle`) and `theme-customizer.js`; `apps/admin`'s
+`theme-domain.test.ts` holds the React Admin's default colours to its
+`DEFAULT_COLORS`.
 
 Exports `DEFAULT_COLORS`, `randomPalette(hex)`, `getDerivedPalette`,
 `generateVariants`, `getContrast`, `SITE_THEME_KEY`, `isHexColor`,
@@ -1513,8 +1269,7 @@ The header palette panel's UI only: `initThemeCustomizer({ openNow = false } = {
 The palette engine it sits on is `theme-palette.js`, which every caller of a
 palette function (tests included) imports directly; this module exports
 `initThemeCustomizer` only (its re-export of the engine's 15 names had no
-shipped importer and was removed, 20261122-D2). `admin.js` still imports `initThemeCustomizer`
-statically; `main.js` loads it lazily on the first click of `#palette-toggle`
+shipped importer and was removed, 20261122-D2). `main.js` loads it lazily on the first click of `#palette-toggle`
 and calls it with `{ openNow: true }`. `navigation.js` has already opened the
 dropdown by then, before the panel's MutationObserver was watching, so
 `openNow` takes the open-time snapshot itself (`paletteOnOpen`, so Cancel still
@@ -1570,7 +1325,7 @@ an admin Save cannot overwrite the fresh cache (`API_BASE` from `analytics.js`;
 skipped when `isApiConfigured()` is false), never before first paint and never
 rejecting. It also adds one `storage` listener, so an open tab repaints through
 `reapplyStoredTheme()` when another tab changes or removes `rj_theme_default`. Called
-by `main.js` (through `boot`) and `admin.js`.
+by `main.js` (through `boot`).
 `parseSiteTheme(body)` validates every field - each colour by `isHexColor`, `mode`
 in `light`, `dark` or null - and returns the record, `null` for `{"theme": null}`,
 or `undefined` for a malformed body, which is never stored.
@@ -1699,8 +1454,8 @@ A **classic script**, not a module, loaded blocking in the `<head>` of `/cron`,
 `data-theme` on `<html>` from the shared `theme` key - `"light"` or `"dark"`,
 anything else queries `(prefers-color-scheme: dark)` so no-preference resolves
 to `"light"` matching the SPA (`APP-7`) - with the storage read guarded.
-The Dev Tools pages use the root attribute; when `/admin` or
-`/privacy` loads it after the body opens, it also applies `body.dark-theme`, the
+The Dev Tools pages use the root attribute; when `/privacy`
+loads it after the body opens, it also applies `body.dark-theme`, the
 root `color-scheme` and the `js-enabled` class index.html's inline pre-boot
 script sets, so the copied header's `.js-only` controls paint with the page.
 The Dev Tools pages hard-code `data-theme="dark"` as the no-JS default and used

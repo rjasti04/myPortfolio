@@ -1,11 +1,11 @@
-/** R12's rules without the page: every live address, and where it leads. */
+/** R12's rules without the page: every old address, and where it leads. */
 import { describe, expect, it } from "vitest";
 import { intoApp, movedTo, tabOf, tabPath } from "@/domain/addresses";
 import { formatNumber, formatPercent, niceCeiling, plural, relativeTime, toDate, updatedText } from "@/domain/format";
 
 const at = (pathname: string, hash = "", search = "") => movedTo({ pathname, search, hash });
 
-describe("the live page's addresses", () => {
+describe("the old page's addresses", () => {
   it("lead each tab's fragment to its path", () => {
     expect(at("/", "#overview")).toBe("/");
     expect(at("/", "#visitors")).toBe("/visitors");
@@ -54,7 +54,7 @@ describe("the live page's addresses", () => {
 });
 
 describe("figures", () => {
-  it("are written as the live page writes them", () => {
+  it("are written as the old page wrote them", () => {
     expect(formatNumber(1234)).toBe("1,234");
     expect(formatNumber(null)).toBe("0");
     expect(formatPercent(0.1234)).toBe("12.3%");

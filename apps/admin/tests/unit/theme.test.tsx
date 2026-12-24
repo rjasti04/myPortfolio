@@ -1,9 +1,9 @@
 /**
  * Theme's editor (R18), ported from `frontend/tests/admin-theme.test.js`: the site default
- * palette and mode read uncached from `GET /theme`, the colour check while typing with the live
- * message, a preview of only the colours that passed, Save publishing with `PUT /admin/theme`,
- * Reset to built-in after a question, the failures in the live sentences, and a late answer
- * after the session changed painting nothing.
+ * palette and mode read uncached from `GET /theme`, the colour check while typing with the old
+ * page's message, a preview of only the colours that passed, Save publishing with
+ * `PUT /admin/theme`, Reset to built-in after a question, the failures in the old page's
+ * sentences, and a late answer after the session changed painting nothing.
  */
 import { fireEvent, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
@@ -105,7 +105,7 @@ describe("Theme", () => {
     }
   });
 
-  it("marks a bad colour while typing with the live message, and Save sends nothing", async () => {
+  it("marks a bad colour while typing with the old page's message, and Save sends nothing", async () => {
     const { sent, user: person } = await theme();
     for (const bad of ["red", "#12345", "#1234567", "#12345g"]) {
       type(hex("secondary"), bad);
@@ -226,14 +226,14 @@ describe("Theme", () => {
     expect(document.querySelector("main b, [role=status] b")).toBeNull();
   });
 
-  it("says the live sentence, not a reason too long to be a sentence", async () => {
+  it("says the old page's sentence, not a reason too long to be a sentence", async () => {
     const { user: person } = await theme(themeServer({ [PUT]: status(409, "x".repeat(201)) }));
     await person.click(button("Save"));
     expect(await screen.findByText("Could not save the theme. Try again.")).toBeVisible();
     expect(screen.queryByText("x".repeat(201))).toBeNull();
   });
 
-  it("says the live sentence when a save or a reset fails without a reason", async () => {
+  it("says the old page's sentence when a save or a reset fails without a reason", async () => {
     const { user: person } = await theme(
       themeServer({ [PUT]: status(422, [{ loc: ["body", "primary"], msg: "bad" }]), [DELETE]: status(500) }),
     );

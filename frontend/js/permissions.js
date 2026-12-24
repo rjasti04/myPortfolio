@@ -44,7 +44,8 @@ export const PERMISSION_INFO = {
   },
 };
 
-/** What the admin page itself shows: Overview and Visitors. */
+/** What the Admin itself shows a superuser: Overview and Visitors (the React
+ *  Admin's shared copy carries the same list). */
 export const ADMIN_PAGE_PERMISSIONS = ["owner_analytics", "client_errors", "visitor_ips"];
 
 /** The permissions `user` holds, in canonical order. */

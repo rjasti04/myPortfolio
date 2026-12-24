@@ -1,12 +1,12 @@
 /**
- * The Activity section's App activity tab: the admin page's Overview, open
- * to every visitor without requiring sign-in.
+ * The Activity section's App activity tab: the old admin page's Overview,
+ * open to every visitor without requiring sign-in.
  *
  * Session activity answers "what has this site recorded about my visit?".
  * This tab answers "how is the site used?", in totals only: the report the
- * admin page's Overview tab draws, drawn by the same module, from the
- * `/analytics/app` routes. The admin page's other two tabs - visitor addresses
- * and accounts - have no twin anywhere.
+ * old admin page's Overview tab drew, drawn by the same module, from the
+ * `/analytics/app` routes. The Admin's other tabs - visitor addresses and
+ * accounts, now in the React Admin at /admin/ - have no twin in the SPA.
  *
  * activity.js imports this the first time the tab opens, so a visitor who
  * never opens it downloads neither this nor the overview's renderer. The

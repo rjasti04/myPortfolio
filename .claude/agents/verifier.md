@@ -141,7 +141,7 @@ npm --prefix apps/hunter run check:budget
 npm --prefix apps/hunter run check:boundaries
 npm --prefix apps/hunter run test:e2e   # after the build
 
-# 6b. New Admin (if anything under apps/admin/ or shared/, or frontend/admin.html, modified)
+# 6b. Admin (if anything under apps/admin/ or shared/ modified)
 npm --prefix apps/admin run typecheck
 npm --prefix apps/admin run lint
 npm --prefix apps/admin test

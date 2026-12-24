@@ -1,8 +1,8 @@
 # Admin (React)
 
 The new admin page, served at `/admin/` (ADR-039). The deploy builds it and stages it
-as `dist/admin/`; the old `frontend/admin.html` still ships, and its address leads here,
-until its removal pull request. What is there and what is still to come: section 4 of
+as `dist/admin/`. The old `frontend/admin.html` is gone, and its addresses lead here. What
+is there and what is still to come: section 4 of
 [the spec](../../.claude/specs/2026-12-24-admin-react.md).
 
 ```bash
@@ -25,7 +25,7 @@ Vitest's optional peers. `npm ci` works with both.
 - **`src/app/session.tsx`** asks `/auth/me` before anything else (R6). All that the page
   shows, the window and the notices included, is one part with its own store of answers.
   When the session ends or changes, that part is thrown away whole (R7).
-- **`src/app/App.tsx`** gives each tab its path (`/admin/visitors`) and leads the live
+- **`src/app/App.tsx`** gives each tab its path (`/admin/visitors`) and leads the old
   page's addresses (`admin.html#visitors`, `#logs?…`) to it. A tab the account may not open
   goes to the first it may, and is never requested (R11, R12).
 - **`src/app/window.tsx`** holds the window Overview and Visitors share (R13). It is in each
@@ -34,7 +34,7 @@ Vitest's optional peers. `npm ci` works with both.
   refusal (the gate asks again) from a lost connection (the page stays). `queries.ts` keys
   every query by its tab, which is how the header's "Updated" and Refresh find them.
 - **`src/domain/`** has the rules without React: permissions, labels, the window, addresses,
-  number and time formats. The words are the live page's, word for word.
+  number and time formats. The words are the old page's, word for word.
 - **`src/ui/`** has the parts tabs are built from, and **`src/tabs/`** one folder per tab,
   loaded when it is first opened.
 

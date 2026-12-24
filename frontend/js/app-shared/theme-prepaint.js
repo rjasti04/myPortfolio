@@ -12,8 +12,8 @@
  * scripts/build.mjs).
  *
  * The root attribute is used by Dev Tools CSS. When loaded after <body> opens -
- * which only /admin does, because it wears the SPA's stylesheet and header -
- * the same pass also applies the portfolio body's theme class and colour
+ * as privacy.html does, because it wears the SPA's stylesheet (the old /admin
+ * page, which wore the SPA's header too, did the same) - the same pass also applies the portfolio body's theme class and colour
  * scheme, and marks the root `js-enabled` as index.html's inline pre-boot
  * script does, so the header's `.js-only` controls paint with the page rather
  * than popping in when the module runs.

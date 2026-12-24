@@ -21,7 +21,7 @@ export const isDenied = (error: unknown): boolean => error instanceof AdminError
 
 /**
  * The server's own reason when `describe` passed it through (a sentence, at most 200
- * characters), as the live page shows it; else the live sentence.
+ * characters), as the old page showed it; else the old page's sentence.
  */
 export const failureText = (error: unknown, fallback: string): string =>
   error instanceof AdminError && error.code !== null && error.message === error.code ? error.message : fallback;

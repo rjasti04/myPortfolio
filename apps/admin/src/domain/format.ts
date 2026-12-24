@@ -1,5 +1,5 @@
 /**
- * Numbers and times as the live page writes them, ported from `frontend/js/admin-ui.js`
+ * Numbers and times as the old page wrote them, ported from `frontend/js/admin-ui.js`
  * (`formatNumber`, `formatPercent`, `formatDate`, the relative time of `timeCell`) and
  * `admin-overview.js` (`niceCeiling`).
  */

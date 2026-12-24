@@ -927,7 +927,7 @@ query that eventually times out.
 
 | Route | Returns |
 | :--- | :--- |
-| `GET /admin/analytics/overview` | Session and distinct-IP counts, `active_sessions` (live now), device split, event mix, a daily event series. Optional `compare` (bool, default `false`; the `/admin` dashboard sends `true`) adds `previous: {sessions, distinct_ips, events}` over the window of equal length that ends where this one starts (half-open, so a row at the boundary counts once, in the current window); without it the payload has no `previous` key. The public twin `/analytics/app/overview` ignores `compare` and never returns `previous` |
+| `GET /admin/analytics/overview` | Session and distinct-IP counts, `active_sessions` (live now), device split, event mix, a daily event series. Optional `compare` (bool, default `false`; the Admin app's Overview sends `true`) adds `previous: {sessions, distinct_ips, events}` over the window of equal length that ends where this one starts (half-open, so a row at the boundary counts once, in the current window); without it the payload has no `previous` key. The public twin `/analytics/app/overview` ignores `compare` and never returns `previous` |
 | `GET /admin/analytics/funnel` | Cross-session path funnel and transition edges (`limit` 1–25, default 10) |
 | `GET /admin/analytics/locations` | Visitors by stored place: `total_visitors` (distinct addresses of anonymous sessions in the window), `located_visitors` (those with a stored country) and `locations`, one `{city, region, country, country_code, visitors, sessions}` row per place ordered by `visitors` (distinct addresses) descending (`limit` 1–100, default 25; it cuts rows, never the two totals). Reads `ip_locations` joined to `user_sessions` on `ip_address` and makes no GeoJS request: only an address already looked up for `ip-activity` has a location, and a stored row with no country counts as not located. Anonymous sessions only (ADR-015); the payload never carries an address. The public twin `/analytics/app/locations` refuses a window under 7 days (`APP_LOCATIONS_MIN_DAYS`, rolling or custom, counted inclusively) with 422; this route takes any window |
 | `GET /admin/analytics/llm` | Bedrock tokens, cache-hit rate, mean latency, and a per-model breakdown |
@@ -1033,7 +1033,7 @@ the target's next request.
 
 ## Admin logs 🔒
 
-The admin page's Logs tab (`frontend/js/admin-logs.js`) reads the server's
+The Admin app's Logs tab (`apps/admin/src/tabs/logs/`) reads the server's
 recent logs through one route, `server/routes/admin_log_routes.py` →
 `server/services/log_service.py`. Its guard is tier 1, `require_admin`: the
 configured admin only, so a superuser gets 403 whatever it holds.
@@ -1110,7 +1110,7 @@ request may scan 5,000 entries.
 
 ## Admin contact inbox 🔒
 
-The admin page's Inbox tab (`frontend/js/admin-inbox.js`) reads what visitors
+The Admin app's Inbox tab (`apps/admin/src/tabs/inbox/`) reads what visitors
 sent through [`POST /contact`](#post-contact--post-contact--200).
 `server/routes/admin_contact_routes.py` → `server/services/contact_service.py`.
 Every route is tier 1, `require_admin`: the configured admin only, so a
@@ -1783,13 +1783,14 @@ endpoint in the left column exists on the backend.
 | `POST /chat/stream` · `POST /chat/summarize` | `chat.js` |
 | All 21 `/auth/*` routes | `auth.js` / `auth-ui.js` |
 | `POST /contact` | `form.js` — tried first; FormSubmit is reached only when this is unreachable or answers 502 |
-| `GET /admin/analytics/{overview,funnel,locations,llm,errors}` | `admin-overview.js` on `/admin`; configured admin, and superusers holding `owner_analytics` (the four aggregates) or `client_errors` (`errors`) - the page requests only the panels the account holds |
-| `GET /admin/analytics/ip-activity` | `admin-visitors.js` on `/admin`; configured admin and superusers holding `visitor_ips` |
-| `GET /admin/users*` · `PUT /admin/users/{user_id}/permissions` | `admin-users.js` on `/admin`; configured admin only |
-| `GET /theme` | `site-theme.js` on the SPA and `/admin` (anonymous); `admin-theme.js` on `/admin` (`no-store`). `/quant.html` loads the site theme too |
-| `PUT /admin/theme` · `DELETE /admin/theme` | `admin-theme.js` on `/admin`; configured admin only |
-| `GET /admin/logs` | `admin-logs.js` on `/admin`; configured admin only |
-| `GET /admin/contact` · `PATCH` / `DELETE /admin/contact/{message_id}` | `admin-inbox.js` on `/admin`; configured admin only |
+| `GET /analytics/app/{overview,funnel,locations,llm}` | `admin-overview.js`, mounted by `app-activity.js` in the SPA's App activity tab (anonymous) |
+| `GET /admin/analytics/{overview,funnel,locations,llm,errors}` | `apps/admin/src/tabs/overview/` on `/admin/`; configured admin, and superusers holding `owner_analytics` (the four aggregates) or `client_errors` (`errors`) - the app requests only the panels the account holds. `admin-overview.js` in the SPA still names the five as its default panels; the contract test allows the SPA these and no other `/admin` path |
+| `GET /admin/analytics/ip-activity` | `apps/admin/src/domain/visitors.ts` on `/admin/`; configured admin and superusers holding `visitor_ips` |
+| `GET /admin/users*` · `PUT /admin/users/{user_id}/permissions` | `apps/admin/src/tabs/users/` on `/admin/`; configured admin only |
+| `GET /theme` | `site-theme.js` on the SPA (anonymous); the Admin app's Theme tab on `/admin/` (`no-store`). `/quant.html` loads the site theme too |
+| `PUT /admin/theme` · `DELETE /admin/theme` · `/admin/theme/presets*` | `apps/admin/src/tabs/theme/` on `/admin/`; configured admin only |
+| `GET /admin/logs` | `apps/admin/src/tabs/logs/` on `/admin/`; configured admin only |
+| `GET /admin/contact` · `PATCH` / `DELETE /admin/contact/{message_id}` | `apps/admin/src/tabs/inbox/` on `/admin/`; configured admin only. The contract test pins every Admin app path in `ADMIN_PATHS` |
 | `/hunter/*` except `GET /hunter/postings` and the two OAuth callbacks | `apps/hunter/src/api/` on `/hunter/`; configured admin and superusers holding `hunter`. The contract test pins the exact set in `HUNTER_PATHS` |
 | `/quant/*` | `frontend/js/quant/*.js` on `/quant.html`; the configured admin, and superusers holding `quant` for everything but the trading controls (`ADMIN_ONLY`). The contract test pins every (method, path) the page sends through `api.js`'s `send()` as `QUANT_CALLS`, and `test_quant_routes.py` holds the gate on every path |
 | `GET /hunter/mail/oauth/google/callback` · `GET /hunter/mail/oauth/microsoft/callback` | — the provider's redirect, not a `fetch` |

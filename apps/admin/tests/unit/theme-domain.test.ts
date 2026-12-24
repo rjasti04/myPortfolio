@@ -1,8 +1,8 @@
 /**
  * Theme's rules (R18, R19), ported from `frontend/tests/admin-theme.test.js` and held to the
- * live modules and the server where they share a value: the colour check and its message, the
- * built-in palette, the 24-theme and 40-character limits, what a malformed answer is, and which
- * colours the preview may show.
+ * site's palette module and the server where they share a value: the colour check and its
+ * message, the built-in palette, the 24-theme and 40-character limits, what a malformed answer
+ * is, and which colours the preview may show.
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -65,10 +65,10 @@ describe("the colour check", () => {
     }
   });
 
-  it("is the server's pattern and the live page's message", () => {
+  it("is the server's pattern and the old page's message", () => {
     expect(read("server/schemas/theme.py")).toContain('pattern=r"^#[0-9a-fA-F]{6}$"');
-    const live = read("frontend/js/admin-theme.js").match(/const HEX_ERROR = "([^"]+)";/)?.[1];
-    expect(THEME_WORDS.hexError).toBe(live);
+    // `frontend/js/admin-theme.js`'s HEX_ERROR, word for word.
+    expect(THEME_WORDS.hexError).toBe("Enter # and six hex digits, for example #D88D31.");
   });
 
   it("starts from the site's built-in palette", () => {

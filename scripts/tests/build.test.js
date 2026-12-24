@@ -190,22 +190,55 @@ describe("build: caching contract", () => {
     });
   });
 
-  describe("admin page assets", () => {
-    it("ships the private page with its hashed admin entry point", () => {
-      const html = readFileSync(join(DIST, "admin.html"), "utf8");
-      assert.match(html, /<meta name="robots" content="noindex, nofollow"/);
-      const entry = html.match(/<script type="module" src="(assets\/admin-[^\"]+\.js)"/);
-      assert.ok(entry, "admin.html must reference the built admin entry point");
-      assert.ok(existsSync(join(DIST, entry[1])), `dist/${entry[1]} is missing`);
-      // Its styles ride in their own file, never in the render-blocking one.
-      const css = html.match(/<link rel="stylesheet" href="(assets\/admin-[^"]+\.css)"/);
-      assert.ok(css, "admin.html must reference the built admin stylesheet");
-      assert.ok(existsSync(join(DIST, css[1])), `dist/${css[1]} is missing`);
+  // R8 (.claude/specs/2026-12-24-integration.md): the old Admin page is gone.
+  // The React Admin is built from apps/admin/, apart from this build. What
+  // stays is admin.css and the modules the SPA's App activity tab imports.
+  describe("admin", () => {
+    const REMOVED_MODULES = [
+      "admin.js",
+      "admin-inbox.js",
+      "admin-logs.js",
+      "admin-theme.js",
+      "admin-theme-library.js",
+      "admin-users.js",
+      "admin-visitors.js",
+    ];
+
+    it("emits no old admin.html, no admin entry and no code from the old page's modules", () => {
+      assert.equal(existsSync(join(DIST, "admin.html")), false, "the old dist/admin.html must not ship");
+      const assets = readdirSync(join(DIST, "assets"));
+      // admin.css's build is the one admin-* asset left.
+      assert.deepEqual(
+        assets.filter((name) => /^admin-/.test(name) && !/^admin-[A-Za-z0-9_-]{8}\.css(\.map)?$/.test(name)),
+        [],
+        "the SPA build must not emit an admin-* entry",
+      );
+      // Every bundle's source map names the modules it holds, so a removed
+      // module that crept back through an import shows up here.
+      const maps = assets.filter((name) => name.endsWith(".js.map"));
+      assert.ok(maps.length > 0, "no JavaScript source maps under dist/assets");
+      for (const name of maps) {
+        const { sources } = JSON.parse(readFileSync(join(DIST, "assets", name), "utf8"));
+        for (const source of sources) {
+          assert.ok(!REMOVED_MODULES.includes(basename(source)), `${name} bundles ${source}`);
+        }
+      }
+    });
+
+    it("keeps the App activity report's modules and its styles out of the render-blocking stylesheet", () => {
+      const sources = readdirSync(join(DIST, "assets"))
+        .filter((name) => name.endsWith(".js.map"))
+        .flatMap((name) =>
+          JSON.parse(readFileSync(join(DIST, "assets", name), "utf8")).sources.map((s) => basename(s)),
+        );
+      for (const kept of ["admin-overview.js", "admin-ui.js", "date-range-picker.js"]) {
+        assert.ok(sources.includes(kept), `${kept} no longer ships: App activity imports it`);
+      }
       const styles = readdirSync(join(DIST, "assets")).find((name) => /^styles-.*\.css$/.test(name));
       assert.doesNotMatch(readFileSync(join(DIST, "assets", styles), "utf8"), /\.admin-|\.act-owner/);
     });
 
-    it("links the SPA to the same stylesheet, disabled until App activity opens", () => {
+    it("links the SPA to admin.css's build, disabled until App activity opens", () => {
       // `disabled` is what keeps it off the SPA's first paint: without it every
       // visitor downloads the admin report's styles before seeing anything.
       const html = readFileSync(join(DIST, "index.html"), "utf8");
@@ -289,7 +322,6 @@ describe("build: caching contract", () => {
       };
       assert.ok(linkIn(index, 'class="contact-form-privacy"'), "the contact form links the note");
       assert.ok(linkIn(index, 'id="register-submit-btn"'), "the registration form links the note");
-      assert.match(readFileSync(join(DIST, "admin.html"), "utf8"), /href="\/privacy"/);
       assert.match(readFileSync(join(DIST, "sitemap.xml"), "utf8"), /<loc>https:\/\/rjasti\.com\/privacy<\/loc>/);
     });
   });
@@ -555,14 +587,16 @@ describe("build: shipped Content-Security-Policy", () => {
   });
 
   it("drops them from every shipped page that has a policy, not index.html alone", () => {
-    // admin.html - the signed-in page that shows visitor emails and IP
-    // addresses - carries the same two origins in its source, and the strip
-    // used to run for index.html only (20260928-S1).
+    // The old admin.html - the signed-in page that showed visitor emails and
+    // IP addresses - carried the same two origins in its source, and the strip
+    // used to run for index.html only (20260928-S1). That page is gone; the
+    // strip still runs for every page that ships a policy.
     const pages = readdirSync(DIST).filter((name) => name.endsWith(".html"));
     const withPolicy = pages.filter((name) =>
       readFileSync(join(DIST, name), "utf8").includes("Content-Security-Policy"),
     );
-    assert.ok(withPolicy.includes("admin.html"), "the admin page ships a policy");
+    assert.ok(withPolicy.includes("index.html"), "the SPA ships a policy");
+    assert.ok(withPolicy.length > 1, "more than index.html ships a policy: the scan must not be index-only");
     for (const name of withPolicy) {
       assert.doesNotMatch(directive(cspOf(join(DIST, name)), "connect-src"), /localhost|127\.0\.0\.1/, name);
     }

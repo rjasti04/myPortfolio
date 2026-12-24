@@ -2,8 +2,9 @@ import { describe, it, before, after, beforeEach } from "node:test";
 import assert from "node:assert";
 import { JSDOM } from "jsdom";
 
-/* The admin page's Overview tab: the four aggregate panels, open to the admin
-   and to superusers. admin.js owns the role gate; this module owns the
+/* The aggregate report (the old admin page's Overview tab, now drawn by the
+   SPA's App activity tab): the four aggregate panels, open to the admin and
+   to superusers. The mount owns the role gate; this module owns the
    figures, their failure states and the stale-window guard. */
 
 describe("Admin overview tab", () => {

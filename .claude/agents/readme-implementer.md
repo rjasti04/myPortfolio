@@ -44,7 +44,7 @@ When tasked with verifying or updating `README.md`, perform the following audits
      ```bash
      wc -l frontend/styles.css && grep -c '#region' frontend/styles.css
      ```
-   - Verify that new standalone pages (e.g., `arcade.html`, `cron.html`, `crypto.html`, `diff.html`, `json.html`, `admin.html`, `privacy.html`) and modules under `frontend/js/` (e.g., `app-shared/`, `arcade/`, `cron/`, `crypto/`, `diff/`, `json/`, `terminal/`) are documented in the layout tree.
+   - Verify that new standalone pages (e.g., `arcade.html`, `cron.html`, `crypto.html`, `diff.html`, `json.html`, `privacy.html`) and modules under `frontend/js/` (e.g., `app-shared/`, `arcade/`, `cron/`, `crypto/`, `diff/`, `json/`, `terminal/`) are documented in the layout tree.
    - Check the layout tree and commands for `quant/` against `quant/package.json` and `docs/QUANT_FRONTEND.md`, and the root files the tree lists, `REVIEW.md` among them.
    - Ensure the tech stack frontend summary accurately reflects styling, backdrops, and self-hosted fonts without claiming retired technologies (such as animated 2D canvas backdrops).
 

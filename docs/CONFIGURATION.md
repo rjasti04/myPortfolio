@@ -284,7 +284,7 @@ every environment, staging included.
 
 ## Admin logs
 
-The admin page's Logs tab (`GET /admin/logs`, `docs/API.md` "Admin logs") reads
+The Admin app's Logs tab (`GET /admin/logs`, `docs/API.md` "Admin logs") reads
 the Valkey list `logs:list` that Vector appends to (`deploy/vector/vector.yaml`,
 `docs/OPERATIONS.md#deploy-the-vector-config-by-hand`). All four are read in
 `server/config/settings.py`.
@@ -621,7 +621,7 @@ it means changing both.
 
 Adding a new API origin also requires adding it to the `connect-src` directive
 of the CSP in `index.html`, and in each standalone page that calls the API
-(`admin.html` and `apps/hunter/index.html` among them).
+(`apps/admin/index.html` and `apps/hunter/index.html` among them).
 
 ---
 

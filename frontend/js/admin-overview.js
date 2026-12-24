@@ -1,5 +1,6 @@
 /**
- * The admin page's Overview tab: aggregate traffic and AI usage across every
+ * The aggregate report the old admin page's Overview tab drew, and the SPA's
+ * App activity tab still draws: aggregate traffic and AI usage across every
  * visitor session. Open to the admin and to superusers holding owner
  * analytics or the client error report (ADR-037); each sees only the panels
  * they hold, and no other panel is requested.
@@ -12,9 +13,10 @@
  * tech, coloured from tokens so every theme and custom palette carries through.
  *
  * The admin endpoints keep their own server-side gate (`require_permission`), so
- * a 401 or 403 on any of them clears the tab and hands back to admin.js, which
- * re-checks the caller's role. The SPA's App activity tab (app-activity.js)
- * mounts the same report over `panels` of its own, the `/analytics/app` twins,
+ * a 401 or 403 on any of them clears the tab and hands back to the mount's
+ * `onDenied` (the old admin page's admin.js re-checked the caller's role
+ * there; the React Admin at /admin/ now draws its own Overview). The SPA's
+ * App activity tab (app-activity.js) mounts the same report over `panels` of its own, the `/analytics/app` twins,
  * which need no sign-in at all - a deliberate widening, aggregates only
  * (docs/SECURITY.md, "Owner analytics"). Only the latest window change may paint: a
  * 1-year query is slower than a 7-day one, and pressing one then the other

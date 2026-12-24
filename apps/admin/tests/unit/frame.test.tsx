@@ -29,8 +29,8 @@ describe("the frame", () => {
     expect(screen.getByRole("group", { name: "Reporting window" })).toBeInTheDocument();
   });
 
-  // Every tab is built: the last one to arrive is shown here, not sent back to the live page.
-  it("shows the last tab built, Logs, here rather than on the live page", async () => {
+  // Every tab is built: the last one to arrive is shown here, not sent back to the old page.
+  it("shows the last tab built, Logs, here rather than on the old page", async () => {
     await open("/#logs");
     await heading("Logs");
     expect(address()).toBe("/admin/logs");

@@ -29,7 +29,7 @@ export function App() {
   );
 }
 
-/** The live page's addresses lead to their tab (R12); anything else to the first one allowed. */
+/** The old page's addresses lead to their tab (R12); anything else to the first one allowed. */
 function Pages() {
   const location = useLocation();
   const address = movedTo(location);

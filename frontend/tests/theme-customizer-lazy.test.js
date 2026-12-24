@@ -81,7 +81,7 @@ describe("main.js: source wiring", () => {
   });
 
   it("takes the eager palette engine from theme-palette.js", () => {
-    for (const file of ["main.js", "theme.js", "site-theme.js", "admin-theme.js", "admin-theme-library.js"]) {
+    for (const file of ["main.js", "theme.js", "site-theme.js"]) {
       const text = readFileSync(new URL(file, ROOT), "utf8");
       assert.doesNotMatch(
         text,

@@ -2,8 +2,8 @@
 """Validate UI design standards across frontend HTML, CSS, and JS modules.
 
 Enforces rules documented in .claude/rules/design-system.md:
-1. Prohibit unstyled native <select> elements in modern application pages (SPA,
-   Admin). Any <select> in user-facing views must be an accessible,
+1. Prohibit unstyled native <select> elements in modern application pages (the
+   SPA and its privacy note). Any <select> in user-facing views must be an accessible,
    hidden control (carrying 'sr-only') synchronized with a bespoke Liquid Glass
    combobox component.
 2. Ensure dynamic JavaScript modules create selects through standard helpers
@@ -34,15 +34,12 @@ ROOT = Path(__file__).resolve().parent.parent
 # Pages governed by the modern Liquid Glass design system
 MODERN_PAGES = [
     ROOT / "frontend" / "index.html",
-    ROOT / "frontend" / "admin.html",
     ROOT / "frontend" / "privacy.html",
 ]
 
 # Modern JS module trees that construct UI controls
 MODERN_JS_ROOTS = [
-    ROOT / "frontend" / "js" / "admin.js",
     ROOT / "frontend" / "js" / "admin-ui.js",
-    ROOT / "frontend" / "js" / "admin-theme.js",
     ROOT / "frontend" / "js" / "chat.js",
 ]
 

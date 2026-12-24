@@ -1,8 +1,8 @@
 /**
  * Logs' rules without React (R20), ported from `frontend/js/admin-logs.js` and the cases of
- * `frontend/tests/admin-logs.test.js`: the filters and their checks, the address's query and
- * the route's, the back-off, the merge of a live-tail answer, the cap, Load older, and the
- * sentences each state says.
+ * `frontend/tests/admin-logs.test.js`, and held to the server's route where it sets a value:
+ * the filters and their checks, the address's query and the route's, the back-off, the merge
+ * of a live-tail answer, the cap, Load older, and the sentences each state says.
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -43,7 +43,7 @@ import {
   viewFrom,
 } from "@/domain/logs";
 
-const live = readFileSync(join(import.meta.dirname, "../../../../frontend/js/admin-logs.js"), "utf8");
+const route = readFileSync(join(import.meta.dirname, "../../../../server/routes/admin_log_routes.py"), "utf8");
 
 const entry = (id: string, patch: Partial<LogEntry> = {}): LogEntry => ({
   id,
@@ -75,18 +75,22 @@ const page = (logs: LogEntry[], patch: Partial<LogsPage> = {}): LogsPage => ({
 
 const ids = (entries: LogEntry[]) => entries.map((item) => item.id);
 
-describe("the live limits", () => {
-  it("are the live module's, number for number", () => {
-    expect(live).toContain(`const PAGE_SIZE = ${PAGE_SIZE};`);
-    expect(live).toContain("const MAX_ROWS = 1000;");
-    expect(MAX_ROWS).toBe(1000);
-    expect(live).toContain(`const LIVE_MS = ${LIVE_MS};`);
-    expect(live).toContain(`const BACKOFF_MS = [${BACKOFF_MS.join(", ")}];`);
-    expect(live).toContain(`const SEARCH_DEBOUNCE_MS = ${SEARCH_DEBOUNCE_MS};`);
-    expect(live).toContain(`const READING_OFFSET_PX = ${READING_OFFSET_PX};`);
-    expect(live).toContain(`const QUERY_MAX = ${QUERY_MAX};`);
-    expect(live).toContain(`const REQUEST_ID = /${REQUEST_ID.source}/;`);
+describe("the limits", () => {
+  // The old module's, number for number (`frontend/js/admin-logs.js`).
+  it("are the old page's, number for number", () => {
     expect([PAGE_SIZE, QUERY_MAX, SEARCH_DEBOUNCE_MS, LIVE_MS]).toEqual([100, 200, 300, 3000]);
+    expect(MAX_ROWS).toBe(1000);
+    expect(BACKOFF_MS).toEqual([3000, 6000, 12000, 30000]);
+    expect(READING_OFFSET_PX).toBe(8);
+    expect([REQUEST_ID.source, REQUEST_ID.flags]).toEqual(["^[A-Za-z0-9-]{1,64}$", ""]);
+  });
+
+  it("are the ones the server's route takes", () => {
+    const limit = route.match(/limit: int = Query\(default=(\d+), ge=1, le=(\d+)/);
+    expect(limit?.[1]).toBe(String(PAGE_SIZE));
+    expect(PAGE_SIZE).toBeLessThanOrEqual(Number(limit?.[2]));
+    expect(route).toMatch(new RegExp(`query: Optional\\[str\\] = Query\\(\\s*default=None, max_length=${QUERY_MAX},`));
+    expect(route).toContain(`pattern=r"${REQUEST_ID.source}", description="Only entries from this API request"`);
   });
 
   it("check a request id as the server does", () => {
@@ -100,7 +104,7 @@ describe("the live limits", () => {
 });
 
 describe("the filters in the address", () => {
-  it("are read from the live names, and an unknown value is left out", () => {
+  it("are read from the old page's names, and an unknown value is left out", () => {
     expect(filtersFrom("service=httpd&level=ERROR&q=timeout&rid=abc-1")).toEqual({
       service: "httpd",
       level: "ERROR",
@@ -112,7 +116,7 @@ describe("the filters in the address", () => {
     expect(filtersFrom(new URLSearchParams({ q: `  ${"x".repeat(250)}  ` })).query).toBe("x".repeat(200));
   });
 
-  it("are written back in the live order, the defaults left out", () => {
+  it("are written back in the old page's order, the defaults left out", () => {
     expect(filtersQuery({ service: "alembic", level: "ERROR", query: "time out", requestId: "abc-1" })).toBe(
       "service=alembic&level=ERROR&q=time+out&rid=abc-1",
     );
@@ -268,7 +272,7 @@ describe("what the list says", () => {
     expect(summaryFilters(fastapi)).toEqual({ service: "fastapi", level: "WARNING" });
   });
 
-  it("names a failed request with the live sentence", () => {
+  it("names a failed request with the old page's sentence", () => {
     expect(failureText({ status: 500, message: "Something went wrong." })).toBe("The logs request failed (500).");
     expect(failureText({ status: 429, message: "Too many." })).toBe("Too many log requests right now.");
     expect(failureText({ status: 0, message: "Couldn't reach the server." })).toBe("Couldn't reach the server.");
@@ -276,19 +280,19 @@ describe("what the list says", () => {
     expect(failureText(null)).toBe("The logs request failed.");
   });
 
-  it("keeps the live module's words", () => {
-    for (const words of [
-      LOGS_WORDS.title,
-      LOGS_WORDS.subtitle,
-      LOGS_WORDS.copyFailed,
-      LOGS_WORDS.bufferEmpty,
-      LOGS_WORDS.storeDetail,
-      LOGS_WORDS.clearRequest,
-      LOGS_WORDS.serviceGroup,
-      LOGS_WORDS.levelGroup,
-    ]) {
-      expect(live).toContain(words);
-    }
+  it("keeps the old module's words", () => {
+    const { title, subtitle, copyFailed, bufferEmpty, storeDetail, clearRequest, serviceGroup, levelGroup } =
+      LOGS_WORDS;
+    expect({ title, subtitle, copyFailed, bufferEmpty, storeDetail, clearRequest, serviceGroup, levelGroup }).toEqual({
+      title: "Service logs",
+      subtitle: "Newest first, from the Valkey buffer Vector fills from journald and the httpd and Alembic logs.",
+      copyFailed: "Could not copy - the browser refused clipboard access.",
+      bufferEmpty: "The buffer is empty: nothing has been logged since Vector started writing to it.",
+      storeDetail: "The API could not read the log buffer.",
+      clearRequest: "Clear the request filter",
+      serviceGroup: "Filter by service",
+      levelGroup: "Filter by minimum level",
+    });
     expect(LOGS_WORDS.tailFailed("The logs request failed (500).", 6000)).toBe(
       "Live tail could not refresh: The logs request failed (500). Retrying in 6 s.",
     );

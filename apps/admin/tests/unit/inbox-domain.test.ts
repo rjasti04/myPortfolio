@@ -17,7 +17,7 @@ import {
 } from "@/domain/inbox";
 
 describe("replyHref", () => {
-  it("is a fixed mailto: scheme with the address and the live subject encoded", () => {
+  it("is a fixed mailto: scheme with the address and the old page's subject encoded", () => {
     expect(REPLY_SUBJECT).toBe("Re: your message on rjasti.com");
     expect(replyHref("ada+jobs@example.com")).toBe(
       "mailto:ada%2Bjobs%40example.com?subject=Re%3A%20your%20message%20on%20rjasti.com",

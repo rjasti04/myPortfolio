@@ -631,7 +631,6 @@ describe("Phase 3a Chat UI/UX flows (R7, A11Y-7)", () => {
 });
 
 describe("Phase 3b Customizer & High Contrast (R8, A11Y-6)", () => {
-  const ADMIN_HTML = readFileSync(new URL("../admin.html", import.meta.url), "utf8");
   const MANAGED_GLOBALS = [
     "window",
     "document",
@@ -723,11 +722,8 @@ describe("Phase 3b Customizer & High Contrast (R8, A11Y-6)", () => {
     return { dom, window, doc: window.document };
   }
 
-  it("keeps #theme-preview-badge, #color-contrast-status, and #theme-customizer-undo in parity across the index and admin headers", () => {
-    const pages = [
-      ["index.html", INDEX_HTML],
-      ["admin.html", ADMIN_HTML],
-    ];
+  it("keeps #theme-preview-badge, #color-contrast-status, and #theme-customizer-undo in the index header", () => {
+    const pages = [["index.html", INDEX_HTML]];
 
     for (const [name, html] of pages) {
       const doc = new JSDOM(html).window.document;
@@ -963,14 +959,5 @@ describe("Phase 3b Customizer & High Contrast (R8, A11Y-6)", () => {
     modStandard.initThemeCustomizer();
     (await import("../js/theme-palette.js")).reapplyCustomTheme(false);
     assert.notEqual(standardEnv.doc.body.style.getPropertyValue("--accent-text"), "");
-  });
-});
-
-describe("Phase 4b Staff (R10)", () => {
-  const ADMIN_HTML = readFileSync(new URL("../admin.html", import.meta.url), "utf8");
-
-  it('uses the "Staff navigation" subtitle on admin.html', () => {
-    const adminDoc = new JSDOM(ADMIN_HTML).window.document;
-    assert.strictEqual(adminDoc.querySelector(".nav-menu-subtitle")?.textContent.trim(), "Staff navigation");
   });
 });

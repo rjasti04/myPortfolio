@@ -83,10 +83,10 @@ const CASES: Case[] = [
 ];
 
 describe("the tabs an account may open", () => {
-  it.each(CASES)("are the live ones for $who", async ({ account, tabs, first, requests }) => {
+  it.each(CASES)("are the old page's for $who", async ({ account, tabs, first, requests }) => {
     const { sent } = await open("/", adminRoutes(), { account });
     expect(await heading(first)).toBeVisible();
-    // A list of one is noise: the live page hides it too.
+    // A list of one is noise: the old page hid it too.
     expect(tabNames()).toEqual(tabs);
     await waitFor(() => expect(asked(sent)).toEqual([...requests].sort()));
     await settle();

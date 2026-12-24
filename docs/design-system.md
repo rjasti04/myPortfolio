@@ -17,8 +17,8 @@ places where the implementation is duplicated, inconsistent or broken. It is a
 | The whole vocabulary in one place, plus proposals | `frontend/styles/tokens.css` (reference only, never loaded) | never - it is a snapshot |
 | How the styles are loaded and built | [`FRONTEND.md`](FRONTEND.md#styling) | for plumbing |
 
-**Scope.** The SPA (`index.html`, `styles.css`, `auth-modal.css`), `/admin`
-(`admin.css`), `/privacy` (`privacy.css`) and the app shelf (`crypto`, `json`,
+**Scope.** The SPA (`index.html`, `styles.css`, `auth-modal.css`, and `admin.css`, which
+only its App activity tab loads), `/privacy` (`privacy.css`) and the app shelf (`crypto`, `json`,
 `diff`, `cron`, `arcade`, plus `app-chrome.css` and `app-shared.css`). The two
 predictors, `ucl.html` and `worldcup.html`, are out of scope by ADR-016 and
 appear only where the apps share code with them.
@@ -94,7 +94,7 @@ redefines (`--accent`, `--backdrop-tint`, `--shadow-sm`, `--shadow-md`,
 
 | Pages | Dark when | Set by | No-JS default |
 | :--- | :--- | :--- | :--- |
-| SPA, `/admin`, `/privacy` | `body.dark-theme` | the CSP-pinned inline bootstrap and `js/theme.js` | light (`color-scheme: light` on `:root`) |
+| SPA, `/privacy` | `body.dark-theme` | the CSP-pinned inline bootstrap and `js/theme.js` | light (`color-scheme: light` on `:root`) |
 | crypto, json, diff, cron | `[data-theme="dark"]` on `<html>` | `js/app-shared/theme-prepaint.js` | dark (the HTML ships `data-theme="dark"`) |
 | arcade | always | - (`color-scheme: dark` in `arcade.css`) | dark |
 
@@ -301,7 +301,7 @@ Off the tiers: 900 and 901 for the hero frame (`@media (width <=900px)` and
 small-phone tweaks. `admin.css` adds 860 and 1100 plus `orientation: portrait`.
 
 JS restates tiers in `matchMedia` or `innerWidth` checks: `compactViewport`
-(1150), `mobileDevice` (768) and `adminSheetViewport` (1024) in `js/config.js`,
+(1150) and `mobileDevice` (768) in `js/config.js`,
 `MOBILE_QUERY` in `js/skills-carousel.js` (640), `COMPACT_QUERY` in
 `js/terminal/index.js` (768), `MOBILE_BREAKPOINT` in `js/chat.js` (768) and
 `SPLIT_MIN_WIDTH` in `js/diff/diff-ui.js` (640, tested with `<`). The app pages
@@ -409,7 +409,7 @@ There is no `<select>`, checkbox, radio or `<fieldset>` in `index.html`.
 | Mobile sheet (<=1150px) | `#nav-menu` | fixed sheet at z 1300, `--glass-dense` (the dark-theme literal copy is gone, 2026-10-02) |
 | Dropdowns | `.header-dropdown-container`, `.nav-user-dropdown` in `auth-modal.css`, `.session-dropdown-menu` | three implementations (NAV-1) |
 | Command palette | `.cmd-palette` | Ctrl/Cmd+K, always dark, 14px radius |
-| Skip link | `.skip-link` | z 100000; on `index.html`, `admin.html`, `privacy.html` only |
+| Skip link | `.skip-link` | z 100000; on `index.html`, `privacy.html` and the app shelf pages |
 | Mobile bottom nav | `.mobile-bottom-nav` | switched off (`--mobile-bottom-nav: 0`, `--mobile-bottom-nav-height: 0px` at `width <= 1150px`); when on, icon-only links (`aria-label`/`title`, no text label), paired with dismissible `.mobile-wayfinding-hint` |
 
 ### Modals, dialogs and overlays

@@ -1,7 +1,8 @@
 /**
  * Users' rules without React (R16), ported from `frontend/js/admin-users.js` and the cases of
- * `frontend/tests/admin-users.test.js`: the page and its filters, the switch rules, what Save
- * is called and what it asks, and the step back from an emptied last page.
+ * `frontend/tests/admin-users.test.js`, and held to the server's route for the page size: the
+ * page and its filters, the switch rules, what Save is called and what it asks, and the step
+ * back from an emptied last page.
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -30,12 +31,14 @@ import {
 } from "@/domain/users";
 import { account } from "../answers";
 
-const live = readFileSync(join(import.meta.dirname, "../../../../frontend/js/admin-users.js"), "utf8");
+const route = readFileSync(join(import.meta.dirname, "../../../../server/routes/admin_routes.py"), "utf8");
 
 describe("the list", () => {
-  it("asks for 50 a page, with only the filters that are set, in the live order", () => {
+  it("asks for 50 a page, with only the filters that are set, in the old page's order", () => {
+    // The old page's 50 (`frontend/js/admin-users.js`), which the server's list must allow.
     expect(PAGE_SIZE).toBe(50);
-    expect(live).toContain(`const PAGE_SIZE = ${PAGE_SIZE};`);
+    const ceiling = route.match(/^ {4}limit: int = Query\(default=\d+, ge=1, le=(\d+)\),$/m)?.[1];
+    expect(PAGE_SIZE).toBeLessThanOrEqual(Number(ceiling));
     expect(usersPath(NO_FILTERS, 0)).toBe("/admin/users?offset=0&limit=50");
     expect(usersPath({ search: "dele", role: "superuser", status: "locked", permission: "hunter" }, 50)).toBe(
       "/admin/users?offset=50&limit=50&search=dele&role=superuser&status=locked&permission=hunter",
@@ -43,12 +46,18 @@ describe("the list", () => {
     expect(usersPath({ ...NO_FILTERS, search: "a&b=c" }, 0)).toBe("/admin/users?offset=0&limit=50&search=a%26b%3Dc");
   });
 
-  it("has the live six columns", () => {
-    expect(COLUMNS.map(({ label }) => label)).toEqual(["Account", "Role", "Access", "Status", "2FA", "Last sign-in"]);
-    for (const { key, label } of COLUMNS) expect(live).toContain(`{ key: "${key}", label: "${label}"`);
+  it("has the old page's six columns, key and label", () => {
+    expect(COLUMNS.map(({ key, label }) => [key, label])).toEqual([
+      ["account", "Account"],
+      ["role", "Role"],
+      ["access", "Access"],
+      ["status", "Status"],
+      ["security", "2FA"],
+      ["last", "Last sign-in"],
+    ]);
   });
 
-  it("names the role tags as the live badges do", () => {
+  it("names the role tags as the old page's badges did", () => {
     expect(Object.fromEntries(Object.entries(ROLE_TAGS).map(([key, { label }]) => [key, label]))).toEqual({
       admin: "Admin",
       superuser: "Superuser",
@@ -89,7 +98,7 @@ describe("the list", () => {
 });
 
 describe("the switches", () => {
-  it("fix the admin's, with the live reason", () => {
+  it("fix the admin's, with the old page's reason", () => {
     expect(panelMode(account({ role: "admin" }))).toEqual({ kind: "admin", reason: "Set by ADMIN_EMAIL" });
     expect(savedOf(account({ role: "admin", permissions: ["hunter", "quant"] }))).toEqual([]);
   });
@@ -164,14 +173,11 @@ describe("Save", () => {
     });
   });
 
-  it("says what it did, and the live sentence when it failed", () => {
+  it("says what it did, and the old page's sentence when it failed", () => {
     expect(savedText("Make superuser", "a@example.com")).toBe("a@example.com is now a superuser.");
     expect(savedText("Revoke superuser", "a@example.com")).toBe("Superuser access revoked for a@example.com.");
     expect(savedText("Save access", "a@example.com")).toBe("Access updated for a@example.com.");
-    expect(live).toContain(`"${SAVE_FAILED}"`);
-    for (const text of ["is now a superuser.", "Superuser access revoked for", "Access updated for"]) {
-      expect(live).toContain(text);
-    }
+    expect(SAVE_FAILED).toBe("Could not update access. Try again.");
   });
 
   it("takes the server's answer as the account's new state", () => {

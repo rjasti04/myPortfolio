@@ -469,7 +469,7 @@ export function syncSectionWithHash(hash = window.location.hash) {
  * header on scroll.
  *
  * Split out of initNavigation so a standalone page that carries a copy of the
- * SPA header - /admin - can drive it without the section router, whose links,
+ * SPA header - the old /admin page did - can drive it without the section router, whose links,
  * hash sync, bottom bar and swipe gestures only mean something inside the SPA.
  * initNavigation still calls this first, so the SPA behaves exactly as before.
  */

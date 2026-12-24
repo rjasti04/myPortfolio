@@ -1,10 +1,12 @@
 /**
- * DOM helpers shared by the admin page's three tabs.
+ * DOM helpers for the aggregate report (admin-overview.js) and the date range
+ * picker that the SPA's App activity tab draws; written for the old admin
+ * page's tabs, which the React Admin at /admin/ replaced.
  *
  * Every string that could have come from a visitor - an email, a username, a
  * user agent, a terminal command, a page path - reaches the document through
- * `textContent`, never through markup. That is the rule the whole admin page
- * leans on, and the reason there is no `innerHTML` in any admin module.
+ * `textContent`, never through markup. That is the rule these modules lean
+ * on, and the reason there is no `innerHTML` in any admin module.
  */
 
 export function el(tag, className, text) {

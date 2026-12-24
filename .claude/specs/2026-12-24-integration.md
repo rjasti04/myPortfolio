@@ -1,7 +1,7 @@
 # Technical Specification: Phase 6 — cutovers, old pages and Quant's move
 
 **Date**: 2026-12-24
-**Status**: Approved (owner, 2026-12-24); steps 1 and 2 merged (#411, #413), step 3 in progress
+**Status**: Approved (owner, 2026-12-24); steps 1, 2 and 3 merged (#411, #413, #415), step 4 in progress
 **Related Intent**: `.claude/intents/2026-12-24-integration.md`
 **Target Audience**: Owner (and visitors, whose SPA must not change)
 
@@ -133,3 +133,45 @@ landing on the app after the file is gone; the deploy's smoke check of `/hunter.
 4. **Docs** (`docs-implementer`, `readme-implementer`).
 5. Gates, `security-reviewer` on the guard-rail and CI changes, then the verifier on R7, R9,
    R12.
+
+### Step 4, in order
+
+Step 2 deployed on 2026-12-24 (#413): the smoke test saw `/admin/` answer 200 and `/admin.html`
+land on it. The same live rule as Hunter's sends `/admin.html` to `/admin` from the request line,
+so the old address keeps landing on the app after the file is gone; the deploy's smoke check of
+`/admin.html` stays. The SPA's App activity view (`js/app-activity.js`) loads `admin-overview.js`,
+`date-range-picker.js`, `admin-ui.js` and `admin.css`; nothing else in the SPA imports an Admin
+module.
+
+1. **The SPA and its build** (`frontend-implementer`): delete `frontend/admin.html`,
+   `js/admin.js` and `js/admin-{inbox,logs,theme,theme-library,users,visitors}.js`, and the
+   old page's own tests (`admin.test.js` and `admin-{inbox,logs,theme,users,visitors}.test.js`),
+   except where a case tests something that stays (the service worker, App activity, the links
+   guard, the theme-customizer wiring), which is kept or moved. Remove from `admin.css` only the
+   rules no remaining page or module uses, each one checked against `index.html`,
+   `app-activity.js`, `admin-overview.js`, `date-range-picker.js` and `admin-ui.js`. Drop the old
+   page from `scripts/build.mjs` (entry, page list, budget), `scripts/tests/build.test.js`,
+   `scripts/check_csp_hashes.py`, `scripts/check_ui_standards.py`, `package.json`'s lint globs
+   and `.prettierignore`. Repoint the `theme-toggle`, `uiux-flows`, `quant-page`,
+   `theme-customizer-lazy`, `sw-update` and `hunter-links` cases that read the old page. Reword
+   comments in kept modules (`theme-bootstrap.js`, `theme-palette.js`) that name it.
+   `admin-links.test.js` then allows only the service worker's bypass and
+   `apps/admin/src/domain/addresses.ts`, and it adds a case that no shipped file is named
+   `admin.html`, as `hunter-links` does.
+2. **The React app's tests** (`frontend-implementer`, apart from 1): every `apps/admin` test that
+   reads a removed file (`logs-domain`, `users-domain`, `theme-domain`, `permissions-domain`,
+   `tests/built/page.test.ts`) holds the app to the server where the value comes from there,
+   to a module that stays (`permissions.js`, `theme-palette.js`, `admin-ui.js`), or to the
+   value itself, written in the test. `tests/built/page.test.ts` holds the built page's policy to
+   its own expected directives. Comments that name a removed module as the reference say it was
+   ported from it, in the past tense. `addresses.ts` and its tests keep the old addresses.
+3. **The contract tests and guard rails** (`backend-implementer`; the orchestrator for `ci.yml`,
+   `pr-autopilot.json` and the hooks): `test_admin_app_labels_contract.py` holds each map to the
+   server's values, or to a module that stays, wherever the live page's twin is gone, with a
+   floor so a map cannot drop out unnoticed; `test_frontend_api_contract.py` reads Admin's calls
+   from the app alone (the app's calls equal its listed paths, each served); the tooling tests,
+   `_risk_paths.py`, the agents and rules, CI's Admin filter and PR Autopilot's paths stop naming
+   the removed files and keep the ones that stay.
+4. **Docs** (`docs-implementer`, `readme-implementer`).
+5. Gates, `security-reviewer` on the guard-rail and CI changes and on `admin-inbox.js`'s and
+   `admin-ui.js`'s places on the risk lists, then the verifier on R8, R9, R12.

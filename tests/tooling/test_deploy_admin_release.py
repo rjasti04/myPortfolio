@@ -1,6 +1,7 @@
 """The release ships the React Admin at /admin/ (integration spec R5, after R1 and R2):
 built, staged without the build's manifest, refused when its page or address rules are
-missing, and smoke-tested on the live site, the old page's address included."""
+missing, and smoke-tested on the live site, the old page's address included: `admin.html` left
+the SPA in spec 2026-12-24 step 4, and `/admin.html` must still land on the app."""
 
 from pathlib import Path
 

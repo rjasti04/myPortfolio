@@ -53,7 +53,7 @@ export const CAVEATS: readonly string[] = [
 export const PREFIX_PATTERN = "[0-9A-Fa-f:.]+";
 export const PREFIX_MAX_LENGTH = 64;
 
-/** The route for one page, its query in the live module's order. */
+/** The route for one page, its query in the old module's order. */
 export function ipActivityPath(
   reportWindow: ReportWindow,
   { sort, offset, q }: { sort: Sort; offset: number; q: string },

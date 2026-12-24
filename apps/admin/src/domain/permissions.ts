@@ -16,7 +16,7 @@ import type { User } from "@shared/types/auth.ts";
 export { ADMIN_PAGE_PERMISSIONS, holds, holdsAny, PERMISSIONS, type Permission };
 export { permissionsOf } from "@shared/auth/permissions.ts";
 
-/** The tabs, in the live page's order. */
+/** The tabs, in the old page's order. */
 export const TABS = ["overview", "visitors", "users", "inbox", "theme", "logs"] as const;
 export type Tab = (typeof TABS)[number];
 

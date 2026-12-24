@@ -52,7 +52,7 @@
       document.documentElement.style.colorScheme = site.mode;
       var csMeta = document.querySelector('meta[name="color-scheme"]');
       if (csMeta) csMeta.content = site.mode;
-      // admin.html also carries theme-prepaint's root attribute.
+      // privacy.html also carries theme-prepaint's root attribute.
       if (document.documentElement.hasAttribute("data-theme")) {
         document.documentElement.setAttribute("data-theme", site.mode);
       }
