@@ -146,6 +146,7 @@ Instrument Explorer, and Alerts, deployed into `dist/quant/` with legacy
 │   └── ucl.html                 # Standalone side project, served at /ucl (2026/27 Champions League bracket predictor)
 ├── apps/portfolio/              # React version of the SPA (ADR-039): built and tested in CI, not deployed yet; see its README
 ├── apps/hunter/                 # The new Hunter in React (ADR-039): built and tested in CI, not deployed yet; see its README
+├── apps/admin/                  # The new Admin page in React (ADR-039): built and tested in CI, not deployed yet; see its README
 ├── shared/                      # Framework-free TypeScript for the four-app migration (ADR-039): API address, session contract, wire types; not used in production yet
 ├── quant/                       # Independent Quant UI (ADR-038, PRs 1–4 complete; `base: '/quant/'`, staged into `dist/quant/`)
 │   ├── index.html / public/     # Strict CSP, `noindex, nofollow`, `.htaccess`, `quant-prepaint.js`
@@ -643,6 +644,7 @@ and **342 KiB JS / 60 KiB CSS** for Hunter's standalone bundle
 - Quant frontend (`Quant Frontend Lint, Tests & E2E`, ADR-038; in `.github/pr-autopilot.json`): typecheck, lint, Vitest + `vitest-axe`, build, `check:budget`, `check:boundaries`, Playwright E2E and shipped audit
 - React Portfolio (`Portfolio App Lint, Tests & E2E`, ADR-039), when it or what it is built from changes: typecheck, lint, Vitest, build, comparison with the live page, `check:budget`, `check:boundaries`, Playwright E2E and shipped audit
 - new Hunter (`Hunter App Lint, Tests & E2E`, ADR-039), when it, `shared/` or the live Hunter page changes: the same steps, with its own checks on the built page
+- new Admin (`Admin App Lint, Tests & E2E`, ADR-039), when it, `shared/` or the live Admin page changes: the same steps, with its own checks on the built page
 - backend lint, `pip-audit` and pytest, on Python 3.11
 - migrations and `alembic check` drift detection against a real PostgreSQL,
   plus the `quant` schema and `quant_worker` grant assertions

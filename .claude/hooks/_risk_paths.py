@@ -163,6 +163,26 @@ SECURITY_SENSITIVE = (
     "apps/hunter/tests/",
     "apps/hunter/vite.config.ts",
     "apps/hunter/vitest.config.ts",
+    # The new Admin page: all of it but its design system (`src/styles/`, `src/ui/`, which
+    # only draws the text it is given, held by the lint rules) and README. Every tab shows or
+    # changes what only the admin or a granted superuser may see: visitor addresses, accounts
+    # and their permissions, visitor-typed messages and the reply link, log lines, and the
+    # colours every visitor wears. The gate and the tabs by permission decide who sees
+    # which, and the client tells a refusal from a failure. Its lint rules refuse raw HTML
+    "apps/admin/e2e/support.ts",
+    "apps/admin/eslint.config.js",
+    "apps/admin/playwright.config.ts",
+    "apps/admin/public/",
+    "apps/admin/scripts/",
+    "apps/admin/src/api/",
+    "apps/admin/src/app/",
+    "apps/admin/src/domain/",
+    "apps/admin/src/lib/",
+    "apps/admin/src/main.tsx",
+    "apps/admin/src/tabs/",
+    "apps/admin/tests/",
+    "apps/admin/vite.config.ts",
+    "apps/admin/vitest.config.ts",
     # The SPA's session code, response headers and cross-origin allowlist
     "frontend/.htaccess",
     "frontend/js/auth.js",
@@ -200,7 +220,8 @@ PLAN_DIRS = (".claude/intents/", ".claude/specs/")
 CODE_SUFFIXES = {".py", ".js", ".mjs", ".cjs", ".sh", ".ts", ".tsx", ".jsx"}
 VENDORED = ("frontend/vendor/",)
 TEST_DIRS = ("tests/", "frontend/tests/", "scripts/tests/", "quant/src/test/", "quant/e2e/", "shared/tests/",
-             "apps/portfolio/tests/", "apps/portfolio/e2e/", "apps/hunter/tests/", "apps/hunter/e2e/")
+             "apps/portfolio/tests/", "apps/portfolio/e2e/", "apps/hunter/tests/", "apps/hunter/e2e/",
+             "apps/admin/tests/", "apps/admin/e2e/")
 TEST_SUFFIXES = (".test.js", ".test.ts", ".test.tsx", ".spec.ts", ".spec.tsx")
 
 # A page's own policy. The page counts as sensitive only as far as this tag: most
@@ -254,7 +275,8 @@ def is_security_sensitive(path: str) -> bool:
 
 def may_carry_policy(path: str) -> bool:
     """A page that can declare its own Content Security Policy."""
-    return (path in ("quant/index.html", "apps/portfolio/index.html", "apps/hunter/index.html")
+    return (path in ("quant/index.html", "apps/portfolio/index.html", "apps/hunter/index.html",
+                     "apps/admin/index.html")
             or (path.startswith("frontend/") and path.endswith(".html")))
 
 

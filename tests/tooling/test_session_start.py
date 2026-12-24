@@ -89,7 +89,7 @@ def test_a_failed_install_is_reported_and_links_nothing(project):
 
 def test_each_app_is_installed_once(project):
     executable(project / SERVER)
-    apps = [project / "apps" / name for name in ("portfolio", "hunter")]
+    apps = [project / "apps" / name for name in ("portfolio", "hunter", "admin")]
     for app in apps:
         app.mkdir(parents=True)
         (app / "package-lock.json").write_text("{}\n", encoding="utf-8")

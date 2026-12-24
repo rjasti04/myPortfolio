@@ -327,7 +327,7 @@ def _sends(files: list[Path], helpers: str) -> dict[tuple[str, str], set[str]]:
     found: dict[tuple[str, str], set[str]] = {}
     for js in files:
         text = js.read_text(encoding="utf-8")
-        for match in re.finditer(rf"\b(?:{helpers})\s*(?:<[^>]+>)?\s*\(\s*", text):
+        for match in re.finditer(rf"\b(?:{helpers})\s*(?:<[^()]*>)?\s*\(\s*", text):
             if text[match.end()] not in "\"'`":
                 continue  # a variable
             path, end = _js_string(text, match.end())
@@ -430,3 +430,212 @@ def test_every_call_of_the_hunter_app_is_served_and_known(app):
         full = f"{API_PREFIX}/hunter{path}"
         assert method.lower() in operations.get(full, set()), f"{method} {full} ({sorted(files)}) is not served"
         assert f"/hunter{path}" in HUNTER_PATHS, f"{path} is not a call of the live page"
+
+
+# --- The new Admin app (ADR-039, spec 2026-12-24, R10) ----------------------------------------
+#
+# `apps/admin/src/` calls the API through `request(path, { method, json })` and
+# `respond(path)` in `api/client.ts`, which hand the full path (`/admin/users?limit=50`) to
+# `shared/`'s `authenticatedFetch`. Only the session gate calls `authenticatedFetch` itself,
+# for `/auth/me`. The app replaces the live Admin page, so every path it asks for has to be one
+# the live page asks for, and served with the method it uses.
+#
+# A tab may build its path before the call (Overview's `usePanel(…, path)`, Visitors'
+# `ipActivityPath()`), so the paths are read from every API path literal in the app, wherever
+# it stands, and the methods from the calls. A call whose path is a variable may not name a
+# method: it is a GET, and every path literal outside a call has to be served as one. A write
+# through a variable path would have no method to check, so it has to take its path literally.
+
+ADMIN_APP = REPO / "apps" / "admin" / "src"
+ADMIN_CLIENT = ADMIN_APP / "api" / "client.ts"
+ADMIN_GATE = ADMIN_APP / "app" / "session.tsx"
+
+# What step A calls: the gate, Overview's five panels and Visitors. Users, Inbox, Theme and
+# Logs come in steps B and C; add their paths here with them.
+ADMIN_APP_FLOOR = {
+    "/auth/me",
+    "/admin/analytics/overview",
+    "/admin/analytics/funnel",
+    "/admin/analytics/locations",
+    "/admin/analytics/llm",
+    "/admin/analytics/errors",
+    "/admin/analytics/ip-activity",
+}
+
+# A string that opens on an API path: `/admin/<route>`, `/auth/…` or `/theme`. Not the page's
+# own addresses (`/admin/`, `/admin.html#users`, `/admin/${search}${hash}`).
+_ADMIN_API_PATH = re.compile(r"(?<![\w)\]])[\"'`](?=/(?:admin/[a-z]|auth/|theme(?![\w.-])))")
+_ADMIN_CALL = re.compile(r"(?<!function )\b(?:request|respond)\s*(?:<[^()]*>)?\s*\(\s*")
+
+
+def _admin_app_ts() -> dict[str, str]:
+    """Every source file without its comments, by its path under `src/`. Read at call time:
+    the tabs are still being written, and a new file must be seen."""
+    return {
+        path.relative_to(ADMIN_APP).as_posix(): _without_comments(path.read_text(encoding="utf-8"))
+        for suffix in ("*.ts", "*.tsx")
+        for path in sorted(ADMIN_APP.rglob(suffix))
+    }
+
+
+def _without_comments(text: str) -> str:
+    """Block comments and whole-line `//` comments, which name paths and `request(path, …)`."""
+    return re.sub(r"^\s*//.*$", "", re.sub(r"/\*[\s\S]*?\*/", "", text), flags=re.M)
+
+
+def _admin_app_calls() -> tuple[dict[tuple[str, str], set[str]], list[tuple[str, str | None]]]:
+    """(method, path) of every call with a literal path, and (file, method) of every call whose
+    path is a variable. The client is the helpers' definition, not a caller."""
+    literal: dict[tuple[str, str], set[str]] = {}
+    variable: list[tuple[str, str | None]] = []
+    for name, text in _admin_app_ts().items():
+        if name == "api/client.ts":
+            continue
+        calls = list(_ADMIN_CALL.finditer(text))
+        if name == "app/session.tsx":
+            calls += re.finditer(r"\bauthenticatedFetch\s*\(\s*", text)
+        for match in calls:
+            start = match.end()
+            if text[start] in "\"'`":
+                path, end = _js_string(text, start)
+            else:
+                path, end = None, start
+            method = re.search(r"\bmethod:\s*[\"']([A-Z]+)[\"']", _call_tail(text, end))
+            if path is None:
+                variable.append((name, method.group(1) if method else None))
+            else:
+                literal.setdefault((method.group(1) if method else "GET", _normalise(path)), set()).add(name)
+    return literal, variable
+
+
+def _admin_app_paths() -> dict[str, set[str]]:
+    """Every API path literal in the app, query dropped, mapped to its files."""
+    found: dict[str, set[str]] = {}
+    for name, text in _admin_app_ts().items():
+        if name == "api/client.ts":
+            continue
+        for match in _ADMIN_API_PATH.finditer(text):
+            path, _ = _js_string(text, match.start())
+            found.setdefault(_normalise(path), set()).add(name)
+    return found
+
+
+def _live_admin_paths() -> set[str]:
+    """Every `${API_BASE}/…` path of the live page (`js/admin*.js`), `/auth/me` and `/theme`
+    included, plus those built on a `const base = `${API_BASE}/…`` (the saved themes' ids)."""
+    found: set[str] = set()
+    for js in sorted((REPO / "frontend" / "js").glob("admin*.js")):
+        text = js.read_text(encoding="utf-8")
+        found |= {_normalise(m) for m in re.findall(r"`\$\{API_BASE\}(/[^`]*)`", text)}
+        for name, base in re.findall(r"const (\w+) = `\$\{API_BASE\}(/[^`]*)`", text):
+            found |= {_normalise(base + rest) for rest in re.findall(rf"`\$\{{{name}\}}(/[^`]*)`", text)}
+    return found
+
+
+def test_the_live_admin_page_is_read():
+    live = _live_admin_paths()
+    assert {"/auth/me", "/theme", "/admin/users/{}/permissions", "/admin/theme/presets/{}"} <= live
+    assert len(live) >= 15, f"only {len(live)} live admin paths; the API_BASE pattern probably changed"
+
+
+def test_the_scan_sees_every_call_of_the_admin_app():
+    client = ADMIN_CLIENT.read_text(encoding="utf-8")
+    assert "response = await authenticatedFetch(path, {" in client, "the client no longer sends the path as given"
+    literal, variable = _admin_app_calls()
+    paths = _admin_app_paths()
+    assert ("GET", "/auth/me") in literal
+    assert ADMIN_APP_FLOOR <= set(paths), f"not seen: {sorted(ADMIN_APP_FLOOR - set(paths))}"
+    assert {path for _, path in literal} <= set(paths), "a call's path the literal scan missed"
+
+    # A write must take its path literally, or its method could not be held to its path.
+    writes = [f"{method} in {name}" for name, method in variable if method is not None]
+    assert writes == [], f"a write whose path is no literal: {writes}"
+
+    # A request that goes round the client would not be seen.
+    around = {
+        name
+        for name, text in _admin_app_ts().items()
+        if name != "api/client.ts" and re.search(r"\bauthenticatedFetch\s*\(|\bfetch\s*\(", text)
+    }
+    assert around <= {"app/session.tsx"}, "only the client and the session gate may send a request"
+    gate = _admin_app_ts()["app/session.tsx"]
+    assert not re.search(r"\bauthenticatedFetch\s*\(\s*[^\"'`\s]", gate), "the gate asks for a path that is no literal"
+
+
+def test_every_call_of_the_admin_app_is_served_and_known(app):
+    operations, live = _operations(app), _live_admin_paths()
+    literal, _ = _admin_app_calls()
+    for (method, path), files in literal.items():
+        full = f"{API_PREFIX}{path}"
+        assert method.lower() in operations.get(full, set()), f"{method} {full} ({sorted(files)}) is not served"
+    called = {path for _, path in literal}
+    for path, files in _admin_app_paths().items():
+        full = f"{API_PREFIX}{path}"
+        assert path in live, f"{path} ({sorted(files)}) is not a call of the live Admin page"
+        if path not in called:  # built before a call, so a GET
+            assert "get" in operations.get(full, set()), f"GET {full} ({sorted(files)}) is not served"
+
+
+def _top_level_arguments(tail: str) -> list[str]:
+    """A call's arguments, split at the commas outside any bracket or string."""
+    parts, depth, start, i = [], 0, 0, 0
+    while i < len(tail):
+        char = tail[i]
+        if char in "\"'`":
+            _, i = _js_string(tail, i)
+            continue
+        if char in "([{":
+            depth += 1
+        elif char in ")]}":
+            if depth == 0:
+                break
+            depth -= 1
+        elif char == "," and depth == 0:
+            parts.append(tail[start:i])
+            start = i + 1
+        i += 1
+    parts.append(tail[start:i])
+    return [part.strip() for part in parts if part.strip()]
+
+
+def test_every_admin_app_call_writes_its_method_where_the_scan_reads_it():
+    """The method is read from `method: "X"` in the call itself. An options object passed by
+    name would be read as a GET, so a write the live page never makes could pass."""
+    hidden = []
+    for name, text in _admin_app_ts().items():
+        if name == "api/client.ts":
+            continue
+        calls = list(_ADMIN_CALL.finditer(text))
+        if name == "app/session.tsx":
+            calls += re.finditer(r"\bauthenticatedFetch\s*\(\s*", text)
+        for match in calls:
+            arguments = _top_level_arguments(_call_tail(text, match.end()))
+            for options in arguments[1:]:
+                # An object passed by name, spread in, or a method that is no quoted string.
+                if (not options.startswith("{") or "..." in options
+                        or re.search(r"\bmethod\b(?!\s*:\s*[\"'][A-Z]+[\"'])", options)):
+                    hidden.append(f"{name}: {text[match.start():match.end() + 60]!r}")
+    assert hidden == [], "pass the request's options as an object literal: " + "; ".join(hidden)
+
+
+# The page's own addresses: every other string in the app that opens on `/admin` is an API path.
+# `_js_string` reads `${...}` as `{}`, so `/admin/${search}${hash}` reads as `/admin/{}{}`: that one
+# is the address rewrite's, and only `domain/addresses.ts` may write it.
+_ADMIN_PAGE_ADDRESSES = {"/admin", "/admin/", "/admin.html"}
+
+
+def test_no_admin_api_path_escapes_the_scan():
+    """A path built as `/admin/${section}` or `"/admin" + rest` is no literal the scan above can
+    read, so it is refused here unless it is one of the page's own addresses."""
+    unseen = []
+    for name, text in _admin_app_ts().items():
+        for match in re.finditer(r"(?<![\w)\]])[\"'`](?=/admin(?![\w-]))", text):
+            value, end = _js_string(text, match.start())
+            joined = text[end:].lstrip().startswith("+")  # `"/admin" + rest` builds a path
+            address = value in _ADMIN_PAGE_ADDRESSES or value.startswith("/admin.html#") or (
+                value == "/admin/{}{}" and name == "domain/addresses.ts")
+            if address and not joined:
+                continue
+            if not _ADMIN_API_PATH.match(text, match.start()) or value.startswith("/admin/{}"):
+                unseen.append(f"{name}: {value}")
+    assert unseen == [], f"an /admin path the scan cannot read: {unseen}"

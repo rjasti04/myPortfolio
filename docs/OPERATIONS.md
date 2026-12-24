@@ -198,10 +198,10 @@ through `deploy.yml`.
 
 ## Quality gates
 
-All seven jobs in `ci.yml` run on every pull request, in parallel. Six of them
-run again on a push to `main` unless [`pr-check`](#when-main-runs-the-checks-again)
-shows the pull request's run already covered that tree; `secret-scan` is the
-exception, pull requests only. The deploy needs the six green, in one run or
+All thirteen jobs in `ci.yml` run on every pull request, the app jobs after
+their change checks. Twelve of them run again on a push to `main` unless
+[`pr-check`](#when-main-runs-the-checks-again) shows the pull request's run
+already covered that tree; `secret-scan` is the exception, pull requests only. The deploy needs the twelve green, in one run or
 the other. Their job names are what branch protection matches, so they stay
 stable.
 
@@ -343,6 +343,23 @@ The new Hunter (ADR-039), run from `apps/hunter/`. It is not deployed.
 4. `npm run build`, then `npm run test:dist` — the live page's security policy, and
    every file the page names
 5. `npm run check:budget`, `npm run check:boundaries`
+6. `npx playwright install --with-deps chromium`, then `npm run test:e2e`
+7. `npm audit --omit=dev --audit-level=high` — **blocking**, as for Quant
+
+### `admin-frontend-check` (20 min, Node 22)
+
+The new Admin (ADR-039), run from `apps/admin/`. It is not deployed.
+`admin-changes` skips it on a pull request that touches none of `apps/admin/`,
+`shared/`, `frontend/admin.html`, `frontend/js/permissions.js` or `ci.yml`, as above. Both are required checks in
+`.github/pr-autopilot.json`.
+
+1. `npm ci --no-audit --no-fund`
+2. `npm run typecheck`, `npm run lint` — both also cover `shared/`
+3. `npm test` — Vitest
+4. `npm run build`, then `npm run test:dist` — the live page's security policy, and
+   every file the page names
+5. `npm run check:budget` (first load: 360 KiB of JS, 32 KiB of CSS, 2 KiB of HTML; each tab 40 KiB more at most),
+   `npm run check:boundaries`
 6. `npx playwright install --with-deps chromium`, then `npm run test:e2e`
 7. `npm audit --omit=dev --audit-level=high` — **blocking**, as for Quant
 

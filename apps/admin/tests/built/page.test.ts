@@ -1,0 +1,131 @@
+/** What the browser gets: the live page's security policy, and every file the page names. */
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { JSDOM } from "jsdom";
+import { describe, expect, it } from "vitest";
+import { PERMISSION_INFO } from "@/domain/permissions";
+
+const path = (from: string) => fileURLToPath(new URL(from, import.meta.url));
+const parse = (file: string) => new JSDOM(readFileSync(path(file), "utf8")).window.document;
+
+const dist = path("../../dist");
+const built = parse("../../dist/index.html");
+const live = parse("../../../../frontend/admin.html");
+const POLICY = 'meta[http-equiv="Content-Security-Policy"]';
+
+const directives = (page: Document) =>
+  Object.fromEntries(
+    (page.querySelector(POLICY)?.getAttribute("content") ?? "")
+      .split(";")
+      .map((part) => part.trim().split(/\s+/))
+      .filter(([name]) => name)
+      .map(([name, ...sources]) => [name, sources]),
+  ) as Record<string, string[]>;
+
+describe("the security policy", () => {
+  // As in the live page's own build: only a page that is served from the source folder
+  // talks to an API on this machine.
+  it("is the live page's without the local API", () => {
+    const local = ["http://localhost:8000", "http://127.0.0.1:8000"];
+    const { "connect-src": connect = [], ...rest } = directives(live);
+    expect(connect).toEqual(expect.arrayContaining(local));
+    expect(directives(built)).toEqual({ ...rest, "connect-src": connect.filter((url) => !local.includes(url)) });
+  });
+
+  it("comes before the first script, and leaves no script or style to refuse", () => {
+    expect(built.querySelectorAll(POLICY)).toHaveLength(1);
+    expect(built.querySelector(`${POLICY}, script, link, style`)?.tagName).toBe("META");
+    for (const script of built.querySelectorAll("script")) {
+      expect(script.getAttribute("src")).toMatch(/^\/admin\//);
+      expect(script.textContent).toBe("");
+    }
+    expect(built.querySelector("style, [style]")).toBeNull();
+    const handlers = [...built.querySelectorAll("*")].flatMap((element) =>
+      element.getAttributeNames().filter((name) => name.startsWith("on")),
+    );
+    expect(handlers).toEqual([]);
+  });
+
+  it("keeps the page out of search results, and its address to itself", () => {
+    for (const name of ["robots", "referrer"]) {
+      const content = (page: Document) => page.querySelector(`meta[name="${name}"]`)?.getAttribute("content");
+      expect(content(built)).toBe(content(live));
+      expect(content(built)).toMatch(/no/);
+    }
+  });
+});
+
+describe("the files", () => {
+  const files = readdirSync(dist, { recursive: true, encoding: "utf8" });
+
+  it("are all under /admin/, and all there", () => {
+    const urls = [...built.querySelectorAll("[href], [src]")].map(
+      (element) => element.getAttribute("href") ?? element.getAttribute("src") ?? "",
+    );
+    expect(urls.length).toBeGreaterThan(4);
+    for (const url of urls) {
+      expect(url).toMatch(/^\/admin\//);
+      expect(existsSync(dist + url.slice("/admin".length)), url).toBe(true);
+    }
+    expect(files).toEqual(expect.arrayContaining([".htaccess", "theme.js", "icon.svg"]));
+  });
+
+  it("have a hash in their name, so that .htaccess may let browsers keep them", () => {
+    const assets = files.filter((name) => name.startsWith("assets/") && !name.endsWith(".map"));
+    expect(assets.length).toBeGreaterThan(6);
+    for (const name of assets) expect(name).toMatch(/-[\w-]{8}\.(css|js|woff2)$/);
+  });
+
+  // The system's own faces: the stylesheet names no file at all, let alone another site's.
+  it("load nothing from another site, and no font", () => {
+    const sheets = files.filter((file) => file.endsWith(".css"));
+    expect(sheets).toHaveLength(1);
+    for (const name of sheets) {
+      const css = readFileSync(`${dist}/${name}`, "utf8");
+      expect([...css.matchAll(/url\(([^)]+)\)/g)].map(([, url]) => url)).toEqual([]);
+      expect(css).not.toMatch(/@import|@font-face/);
+    }
+    expect(files.filter((file) => /\.(woff2?|ttf|otf)$/.test(file))).toEqual([]);
+  });
+
+  it("are the app's own: Hunter's and the live page's are not among them", () => {
+    const scripts = files
+      .filter((file) => file.endsWith(".js") && file !== "theme.js")
+      .map((file) => `${dist}/${file}`);
+    const code = scripts.map((file) => readFileSync(file, "utf8")).join("\n");
+    expect(code).not.toMatch(/hunter-api|admin-ui\.js|Plus Jakarta/);
+  });
+});
+
+// What every visit downloads before it can show anything: the entry and what it imports, by
+// Vite's manifest. The menu library waits for a menu's first use, and the account form's
+// words (what each permission grants) wait for the Users tab.
+describe("the first load", () => {
+  const manifest = JSON.parse(readFileSync(`${dist}/.vite/manifest.json`, "utf8")) as Record<
+    string,
+    { file: string; isEntry?: boolean; imports?: string[] }
+  >;
+  const firstLoad = new Set<string>();
+  const add = (key: string) => {
+    const chunk = manifest[key];
+    if (!chunk || firstLoad.has(chunk.file)) return;
+    firstLoad.add(chunk.file);
+    for (const imported of chunk.imports ?? []) add(imported);
+  };
+  const entry = Object.keys(manifest).find((key) => manifest[key]?.isEntry);
+  if (entry) add(entry);
+  const code = [...firstLoad].map((file) => readFileSync(`${dist}/${file}`, "utf8")).join("\n");
+
+  it("is the entry and React, and holds neither the menu library nor a tab's words", () => {
+    expect(firstLoad.size).toBe(2);
+    expect(code).toMatch(/Account menu for/);
+    expect(code).not.toMatch(/data-radix/);
+    for (const { description } of Object.values(PERMISSION_INFO)) expect(code).not.toContain(description);
+  });
+
+  it("leaves the menu library to its own file, which the page does not preload", () => {
+    const menu = manifest["src/ui/Menu.tsx"]?.file ?? "";
+    expect(readFileSync(`${dist}/${menu}`, "utf8")).toMatch(/data-radix/);
+    expect(built.querySelector(`[href="/admin/${menu}"], [src="/admin/${menu}"]`)).toBeNull();
+  });
+});

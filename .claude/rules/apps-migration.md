@@ -10,8 +10,9 @@ paths:
 # Four-Application Migration
 
 `docs/MIGRATION.md` has the audit, the phases and what waits for approval. Hunter's
-requirements are `.claude/specs/2026-12-23-hunter-react.md`. The Portfolio's
-conversion was dropped on 2026-12-23: do not extend `apps/portfolio/`.
+requirements are `.claude/specs/2026-12-23-hunter-react.md`, Admin's
+`.claude/specs/2026-12-24-admin-react.md`. The Portfolio's conversion was dropped
+on 2026-12-23: do not extend `apps/portfolio/`.
 
 - **Production serves `frontend/`** until the owner approves a cutover. Adding an
   app to `deploy.yml`, or removing a file from `frontend/`, is that cutover.
@@ -38,5 +39,7 @@ conversion was dropped on 2026-12-23: do not extend `apps/portfolio/`.
 - `apps/hunter/`: the same scripts without `test:visual`. Its labels, error sentences
   and API calls are held by `tests/backend/unit/test_hunter_app_labels_contract.py`
   and `tests/backend/integration/test_frontend_api_contract.py`.
+- `apps/admin/`: the same as `apps/hunter/`, with
+  `tests/backend/unit/test_admin_app_labels_contract.py` and the same API contract test.
 - A test or script that opens a page must refuse requests to other hosts: with no
   local API every page calls production.

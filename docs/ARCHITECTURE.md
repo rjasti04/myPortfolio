@@ -263,6 +263,27 @@ session. CI builds it; production serves `frontend/hunter.html` until the cutove
 
 See its [README](../apps/hunter/README.md).
 
+### `apps/admin/` — the new Admin (ADR-039)
+
+The admin page redesigned in React, for `/admin/`: the same stack as `apps/hunter/`
+without bundled fonts (the system UI stack), its own lockfile and tests, and a design of
+its own (an operator console with its own tokens and charts drawn in the page). It has
+the live page's tabs for the same permissions, each at its own address
+(`/admin/overview`, `/admin/visitors`, …), and leads the live page's `admin.html#tab`
+addresses to it. CI builds it; production serves `frontend/admin.html` until the cutover.
+Overview and Visitors are built; Users and Inbox, then Theme and Logs, come in two later
+steps ([`MIGRATION.md`](MIGRATION.md#admin-progress)).
+
+| Path | What it is |
+| :--- | :--- |
+| `src/app/` | Who gets in, the frame and its tabs, addresses, the window Overview and Visitors share, theme, notices and questions |
+| `src/api/`, `src/domain/` | Requests and their error sentences; permissions, labels, formats and rules without React |
+| `src/ui/`, `src/tabs/` | The parts tabs are built from, charts included; one folder per tab, loaded when first opened |
+| `src/styles/` | The colour tokens, light and dark, and their Tailwind names |
+| `scripts/` | The size budget (first load: 360 KiB of JS, 32 KiB of CSS, 2 KiB of HTML; each tab 40 KiB more at most) and the boundary check |
+
+See its [README](../apps/admin/README.md).
+
 ### `shared/` — code the applications must agree on (ADR-039)
 
 Framework-free TypeScript with no dependencies: `api-client/` (the API address,

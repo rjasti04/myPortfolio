@@ -141,6 +141,16 @@ npm --prefix apps/hunter run check:budget
 npm --prefix apps/hunter run check:boundaries
 npm --prefix apps/hunter run test:e2e   # after the build
 
+# 6b. New Admin (if anything under apps/admin/ or shared/, or frontend/admin.html, modified)
+npm --prefix apps/admin run typecheck
+npm --prefix apps/admin run lint
+npm --prefix apps/admin test
+npm --prefix apps/admin run build
+npm --prefix apps/admin run test:dist   # after the build
+npm --prefix apps/admin run check:budget
+npm --prefix apps/admin run check:boundaries
+npm --prefix apps/admin run test:e2e   # after the build
+
 # 7. Hash, Documentation & Generated-Copy Drift Checks (if docs, CSS, HTML, JS modules or content/ modified)
 python3 scripts/check_csp_hashes.py
 python3 scripts/check_docs.py --show-tokens
