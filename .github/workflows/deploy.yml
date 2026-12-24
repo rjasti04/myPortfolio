@@ -137,12 +137,21 @@ jobs:
       - name: Build Quant Frontend
         run: npm --prefix quant run build
 
+      # Hunter's React app (ADR-039), served at /hunter/ since its cutover.
+      - name: Install Hunter Dependencies
+        run: npm --prefix apps/hunter ci --no-audit --no-fund
+
+      - name: Build Hunter
+        run: npm --prefix apps/hunter run build
+
       - name: Stage the Release
         run: |
           release="$RUNNER_TEMP/release"
           mkdir -p "$release"
           cp -a dist "$release/dist"
           cp -a quant/dist "$release/dist/quant"
+          # The build's manifest is for the budget check, not for the site.
+          rsync -a --exclude=.vite apps/hunter/dist/ "$release/dist/hunter/"
           (cd "$release/dist" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum) > "$release/dist.sha256"
           printf '%s\n' "$GITHUB_SHA" > "$release/COMMIT"
           echo "Staged $(wc -l < "$release/dist.sha256") files built from $GITHUB_SHA"
@@ -371,6 +380,8 @@ jobs:
           test -f release/dist/.htaccess || { echo "::error::release/dist/.htaccess is missing - rsync --delete would remove the live one, and with it the security headers, cache policy and redirects"; exit 1; }
           test -f release/dist/quant/index.html || { echo "::error::release/dist/quant/index.html is missing - the Quant build did not stage into dist/quant/"; exit 1; }
           test -f release/dist/quant/.htaccess || { echo "::error::release/dist/quant/.htaccess is missing - Quant SPA deep-link routing would break"; exit 1; }
+          test -f release/dist/hunter/index.html || { echo "::error::release/dist/hunter/index.html is missing - the Hunter build did not stage into dist/hunter/"; exit 1; }
+          test -f release/dist/hunter/.htaccess || { echo "::error::release/dist/hunter/.htaccess is missing - Hunter's deep links would break"; exit 1; }
 
       - name: Deploy FastAPI Backend (server/)
         timeout-minutes: 3
@@ -610,7 +621,22 @@ jobs:
             fi
           done
 
-          # 5. The document root's .htaccess is in effect. Only it defines
+          # 5. Hunter's app answers at /hunter/, and the old page's address still
+          #    leads there: /hunter.html 301s to /hunter, which Apache slashes.
+          code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 15 "$SITE_URL/hunter/" || echo 000)"
+          if [ "$code" != "200" ]; then
+            echo "::error::GET /hunter/ returned $code - the Hunter app is not being served"; failed=1
+          else
+            echo "GET /hunter/ -> 200"
+          fi
+          landed="$(curl -sS -o /dev/null -L --max-redirs 3 --proto-redir =https -w '%{url_effective}' --max-time 15 "$SITE_URL/hunter.html" || echo none)"
+          if [ "$landed" != "$SITE_URL/hunter/" ]; then
+            echo "::error::GET /hunter.html landed on $landed, not $SITE_URL/hunter/"; failed=1
+          else
+            echo "GET /hunter.html -> $landed"
+          fi
+
+          # 6. The document root's .htaccess is in effect. Only it defines
           #    /regex (a 301 to /cron#regex); the vhost does not, so a 404 here
           #    means its security headers, cache policy and redirects are not
           #    live either. A warning rather than a failure: rolling back could

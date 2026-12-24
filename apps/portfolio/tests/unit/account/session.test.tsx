@@ -157,7 +157,7 @@ describe("the account menu", () => {
       { role: "superuser", permissions: ["client_errors", "quant"] },
       ["/admin", "/quant/"],
     ],
-    ["everything to the admin", { role: "admin" }, ["/admin", "/hunter.html", "/quant/"]],
+    ["everything to the admin", { role: "admin" }, ["/admin", "/hunter/", "/quant/"]],
   ])("offers %s", async (_, account, links) => {
     await open(account);
     const found = [...byId("nav-user-dropdown").querySelectorAll("a")];

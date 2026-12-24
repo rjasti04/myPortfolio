@@ -25,11 +25,12 @@ The ordered steps and the checks that close them are in each spec's delivery pla
 | 3 Portfolio | The SPA, then the Dev Tools and `/privacy`, in React | Dropped by the owner on 2026-12-23. The SPA was ported and matched the live page (below); the Dev Tools and `/privacy` were not started |
 | 4 Hunter | Feature-parity redesign in `apps/hunter/` | In progress (below) |
 | 5 Admin | Feature-parity redesign in `apps/admin/` | In progress (below) |
-| 6 Integration | Cutovers, `quant/` → `apps/quant/`, removal of replaced files | Not started; needs approval |
+| 6 Integration | Cutovers, `quant/` → `apps/quant/`, removal of replaced files | In progress: the Hunter cutover (below) |
 
 ### Hunter progress
 
-Every page is built. The cutover, its own pull request, is what remains.
+Every page is built, and Hunter is cut over: the release serves `apps/hunter/` at
+`/hunter/`. Its pull request is pending merge.
 
 | Step | State |
 | :--- | :--- |
@@ -40,6 +41,7 @@ Every page is built. The cutover, its own pull request, is what remains.
 | Resumes with experiments and translation, Insights | Done |
 | Profile with automation and AI keys, Answers | Done |
 | Searches, Email, Vault | Done |
+| Cutover: `/hunter/` in the release, the service worker, links, share target, extension | Done; pull request pending merge |
 
 ### Admin progress
 
@@ -243,10 +245,14 @@ in its own pull request once steps B and C are in.
 
 1. The release adds `apps/hunter/dist` to the tree as `hunter/`, with its own Apache
    fallback, as `quant/public/.htaccess` does today. The rest keeps coming from
-   `frontend/`.
+   `frontend/`. Done for Hunter: the deploy stages it without `.vite/` and fails if
+   `hunter/index.html` or `hunter/.htaccess` is missing.
 2. The live rules already send `/hunter.html` to `/hunter`, with whatever was shared.
    Once there is a `hunter/` directory, Apache adds the slash, as it does for `/quant`.
-   The service worker has to leave `/hunter/` alone, as it does `/quant`.
+   The service worker has to leave `/hunter/` alone, as it does `/quant`. Done for
+   Hunter: the service worker leaves `/hunter`, `/hunter/…` and `/hunter.html` alone,
+   every link, the share target and the extension name `/hunter/`, and the smoke test
+   checks `GET /hunter/` is 200 and that `/hunter.html` lands on `/hunter/`.
 3. Smoke tests, the manifest check and rollback are unchanged.
 4. After a stable period, the replaced files leave `frontend/`.
 5. `/admin/` follows the same path, from `apps/admin/dist`. At its cutover the server
@@ -255,14 +261,18 @@ in its own pull request once steps B and C are in.
 
 ## Decisions waiting for the owner
 
-- Keep or remove `apps/portfolio/`, now that it will not be served.
-- Cut Hunter over to React in production, once it is complete.
-- Cut Admin over to React in production, with the `/admin.html` redirect, once steps B
-  and C are in.
-- Move `quant/` to `apps/quant/`.
-- Delete a page's files from `frontend/` once its replacement is live.
+None.
 
 ## Decided
+
+- Whether to cut Hunter over to React in production: decided 2026-12-24, it is cut
+  over (`.claude/specs/2026-12-24-integration.md`).
+- Whether to cut Admin over to React in production: decided 2026-12-24, it is, with
+  the `/admin.html` redirect, once steps B and C are in.
+- Whether to keep `apps/portfolio/`: decided 2026-12-24, it stays as it is, not served.
+- Whether to move `quant/` to `apps/quant/`: decided 2026-12-24, it moves.
+- Whether to delete a page's files from `frontend/` once its replacement is live:
+  decided 2026-12-24, the old pages are removed.
 
 - Whether Hunter's Network and Prep come back: decided 2026-12-23, they do not.
   Their modules, routes, services and four tables were removed (revision

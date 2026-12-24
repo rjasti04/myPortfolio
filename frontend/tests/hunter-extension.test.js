@@ -131,7 +131,7 @@ describe("buildIntakeUrl (R102)", () => {
         title: "  Staff   Engineer  ",
       }),
     );
-    assert.equal(url.origin + url.pathname, "https://rjasti.com/hunter.html");
+    assert.equal(url.origin + url.pathname, "https://rjasti.com/hunter/");
     assert.equal(url.searchParams.get("url"), "https://boards.greenhouse.io/acme/jobs/1", "the fragment is dropped");
     assert.equal(url.searchParams.get("title"), "Staff Engineer");
     assert.equal(url.searchParams.get("source"), "extension");
@@ -363,6 +363,6 @@ describe('Hunter page takes the extension\'s share as via "extension" (R103)', (
 
   it("strips url, title and source from the address", () => {
     assert.equal(dom.window.location.search, "");
-    assert.equal(dom.window.location.pathname, "/hunter.html");
+    assert.equal(dom.window.location.pathname, "/hunter/");
   });
 });

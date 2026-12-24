@@ -41,7 +41,7 @@ describe("the frame", () => {
   it('tells a superuser whose access is elsewhere "nothing here", with links to it', async () => {
     const { sent } = await open("/", {}, { account: superuser(["hunter", "quant"]) });
     await heading("Nothing on this page for your account");
-    expect(screen.getByRole("link", { name: "Open Hunter" })).toHaveAttribute("href", "/hunter.html");
+    expect(screen.getByRole("link", { name: "Open Hunter" })).toHaveAttribute("href", "/hunter/");
     expect(screen.getByRole("link", { name: "Open Quant" })).toHaveAttribute("href", "/quant/");
     expect(sent.map(({ route }) => route)).toEqual(["GET /auth/me"]);
   });

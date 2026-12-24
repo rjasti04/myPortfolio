@@ -634,6 +634,14 @@ None has an inline script, so each carries its own CSP with
   `noindex`, absent from the sitemap, and linked from the account menus (and
   the staff nav's `#nav-menu-hunter` on `/admin` and `/quant`) only for an
   account holding `hunter`.
+- **`/hunter/`** is Hunter's React app (`apps/hunter/`, ADR-039), which replaces
+  the page above at its cutover. `.github/workflows/deploy.yml` builds it and
+  stages `apps/hunter/dist/` (without `.vite/`) into `dist/hunter/`, with its own
+  `.htaccess` fallback; `frontend/sw.js` bypasses `/hunter`, `/hunter/*` and
+  `/hunter.html`, as it does Quant's. Every link to Hunter, the manifest's share
+  target and the browser extension name `/hunter/`. `frontend/hunter.html` still
+  ships until the pull request that removes it, and `/hunter.html` 301s to
+  `/hunter`, which Apache slashes to `/hunter/`.
 - **`/quant/`** (moved out of `frontend/` to standalone `quant/`, ADR-038;
   see [`QUANT_FRONTEND.md`](QUANT_FRONTEND.md) and
   [`QUANT_DESIGN.md`](QUANT_DESIGN.md)) is the admin's Quant research and

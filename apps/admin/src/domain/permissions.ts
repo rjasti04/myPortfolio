@@ -62,7 +62,7 @@ export const includesPanel = (user: Account, panel: OverviewPanel): boolean =>
 /** The other staff pages an account holds, for the menu and for "nothing here". */
 export function otherPages(user: Account): { href: string; label: string; permission: Permission }[] {
   const pages: { href: string; label: string; permission: Permission }[] = [];
-  if (holds(user, "hunter")) pages.push({ href: "/hunter.html", label: "Hunter", permission: "hunter" });
+  if (holds(user, "hunter")) pages.push({ href: "/hunter/", label: "Hunter", permission: "hunter" });
   if (holds(user, "quant")) pages.push({ href: "/quant/", label: "Quant", permission: "quant" });
   return pages;
 }

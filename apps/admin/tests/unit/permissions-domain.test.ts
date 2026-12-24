@@ -46,7 +46,7 @@ describe("who sees which tab", () => {
     expect(isStaff(user)).toBe(true);
     expect(hasAdminPage(user)).toBe(false);
     expect(allowedTabs(user)).toEqual([]);
-    expect(otherPages(user).map(({ href }) => href)).toEqual(["/hunter.html", "/quant/"]);
+    expect(otherPages(user).map(({ href }) => href)).toEqual(["/hunter/", "/quant/"]);
     expect(otherPages(account("superuser", ["quant"])).map(({ label }) => label)).toEqual(["Quant"]);
     expect(hasAdminPage(account("admin"))).toBe(true);
   });

@@ -364,7 +364,7 @@ describe("Admin page", () => {
     assert.equal(visible("admin-state-denied"), false);
     assert.match($("admin-state-empty").textContent, /Nothing on this page for your account/);
     const links = [...$("admin-state-empty-links").querySelectorAll("a")].map((link) => link.getAttribute("href"));
-    assert.deepEqual(links, ["/hunter.html", "/quant/", "/"]);
+    assert.deepEqual(links, ["/hunter/", "/quant/", "/"]);
     assert.deepEqual(paths(), ["/api/auth/me"], "nothing else is requested");
     assert.equal($("nav-menu-hunter").hidden, false);
     assert.equal($("nav-menu-quant").hidden, false);

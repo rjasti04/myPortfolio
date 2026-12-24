@@ -1156,8 +1156,8 @@ The client fetches `GET /theme` after `DOMContentLoaded` and caches it in
 
 ## Hunter 🔒
 
-Hunter is the job-application copilot for the admin and superusers granted Hunter (ADR-027, ADR-037): a separate page,
-`/hunter.html`, over eight routers: `server/routes/hunter_routes.py`;
+Hunter is the job-application copilot for the admin and superusers granted Hunter (ADR-027, ADR-037): a separate app at
+`/hunter/` (`apps/hunter/`, ADR-039; the old `/hunter.html` ships until its removal), over eight routers: `server/routes/hunter_routes.py`;
 `hunter_automation_routes.py` (automatic submission: status, consent, pause,
 portal automation, and the unschedule and resolve-uncertain moves);
 `hunter_discovery_routes.py` (board-polling status, poll-now, and the boards a
@@ -1790,7 +1790,7 @@ endpoint in the left column exists on the backend.
 | `PUT /admin/theme` · `DELETE /admin/theme` | `admin-theme.js` on `/admin`; configured admin only |
 | `GET /admin/logs` | `admin-logs.js` on `/admin`; configured admin only |
 | `GET /admin/contact` · `PATCH` / `DELETE /admin/contact/{message_id}` | `admin-inbox.js` on `/admin`; configured admin only |
-| `/hunter/*` except `GET /hunter/postings` and the two OAuth callbacks | `frontend/js/hunter/*.js` on `/hunter.html`; configured admin and superusers holding `hunter`. The contract test pins the exact set in `HUNTER_PATHS` |
+| `/hunter/*` except `GET /hunter/postings` and the two OAuth callbacks | `apps/hunter/src/api/` on `/hunter/`, and `frontend/js/hunter/*.js` on the old `/hunter.html` until its removal; configured admin and superusers holding `hunter`. The contract test pins the exact set in `HUNTER_PATHS` |
 | `/quant/*` | `frontend/js/quant/*.js` on `/quant.html`; the configured admin, and superusers holding `quant` for everything but the trading controls (`ADMIN_ONLY`). The contract test pins every (method, path) the page sends through `api.js`'s `send()` as `QUANT_CALLS`, and `test_quant_routes.py` holds the gate on every path |
 | `GET /hunter/mail/oauth/google/callback` · `GET /hunter/mail/oauth/microsoft/callback` | — the provider's redirect, not a `fetch` |
 | `POST /events` (single) | — server/API consumers only |
