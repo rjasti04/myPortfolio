@@ -1018,6 +1018,8 @@ describe("Phase 4b Staff & Hunter (R10)", () => {
       node.outerHTML
         .replace(/<!--[\s\S]*?-->/g, "")
         .replace(/ class="active"| aria-current="page"/g, "")
+        // admin.html links the React Admin, /admin/; hunter.html, removed in its own PR, still says /admin.
+        .replace(/ href="\/admin\/"/g, ' href="/admin"')
         .replace(/\s+/g, " ")
         .trim();
     assert.strictEqual(squash(hunterDoc.getElementById("header")), squash(adminDoc.getElementById("header")));

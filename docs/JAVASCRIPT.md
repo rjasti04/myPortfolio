@@ -150,7 +150,7 @@ Choosing an item closes the panel and focuses the button *before* the item's
 `request-*-modal` event fires, so the dialog returns focus there on close. The
 button's `aria-label` carries the username and is set with `setAttribute`,
 never through the `innerHTML` template. The staff links follow the account's
-`permissions` from `/auth/me` (ADR-037): Admin (`#nav-admin-btn`) for the
+`permissions` from `/auth/me` (ADR-037): Admin (`#nav-admin-btn`, a link to `/admin/`) for the
 `admin` role or a superuser holding `owner_analytics`, `client_errors` or
 `visitor_ips`; Hunter (`#nav-hunter-btn`) for `hunter`; Quant (`#nav-quant-btn`,
 a link to `/quant.html`) for `quant`, right after Hunter. The check is
@@ -200,9 +200,9 @@ request is refused sends the page back through the gate once, then shows the
 denied state rather than reloading forever.
 
 The page wears a copy of the SPA header (see `admin.html`), whose nav lists the
-staff pages instead of the portfolio's sections - Dashboard (`/admin`, marked
+staff pages instead of the portfolio's sections - Dashboard (`/admin/`, marked
 `aria-current="page"`), Hunter and View site, the same three as
-`hunter.html` - and drives it with
+`hunter.html` (whose Dashboard still names `/admin`) - and drives it with
 the SPA's modules: `initTheme()`, `initThemeCustomizer()` and
 `initHeaderControls()` from `navigation.js`. Only the account menu is rendered
 here - Admin Panel, Hunter and Quant as held, Back to portfolio, Logout - with the same disclosure and

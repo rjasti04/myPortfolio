@@ -1,7 +1,7 @@
 # Technical Specification: Phase 6 — cutovers, old pages and Quant's move
 
 **Date**: 2026-12-24
-**Status**: Approved (owner, 2026-12-24); step 1 in progress
+**Status**: Approved (owner, 2026-12-24); step 1 merged and deployed (#411), step 2 in progress
 **Related Intent**: `.claude/intents/2026-12-24-integration.md`
 **Target Audience**: Owner (and visitors, whose SPA must not change)
 

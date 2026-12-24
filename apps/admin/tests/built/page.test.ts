@@ -129,3 +129,15 @@ describe("the first load", () => {
     expect(built.querySelector(`[href="/admin/${menu}"], [src="/admin/${menu}"]`)).toBeNull();
   });
 });
+
+describe("the address rules", () => {
+  // The app's .htaccess replaces the document root's rules under /admin/, so it must send
+  // www to the apex itself, before the fallback serves the app on a second origin.
+  it("send www to the apex before any address becomes the app", () => {
+    const rules = readFileSync(`${dist}/.htaccess`, "utf8");
+    const apex = rules.indexOf("RewriteRule ^ https://rjasti.com%{REQUEST_URI} [R=301,L]");
+    expect(rules).toMatch(/RewriteCond %\{HTTP_HOST\} \^www\\\. \[NC\]\n\s*RewriteRule \^ https:\/\/rjasti\.com/);
+    expect(apex).toBeGreaterThan(-1);
+    expect(apex).toBeLessThan(rules.indexOf("RewriteRule ^ index.html [L]"));
+  });
+});

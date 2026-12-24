@@ -86,9 +86,9 @@ Two workflow files share one definition of the checks:
                     │     agent config · workflow lint · frontend · backend
                     │     3.11 · migrations  (parallel)
                     │
-                    ├─ build     npm ci → npm run build, then quant/ and
-                    │            apps/hunter/, no secrets (parallel with pr-check)
-                    │   └─► release-<sha> = dist/ (+ quant/, hunter/) + COMMIT + dist.sha256
+                    ├─ build     npm ci → npm run build, then quant/, apps/hunter/
+                    │            and apps/admin/, no secrets (parallel with pr-check)
+                    │   └─► release-<sha> = dist/ (+ quant/, hunter/, admin/) + COMMIT + dist.sha256
                     │
                     └─ deploy  needs build, and ci green or proven by pr-check;
                         one at a time
@@ -135,10 +135,11 @@ earlier in the same workflow run.
 ### How the release is bound to its commit
 
 - `build` checks out `github.sha`, runs `npm ci` and `npm run build`, builds
-  `quant/` and `apps/hunter/` with their own lockfiles, and stages `release/`:
-  - a copy of `dist/`, with `quant/dist` as `dist/quant/` and `apps/hunter/dist`
-    (less its `.vite/` build manifest, which is for the budget check) as
-    `dist/hunter/`
+  `quant/`, `apps/hunter/` and `apps/admin/` with their own lockfiles, and stages
+  `release/`:
+  - a copy of `dist/`, with `quant/dist` as `dist/quant/`, and `apps/hunter/dist` and
+    `apps/admin/dist` (each less its `.vite/` build manifest, which is for the budget
+    check) as `dist/hunter/` and `dist/admin/`
   - `COMMIT`, holding the SHA
   - `dist.sha256`, a digest per file
 
@@ -335,7 +336,7 @@ comparison or a push to `main` included, runs it.
 
 ### `hunter-frontend-check` (20 min, Node 22)
 
-The new Hunter (ADR-039), run from `apps/hunter/`. It is not deployed.
+Hunter (ADR-039), run from `apps/hunter/` and served at `/hunter/`.
 `hunter-changes` skips it on a pull request that touches none of `apps/hunter/`,
 `shared/`, `frontend/hunter.html` or `ci.yml`, as above.
 
@@ -350,7 +351,7 @@ The new Hunter (ADR-039), run from `apps/hunter/`. It is not deployed.
 
 ### `admin-frontend-check` (20 min, Node 22)
 
-The new Admin (ADR-039), run from `apps/admin/`. It is not deployed.
+Admin (ADR-039), run from `apps/admin/` and served at `/admin/`.
 `admin-changes` skips it on a pull request that touches none of `apps/admin/`,
 `shared/`, `frontend/admin.html`, `frontend/js/permissions.js`, `frontend/js/admin-users.js`,
 `frontend/js/admin-logs.js`, `frontend/js/admin-theme.js`, `frontend/js/theme-palette.js`,
@@ -513,13 +514,13 @@ the job's `if:`; a failed, cancelled or still-running `ci`, `build` or
 | **Verify the release** | `COMMIT` equals `github.sha`; `sha256sum -c` over every listed file; the file count equals the manifest's | Runs before the SSH key exists. A file lost or altered between build and deploy fails here instead of on the site. The dotfile loss described [above](#how-the-release-is-bound-to-its-commit) is exactly what it catches |
 | Configure SSH | Writes the key from `env:` (never `${{ }}` inside `run:`); uses `EC2_HOST_KEY` if set, else `ssh-keyscan` with a warning | Pinned host key means the deploy refuses to talk to anything else |
 | **Snapshot** | `rsync` of `server/` and the web root into `deploy-backups/<UTC stamp>/`, records `alembic current`, repoints `current`, prunes to 10 | Everything after this is recoverable. A single `.prev` pair reached exactly one release back — two bad deploys and the last good one was gone |
-| Verify sources | Refuses if `server/` or `release/dist/` has fewer than 5 files, or if `index.html`, `assets/` or `.htaccess` is missing from the release, or `index.html` or `.htaccess` from its `quant/` or `hunter/` | `rsync --delete` mirrors the source: an empty source doesn't fail, it **deletes the destination** — and one of them is Apache's document root |
+| Verify sources | Refuses if `server/` or `release/dist/` has fewer than 5 files, or if `index.html`, `assets/` or `.htaccess` is missing from the release, or `index.html` or `.htaccess` from its `quant/`, `hunter/` or `admin/` | `rsync --delete` mirrors the source: an empty source doesn't fail, it **deletes the destination** — and one of them is Apache's document root |
 | rsync `server/` | Excludes `.venv`, `venv`, `__pycache__`, `.env*`, `.git` | `.env*` exclusion is why a deploy can never clobber host configuration |
 | rsync `release/dist/` → web root | `--rsync-path="sudo rsync"` | Ships the verified build output, not the source tree |
 | Install + migrate (15 min) | Compare `server/requirements.txt` SHA-256 against `.venv/.requirements.sha256`; skip `pip` on a match, else clear the stamp, run `timeout --kill-after=30 14m pip install --require-hashes --only-binary=:all:`, write the stamp on exit 0; then `alembic upgrade head` | Skips a redundant reconcile when the lock is unchanged and clears the stamp first so an interrupted install never looks current. `--only-binary=:all:` refuses slow sdist compilation on EC2 while `--require-hashes` enforces the lock CI tested; the 14 min remote `timeout` stops `pip` cleanly on the host before Actions' 15 min step timeout kills `ssh`. `alembic/env.py` loads `.env` itself, since an SSH command does not inherit systemd's environment |
 | Configure & restart | Write Apache `AllowOverride All` config, test syntax (`httpd -t`), restart `fastapi.service` and `httpd`, then `hunter-worker.service` | The worker restarts last because it talks to the broker the API serves, and only if `systemctl list-unit-files` knows the unit, so a deploy made before the worker was set up stays green. The deploy never installs or updates the unit, its drop-in or `worker.env` (see [Set up the Hunter worker](#set-up-the-hunter-worker)) |
 | **Health probe** | `fastapi.service` and `httpd` active; then, if the worker's unit is installed, up to 15 rounds of "active, and still active 2 s later"; then up to 12 × 5 s polls of `HEALTH_CHECK_URL` for `"status":"ok"` | A restart returning 0 only means systemd accepted the unit. An import-time failure — a missing `JWT_SECRET`, say — exits after systemd has reported success, leaving the site down behind a green checkmark. The worker is automation, not the site: one that will not stay active is a `::warning::` with the last 40 lines of its journal, never a failure, and nothing is rolled back for it. A job it held is settled by the lease reaper when the lease expires |
-| **Smoke test** | `GET /` is 200 · the served `sw.js` cache version matches what this run built · `GET /api/health` is 200 · extensionless app routes resolve · `GET /hunter/` is 200 and `/hunter.html` lands on `/hunter/` · `GET /regex` is 301 (**warning only**) | `/health` only runs `SELECT 1`. It cannot tell you whether Apache is serving the new frontend, or whether the `/api` prefix still routes — the two things a deploy is most likely to break. `/regex` is defined only by `.htaccess`, so a 301 there shows its headers and redirects are live. That check is a warning because rolling back cannot fix a host that ignores `.htaccess`; promote it once a deploy shows 301. Read-only; nothing writes to production data |
+| **Smoke test** | `GET /` is 200 · the served `sw.js` cache version matches what this run built · `GET /api/health` is 200 · extensionless app routes resolve · `GET /hunter/` is 200 and `/hunter.html` lands on `/hunter/` · `GET /admin/` is 200 and `/admin.html` lands on `/admin/` · `GET /regex` is 301 (**warning only**) | `/health` only runs `SELECT 1`. It cannot tell you whether Apache is serving the new frontend, or whether the `/api` prefix still routes — the two things a deploy is most likely to break. `/regex` is defined only by `.htaccess`, so a 301 there shows its headers and redirects are live. That check is a warning because rolling back cannot fix a host that ignores `.htaccess`; promote it once a deploy shows 301. Read-only; nothing writes to production data |
 
 ### What stays in the deploy, and why CI cannot do it
 

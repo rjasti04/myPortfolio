@@ -257,7 +257,7 @@ function AccountMenu({ isWide = false }: { isWide?: boolean }) {
         </button>
       }
     >
-      {(user.role === "admin" || holdsAny(user, ADMIN_PAGE_PERMISSIONS)) && <MenuLink href="/admin">Admin</MenuLink>}
+      {(user.role === "admin" || holdsAny(user, ADMIN_PAGE_PERMISSIONS)) && <MenuLink href="/admin/">Admin</MenuLink>}
       {holds(user, "quant") && <MenuLink href="/quant/">Quant</MenuLink>}
       <MenuLink href="/">Main site</MenuLink>
       <MenuLine />

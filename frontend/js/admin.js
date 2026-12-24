@@ -187,7 +187,7 @@ function renderAccountMenu(user) {
   head.appendChild(strong);
   const adminLink = el("a", "nav-dropdown-item");
   adminLink.id = "nav-admin-btn";
-  adminLink.href = "/admin";
+  adminLink.href = "/admin/";
   adminLink.setAttribute("aria-current", "page");
   adminLink.append(icon("chart-line"), " Admin Panel");
   const hunterLink = el("a", "nav-dropdown-item");

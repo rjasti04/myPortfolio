@@ -136,6 +136,10 @@ self.addEventListener("fetch", (event) => {
   // Hunter is an independent SPA under /hunter/ (ADR-039); never cache or fall back to portfolio index.html.
   if (url.pathname === "/hunter" || url.pathname.startsWith("/hunter/") || url.pathname === "/hunter.html") return;
 
+  // Admin is an independent SPA under /admin/ (ADR-039); never cache or fall back to portfolio index.html.
+  // Only the page's own addresses: /admin.css and /js/admin-*.js are the SPA's, and the API is /api/admin/.
+  if (url.pathname === "/admin" || url.pathname.startsWith("/admin/") || url.pathname === "/admin.html") return;
+
   if (event.request.method !== "GET") return;
 
   // 2a. Navigations and HTML: network-first.
