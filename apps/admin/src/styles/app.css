@@ -35,6 +35,8 @@
   --color-series-2: var(--series-2);
   --color-series-3: var(--series-3);
   --color-series-4: var(--series-4);
+  --color-on-pale: var(--on-pale);
+  --color-on-deep: var(--on-deep);
   --color-scrim: var(--scrim);
   --color-transparent: transparent;
   --color-current: currentColor;

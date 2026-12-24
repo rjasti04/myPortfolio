@@ -1,6 +1,6 @@
 /**
- * The frame as it stands after step A's item 2: the stand-in API, the gate's states, and the
- * tabs that are still to come. Item 4 adds session, tabs, addresses and window cases.
+ * The frame: the stand-in API, the gate's states, and every tab served here. The session,
+ * tabs, addresses and window cases are in their own files.
  */
 import { describe, expect, it } from "vitest";
 import { superuser } from "../stand-in";
@@ -29,14 +29,12 @@ describe("the frame", () => {
     expect(screen.getByRole("group", { name: "Reporting window" })).toBeInTheDocument();
   });
 
-  it("leads a tab still to come to the same tab on the live page", async () => {
-    await open("/#theme");
-    await heading("Theme");
-    expect(address()).toBe("/admin/theme");
-    expect(screen.getByRole("link", { name: "Open Theme on the current page" })).toHaveAttribute(
-      "href",
-      "/admin.html#theme",
-    );
+  // Every tab is built: the last one to arrive is shown here, not sent back to the live page.
+  it("shows the last tab built, Logs, here rather than on the live page", async () => {
+    await open("/#logs");
+    await heading("Logs");
+    expect(address()).toBe("/admin/logs");
+    expect(screen.queryByRole("link", { name: /on the current page/ })).toBeNull();
     expect(screen.queryByRole("group", { name: "Reporting window" })).toBeNull();
   });
 

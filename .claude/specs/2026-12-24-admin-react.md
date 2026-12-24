@@ -1,7 +1,7 @@
 # Technical Specification: Admin in React, redesigned
 
 **Date**: 2026-12-24
-**Status**: Approved (owner, 2026-12-24); step A merged (#409), step B in review
+**Status**: Approved (owner, 2026-12-24); steps A and B merged (#409, #410), step C in progress
 **Related Intent**: `.claude/intents/2026-12-24-admin-react.md`
 **Target Audience**: Owner, Work Sample
 
@@ -121,8 +121,10 @@ None.
 | A failed request with no sentence of its own shows the server's detail or a fixed card | A sentence by kind of failure (unreachable, session not renewed, no access, not found, changed meanwhile, not valid, too many, other), from `src/api/messages.ts` |
 | Toasts | Notices in the app's own region; a failure waits to be read, and focus goes back to the control that failed |
 | A 403 on a write clears the tab | The gate's "No access", as for every other request |
-| Users' filters are comboboxes, its switches checkboxes, the held reason on each switch | Styled native selects; `role="switch"` buttons, with one held reason on the Access fieldset; Save with nothing to save is `aria-disabled`, so focus stays on it |
+| Users' filters and Theme's Mode are comboboxes, Users' switches checkboxes, the held reason on each switch | Styled native selects; `role="switch"` buttons, with one held reason on the Access fieldset; Save with nothing to save is `aria-disabled`, so focus stays on it |
 | Inbox's Delete is a red button on every row, beside "Show archived" in a toolbar row | Delete uses the plain look and its question's confirm the danger one; "Show archived" is a pressed toggle in the page head |
+| Theme writes the new default to `rj_theme_default` after a load, save or reset, so the admin's open SPA tabs repaint through the `storage` event | No write: the admin page never wears the site palette, and the SPA asks `GET /theme` itself. An open SPA tab in the same browser picks the change up on its next load, and may first paint the default it cached |
+| Theme's preview derives the SPA's whole palette (`getDerivedPalette`) in the page's mode, under "As it looks in light/dark mode" | Three fills, Primary action, Secondary and Highlight, each in the colour that passed with black or white ink, whichever reads better, and no caption: the derived palette is colour literals and SPA tokens the app does not have (R24) |
 
 Two things for the cutover. The build writes `dist/.vite/manifest.json` for the budget check; the
 copy that ships leaves `.vite/` out. And `/admin.html` lies outside `/admin/`: the server has to redirect it to
@@ -241,7 +243,29 @@ R2–R12, R21–R27 for what exists by then.
 5. Gates, `security-reviewer` (permission changes, visitor-typed text, the reply link), then
    `verifier` on R16, R17 and R2–R12, R21–R27.
 
-Step C is planned here when step B is built.
+**Step C, in order.** Step B merged as #410.
+
+1. Theme and saved themes (R18, R19): `src/tabs/theme/`, `src/domain/theme.ts` (the colour check,
+   the live limits of 24 palettes and 1 to 40 characters a name, the wire types, the preview
+   rules), its sentences beside them and held to `admin-theme.js` and `admin-theme-library.js` by
+   the labels contract test; words with a live twin in `src/domain/labels/`. The preview writes
+   only custom properties on the preview's own element, from colours that passed the check.
+   Tests ported from `frontend/tests/admin-theme.test.js`, and `e2e/theme.spec.ts`. Owner:
+   `frontend-implementer`. R18, R19, R21–R24.
+2. Logs (R20): `src/tabs/logs/`, `src/domain/logs.ts` (the live page size, cap, filters and
+   their checks, the tail and back-off times, the query and the old `#logs?…` address), its
+   sentences beside them. Tests ported from `frontend/tests/admin-logs.test.js`, and
+   `e2e/logs.spec.ts`. Owner: a second `frontend-implementer`, beside step 1; step 1 owns
+   `tests/answers.ts`, `e2e/support.ts` and the `StillToCome` placeholder's removal, and adds the
+   stand-in answers step 2 needs. R20–R24.
+3. Contract tests: `ADMIN_APP_FLOOR` gains the Theme, saved-theme and Logs calls; the labels test
+   holds the new sentences to the live modules; the tests that used Theme as their placeholder
+   tab use none. CI's Admin filter gains any live module an app test reads. Owner: the
+   orchestrator. R9, R10, R25.
+4. Docs: `docs/MIGRATION.md`'s Admin table, `docs/TESTING.md`, `docs/ARCHITECTURE.md`. Owner:
+   `docs-implementer`. R27.
+5. Gates, `security-reviewer` (the colour check and the preview, every log string as text, the
+   reply of the saved-theme routes), then `verifier` on R18–R20 and R2–R12, R21–R27.
 
 For step B: `PERMISSION_INFO` sits in `src/domain/permissions.ts`, which the first load imports.
 When Users uses its descriptions they would join the first load, and `test:dist` fails; move it

@@ -168,6 +168,9 @@ TWINS: dict[str, Callable[[], tuple[object, object]]] = {
     "LOG_SERVICES": _same("LOG_SERVICES", "admin-logs.js", "SERVICES"),
     "LOG_LEVELS": _same("LOG_LEVELS", "admin-logs.js", "LEVELS"),
     "LEVEL_TONES": _level_tones,
+    "THEME_MODES": _same("THEME_MODES", "admin-theme.js", "MODE_OPTIONS"),
+    "THEME_COLOURS": _same("THEME_COLOURS", "admin-theme.js", "COLORS"),
+    "PRESET_MODES": _same("PRESET_MODES", "admin-theme-library.js", "MODE_LABELS"),
     "PERMISSION_INFO": _permission_info,
 }
 
@@ -220,5 +223,25 @@ def test_the_inbox_sentences_are_the_live_ones():
     sentences = re.findall(r'"([^"]+)"', block.group(1))
     assert len(sentences) == 10, f"read {len(sentences)} sentences; the shape of INBOX_WORDS probably changed"
     live = _source(LIVE / "js/admin-inbox.js")
+    missing = [s for s in sentences if not any(f"{q}{s}{q}" in live for q in "\"'`")]
+    assert missing == [], f"not on the live page: {missing}"
+
+
+@pytest.mark.parametrize(
+    ("module", "block", "live_file", "least"),
+    [
+        ("domain/theme.ts", "THEME_WORDS", "admin-theme.js", 11),
+        ("domain/theme.ts", "LIBRARY_WORDS", "admin-theme-library.js", 14),
+        ("domain/logs.ts", "LOGS_WORDS", "admin-logs.js", 20),
+    ],
+)
+def test_the_theme_and_logs_sentences_are_the_live_ones(module, block, live_file, least):
+    """Every plain sentence of the tab's words block is a quoted string of its live module.
+    Sentences built round a value (a template) are held by the tab's own domain test."""
+    found = re.search(rf"export const {block} = \{{(.*?)\n\}} as const;", _source(APP / module), re.S)
+    assert found
+    sentences = re.findall(r'"([^"]+)"', found.group(1))
+    assert len(sentences) >= least, f"read {len(sentences)} sentences; the shape of {block} probably changed"
+    live = _source(LIVE / "js" / live_file)
     missing = [s for s in sentences if not any(f"{q}{s}{q}" in live for q in "\"'`")]
     assert missing == [], f"not on the live page: {missing}"
