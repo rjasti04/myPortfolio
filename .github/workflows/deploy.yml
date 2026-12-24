@@ -144,6 +144,13 @@ jobs:
       - name: Build Hunter
         run: npm --prefix apps/hunter run build
 
+      # Admin's React app (ADR-039), served at /admin/ since its cutover.
+      - name: Install Admin Dependencies
+        run: npm --prefix apps/admin ci --no-audit --no-fund
+
+      - name: Build Admin
+        run: npm --prefix apps/admin run build
+
       - name: Stage the Release
         run: |
           release="$RUNNER_TEMP/release"
@@ -152,6 +159,7 @@ jobs:
           cp -a quant/dist "$release/dist/quant"
           # The build's manifest is for the budget check, not for the site.
           rsync -a --exclude=.vite apps/hunter/dist/ "$release/dist/hunter/"
+          rsync -a --exclude=.vite apps/admin/dist/ "$release/dist/admin/"
           (cd "$release/dist" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum) > "$release/dist.sha256"
           printf '%s\n' "$GITHUB_SHA" > "$release/COMMIT"
           echo "Staged $(wc -l < "$release/dist.sha256") files built from $GITHUB_SHA"
@@ -382,6 +390,8 @@ jobs:
           test -f release/dist/quant/.htaccess || { echo "::error::release/dist/quant/.htaccess is missing - Quant SPA deep-link routing would break"; exit 1; }
           test -f release/dist/hunter/index.html || { echo "::error::release/dist/hunter/index.html is missing - the Hunter build did not stage into dist/hunter/"; exit 1; }
           test -f release/dist/hunter/.htaccess || { echo "::error::release/dist/hunter/.htaccess is missing - Hunter's deep links would break"; exit 1; }
+          test -f release/dist/admin/index.html || { echo "::error::release/dist/admin/index.html is missing - the Admin build did not stage into dist/admin/"; exit 1; }
+          test -f release/dist/admin/.htaccess || { echo "::error::release/dist/admin/.htaccess is missing - Admin's deep links would break"; exit 1; }
 
       - name: Deploy FastAPI Backend (server/)
         timeout-minutes: 3
@@ -636,7 +646,22 @@ jobs:
             echo "GET /hunter.html -> $landed"
           fi
 
-          # 6. The document root's .htaccess is in effect. Only it defines
+          # 6. Admin's app answers at /admin/, and the old page's address still
+          #    leads there: /admin.html 301s to /admin, which Apache slashes.
+          code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 15 "$SITE_URL/admin/" || echo 000)"
+          if [ "$code" != "200" ]; then
+            echo "::error::GET /admin/ returned $code - the Admin app is not being served"; failed=1
+          else
+            echo "GET /admin/ -> 200"
+          fi
+          landed="$(curl -sS -o /dev/null -L --max-redirs 3 --proto-redir =https -w '%{url_effective}' --max-time 15 "$SITE_URL/admin.html" || echo none)"
+          if [ "$landed" != "$SITE_URL/admin/" ]; then
+            echo "::error::GET /admin.html landed on $landed, not $SITE_URL/admin/"; failed=1
+          else
+            echo "GET /admin.html -> $landed"
+          fi
+
+          # 7. The document root's .htaccess is in effect. Only it defines
           #    /regex (a 301 to /cron#regex); the vhost does not, so a 404 here
           #    means its security headers, cache policy and redirects are not
           #    live either. A warning rather than a failure: rolling back could

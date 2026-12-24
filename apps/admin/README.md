@@ -1,8 +1,8 @@
 # Admin (React)
 
-The new admin page for `/admin/` (ADR-039). It is built and tested in CI and **not
-deployed**: production serves `frontend/admin.html` until the owner approves the cutover.
-What is there and what is still to come: section 4 of
+The new admin page, served at `/admin/` (ADR-039). The deploy builds it and stages it
+as `dist/admin/`; the old `frontend/admin.html` still ships, and its address leads here,
+until its removal pull request. What is there and what is still to come: section 4 of
 [the spec](../../.claude/specs/2026-12-24-admin-react.md).
 
 ```bash

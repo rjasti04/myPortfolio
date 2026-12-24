@@ -635,6 +635,7 @@ describe("Admin page", () => {
     $("nav-user-btn").click();
     assert.equal($("nav-user-btn").getAttribute("aria-expanded"), "true");
     assert.equal($("nav-admin-btn").getAttribute("aria-current"), "page");
+    assert.equal($("nav-admin-btn").getAttribute("href"), "/admin/");
     $("nav-logout-btn").click();
     await settle();
 
@@ -685,7 +686,7 @@ describe("Admin page", () => {
         current: link.getAttribute("aria-current"),
       }));
       assert.deepEqual(links, [
-        { label: "Dashboard", href: "/admin", current: "page" },
+        { label: "Dashboard", href: "/admin/", current: "page" },
         { label: "Hunter", href: "/hunter", current: null },
         { label: "Quant", href: "/quant", current: null },
         { label: "View site", href: "/", current: null },

@@ -144,7 +144,7 @@ Instrument Explorer, and Alerts, deployed into `dist/quant/` with legacy
 │   └── ucl.html                 # Standalone side project, served at /ucl (2026/27 Champions League bracket predictor)
 ├── apps/portfolio/              # React version of the SPA (ADR-039): built and tested in CI, not deployed yet; see its README
 ├── apps/hunter/                 # Hunter, the job-application copilot, in React (ADR-039), served at /hunter/; see its README
-├── apps/admin/                  # The new Admin page in React (ADR-039): built and tested in CI, not deployed yet; see its README
+├── apps/admin/                  # The Admin dashboard in React (ADR-039), served at /admin/; see its README
 ├── shared/                      # Framework-free TypeScript for the four-app migration (ADR-039): API address, session contract, wire types; not used in production yet
 ├── quant/                       # Independent Quant UI (ADR-038, PRs 1–4 complete; `base: '/quant/'`, staged into `dist/quant/`)
 │   ├── index.html / public/     # Strict CSP, `noindex, nofollow`, `.htaccess`, `quant-prepaint.js`

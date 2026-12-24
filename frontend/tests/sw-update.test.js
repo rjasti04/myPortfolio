@@ -307,4 +307,66 @@ describe("Service worker navigation cache", () => {
     }
     assert.equal(stored.size, 0, "sw.js must not cache any /hunter response");
   });
+
+  it("bypasses /admin, /admin/*, and /admin.html, and still caches the SPA's /admin.css and /js/admin-*.js (ADR-039)", async () => {
+    const { readFileSync } = await import("node:fs");
+    const vm = await import("node:vm");
+    const source = readFileSync(new URL("../sw.js", import.meta.url), "utf8");
+    const listeners = {};
+    const stored = new Map();
+    const cache = {
+      put: async (key, response) => {
+        stored.set(typeof key === "string" ? key : key.url, response);
+      },
+      match: async (key) => stored.get(typeof key === "string" ? key : key.url),
+    };
+    const context = vm.createContext({
+      self: {
+        addEventListener: (type, fn) => {
+          listeners[type] = fn;
+        },
+      },
+      caches: { open: async () => cache, match: async (key) => cache.match(key) },
+      fetch: async () => new Response("body", { status: 200 }),
+      location: { origin: "https://rjasti.com" },
+      URL,
+      Response,
+      Headers,
+      Promise,
+      Date,
+      console,
+    });
+    vm.runInContext(source, context);
+    const send = (href, mode) => {
+      let responded = null;
+      listeners.fetch({
+        request: { url: href, method: "GET", mode, headers: new Headers() },
+        respondWith: (promise) => {
+          responded = promise;
+        },
+      });
+      return responded;
+    };
+
+    for (const href of [
+      "https://rjasti.com/admin",
+      "https://rjasti.com/admin/",
+      "https://rjasti.com/admin/users",
+      "https://rjasti.com/admin/assets/index-abc12345.js",
+      "https://rjasti.com/admin.html#logs",
+    ]) {
+      assert.equal(send(href, "navigate"), null, `sw.js must not intercept ${href}`);
+      assert.equal(send(href, "no-cors"), null, `sw.js must not intercept ${href} as an asset`);
+    }
+    assert.equal(stored.size, 0, "sw.js must not cache any /admin response");
+
+    // The SPA's App activity loads these from the root; they are not the Admin app's.
+    for (const href of ["https://rjasti.com/admin.css", "https://rjasti.com/js/admin-ui.js"]) {
+      const responded = send(href, "no-cors");
+      assert.ok(responded, `sw.js must still serve ${href}`);
+      await responded;
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      assert.ok(stored.has(href), `sw.js must still cache ${href}`);
+    }
+  });
 });

@@ -1894,7 +1894,7 @@ async function setupNavUI() {
         const holds = (key) => held.includes(key);
         const staffItems = [
           ["owner_analytics", "client_errors", "visitor_ips"].some(holds)
-            ? `<a href="/admin" class="nav-dropdown-item" id="nav-admin-btn">
+            ? `<a href="/admin/" class="nav-dropdown-item" id="nav-admin-btn">
                             <i class="fas fa-chart-line" aria-hidden="true"></i> Admin
                         </a>`
             : "",

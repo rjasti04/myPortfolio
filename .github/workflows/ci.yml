@@ -633,7 +633,7 @@ jobs:
           exit "$status"
 
   # ─── 1e. ADMIN APP QUALITY GATE (ADR-039) ─────────────────────────────
-  # The new Admin page (`apps/admin/`), not deployed yet. It is checked when it, shared/
+  # Admin (`apps/admin/`), served at /admin/. It is checked when it, shared/
   # or a live file its tests read changes: the page, whose security policy it has to
   # match, the permission list, whose order it keeps, the Users and Logs modules,
   # whose sentences it repeats, and Theme's module, palette, schema and model,

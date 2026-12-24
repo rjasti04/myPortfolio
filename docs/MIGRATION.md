@@ -25,7 +25,7 @@ The ordered steps and the checks that close them are in each spec's delivery pla
 | 3 Portfolio | The SPA, then the Dev Tools and `/privacy`, in React | Dropped by the owner on 2026-12-23. The SPA was ported and matched the live page (below); the Dev Tools and `/privacy` were not started |
 | 4 Hunter | Feature-parity redesign in `apps/hunter/` | In progress (below) |
 | 5 Admin | Feature-parity redesign in `apps/admin/` | In progress (below) |
-| 6 Integration | Cutovers, `quant/` → `apps/quant/`, removal of replaced files | In progress: Hunter cut over and its old page removed (below) |
+| 6 Integration | Cutovers, `quant/` → `apps/quant/`, removal of replaced files | In progress: Hunter and Admin cut over, Hunter's old page removed (below) |
 
 ### Hunter progress
 
@@ -50,7 +50,8 @@ A redesign with the live page's tabs and permissions, in a design of its own: an
 operator console with its own tokens, the system fonts and charts drawn in the page
 (owner, 2026-12-24). Each tab has its own address (`/admin/overview`,
 `/admin/visitors`, …), and the live page's `admin.html#tab` addresses lead to it. It
-is delivered in three steps, and with step C every tab is built.
+is delivered in three steps, and with step C every tab is built. Admin is cut over: the
+release serves `apps/admin/` at `/admin/`. Its pull request is pending merge.
 
 | Step | State |
 | :--- | :--- |
@@ -58,7 +59,8 @@ is delivered in three steps, and with step C every tab is built.
 | Overview | Done (#409) |
 | Visitors | Done (#409) |
 | Users, Inbox | Done (#410) |
-| Theme with saved themes, Logs | Built, pull request pending (step C) |
+| Theme with saved themes, Logs | Done (#412) |
+| Cutover: `/admin/` in the release, the service worker, links | Done; pull request pending merge |
 
 ### Portfolio progress
 
@@ -260,7 +262,11 @@ in its own pull request once steps B and C are in.
    gone, and `/hunter.html` still 301s to `/hunter/`.
 5. `/admin/` follows the same path, from `apps/admin/dist`. At its cutover the server
    must redirect `/admin.html` to `/admin/`, and the app already leads the live page's
-   `#tab` addresses to their tab.
+   `#tab` addresses to their tab. Done for Admin: the deploy stages it without `.vite/`
+   and fails if `admin/index.html` or `admin/.htaccess` is missing; the live rules send
+   `/admin.html` to `/admin`, which Apache slashes; the service worker leaves `/admin`,
+   `/admin/…` and `/admin.html` alone; every link names `/admin/`; and the smoke test
+   checks `GET /admin/` is 200 and that `/admin.html` lands on `/admin/`.
 
 ## Decisions waiting for the owner
 
@@ -270,8 +276,8 @@ None.
 
 - Whether to cut Hunter over to React in production: decided 2026-12-24, it is cut
   over (`.claude/specs/2026-12-24-integration.md`).
-- Whether to cut Admin over to React in production: decided 2026-12-24, it is, with
-  the `/admin.html` redirect, once steps B and C are in.
+- Whether to cut Admin over to React in production: decided 2026-12-24, it is cut
+  over, with the `/admin.html` redirect.
 - Whether to keep `apps/portfolio/`: decided 2026-12-24, it stays as it is, not served.
 - Whether to move `quant/` to `apps/quant/`: decided 2026-12-24, it moves.
 - Whether to delete a page's files from `frontend/` once its replacement is live:

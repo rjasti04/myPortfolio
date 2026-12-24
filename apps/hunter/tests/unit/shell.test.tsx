@@ -105,7 +105,7 @@ describe("the account menu", () => {
 
   it("leads an admin to the other parts of the site", async () => {
     expect(await items({})).toEqual([
-      ["Admin", "/admin"],
+      ["Admin", "/admin/"],
       ["Quant", "/quant/"],
       ["Main site", "/"],
       ["Log out", null],
