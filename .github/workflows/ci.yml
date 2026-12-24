@@ -635,8 +635,9 @@ jobs:
   # ─── 1e. ADMIN APP QUALITY GATE (ADR-039) ─────────────────────────────
   # The new Admin page (`apps/admin/`), not deployed yet. It is checked when it, shared/
   # or a live file its tests read changes: the page, whose security policy it has to
-  # match, the permission list, whose order it keeps, and Users' module, whose
-  # sentences it repeats. The rest is as in
+  # match, the permission list, whose order it keeps, the Users and Logs modules,
+  # whose sentences it repeats, and Theme's module, palette, schema and model,
+  # whose rules it keeps. The rest is as in
   # the Portfolio jobs above. Its labels and API calls are compared with the live
   # page's and the server's in the backend job, which always runs.
   admin-changes:
@@ -662,7 +663,8 @@ jobs:
           needed=true
           if [ "$EVENT" = pull_request ] && git rev-parse --verify --quiet HEAD^2 && git diff --quiet HEAD^1 HEAD -- \
             apps/admin shared frontend/admin.html frontend/js/permissions.js frontend/js/admin-users.js \
-            .github/workflows/ci.yml; then
+            frontend/js/admin-logs.js frontend/js/admin-theme.js frontend/js/theme-palette.js \
+            server/schemas/theme.py server/models/site_theme.py .github/workflows/ci.yml; then
             needed=false
           fi
           echo "needed=$needed" | tee -a "$GITHUB_OUTPUT"

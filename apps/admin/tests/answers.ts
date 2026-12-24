@@ -251,8 +251,9 @@ const GRANT_REFUSALS: Partial<Record<AdminUser["status"], string>> = {
 
 /**
  * What the admin routes that write answer, for the browser tests: `PUT
- * /admin/users/{id}/permissions`, `PATCH /admin/contact/{id}` (`{ archived }`) and `DELETE
- * /admin/contact/{id}`. Null for a request that is none of them, or names no known row.
+ * /admin/users/{id}/permissions`, `PATCH /admin/contact/{id}` (`{ archived }`), `DELETE
+ * /admin/contact/{id}`, and the Theme tab's (`themeWrite`). Null for a request that is none of
+ * them, or names no known row.
  */
 export function adminWrite(method: string, path: string, json: unknown): { status: number; json?: unknown } | null {
   const permissions = path.match(/^\/admin\/users\/([^/]+)\/permissions$/);
@@ -287,6 +288,193 @@ export function adminWrite(method: string, path: string, json: unknown): { statu
       return { status: 200, json: { ...row, archived_at: isArchived ? new Date().toISOString() : null } };
     }
   }
+  return themeWrite(method, path, json);
+}
+
+/** `GET /theme` (`SiteThemeOut`): a saved default, light, which the first saved theme matches. */
+export const siteTheme = (patch: Record<string, unknown> = {}) => ({
+  mode: "light",
+  primary: "#0ea5e9",
+  secondary: "#a855f7",
+  accent: "#f59e0b",
+  updated_at: "2026-12-20T10:00:00Z",
+  ...patch,
+});
+
+/** `PresetOut`: a saved theme. */
+export interface ThemePreset {
+  id: string;
+  name: string;
+  mode: "light" | "dark" | null;
+  primary: string;
+  secondary: string;
+  accent: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export const themePreset = (patch: Partial<ThemePreset> = {}): ThemePreset => ({
+  id: "66666666-6666-4666-8666-666666666661",
+  name: "Ember",
+  mode: "dark",
+  primary: "#c02645",
+  secondary: "#36c987",
+  accent: "#9442d7",
+  created_at: "2026-12-01T10:00:00Z",
+  updated_at: "2026-12-01T10:00:00Z",
+  ...patch,
+});
+
+/** The live test's three: Ocean, the published default's twin; Ember, dark; Moss, System. */
+export const themePresets = (): ThemePreset[] => [
+  themePreset({
+    id: "66666666-6666-4666-8666-666666666660",
+    name: "Ocean",
+    mode: "light",
+    primary: "#0ea5e9",
+    secondary: "#a855f7",
+    accent: "#f59e0b",
+  }),
+  themePreset(),
+  themePreset({ id: "66666666-6666-4666-8666-666666666662", name: "Moss", mode: null, primary: "#2f855a" }),
+];
+
+/** `GET /admin/theme/presets` (`PresetList`). */
+export const presetList = (items: ThemePreset[] = themePresets()) => ({ items, limit: 24 });
+
+/** `GET /admin/logs`, one row (`server/schemas/admin_logs.py`, `LogItem`). */
+export interface LogItem {
+  id: string;
+  timestamp: string | null;
+  service: "fastapi" | "httpd" | "alembic" | "worker" | "system";
+  level: "DEBUG" | "INFO" | "WARNING" | "ERROR" | "CRITICAL";
+  message: string;
+  host: string | null;
+  request_id: string | null;
+  raw: Record<string, unknown> | null;
+}
+
+export const logItem = (patch: Partial<LogItem> = {}): LogItem => ({
+  id: "0123456789abcdef",
+  timestamp: minutesAgo(2),
+  service: "fastapi",
+  level: "INFO",
+  message: "GET /api/health 200",
+  host: "web-1",
+  request_id: null,
+  raw: null,
+  ...patch,
+});
+
+/**
+ * Four rows across two services and three levels, newest first: one carries markup in its
+ * message, which must stay text, and one a request id.
+ */
+export const logItems = (): LogItem[] => [
+  logItem(),
+  logItem({
+    id: "1123456789abcdef",
+    timestamp: minutesAgo(4),
+    level: "ERROR",
+    message: 'Unhandled error <img src=x onerror="window.__pwned=1"> in /api/chat',
+    request_id: "req-7f3a9c2e-41b8",
+    raw: { logger: "server.routes.chat", status: 500 },
+  }),
+  logItem({
+    id: "2123456789abcdef",
+    timestamp: minutesAgo(6),
+    service: "httpd",
+    level: "WARNING",
+    message: "Slow response: 2.4 s for /admin/",
+    host: "web-1",
+  }),
+  logItem({ id: "3123456789abcdef", timestamp: minutesAgo(9), service: "httpd", message: "GET /index.html 200" }),
+];
+
+/** `GET /admin/logs` (`AdminLogsResponse`): a connected store with older entries past this page. */
+export const logsPage = (logs: LogItem[] = logItems(), patch: Record<string, unknown> = {}) => ({
+  status: "connected",
+  detail: null,
+  key: "logs:list",
+  total_buffered: 480,
+  scanned: 100,
+  oldest_scanned_at: minutesAgo(9),
+  has_more: true,
+  next_cursor: "400.3123456789abcdef",
+  gap: false,
+  summary: [
+    { service: "fastapi", warnings: 0, errors: 1 },
+    { service: "httpd", warnings: 1, errors: 0 },
+  ],
+  summary_scanned: 100,
+  logs,
+  ...patch,
+});
+
+const HEX = /^#[0-9a-fA-F]{6}$/;
+const isPalette = (body: Record<string, unknown> | null) =>
+  Boolean(body) &&
+  [body?.primary, body?.secondary, body?.accent].every((value) => typeof value === "string" && HEX.test(value)) &&
+  [undefined, null, "light", "dark"].includes(body?.mode as string);
+
+/** What the Theme routes that write answer (`server/routes/theme_routes.py`), over `themePresets()`. */
+function themeWrite(method: string, path: string, json: unknown): { status: number; json?: unknown } | null {
+  const body = json as Record<string, unknown> | null;
+  const lower = (value: unknown) => String(value).toLowerCase();
+  const palette = () => ({
+    mode: (body?.mode ?? null) as ThemePreset["mode"],
+    primary: lower(body?.primary),
+    secondary: lower(body?.secondary),
+    accent: lower(body?.accent),
+  });
+  const invalid = { status: 422, json: { detail: [{ loc: ["body", "primary"], msg: "is not valid" }] } };
+  if (path === "/admin/theme") {
+    if (method === "DELETE") return { status: 204 };
+    if (method === "PUT") {
+      if (!isPalette(body)) return invalid;
+      return { status: 200, json: { ...palette(), updated_at: new Date().toISOString() } };
+    }
+  }
+  const named = () => {
+    const name = typeof body?.name === "string" ? body.name.trim() : "";
+    return name.length >= 1 && name.length <= 40 ? name : null;
+  };
+  const now = new Date().toISOString();
+  if (path === "/admin/theme/presets" && method === "POST") {
+    const name = named();
+    if (!name || !isPalette(body)) return invalid;
+    const existing = themePresets().find((preset) => preset.name.toLowerCase() === name.toLowerCase());
+    if (existing)
+      return {
+        status: 409,
+        json: {
+          detail: `A saved theme named "${existing.name}" already exists.`,
+          code: "preset_exists",
+          preset_id: existing.id,
+        },
+      };
+    return {
+      status: 201,
+      json: themePreset({
+        id: "66666666-6666-4666-8666-666666666669",
+        name,
+        ...palette(),
+        created_at: now,
+        updated_at: now,
+      }),
+    };
+  }
+  const one = path.match(/^\/admin\/theme\/presets\/([^/]+)$/);
+  if (one) {
+    if (method === "DELETE") return { status: 204 };
+    const target = themePresets().find(({ id }) => id === decodeURIComponent(one[1] ?? ""));
+    if (method === "PUT") {
+      const name = named();
+      if (!name || !isPalette(body)) return invalid;
+      if (!target) return { status: 404, json: { detail: "Saved theme not found." } };
+      return { status: 200, json: { ...target, name, ...palette(), updated_at: now } };
+    }
+  }
   return null;
 }
 
@@ -303,6 +491,9 @@ export const adminAnswers = (): Record<string, unknown> => ({
   "/admin/analytics/ip-activity": ipReport(),
   "/admin/users": usersPage(),
   "/admin/contact": contactPage(),
+  "/theme": siteTheme(),
+  "/admin/theme/presets": presetList(),
+  "/admin/logs": logsPage(),
 });
 
 /** The same, as the unit tests' stand-in API names them: `GET /admin/…`. */
