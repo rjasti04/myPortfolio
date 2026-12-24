@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 import type { Permission } from "@/domain/permissions";
 import { adminRoutes } from "../answers";
 import { superuser, user } from "../stand-in";
-import { address, heading, open, screen, settle, waitFor } from "./page";
+import { address, heading, open, openMenu, screen, settle, waitFor } from "./page";
 
 const ALL = ["Overview", "Visitors", "Users", "Inbox", "Theme", "Logs"];
 const AGGREGATES = ["overview", "funnel", "locations", "llm"];
@@ -125,7 +125,7 @@ describe("the tabs an account may open", () => {
   it("are offered as a menu too, which names the open one", async () => {
     const { user: person } = await open("/visitors", adminRoutes());
     await heading("Visitors");
-    await person.click(screen.getByRole("button", { name: "Admin sections: Visitors" }));
+    await openMenu(person, "Admin sections: Visitors");
     expect(await screen.findByRole("menuitem", { name: "Visitors" })).toHaveAttribute("aria-current", "page");
     await person.click(screen.getByRole("menuitem", { name: "Logs" }));
     expect(await heading("Logs")).toBeVisible();
@@ -136,7 +136,7 @@ describe("the tabs an account may open", () => {
     const { user: person } = await open("/", adminRoutes(), { account: as(["owner_analytics", "hunter"]) });
     await heading("Overview");
     expect(screen.getByText("Superuser")).toBeVisible();
-    await person.click(screen.getByRole("button", { name: "Account menu for staff" }));
+    await openMenu(person, "Account menu for staff");
     expect(await screen.findByRole("menuitem", { name: "Hunter" })).toHaveAttribute("href", "/hunter.html");
     expect(screen.queryByRole("menuitem", { name: "Quant" })).toBeNull();
     expect(screen.getByRole("menuitem", { name: "Back to portfolio" })).toHaveAttribute("href", "/");

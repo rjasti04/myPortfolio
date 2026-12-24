@@ -1,4 +1,5 @@
 import { act, render, screen, waitFor } from "@testing-library/react";
+import { expect } from "vitest";
 import userEvent from "@testing-library/user-event";
 import type { User } from "@shared/types/auth.ts";
 import { App } from "@/app/App";
@@ -101,5 +102,18 @@ export function later<T>() {
 
 /** Lets everything that is already on its way arrive. */
 export const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+
+/**
+ * Presses a header menu's button, as a person does: the pointer comes over it first, which
+ * fetches the menu, and the press lands on the button that is there then. `user.click` keeps
+ * the element it was given, so a menu arriving between its hover and its press would take
+ * the press on the plain button it replaced, which no browser does.
+ */
+export async function openMenu(person: ReturnType<typeof userEvent.setup>, name: string): Promise<void> {
+  const button = () => screen.getByRole("button", { name });
+  await person.hover(button());
+  await waitFor(() => expect(button()).toHaveAttribute("data-state"));
+  await person.click(button());
+}
 
 export { act, screen, waitFor };
