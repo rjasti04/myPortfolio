@@ -170,12 +170,15 @@ describe("Updated and Refresh", () => {
     }
   });
 
-  it("say nothing on a tab with nothing loaded, and ask for nothing there", async () => {
-    const { sent, user: person } = await open("/theme", adminRoutes());
-    await heading("Theme");
-    expect(screen.queryByText(/^Updated /)).toBeNull();
+  it("ask for no analytics on a tab that shows none, even on Refresh", async () => {
+    const { sent, user: person } = await open("/logs", adminRoutes());
+    await heading("Logs");
+    await waitFor(() => expect(sent.some(({ route }) => route.startsWith("GET /admin/logs"))).toBe(true));
+    const before = sent.length;
     await person.click(screen.getByRole("button", { name: "Refresh this tab" }));
+    await waitFor(() => expect(sent.length).toBeGreaterThan(before));
     await settle();
+    expect(sent.slice(before).every(({ route }) => route.startsWith("GET /admin/logs"))).toBe(true);
     expect(analytics(sent)).toEqual([]);
   });
 

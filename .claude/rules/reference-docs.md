@@ -17,7 +17,7 @@ in order ("add or change an API endpoint" -> `API.md` -> `BACKEND.md` ->
 `SECURITY.md#checklist-for-changes`). The table below is for budgeting the read
 once you know which doc you want.
 
-**These docs are also too big to read whole.** Together they are ~455,500
+**These docs are also too big to read whole.** Together they are ~456,000
 tokens, and every one is cleanly sectioned. Get the heading map first, then
 pull only the section you need:
 
@@ -41,7 +41,7 @@ whole doc only when you genuinely need all of it.
 | `docs/CONFIGURATION.md` | ~14,500 | adding or interpreting an environment variable | `grep -n '^## '` (19 headings), or just grep the variable name |
 | `docs/SECURITY.md` | ~42,500 | touching auth, session tokens, rate limits, the CSP, or any user-controlled output - it ends with a pre-merge checklist | `grep -n '^## '` (23 headings) |
 | `docs/OPERATIONS.md` | ~39,000 | changing CI/CD, diagnosing a deploy, or running a manual procedure | `grep -n '^#\{2,3\} '` (71 headings) |
-| `docs/TESTING.md` | ~76,000 | writing tests, or checking whether something is actually covered | `grep -n '^#\{2,3\} '` (25 headings) |
+| `docs/TESTING.md` | ~76,500 | writing tests, or checking whether something is actually covered | `grep -n '^#\{2,3\} '` (25 headings) |
 | `docs/QUANT.md` | ~11,500 | configuring a Quant deployment or explaining what a strategy template does | `grep -n '^#\{2,3\} '` (18 headings) |
 | `docs/QUANT_DESIGN.md` | ~2,500 | styling or designing UI/charts in `quant/` (`--q-*` tokens, Radix primitives, ECharts, WCAG 2.2 AA) | `grep -n '^#\{2,3\} '` (6 headings) |
 | `docs/QUANT_FRONTEND.md` | ~3,500 | changing `quant/` routes, auth/step-up, wire adapters, CSP, bundle budgets, or `dist/quant/` cutover | `grep -n '^#\{2,3\} '` (6 headings) |

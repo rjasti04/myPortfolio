@@ -306,28 +306,34 @@ sentences are the live page's) and `test_frontend_api_contract.py` (every call i
 ## Admin app tests
 
 `apps/admin/` (ADR-039) runs in CI as **`Admin App Lint, Tests & E2E`**
-([OPERATIONS.md](OPERATIONS.md#admin-frontend-check-20-min-node-22)). Steps A and B cover
-the frame, Overview, Visitors, Users and Inbox; Theme's and Logs' tests come with them.
+([OPERATIONS.md](OPERATIONS.md#admin-frontend-check-20-min-node-22)). Steps A to C cover
+the frame and every tab: Overview, Visitors, Users, Inbox, Theme and Logs.
 
 | Suite | Covers |
 | :--- | :--- |
-| `tests/unit/frame.test.tsx` (Vitest, jsdom, as the rest of `tests/unit/`) | Nothing asked for signed out; the admin let in; a superuser whose access is elsewhere, and access that could not be checked, each told so; a tab still to come leading to the same tab on the live page |
+| `tests/unit/frame.test.tsx` (Vitest, jsdom, as the rest of `tests/unit/`) | Nothing asked for signed out; the admin let in; a superuser whose access is elsewhere, and access that could not be checked, each told so; the last tab built, Logs, shown here rather than on the live page |
 | `tests/unit/permissions-domain.test.ts`, `addresses-domain.test.ts` | Which tab each account sees, in the live order, and which opens first; the live permission and tab words; the live page's addresses led to their tab; figures and times written as the live page writes them |
 | `tests/unit/window-domain.test.ts` | The window Overview and Visitors share: rolling and custom, the query it sends, the limits of a custom range |
 | `tests/unit/overview.test.tsx`, `overview-domain.test.ts` | Every panel for the window, headline figures and their changes, the trend and device charts by keyboard, places as text, a panel failing by itself and retried alone, only the latest window painted, paging, which requests each permission makes |
 | `tests/unit/visitors.test.tsx`, `visitors-domain.test.ts` | Each address with its figures, the live columns, sorts and caveats and nothing that names an account, search and sorting through the API, 25 to a page, empty and failed states, only the latest window painted |
 | `tests/unit/users.test.tsx`, `users-domain.test.ts` | Every account in the live six columns with its access as named chips, filters and search through the API, 50 to a page, the panel with five switches beside the table or as a sheet at 1024 px and below, the configured admin and blocked accounts held with their reason, Save named by what it does and asked first, the whole set sent, a 409 and a failure in the live sentences, nothing of one session painted in the next |
 | `tests/unit/inbox.test.tsx`, `inbox-domain.test.ts` | The contact messages, 50 to a page, archived ones left out unless asked, the 90-character preview, Archive and Unarchive, Delete asked first, the reply link from a fixed `mailto:` scheme, failures in the live sentences, the step back from a page left empty, every visitor-typed field as text |
+| `tests/unit/theme.test.tsx`, `theme-domain.test.ts` | `GET /theme` read uncached into the form, the built-in colours and System when nothing is saved; a bad colour marked as typed in the live message, the preview taking only colours that pass, picker and hex field in step; Save as `PUT /admin/theme` (System as a null mode, colours lower-cased), Randomize, Reset asked first then `DELETE`; failures in the live sentences, a refused save handed to the gate, nothing of one session painted in the next |
+| `tests/unit/theme-library.test.tsx` | Saved themes with name, colours and mode against the limit of 24, only the one visitors see marked Live; a form of its own with a 1-to-40-character name, a same-name replace asked first then sent as `PUT` to its id, the 409 and a full library in the server's words; Load filling the editor, Delete asked first with the focus moved on; busy not disabled, failures in the live sentences, names as text |
+| `tests/unit/logs.test.tsx`, `logs-domain.test.ts` | Search 300 ms after the last key (200 characters), filters read from and written back to the address (the old `#logs?…` included), values that fail their check left out; live tail every 3 s with `after=`, paused while hidden or read, backing off 3, 6, 12 and 30 s; paging with `before=`, the 1,000-row cap, a filtered miss saying how far it searched; request pills, the store and per-service counts as filters, the drawer, the focus kept in the search box, superseded and other-session answers dropped, hostile strings as text |
 | `tests/unit/boundaries.test.ts` | What `check:boundaries` refuses |
 | `tests/built/` | The built page: the live page's policy, no inline script or style, every file it names under `/admin/` and there |
 | `e2e/` (Playwright, on the built page) | The tabs in a real browser; every request outside the preview server refused |
 | `e2e/users.spec.ts`, `e2e/inbox.spec.ts` | Users and Inbox accessible in both themes with a panel or question open, no sideways scroll at 360 px; the Users panel a modal sheet on a phone with the page behind inert, and beside the table above 1024 px; Inbox archiving, deleting after the question and keeping a visitor's markup as text |
+| `e2e/theme.spec.ts`, `e2e/logs.spec.ts` | Theme accessible in both themes with a colour marked and its questions open, a typed colour changing only the preview's own element; Logs accessible with a drawer open, log data kept as text, filters in the address, the focus held in the search box while rows repaint; neither scrolling sideways at 360 px |
 
 `tests/unit/page.tsx` opens the whole app with a stand-in API (`tests/stand-in.ts`). Two
 backend tests hold the app to the rest of the repository: `test_admin_app_labels_contract.py`
 (every label map in `src/domain/labels/`, `PERMISSION_INFO` from `labels/permissions.ts`
-among them, equals the live modules', and every sentence of Inbox's `INBOX_WORDS` in
-`src/domain/inbox.ts` is one `frontend/js/admin-inbox.js` says) and the admin part of
+and `THEME_MODES`, `THEME_COLOURS` and `PRESET_MODES` among them, equals the live modules';
+every sentence of Inbox's `INBOX_WORDS` in `src/domain/inbox.ts` is one
+`frontend/js/admin-inbox.js` says; and every plain sentence of `THEME_WORDS`, `LIBRARY_WORDS`
+and `LOGS_WORDS` is one `admin-theme.js`, `admin-theme-library.js` or `admin-logs.js` says) and the admin part of
 `test_frontend_api_contract.py` (every path the app calls is served, and is one the live
 page calls).
 

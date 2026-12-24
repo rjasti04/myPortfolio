@@ -20,8 +20,10 @@ export class AdminError extends Error {
    * connection is not one.
    */
   readonly isDenied: boolean;
+  /** The whole answer, read as JSON, for a route that says more than its `detail`. */
+  readonly body: unknown;
 
-  constructor(status: number, detail: unknown = null, isRefused = false) {
+  constructor(status: number, detail: unknown = null, isRefused = false, body: unknown = null) {
     const problems = problemsIn(detail);
     super(describe(status, detail, problems, isRefused));
     this.name = "AdminError";
@@ -29,6 +31,7 @@ export class AdminError extends Error {
     this.code = typeof detail === "string" ? detail : null;
     this.problems = problems;
     this.isDenied = isRefused;
+    this.body = body;
   }
 }
 
@@ -84,7 +87,7 @@ export async function respond(path: string, { json, headers, ...init }: Request 
   if (response.ok) return response;
   const answer: unknown = await response.json().catch(() => null);
   const detail = typeof answer === "object" && answer !== null && "detail" in answer ? answer.detail : null;
-  throw new AdminError(response.status, detail, isRejectedResponse(response));
+  throw new AdminError(response.status, detail, isRejectedResponse(response), answer);
 }
 
 /** The same, read as JSON. A 204 is `undefined`. */

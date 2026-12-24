@@ -52,6 +52,14 @@
   --series-3: #8a4fd0;
   --series-4: #8a94a6;
 
+  /*
+   * Text on a colour the admin chose (the Theme tab's preview): black on a pale one,
+   * white on a deep one, whichever reads better. One of the two is always at least
+   * 4.58:1, on any colour, so both stay pure in either theme.
+   */
+  --on-pale: #000000;
+  --on-deep: #ffffff;
+
   /* What sits under a dialog or a sheet, and the one shadow they cast. */
   --scrim: rgb(12 17 24 / 0.48);
   --lift: 0 18px 48px rgb(12 17 24 / 0.22);
@@ -94,6 +102,9 @@
   --series-2: #2fb0b2;
   --series-3: #a77ee6;
   --series-4: #6b7686;
+
+  --on-pale: #000000;
+  --on-deep: #ffffff;
 
   --scrim: rgb(0 0 0 / 0.6);
   --lift: 0 18px 48px rgb(0 0 0 / 0.55);
