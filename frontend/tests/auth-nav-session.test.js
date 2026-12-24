@@ -246,7 +246,7 @@ describe("Header session handling", () => {
         await renderHeader();
         const link = document.getElementById("nav-hunter-btn");
         assert.ok(link, `${role} must see the link`);
-        assert.equal(link.getAttribute("href"), "/hunter.html");
+        assert.equal(link.getAttribute("href"), "/hunter/");
         assert.equal(link.textContent.trim(), "Hunter");
         assert.equal(link.previousElementSibling.id, "nav-admin-btn");
       }

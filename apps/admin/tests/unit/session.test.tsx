@@ -86,7 +86,7 @@ describe("the gate", () => {
     const { sent } = await open("/", {}, { account: superuser(["hunter"]) });
     expect(await heading("Nothing on this page for your account")).toBeVisible();
     expect(screen.getByText("Your access is on other staff pages.")).toBeVisible();
-    expect(screen.getByRole("link", { name: "Open Hunter" })).toHaveAttribute("href", "/hunter.html");
+    expect(screen.getByRole("link", { name: "Open Hunter" })).toHaveAttribute("href", "/hunter/");
     expect(screen.queryByRole("link", { name: "Open Quant" })).toBeNull();
     expect(screen.getByRole("link", { name: "Back to portfolio" })).toHaveAttribute("href", "/");
     await settle();

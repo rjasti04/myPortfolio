@@ -110,7 +110,7 @@ test.describe("a superuser", () => {
     test("is told there is nothing here, with the way to Hunter", async ({ page, problems }) => {
       await page.goto("");
       await expect(heading(page, "Nothing on this page for your account")).toBeVisible();
-      await expect(page.getByRole("link", { name: "Open Hunter" })).toHaveAttribute("href", "/hunter.html");
+      await expect(page.getByRole("link", { name: "Open Hunter" })).toHaveAttribute("href", "/hunter/");
       expect(await accessibilityProblems(page)).toEqual([]);
       expect(problems).toEqual([]);
     });

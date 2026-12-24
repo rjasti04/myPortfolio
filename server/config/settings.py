@@ -281,7 +281,7 @@ HUNTER_GOOGLE_REDIRECT_URI = _env_text(
     "HUNTER_GOOGLE_REDIRECT_URI", "https://rjasti.com/api/hunter/mail/oauth/google/callback"
 )
 # Where the OAuth callback sends the browser back to.
-HUNTER_APP_URL = _env_text("HUNTER_APP_URL", "https://rjasti.com/hunter.html")
+HUNTER_APP_URL = _env_text("HUNTER_APP_URL", "https://rjasti.com/hunter/")
 
 # Background loops started from the lifespan (skipped under TESTING).
 HUNTER_MAIL_SYNC_INTERVAL_SECONDS = _env_int("HUNTER_MAIL_SYNC_INTERVAL_SECONDS", 300)

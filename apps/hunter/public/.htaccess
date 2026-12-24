@@ -1,6 +1,11 @@
 <IfModule mod_rewrite.c>
   RewriteEngine On
   RewriteBase /hunter/
+  # This file's rules replace the document root's, so it repeats the one that
+  # matters here: www is sent to the apex, as every other page is, so the app
+  # and its session live on one origin.
+  RewriteCond %{HTTP_HOST} ^www\. [NC]
+  RewriteRule ^ https://rjasti.com%{REQUEST_URI} [R=301,L]
   # Every address of the app is index.html; a file that exists is itself.
   RewriteCond %{REQUEST_FILENAME} !-f
   RewriteCond %{REQUEST_FILENAME} !-d

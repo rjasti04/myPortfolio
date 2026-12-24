@@ -258,4 +258,53 @@ describe("Service worker navigation cache", () => {
     }
     assert.equal(stored.size, 0, "sw.js must not cache any /quant response");
   });
+
+  it("bypasses /hunter, /hunter/*, and /hunter.html completely (ADR-039)", async () => {
+    const { readFileSync } = await import("node:fs");
+    const vm = await import("node:vm");
+    const source = readFileSync(new URL("../sw.js", import.meta.url), "utf8");
+    const listeners = {};
+    const stored = new Map();
+    const cache = {
+      put: async (key, response) => {
+        stored.set(typeof key === "string" ? key : key.url, response);
+      },
+      match: async (key) => stored.get(typeof key === "string" ? key : key.url),
+    };
+    const context = vm.createContext({
+      self: {
+        addEventListener: (type, fn) => {
+          listeners[type] = fn;
+        },
+      },
+      caches: { open: async () => cache, match: async (key) => cache.match(key) },
+      fetch: async () => new Response("<!doctype html>", { status: 200 }),
+      location: { origin: "https://rjasti.com" },
+      URL,
+      Response,
+      Headers,
+      Promise,
+      Date,
+      console,
+    });
+    vm.runInContext(source, context);
+
+    for (const href of [
+      "https://rjasti.com/hunter",
+      "https://rjasti.com/hunter/",
+      "https://rjasti.com/hunter/jobs/42",
+      "https://rjasti.com/hunter/assets/index-abc12345.js",
+      "https://rjasti.com/hunter.html?url=https%3A%2F%2Fjobs.example.com%2F1&title=Engineer#jobs",
+    ]) {
+      let called = false;
+      listeners.fetch({
+        request: { url: href, method: "GET", mode: "navigate", headers: new Headers() },
+        respondWith: () => {
+          called = true;
+        },
+      });
+      assert.equal(called, false, `sw.js must not intercept ${href}`);
+    }
+    assert.equal(stored.size, 0, "sw.js must not cache any /hunter response");
+  });
 });

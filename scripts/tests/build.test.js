@@ -270,7 +270,7 @@ describe("build: caching contract", () => {
     it("is the manifest's share target", () => {
       const manifest = JSON.parse(readFileSync(join(DIST, "manifest.json"), "utf8"));
       assert.deepEqual(manifest.share_target, {
-        action: "/hunter.html",
+        action: "/hunter/",
         method: "GET",
         params: { title: "title", text: "text", url: "url" },
       });
