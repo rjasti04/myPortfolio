@@ -4,11 +4,15 @@ import {
   aiKeys,
   applications,
   automationStatus,
+  discoveryStatus,
   followUp,
   job,
+  MAIL,
   metrics,
+  portalAccounts,
   profile,
   question,
+  sponsorStatus,
   suggestion,
   user,
 } from "../stand-in";
@@ -44,16 +48,6 @@ describe("the way around", () => {
     await heading("Jobs");
     expect(await within(rail()).findByRole("link", { name: "Today, 6 waiting for you" })).toBeVisible();
   });
-
-  it.each([
-    ["/searches", "Searches", "/hunter.html#searches"],
-    ["/email", "Email", "/hunter.html#mail"],
-    ["/vault", "Vault", "/hunter.html#vault"],
-  ])("says at %s that the page is still to come, and leads to the current one", async (path, name, href) => {
-    await open(path);
-    expect(await heading(name)).toBeVisible();
-    expect(screen.getByRole("link", { name: `Open ${name} in the current Hunter` })).toHaveAttribute("href", href);
-  });
 });
 
 describe("the pages that are built", () => {
@@ -69,6 +63,9 @@ describe("the pages that are built", () => {
     ["/insights", "Insights", "Funnel"],
     ["/profile", "Profile", "About you"],
     ["/answers", "Answers", "Key questions"],
+    ["/searches", "Searches", "Saved searches"],
+    ["/email", "Email", "Connect your email"],
+    ["/vault", "Vault", "Portal accounts"],
   ])("has %s in the new Hunter, with no way to the current one", async (path, name, part) => {
     await open(path, {
       "GET /hunter/documents": { items: [] },
@@ -81,6 +78,11 @@ describe("the pages that are built", () => {
       "GET /hunter/ai-keys": aiKeys(),
       "GET /hunter/catalog?regions=US": catalog,
       "GET /hunter/answers": { items: [] },
+      "GET /hunter/discovery/status": discoveryStatus(),
+      "GET /hunter/sponsors/status": sponsorStatus(),
+      "GET /hunter/mail": MAIL.none,
+      "GET /hunter/mail/messages": { items: [] },
+      "GET /hunter/vault/accounts": portalAccounts(),
     });
     expect(await heading(name)).toBeVisible();
     // A page may draw its parts while it loads, and again once it has its data.

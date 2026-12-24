@@ -10,13 +10,17 @@ import type {
   Experiment,
   FollowUp,
   JobDetail,
+  MailMessage,
+  MailStatus,
   Metrics,
+  PortalAccounts,
   Profile,
   ResumeFile,
   RetargetReport,
-  SearchName,
+  Search,
   Setup,
   Sponsors,
+  SponsorStatus,
   StoredAnswer,
   Suggestion,
 } from "./types";
@@ -54,11 +58,17 @@ export const experimentsQuery = queryOptions({
   select: ({ items }) => items,
 });
 
-/** The saved searches. Resumes needs only their names. */
+/** The saved searches. Resumes needs only their names, Searches all of them. */
 export const searchesQuery = queryOptions({
   queryKey: ["searches"],
-  queryFn: () => request<{ items: SearchName[] }>("/searches"),
+  queryFn: () => request<{ items: Search[] }>("/searches"),
   select: ({ items }) => items,
+});
+
+/** Whether any H-1B sponsor data is loaded. Searches does without it when it fails. */
+export const sponsorStatusQuery = queryOptions({
+  queryKey: ["sponsor-status"],
+  queryFn: () => request<SponsorStatus>("/sponsors/status"),
 });
 
 /** The last so many days, or the days from one to another (`2026-12-01`), both counted. */
@@ -96,7 +106,10 @@ export const automationQuery = queryOptions({
   queryFn: () => request<AutomationStatus>("/automation/status"),
 });
 
-/** Profile reads only its employer match, for Autonomous mode's waiting list. */
+/**
+ * Each search's polling, the companies Hunter watches and the job search. Profile reads only
+ * its employer match, for Autonomous mode's waiting list.
+ */
 export const discoveryQuery = queryOptions({
   queryKey: ["discovery-status"],
   queryFn: () => request<DiscoveryStatus>("/discovery/status"),
@@ -118,6 +131,22 @@ export const answersQuery = queryOptions({
 
 /** The user's own Bedrock keys, without the keys themselves. */
 export const aiKeysQuery = queryOptions({ queryKey: ["ai-keys"], queryFn: () => request<AIKeys>("/ai-keys") });
+
+/** The mailbox and how it is connected, or the ways it can be. */
+export const mailQuery = queryOptions({ queryKey: ["mail"], queryFn: () => request<MailStatus>("/mail") });
+
+/** Mail from employers, newest first. */
+export const mailMessagesQuery = queryOptions({
+  queryKey: ["mail-messages"],
+  queryFn: () => request<{ items: MailMessage[] }>("/mail/messages"),
+  select: ({ items }) => items,
+});
+
+/** The portal accounts, without their passwords, and who can technically reach them. */
+export const vaultQuery = queryOptions({
+  queryKey: ["vault-accounts"],
+  queryFn: () => request<PortalAccounts>("/vault/accounts"),
+});
 
 /** One job with all there is about it. `id` is whatever the address says. */
 export const jobQuery = (id: string) =>

@@ -7,17 +7,24 @@ import {
   detail,
   experiment,
   job,
+  knownBoard,
   linkedInText,
+  MAIL,
+  mailMessage,
   outreach,
+  portalAccount,
+  portalAccounts,
+  portalStatus,
   posting,
   profile,
   resumeFile,
+  search,
   setup,
   sponsors,
   tailored,
   translation,
 } from "../tests/stand-in";
-import { accessibilityProblems, API, answer, expect, type Page, serve, test } from "./support";
+import { accessibilityProblems, API, answer, expect, type Page, SAVED_SEARCHES, serve, test } from "./support";
 
 const PAGES = [
   ["", "9 things need you"],
@@ -27,6 +34,9 @@ const PAGES = [
   ["insights", "Insights"],
   ["profile", "Profile"],
   ["answers", "Answers"],
+  ["searches", "Searches"],
+  ["email", "Email"],
+  ["vault", "Vault"],
   ["nowhere", "There is no such page"],
 ] as const;
 
@@ -163,6 +173,39 @@ for (const theme of ["light", "dark"]) {
     expect(await accessibilityProblems(page), "answers, with a special one shown").toEqual([]);
     expect(problems).toEqual([]);
   });
+
+  test(`Searches, Email and Vault are accessible with their forms open, ${theme}`, async ({ page, problems }) => {
+    await page.addInitScript((value) => localStorage.setItem("theme", value), theme);
+    await page.goto("searches");
+    await expect(heading(page, "Searches")).toBeVisible();
+    await page.getByText("New search", { exact: true }).click();
+    const created = page.getByRole("form", { name: "New search" });
+    await created.getByText("Advanced: specific boards").click();
+    await created.getByRole("button", { name: "Add a job board" }).click();
+    await expect(created.getByRole("group", { name: "Board 1" })).toBeVisible();
+    expect(await accessibilityProblems(page), "searches, with New search and its boards open").toEqual([]);
+    await page.getByRole("button", { name: "Edit Data roles in Texas" }).click();
+    await expect(page.getByRole("form", { name: "Edit Data roles in Texas" })).toBeVisible();
+    expect(await accessibilityProblems(page), "searches, with a search being edited").toEqual([]);
+
+    await page.goto("email");
+    await expect(page.getByRole("form", { name: "IMAP mailbox" })).toBeVisible();
+    expect(await accessibilityProblems(page), "email, not connected, with the IMAP form").toEqual([]);
+    await serve(page, "/hunter/mail", MAIL.forwarding);
+    await page.goto("email");
+    await expect(page.getByRole("button", { name: "Copy forwarding address" })).toBeVisible();
+    expect(await accessibilityProblems(page), "email, forwarding").toEqual([]);
+
+    await serve(page, "/hunter/automation/status", portalStatus());
+    await page.goto("vault");
+    await expect(page.getByRole("heading", { level: 2, name: /^iCIMS automation/ })).toBeVisible();
+    await page.getByText("Add a portal account", { exact: true }).click();
+    await expect(page.getByRole("button", { name: "Save account" })).toBeVisible();
+    await page.getByRole("button", { name: "Rotate the password for Acme Analytics" }).click();
+    await expect(page.getByRole("form", { name: "Rotate the password for Acme Analytics" })).toBeVisible();
+    expect(await accessibilityProblems(page), "vault, with consent cards and the forms open").toEqual([]);
+    expect(problems).toEqual([]);
+  });
 }
 
 test("no page scrolls sideways at 360 pixels, whatever the names", async ({ page }) => {
@@ -183,8 +226,75 @@ test("no page scrolls sideways at 360 pixels, whatever the names", async ({ page
   await page.getByRole("button", { name: "Filters" }).click();
   await page.getByRole("button", { name: "Board" }).click();
   expect(await sideways(page)).toBe(0);
+
+  const [saved] = SAVED_SEARCHES.items as [(typeof SAVED_SEARCHES.items)[0]];
+  await serve(page, "/hunter/searches", {
+    items: [
+      search({
+        ...saved,
+        name: title,
+        criteria: {
+          ...saved.criteria,
+          roles: [title],
+          keywords: [title, title],
+          locations: [title],
+          boards: [{ ats: "lever", token: title, region: "eu" }],
+        },
+      }),
+    ],
+  });
+  await serve(page, "/hunter/discovery/status", {
+    items: [],
+    employer_match: null,
+    known_boards: [knownBoard({ company_name: title }), knownBoard({ id: "b2", company_name: null, token: title })],
+    search_api: { enabled: true, calls_today: 0, cap: 20 },
+  });
+  await page.goto("searches");
+  await expect(page.getByRole("heading", { level: 3, name: title })).toBeVisible();
+  expect(await sideways(page)).toBe(0);
+  await page.getByRole("button", { name: `Edit ${title}` }).click();
+  await page.getByText("New search", { exact: true }).click();
+  for (const fold of await page.locator("details:not([open]) > summary").all()) await fold.click();
+  expect(await sideways(page)).toBe(0);
+
+  const address = `${title}@example.com`;
+  await serve(page, "/hunter/mail", { ...MAIL.active, address, provider: "imap_app_password" });
+  await serve(page, "/hunter/mail/messages", {
+    items: [mailMessage({ subject_redacted: title, from_domain: `${title}.example`, excerpt_redacted: title })],
+  });
+  await page.goto("email");
+  await expect(page.getByText(address).first()).toBeVisible();
+  expect(await sideways(page)).toBe(0);
+  await serve(page, "/hunter/mail", { ...MAIL.forwarding, inbound_address: `${title}@in.example.com` });
+  await page.goto("email");
+  await expect(page.getByRole("button", { name: "Copy forwarding address" })).toBeVisible();
+  expect(await sideways(page)).toBe(0);
+  await serve(page, "/hunter/mail", { ...MAIL.none, imap_allowed_hosts: [`${title}.example.com`] });
+  await page.goto("email");
+  await expect(page.getByRole("form", { name: "IMAP mailbox" })).toBeVisible();
+  expect(await sideways(page)).toBe(0);
+
+  await serve(
+    page,
+    "/hunter/vault/accounts",
+    portalAccounts([
+      portalAccount({ company_name: title, tenant_host: `${title}.wd5.myworkdayjobs.com`, login_email: address }),
+      portalAccount({
+        id: "a2",
+        vendor: "greenhouse",
+        company_name: null,
+        tenant_host: null,
+        login_email: address,
+        username: title,
+      }),
+    ]),
+  );
+  await serve(page, "/hunter/automation/status", portalStatus());
   await page.goto("vault");
   await expect(heading(page, "Vault")).toBeVisible();
+  await expect(page.getByRole("heading", { level: 2, name: /^Portal accounts/ })).toBeVisible();
+  await page.getByText("Add a portal account", { exact: true }).click();
+  await page.getByRole("button", { name: `Rotate the password for ${title}`, exact: true }).click();
   expect(await sideways(page)).toBe(0);
 
   const named = { label: title, filename: `${title}.pdf` };

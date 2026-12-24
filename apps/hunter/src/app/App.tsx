@@ -8,7 +8,6 @@ import { ErrorBoundary } from "./ErrorBoundary";
 import type { Inbox } from "./inbox";
 import { JobsViewProvider } from "./jobs-view";
 import { Notices } from "./notices";
-import { SETUP_PAGES, MAIN_PAGES } from "./pages";
 import { Questions } from "./questions";
 import { SessionGate } from "./session";
 import { Shell } from "./Shell";
@@ -21,7 +20,9 @@ const Resumes = lazy(() => import("@/pages/resumes/Resumes"));
 const Insights = lazy(() => import("@/pages/insights/Insights"));
 const Profile = lazy(() => import("@/pages/profile/Profile"));
 const Answers = lazy(() => import("@/pages/answers/Answers"));
-const Later = lazy(() => import("@/pages/later/Later"));
+const Searches = lazy(() => import("@/pages/searches/Searches"));
+const Email = lazy(() => import("@/pages/email/Email"));
+const Vault = lazy(() => import("@/pages/vault/Vault"));
 
 export function App({ inbox }: { inbox: Inbox }) {
   return (
@@ -41,10 +42,9 @@ export function App({ inbox }: { inbox: Inbox }) {
                       <Route path="/insights" element={<Insights />} />
                       <Route path="/profile" element={<Profile />} />
                       <Route path="/answers" element={<Answers />} />
-                      {[...MAIN_PAGES, ...SETUP_PAGES].map(
-                        ({ path, name, liveTab }) =>
-                          liveTab && <Route key={path} path={path} element={<Later name={name} tab={liveTab} />} />,
-                      )}
+                      <Route path="/searches" element={<Searches />} />
+                      <Route path="/email" element={<Email />} />
+                      <Route path="/vault" element={<Vault />} />
                       <Route path="*" element={<Nowhere />} />
                     </Routes>
                   </Page>

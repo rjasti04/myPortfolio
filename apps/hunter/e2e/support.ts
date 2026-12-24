@@ -7,25 +7,37 @@ import {
   automationStatus,
   CLAIMS,
   detail,
+  discoveryStatus,
   DOCUMENTS,
   experiment,
   followUp,
+  MAIL,
+  MAIL_MESSAGES,
   manyJobs,
   metrics,
   NOW,
   outreach,
+  portalAccounts,
   profile,
   question,
   report,
+  search,
   SEARCHES,
+  searchDiscovery,
   setup,
   sponsors,
+  sponsorStatus,
   storedAnswer,
   suggestion,
   tailored,
   tokenFor,
   user,
+  watchingSearch,
 } from "../tests/stand-in";
+
+/** The saved searches: Resumes' experiment draws from the first, by its id and name. */
+const [NAMED] = SEARCHES.items as [(typeof SEARCHES.items)[0]];
+export const SAVED_SEARCHES = { items: [search({ id: NAMED.id, name: NAMED.name }), watchingSearch()] };
 
 /** Profile's regions ask for these: a key question of each kind, a sealed one, and one of the rest. */
 export const CATALOG = {
@@ -118,12 +130,18 @@ export const test = base.extend<{ problems: string[] }>({
       }),
       "/hunter/sponsors/lookup?application_id=job-4": sponsors(),
       "/hunter/experiments": { items: [experiment({ verdict: "leader", leader_document_id: "resume-1" })] },
-      "/hunter/searches": SEARCHES,
+      "/hunter/searches": SAVED_SEARCHES,
+      "/hunter/sponsors/status": sponsorStatus({ data_loaded: false }),
       "/hunter/metrics?days=30": metrics(),
       "/hunter/insights/retargeting": report(),
       "/hunter/profile": profile(),
       "/hunter/automation/status": automationStatus({ worker_enabled: false, worker_online: false }),
-      "/hunter/discovery/status": { items: [], employer_match: null, known_boards: [], search_api: null },
+      "/hunter/discovery/status": discoveryStatus({
+        items: [searchDiscovery({ search_id: NAMED.id, name: NAMED.name, last_error: "board_http_error" })],
+      }),
+      "/hunter/mail": MAIL.none,
+      "/hunter/mail/messages": MAIL_MESSAGES,
+      "/hunter/vault/accounts": portalAccounts(),
       "/hunter/ai-keys": aiKeys({ keys: [aiKey(), aiKey({ id: "k2", label: "Lab", last_error: "ai_key_refused" })] }),
       "/hunter/catalog?regions=US": CATALOG,
       "/hunter/answers": {

@@ -286,7 +286,7 @@ screenshots of every section with the live page
 | :--- | :--- |
 | `tests/unit/session.test.tsx` (Vitest, jsdom, as the rest of `tests/unit/`) | Who gets in, and that nothing of Hunter is asked for before; signing out, another account and a refusal, each clearing the page; answers that come too late |
 | `tests/unit/private.test.tsx` | That nothing Hunter shows is written to web storage or the address |
-| `tests/unit/addresses.test.tsx`, `shell.test.tsx` | Old addresses; navigation, counts, the account menu by permission, Refresh, pages still to come |
+| `tests/unit/addresses.test.tsx`, `shell.test.tsx` | Old addresses; navigation, counts, the account menu by permission, Refresh, every page built |
 | `tests/unit/intake.test.tsx`, `share.test.ts` | Adding a job by paste, share target, extension and bookmarklet; what is believed of a link from another site |
 | `tests/unit/today.test.tsx` | Next steps, suggestions, follow-ups and setup; one part failing by itself; where the focus goes |
 | `tests/unit/jobs.test.tsx`, `filters.test.ts`, `jobs-domain.test.ts`, `export.test.ts` | The list and the board, each filter with the live page's cases, sorting, pages, moves with their questions and Undo, a job that changed elsewhere, bulk skip, downloads |

@@ -1,6 +1,6 @@
 import { QueryClient } from "@tanstack/react-query";
 import { expect, it, vi } from "vitest";
-import { within } from "@testing-library/react";
+import { fireEvent, within } from "@testing-library/react";
 import {
   aiKey,
   aiKeys,
@@ -9,8 +9,11 @@ import {
   detail,
   DOCUMENTS,
   followUp,
+  ACCOUNTS,
   linkedInText,
+  MAIL,
   manyJobs,
+  portalAccounts,
   profile,
   question,
   SEARCHES,
@@ -22,7 +25,8 @@ import {
   translation,
   user as account,
 } from "../stand-in";
-import { act, heading, open, screen, settle, status, waitFor } from "./page";
+import { REMASK_MS } from "@/domain/vault";
+import { act, fromAnotherTab, heading, open, screen, settle, status, waitFor } from "./page";
 
 /**
  * Jobs, mail and searches are nobody else's business. They stay in memory: what is
@@ -212,4 +216,163 @@ it("keeps the step-up, an AI key and a special answer out of storage, the addres
   ]);
   expect(held).toContain("Fabrikam");
   for (const secret of [PASSWORD, CODE, SECRET]) expect(held).not.toContain(secret);
+});
+
+/**
+ * Email and Vault (step E): the IMAP app password, a portal password typed, generated or
+ * revealed, and the export are kept nowhere but on the screen, for as long as they are there.
+ * A revealed password leaves the page after 30 seconds, and everything leaves it with the
+ * session.
+ */
+it("keeps the app password, portal passwords and the export out of storage, the address and the cache", async () => {
+  // Plainly not real passwords.
+  const APP_PASSWORD = "example-app-password-0123";
+  const TYPED = "Typed-Portal-1-example";
+  const GENERATED = "G3n&Pass!-example";
+  const REVEALED = "Tr0ub4dor&3-example";
+  const STEP_UP = "correct horse battery staple";
+  const CSV = "vendor,login_email,password\nworkday,sam@example.com,Exported-Pass-9-example";
+  const [ACME] = ACCOUNTS as [(typeof ACCOUNTS)[0]];
+  const written: string[] = [];
+  const setItem = Storage.prototype.setItem;
+  vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (this: Storage, key, value) {
+    written.push(key);
+    setItem.call(this, key, value);
+  });
+  const clients: QueryClient[] = [];
+  const mount = QueryClient.prototype.mount;
+  vi.spyOn(QueryClient.prototype, "mount").mockImplementation(function (this: QueryClient) {
+    clients.push(this);
+    mount.call(this);
+  });
+  const files: Blob[] = [];
+  vi.spyOn(URL, "createObjectURL").mockImplementation((file) => {
+    files.push(file as Blob);
+    return "blob:file";
+  });
+  vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+  /** The first answer asks for the step-up, the next ones are `then`. */
+  const stepUpFirst = (then: () => unknown) => {
+    let calls = 0;
+    return () => (calls++ ? then() : status(403, "step_up_required"));
+  };
+  let mailbox: unknown = MAIL.none;
+  const { user } = await open("/email", {
+    "GET /hunter/mail": () => mailbox,
+    "GET /hunter/mail/messages": { items: [] },
+    "POST /hunter/mail/imap": () => (mailbox = MAIL.active),
+    "GET /hunter/vault/accounts": portalAccounts(),
+    "GET /hunter/automation/status": automationStatus(),
+    "POST /hunter/step-up": { step_up_expires_at: "2026-12-23T09:05:00Z", max_age_seconds: 300 },
+    "POST /hunter/vault/accounts": stepUpFirst(() => ({ account: ACME, generated_password: null })),
+    [`POST /hunter/vault/accounts/${ACME.id}/rotate`]: { account: ACME, generated_password: GENERATED },
+    "POST /hunter/vault/export": stepUpFirst(() => new Response(CSV, { headers: { "Content-Type": "text/csv" } })),
+    [`POST /hunter/vault/accounts/${ACME.id}/reveal`]: stepUpFirst(() => ({
+      login_url: ACME.login_url,
+      login_email: ACME.login_email,
+      username: null,
+      password: REVEALED,
+    })),
+  });
+  const stepUp = async () => {
+    const dialog = within(await screen.findByRole("dialog", { name: "Confirm it is you" }));
+    await user.type(dialog.getByLabelText("Password"), STEP_UP);
+    return dialog.getByRole("button", { name: "Confirm" });
+  };
+  const said = () => screen.getByRole("status", { name: "Latest change" });
+
+  // The mailbox, by IMAP.
+  const imap = within(await screen.findByRole("form", { name: "IMAP mailbox" }));
+  written.length = 0;
+  await user.type(imap.getByLabelText("Username"), "sam@example.com");
+  await user.type(imap.getByLabelText("App password"), APP_PASSWORD);
+  await user.click(imap.getByRole("button", { name: "Connect IMAP" }));
+  await waitFor(() => expect(said()).toHaveTextContent("Mailbox connected."));
+
+  // A portal account with a typed password, through the step-up.
+  await user.click(screen.getAllByRole("link", { name: "Vault" })[0] as HTMLElement);
+  await heading("Vault");
+  await user.click(await screen.findByText("Add a portal account", { selector: "summary" }));
+  const add = within(document.getElementById("hunter-vault-add") as HTMLElement);
+  await user.type(add.getByLabelText("Sign-in address"), "https://acme.wd5.myworkdayjobs.com/login");
+  await user.type(add.getByLabelText("Sign-in email"), "sam@example.com");
+  await user.type(add.getByLabelText("Password"), TYPED);
+  await user.click(add.getByRole("button", { name: "Save account" }));
+  await user.click(await stepUp());
+  await waitFor(() => expect(said()).toHaveTextContent("Portal account saved."));
+
+  // Rotated to a generated one, which is shown once and left on the page.
+  await user.click(screen.getByRole("button", { name: "Rotate the password for Acme Analytics" }));
+  const rotate = within(screen.getByRole("form", { name: "Rotate the password for Acme Analytics" }));
+  await user.click(rotate.getByRole("button", { name: "Rotate" }));
+  const once = within(await screen.findByRole("group", { name: "New password" }));
+  expect(once.getByLabelText("Generated password")).toHaveValue(GENERATED);
+
+  // The export, asked first and through the step-up.
+  await user.click(screen.getByRole("button", { name: "Export CSV" }));
+  const asked = within(await screen.findByRole("alertdialog", { name: "Export your portal passwords?" }));
+  await user.click(asked.getByRole("button", { name: "Export passwords" }));
+  await user.click(await stepUp());
+  await waitFor(() => expect(files).toHaveLength(1));
+  // jsdom's Blob has no text(): read it as the browser would.
+  const exported = await new Promise<string>((resolve) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.readAsText(files[0] as Blob);
+  });
+  expect(exported).toBe(CSV);
+
+  // A reveal, through the step-up, with the clock stopped to see it go.
+  await user.click(screen.getByRole("button", { name: "Reveal the password for Acme Analytics" }));
+  const confirm = await stepUp();
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    fireEvent.click(confirm);
+    for (let round = 0; round < 10; round++) await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(document.body.textContent).toContain(REVEALED);
+
+    const secrets = [APP_PASSWORD, TYPED, GENERATED, REVEALED, STEP_UP, CSV, "Exported-Pass-9-example"];
+    const allowed = new Set(["rj_access_token", "rj_refresh_token", "theme", "hunter.notes.dismissed"]);
+    expect(written.filter((key) => !allowed.has(key))).toEqual([]);
+    expect(Object.keys({ ...localStorage, ...sessionStorage }).filter((key) => !allowed.has(key))).toEqual([]);
+    const stored = JSON.stringify({ ...localStorage, ...sessionStorage });
+    const [client] = clients;
+    expect(client).toBeDefined();
+    const held = JSON.stringify([
+      client
+        ?.getQueryCache()
+        .getAll()
+        .map(({ queryKey, state }) => [queryKey, state.data]),
+      client
+        ?.getMutationCache()
+        .getAll()
+        .map(({ state }) => [state.variables, state.data]),
+    ]);
+    // The cache does hold the account the export and the reveal were about: it is the one looked into.
+    expect(held).toContain(ACME.login_email);
+    for (const secret of secrets) {
+      expect(stored).not.toContain(secret);
+      expect(window.location.href).not.toContain(secret);
+      expect(window.location.href).not.toContain(encodeURIComponent(secret));
+      expect(JSON.stringify(window.history.state)).not.toContain(secret);
+      expect(held).not.toContain(secret);
+    }
+    // None of them is in a field, but the one shown once.
+    for (const box of document.querySelectorAll("input")) {
+      if (box.value !== GENERATED) expect(secrets).not.toContain(box.value);
+    }
+
+    // 30 seconds on, the revealed password has left the page.
+    await act(async () => void vi.advanceTimersByTime(REMASK_MS));
+    expect(document.body.textContent).not.toContain(REVEALED);
+  } finally {
+    vi.useRealTimers();
+  }
+
+  // The session ends: the generated password goes with the page.
+  localStorage.removeItem("rj_access_token");
+  fromAnotherTab("rj_access_token");
+  await heading("Log in to use Hunter");
+  expect(document.body.textContent).not.toContain(GENERATED);
+  for (const box of document.querySelectorAll("input")) expect([GENERATED, REVEALED]).not.toContain(box.value);
 });

@@ -28,7 +28,7 @@ The ordered steps and the checks that close them are in each spec's delivery pla
 
 ### Hunter progress
 
-A page that is not built yet says so and leads to the live one.
+Every page is built. The cutover, its own pull request, is what remains.
 
 | Step | State |
 | :--- | :--- |
@@ -38,7 +38,7 @@ A page that is not built yet says so and leads to the live one.
 | The job page: text, tailoring, approval, answers, outreach, outcomes | Done |
 | Resumes with experiments and translation, Insights | Done |
 | Profile with automation and AI keys, Answers | Done |
-| Searches, Email, Vault | To do |
+| Searches, Email, Vault | Done |
 
 ### Portfolio progress
 
