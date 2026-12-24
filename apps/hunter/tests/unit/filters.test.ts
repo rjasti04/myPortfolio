@@ -16,7 +16,7 @@ import { daysAgo, job, NOW } from "../stand-in";
 const keep = (jobs: Application[], filters: Partial<Filters>) =>
   filterJobs(jobs, { ...NO_FILTERS, ...filters }, NOW).map(({ id }) => id);
 
-/** The rules of the live page, with its own cases (frontend/tests/hunter-filters.test.js). */
+/** The rules of the old page, with its own cases, ported from `frontend/tests/hunter-filters.test.js`. */
 describe("filtering", () => {
   it("keeps every job, in order, when nothing is set", () => {
     expect(keep([job({ id: "a" }), job({ id: "b" })], {})).toEqual(["a", "b"]);

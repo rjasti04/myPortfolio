@@ -25,7 +25,7 @@ import { Question } from "./Question";
  */
 export default function Answers() {
   const profile = useQuery(profileQuery);
-  // Without a profile, the questions for no region in particular, as the live page does.
+  // Without a profile, the questions for no region in particular, as the old page did.
   const hasRegions = profile.data !== undefined || profile.isError;
   const catalog = useQuery({ ...catalogQuery(profile.data?.regions ?? []), enabled: hasRegions });
   const saved = useQuery(answersQuery);

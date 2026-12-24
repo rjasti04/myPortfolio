@@ -1,4 +1,4 @@
-/** What the browser gets: the live page's security policy, and every file the page names. */
+/** What the browser gets: its security policy, and every file the page names. */
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { JSDOM } from "jsdom";
@@ -9,7 +9,6 @@ const parse = (file: string) => new JSDOM(readFileSync(path(file), "utf8")).wind
 
 const dist = path("../../dist");
 const built = parse("../../dist/index.html");
-const live = parse("../../../../frontend/hunter.html");
 const POLICY = 'meta[http-equiv="Content-Security-Policy"]';
 
 const directives = (page: Document) =>
@@ -22,13 +21,22 @@ const directives = (page: Document) =>
   ) as Record<string, string[]>;
 
 describe("the security policy", () => {
-  // As in the live page's own build: only a page that is served from the source folder
-  // talks to an API on this machine.
-  it("is the live page's without the local API", () => {
-    const local = ["http://localhost:8000", "http://127.0.0.1:8000"];
-    const { "connect-src": connect = [], ...rest } = directives(live);
-    expect(connect).toEqual(expect.arrayContaining(local));
-    expect(directives(built)).toEqual({ ...rest, "connect-src": connect.filter((url) => !local.includes(url)) });
+  // Directive for directive the old page's (`frontend/hunter.html`), less its local API: only
+  // a page served from the source folder talks to an API on this machine.
+  it("is the expected policy, without the local API", () => {
+    expect(directives(built)).toEqual({
+      "default-src": ["'self'"],
+      "base-uri": ["'self'"],
+      "object-src": ["'none'"],
+      "form-action": ["'none'"],
+      "script-src": ["'self'"],
+      "style-src": ["'self'"],
+      "style-src-elem": ["'self'"],
+      "style-src-attr": ["'unsafe-inline'"],
+      "font-src": ["'self'"],
+      "img-src": ["'self'", "data:"],
+      "connect-src": ["'self'", "https://rjasti.com", "https://staging-api.rjasti.com"],
+    });
   });
 
   it("comes before the first script, and leaves no script or style to refuse", () => {
@@ -45,12 +53,11 @@ describe("the security policy", () => {
     expect(handlers).toEqual([]);
   });
 
+  // The old page's words for both.
   it("keeps the page out of search results, and its address to itself", () => {
-    for (const name of ["robots", "referrer"]) {
-      const content = (page: Document) => page.querySelector(`meta[name="${name}"]`)?.getAttribute("content");
-      expect(content(built)).toBe(content(live));
-      expect(content(built)).toMatch(/no/);
-    }
+    const content = (name: string) => built.querySelector(`meta[name="${name}"]`)?.getAttribute("content");
+    expect(content("robots")).toBe("noindex, nofollow");
+    expect(content("referrer")).toBe("no-referrer");
   });
 });
 

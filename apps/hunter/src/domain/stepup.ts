@@ -1,5 +1,5 @@
 /**
- * The step-up's words, as the live page has them (`frontend/js/hunter/hunter-stepup.js` and
+ * The step-up's words, as the old page had them (ported from `frontend/js/hunter/hunter-stepup.js` and
  * the callers of its `withStepUp()`).
  */
 
@@ -26,7 +26,7 @@ export const SESSION_ENDED = "Your session has ended. Log in again, then try onc
 
 /**
  * Why the server did not confirm it. A wrong password, a wrong code and a lock all come
- * back as 400, never 401, which would read as a dead session. The live page says the same
+ * back as 400, never 401, which would read as a dead session. The old page said the same
  * of each, so that the form gives nothing away.
  */
 export function refusal(status: number, code: string | null, message: string): string {

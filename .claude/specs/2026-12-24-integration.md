@@ -1,7 +1,7 @@
 # Technical Specification: Phase 6 — cutovers, old pages and Quant's move
 
 **Date**: 2026-12-24
-**Status**: Approved (owner, 2026-12-24); step 1 in progress
+**Status**: Approved (owner, 2026-12-24); step 1 merged and deployed (#411), step 3 in progress
 **Related Intent**: `.claude/intents/2026-12-24-integration.md`
 **Target Audience**: Owner (and visitors, whose SPA must not change)
 
@@ -98,3 +98,38 @@ orchestrator's); `frontend-implementer` for `frontend/` and the apps; `backend-i
 the setting and the contract tests; `docs-implementer` and `readme-implementer` for the docs.
 Each step ends with `security-reviewer` (steps 1, 2 and 5 always; 3 and 4 for the guard-rail
 lists) and the `verifier`.
+
+### Step 3, in order
+
+Step 1 deployed on 2026-12-24 (#411): the smoke test saw `/hunter/` answer 200 and `/hunter.html`
+land on it. Nothing in the SPA imports `frontend/js/hunter/`, and only `hunter.html` loads
+`hunter.css`. The live rule that sends `/hunter.html` to `/hunter` matches the request line, not
+a file, so the old address, the installed share target and older extension installs keep
+landing on the app after the file is gone; the deploy's smoke check of `/hunter.html` stays.
+
+1. **The SPA and its build** (`frontend-implementer`): delete `frontend/hunter.html`,
+   `frontend/hunter.css` and `frontend/js/hunter/`; delete the old page's own tests
+   (`frontend/tests/hunter-*.test.js` and `hunter-test-helpers.js`) except where a case tests
+   something that stays (the browser extension, the manifest's share target, the service
+   worker, the links guard), which is kept or moved; drop the old page from `scripts/build.mjs`,
+   `scripts/tests/build.test.js`, `package.json`'s lint globs, `scripts/check_csp_hashes.py`,
+   `scripts/check_ui_standards.py` and `.prettierignore`; repoint `theme-toggle`, `uiux-flows`
+   and `quant-page` cases that read the old page to the pages that remain; reword comments
+   that name the old page. `hunter-links.test.js` then allows no file the old address, the
+   service worker's bypass and `.htaccess` excepted.
+2. **The React app's tests** (`frontend-implementer`, apart from 1): every `apps/hunter` test
+   that reads `frontend/js/hunter/` or `frontend/hunter.html` holds the app to the server
+   (`server/schemas/hunter.py`, the routes) where the value comes from there, else to the
+   value itself, written in the test. `tests/built/page.test.ts` holds the built page's policy
+   to its own expected directives. Comments that name a live module as the reference say it
+   was ported from it, in the past tense.
+3. **The contract tests and guard rails** (`backend-implementer`, the orchestrator for
+   `ci.yml`, `deploy.yml`, `pr-autopilot.json` and the hooks): `test_hunter_labels_contract.py`
+   holds `apps/hunter/src/domain/labels.ts` to the server, as it held the live labels;
+   `test_hunter_app_labels_contract.py`, which compared the app with the live page, folds into
+   it; `test_frontend_api_contract.py` reads Hunter's calls from the app; the tooling tests,
+   `_risk_paths.py`, the agents and rules, CI's filters and PR Autopilot's paths stop naming
+   the removed files.
+4. **Docs** (`docs-implementer`, `readme-implementer`).
+5. Gates, `security-reviewer` on the guard-rail and CI changes, then the verifier on R7, R9,
+   R12.

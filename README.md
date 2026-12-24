@@ -57,7 +57,7 @@ for both the API and the worker and both paper keys are set. Live trading is
 out of scope. The admin and any superuser granted the `quant` permission
 (ADR-037) use its research side; deployments, limits and every trading control
 stay admin-only. Both reach `/quant/` from the account dropdown on `/` and
-`/hunter.html` (legacy `/quant.html` redirects cleanly via `.htaccess`). All
+`/hunter/` (legacy `/quant.html` redirects cleanly via `.htaccess`). All
 four ADR-038 PRs are complete: `quant/` ships Desk Overview, Deployments
 Workspace, 4-step Creation Wizard, lazy tree-shaken ECharts suite, Backtests,
 5-tab Validation & 78/78 B2 Diagnostics Tearsheet, Multi-Run Comparison, Paper
@@ -131,7 +131,6 @@ Instrument Explorer, and Alerts, deployed into `dist/quant/` with legacy
 │   ├── cron.html / cron.css     # Standalone developer tool: cron expression logic inspector
 │   ├── crypto.html / crypto.css # Standalone developer tool: cryptography workbench
 │   ├── diff.html / diff.css     # Standalone developer tool: in-browser text diff workbench
-│   ├── hunter.html / hunter.css # Hunter, the job-application copilot (admin, or a superuser granted `hunter`; ~3.8k lines of CSS)
 │   ├── json.html / json.css     # Standalone developer tool: zero-eval JSON parser, JSONPath & converter
 │   ├── admin.html / admin.css   # Private session-activity & visitor management dashboard, plus the contact-form Inbox tab
 │   ├── privacy.html / privacy.css # Static privacy policy
@@ -145,7 +144,7 @@ Instrument Explorer, and Alerts, deployed into `dist/quant/` with legacy
 │   ├── worldcup.html            # Standalone side project, served at /worldcup (2026 World Cup bracket predictor, retired)
 │   └── ucl.html                 # Standalone side project, served at /ucl (2026/27 Champions League bracket predictor)
 ├── apps/portfolio/              # React version of the SPA (ADR-039): built and tested in CI, not deployed yet; see its README
-├── apps/hunter/                 # The new Hunter in React (ADR-039): built and tested in CI, not deployed yet; see its README
+├── apps/hunter/                 # Hunter, the job-application copilot, in React (ADR-039), served at /hunter/; see its README
 ├── apps/admin/                  # The new Admin page in React (ADR-039): built and tested in CI, not deployed yet; see its README
 ├── shared/                      # Framework-free TypeScript for the four-app migration (ADR-039): API address, session contract, wire types; not used in production yet
 ├── quant/                       # Independent Quant UI (ADR-038, PRs 1–4 complete; `base: '/quant/'`, staged into `dist/quant/`)

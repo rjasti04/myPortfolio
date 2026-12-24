@@ -1,6 +1,6 @@
 /**
- * Profile's fields and the rules each one keeps, as the live page has them
- * (`frontend/js/hunter/hunter-profile.js`, and `constraintMessage` in `hunter-api.js`, which
+ * Profile's fields and the rules each one keeps, as the old page had them
+ * (ported from `frontend/js/hunter/hunter-profile.js`, and `constraintMessage` in `hunter-api.js`, which
  * says what is wrong with a field while it is typed). The limits are the server's
  * (`ProfileFields` in `server/schemas/hunter.py`).
  */
@@ -90,7 +90,7 @@ export const HINTS: Partial<Record<AboutField, string>> = {
   phone_e164: 'e.g. "+1 617 555 0100".',
 };
 
-/** The number fields of the form, with the live page's limits. */
+/** The number fields of the form, with the old page's limits. */
 export const NUMBER_RULES = {
   auto_min_fit_score: { type: "number", min: 0, max: 100 },
   jobs_per_day_searches: { type: "number", min: 1, max: 50 },

@@ -21,7 +21,7 @@ import {
 } from "@/domain/automation";
 import { automationStatus, NOW, portalVendor, profile } from "../stand-in";
 
-/** The live cases (`frontend/tests/hunter-automation.test.js`, `hunter-profile.test.js`), as words and choices. */
+/** Ported from the old page's cases (`frontend/tests/hunter-automation.test.js`, `hunter-profile.test.js`), as words and choices. */
 describe("the modes", () => {
   it("offers the Phase 1 modes, and shows the automatic ones disabled under Phase 2 while the worker is off", () => {
     const { now, later } = modeChoices(["copilot", "review_each", "review_documents", "paused"], false);
@@ -53,7 +53,7 @@ describe("the modes", () => {
     ]);
     const of = (mode: string) => now.find((choice) => choice.mode === mode);
     expect(of("auto_all")).toMatchObject({ isDisabled: false, mark: null });
-    // The live page lets the worker decide for the automatic ones, and says the server may refuse.
+    // As the old page did, it lets the worker decide for the automatic ones, and says the server may refuse.
     expect(of("auto_strong")).toMatchObject({ isDisabled: false, mark: "Unavailable" });
     expect(of("review_each")).toMatchObject({ isDisabled: true, mark: "Unavailable" });
   });

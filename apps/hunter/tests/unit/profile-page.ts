@@ -14,7 +14,7 @@ export const STEP_UP = "POST /hunter/step-up";
 export const GRANT = { step_up_expires_at: "2026-12-23T09:05:00Z", max_age_seconds: 300 };
 export const ASKS = status(403, "step_up_required");
 
-/** A server without the worker, as the live tests' profile has it. */
+/** A server without the worker, as the old page's tests' profile had it. */
 export const NO_WORKER = automationStatus({ worker_enabled: false, worker_online: false });
 
 /** Each answer in turn, the last one for good. */

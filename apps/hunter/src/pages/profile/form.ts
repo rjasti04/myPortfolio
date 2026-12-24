@@ -1,6 +1,6 @@
 /**
  * The profile form as it is typed: what the saved profile looks like in it, what each field
- * may hold, and what `PUT /profile` is sent. As `payload()` in `hunter-profile.js` has it.
+ * may hold, and what `PUT /profile` is sent. Ported from `payload()` in `hunter-profile.js`.
  * The AI model part is not in it, nor any key or password.
  */
 import type { Problem } from "@/api/client";
@@ -176,7 +176,7 @@ export const LABELS: Record<string, string> = {
 
 /**
  * The fields a 422 names, each with the server's words, and the sentence for the form: the
- * deepest part of each path that is a field here, as the live page finds it.
+ * deepest part of each path that is a field here, as the old page found it.
  */
 export function refusedFields(problems: Problem[]): { fields: Record<string, string>; text: string | null } {
   const fields: Record<string, string> = {};

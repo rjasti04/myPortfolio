@@ -1,6 +1,6 @@
 /**
- * Answers in words, and what each question's control shows and sends, as the live page has
- * them (`frontend/js/hunter/hunter-answers.js`). What a control sends is what the server
+ * Answers in words, and what each question's control shows and sends, as the old page had
+ * them (ported from `frontend/js/hunter/hunter-answers.js`). What a control sends is what the server
  * stores and returns (`canonical_option` in `server/services/hunter/answers.py`): a question
  * with options sends the option's text, so a stored "Yes" comes back ticked, and one that
  * takes several sends a list.

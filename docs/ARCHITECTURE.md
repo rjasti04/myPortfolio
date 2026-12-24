@@ -254,8 +254,8 @@ Hunter redesigned in React, for `/hunter/`: React 19, React Router, TanStack Que
 Tailwind CSS v4, its own lockfile and tests. It calls the same API and keeps the same
 session. CI builds it, and the deploy stages `apps/hunter/dist/` (without `.vite/`)
 into `release/dist/hunter/`, served at `/hunter/`. `frontend/sw.js` bypasses `/hunter`,
-`/hunter/*` and `/hunter.html`, as it does Quant's. `frontend/hunter.html` stays in the
-release until the pull request that removes it; `/hunter.html` 301s to `/hunter/`.
+`/hunter/*` and `/hunter.html`, as it does Quant's. `frontend/` ships no Hunter page;
+the old address `/hunter.html` 301s to `/hunter/`.
 
 | Path | What it is |
 | :--- | :--- |

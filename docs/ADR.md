@@ -772,7 +772,7 @@ drifts from `index.html`.
 
 ## ADR-027: Hunter, a job-application copilot for staff users
 
-**Status**: Amended (Phases 1, 2 and 3 implemented; Phase 2's automation and Phase 3's portal vendors dark behind `HUNTER_WORKER_ENABLED` and `HUNTER_PORTAL_AUTOMATION_ENABLED`). The worker is ADR-028; the browser extension is ADR-029. ADR-034 amends its LinkedIn guest-GET, egress and auto-approval statements for the employer match. ADR-037 replaces its staff gate (`require_superuser`, below) with the Hunter permission: the admin, or a superuser granted Hunter.
+**Status**: Amended (Phases 1, 2 and 3 implemented; Phase 2's automation and Phase 3's portal vendors dark behind `HUNTER_WORKER_ENABLED` and `HUNTER_PORTAL_AUTOMATION_ENABLED`). The worker is ADR-028; the browser extension is ADR-029. ADR-034 amends its LinkedIn guest-GET, egress and auto-approval statements for the employer match. ADR-037 replaces its staff gate (`require_superuser`, below) with the Hunter permission: the admin, or a superuser granted Hunter. ADR-039 replaces its page: Hunter is the React app `apps/hunter/` at `/hunter/`, and `/hunter.html` and `frontend/js/hunter/` no longer exist (the address 301s to `/hunter/`).
 
 ### Context
 The owner asked for a tool that does the repeatable work of a job search for
@@ -984,7 +984,7 @@ database role (`.claude/intents/2026-10-03-hunter.md`); this record fixes how.
 
 ## ADR-029: Hunter's browser extension holds no credential
 
-**Status**: Accepted
+**Status**: Accepted (the share target it opens is now `/hunter/`, the React app of ADR-039)
 
 ### Context
 One-click intake from any job page was asked for: pasting a link into Hunter

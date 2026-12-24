@@ -81,8 +81,8 @@ interface SearchFormProps {
 }
 
 /**
- * "New search" and Edit: every field the live form has, with its limits, checked while it is
- * typed. A new search is sent whole, an edit only what changed (`hunter-searches.js`).
+ * "New search" and Edit: every field the old form had, with its limits, checked while it is
+ * typed. A new search is sent whole, an edit only what changed (ported from `hunter-searches.js`).
  */
 export function SearchForm({ search, searchApi, isSponsorMissing, focusAt = null, onDone, onCancel }: SearchFormProps) {
   const id = useId();

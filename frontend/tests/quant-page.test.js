@@ -20,7 +20,7 @@ describe("Quant PR 4 cutover", () => {
   });
 
   it("keeps live navigation on the standalone route", () => {
-    for (const file of ["../js/admin.js", "../js/hunter/hunter.js", "../js/auth-ui.js"]) {
+    for (const file of ["../js/admin.js", "../js/auth-ui.js"]) {
       const source = readFileSync(new URL(file, import.meta.url), "utf8");
       assert.doesNotMatch(source, /href=["']\/quant\.html["']/);
       assert.match(source, /\/quant\//);

@@ -1,6 +1,6 @@
 /**
- * The user's resumes and the copies made of them, as the live page words and groups them
- * (`frontend/js/hunter/hunter-resumes.js`).
+ * The user's resumes and the copies made of them, as the old page worded and grouped them
+ * (ported from `frontend/js/hunter/hunter-resumes.js`).
  */
 import type { ResumeFile } from "@/api/types";
 

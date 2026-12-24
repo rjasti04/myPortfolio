@@ -25,12 +25,12 @@ The ordered steps and the checks that close them are in each spec's delivery pla
 | 3 Portfolio | The SPA, then the Dev Tools and `/privacy`, in React | Dropped by the owner on 2026-12-23. The SPA was ported and matched the live page (below); the Dev Tools and `/privacy` were not started |
 | 4 Hunter | Feature-parity redesign in `apps/hunter/` | In progress (below) |
 | 5 Admin | Feature-parity redesign in `apps/admin/` | In progress (below) |
-| 6 Integration | Cutovers, `quant/` → `apps/quant/`, removal of replaced files | In progress: the Hunter cutover (below) |
+| 6 Integration | Cutovers, `quant/` → `apps/quant/`, removal of replaced files | In progress: Hunter cut over and its old page removed (below) |
 
 ### Hunter progress
 
 Every page is built, and Hunter is cut over: the release serves `apps/hunter/` at
-`/hunter/`. Its pull request is pending merge.
+`/hunter/` (#411, deployed 2026-12-24), and the old page has left `frontend/`.
 
 | Step | State |
 | :--- | :--- |
@@ -41,7 +41,8 @@ Every page is built, and Hunter is cut over: the release serves `apps/hunter/` a
 | Resumes with experiments and translation, Insights | Done |
 | Profile with automation and AI keys, Answers | Done |
 | Searches, Email, Vault | Done |
-| Cutover: `/hunter/` in the release, the service worker, links, share target, extension | Done; pull request pending merge |
+| Cutover: `/hunter/` in the release, the service worker, links, share target, extension | Done (#411) |
+| Removal: `frontend/hunter.html`, `hunter.css`, `js/hunter/` and their tests leave `frontend/` | Done; pull request pending merge |
 
 ### Admin progress
 
@@ -108,7 +109,6 @@ flowchart TB
   A -->|/api/*, prefix stripped| F[FastAPI, one Uvicorn process]
   D --- P[index.html: Portfolio SPA]
   D --- AD[admin.html]
-  D --- HU[hunter.html]
   D --- DT["arcade, cron, crypto, json, diff"]
   D --- PR["ucl, worldcup, privacy"]
   F --> PG[(PostgreSQL: public, hunter, quant)]
@@ -155,7 +155,8 @@ before any trading control. **Protected: no redesign, no refactor.**
 
 ### Hunter
 
-`frontend/hunter.html`, 24 modules, about 13,700 lines, 91 endpoints. Every
+The old page, `frontend/hunter.html` with 24 modules and about 13,700 lines, is
+gone; the inventory below is what `apps/hunter/` carries. 91 endpoints. Every
 router takes `require_hunter` except the two OAuth callbacks. Network and Prep left
 the page in #349, on 2026-11-02; on 2026-12-23 the owner decided they do not
 come back, and their modules, routes and tables were removed. Where each
@@ -194,7 +195,7 @@ capability goes in the new app is in section 4 of its spec.
 | `rj_access_token`, `rj_refresh_token`, Web Lock `rj-auth-refresh` | ✓ | ✓ | ✓ | ✓ | A frozen contract: every app must use the same keys and lock |
 | `theme`, `rj_theme_palette`, `rj_theme_default`, `rj_theme_library` | ✓ | ✓ | ✓ | `quant_theme` | Frozen for the three |
 | Service worker, scope `/` | ✓ | cached | cached | bypassed | New app paths need the same bypass as `/quant` |
-| `manifest.json` | ✓ | | share target | | `/hunter.html` must keep answering |
+| `manifest.json` | ✓ | | share target | | Points at `/hunter/`; `/hunter.html` keeps redirecting there |
 | FastAPI contract | ✓ | ✓ | ✓ | ✓ | No endpoint changes in this migration |
 
 ## Risks
@@ -255,7 +256,9 @@ in its own pull request once steps B and C are in.
    every link, the share target and the extension name `/hunter/`, and the smoke test
    checks `GET /hunter/` is 200 and that `/hunter.html` lands on `/hunter/`.
 3. Smoke tests, the manifest check and rollback are unchanged.
-4. After a stable period, the replaced files leave `frontend/`.
+4. After a stable period, the replaced files leave `frontend/`. Done for Hunter:
+   `frontend/hunter.html`, `hunter.css`, `js/hunter/` and the old page's tests are
+   gone, and `/hunter.html` still 301s to `/hunter/`.
 5. `/admin/` follows the same path, from `apps/admin/dist`. At its cutover the server
    must redirect `/admin.html` to `/admin/`, and the app already leads the live page's
    `#tab` addresses to their tab.

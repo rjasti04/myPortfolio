@@ -6,8 +6,8 @@ import { NOT_CHANGED } from "@/domain/stepup";
 import { ACCOUNTS, automationStatus, portalAccount, portalAccounts, portalStatus, portalVendor } from "../stand-in";
 import { heading, open, screen, status, waitFor } from "./page";
 
-/* R41: Vault's portal pieces (`frontend/js/hunter/hunter-portal.js`,
-   `frontend/tests/hunter-portal.test.js` and the Workday cases of `hunter-vault.test.js`): one
+/* R41: Vault's portal pieces, ported from `frontend/js/hunter/hunter-portal.js`,
+   `frontend/tests/hunter-portal.test.js` and the Workday cases of `hunter-vault.test.js`: one
    consent card per vendor, the Autonomous account switch, and a Workday account's two switches. */
 
 const LIST = "GET /hunter/vault/accounts";
@@ -29,7 +29,7 @@ const inTurn = (...answers: unknown[]) => {
   return () => answers[Math.min(at++, answers.length - 1)];
 };
 
-/** Workday off and offered, as the live tests' status has it, with no other vendor. */
+/** Workday off and offered, as the old page's tests' status had it, with no other vendor. */
 const workdayOff = (patch: Partial<AutomationStatus> = {}) =>
   automationStatus({
     portal_automation_offered: true,

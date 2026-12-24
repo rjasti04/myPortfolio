@@ -1,6 +1,6 @@
 /**
  * The checks of a translation and of a LinkedIn text, in words. They never block: the
- * reader decides. Word for word the live page's (`frontend/js/hunter/hunter-translate.js`).
+ * reader decides. Word for word the old page's, ported from `frontend/js/hunter/hunter-translate.js`.
  */
 import type { TranslationCheck, LinkedInCheck } from "@/api/types";
 

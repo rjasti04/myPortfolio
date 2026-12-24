@@ -373,86 +373,9 @@ const SKIP_DIRS = new Set(["tests"]);
    critical path moved 0.2 KiB and CRITICAL_BUDGETS_KIB is unchanged. CSS stays
    inside 378 (measured 377.6). */
 const BUDGETS_KIB = { js: 518, css: 378 };
-/* Hunter's own ceilings (2026-10-03, .claude/specs/2026-10-03-hunter.md R28).
-   /hunter.html is a staff-only page that no visitor loads, so its bytes are
-   measured apart and never spend the SPA's headroom above: every asset named
-   `hunter-*` - the entry, built on its own with no shared chunk, and
-   hunter.css - counts here and only here. The entry bundles its own copies of
-   auth.js, analytics.js, the theme modules and admin-ui.js rather than sharing
-   the SPA's chunks, which is what keeps the two budgets independent. First
-   measured at 95.7 KiB JS and 10.1 KiB CSS. Revision 2's UI/UX pass (R45)
-   measured 152.9 KiB JS - 117.3 KiB of it Hunter's own modules, the rest the
-   shared header, theme and auth code - and 19.2 KiB CSS. Revision 3's Phase 2
-   UI (R88: automation, board, follow-ups, export, Microsoft mail, the shared
-   step-up, the Searches boards and polling status, Workday in the Vault)
-   measured 187.7 KiB JS and 22.2 KiB CSS; each ceiling is that measure x 1.2,
-   rounded up. */
-/* CSS raised 27 -> 30 for the Hunter Webapp UI/UX Liquid Glass Copilot overhaul
-   (2026-10-17). Adds the 4-KPI metric header, slide-over drawer with glass
-   backdrop, kanban column accents, drag-and-drop dropzone, rich selectable
-   apply mode glass cards, and vault vendor accents. Measured at 190.7 KiB JS
-   and 28.0 KiB CSS, leaving 35.3 KiB JS and 2.0 KiB CSS of maintenance headroom.
-   Does not affect the public SPA budget. */
-/* Hunter Phase 3 (spec Revision 4). S35's Network and Prep tabs and review-card
-   links took it to 229.8 KiB JS and 31.7 KiB CSS; S36's experiments,
-   translation, retargeting and per-vendor consent cards to 253.5 KiB JS and
-   33.0 KiB CSS. Each ceiling is that measurement rounded up to the next 2 KiB
-   plus 4 KiB of headroom: 258 KiB JS (about 4.5 KiB left) and 38 KiB CSS
-   (about 5 KiB left). */
-/* Staff pages UI/UX fixes (2026-10-21, spec 2026-10-21-staff-uiux-fixes):
-   the Applications table, fit bands, dismissible notes (hunter-ui.js), one
-   add-form pattern and the follow-up-aware attention count took it to
-   258.9 KiB JS and 37.9 KiB CSS. Same rule: rounded up to the next 2 KiB plus
-   4 KiB of headroom - 264 KiB JS and 42 KiB CSS. */
-/* Own Bedrock API keys (2026-10-22, spec 2026-10-22-hunter-own-bedrock-keys,
-   ADR-030): the Profile tab's AI model section (hunter-ai-keys.js) took it to
-   268.3 KiB JS, CSS unchanged. Same rule: 274 KiB JS. */
-/* Job enrichment & UI pagination (2026-10-22): Auto-fill details button in
-   Next Steps and Review card, and client pagination for Next Steps, Applications
-   list and Kanban columns took it to 275.1 KiB JS. Same rule (round up to 2 KiB + 4 KiB):
-   280 KiB JS. */
-/* Hunter shell sidebar & utility header (2026-10-24, spec 2026-10-24-hunter-sidebar-shell):
-   persistent left sidebar for 10 tabs, slim utility header, compact KPI chips,
-   and Daily/Setup group indicators took CSS to 43.9 KiB. Same rule (round up to
-   next 2 KiB + 4 KiB): 48 KiB CSS. */
-/* Hunter Insights custom date filter (2026-10-25): date-range-picker.js wired
-   into hunter-dashboard.js brings custom date filtering to Hunter insights,
-   taking Hunter JS to 287.3 KiB. Same rule (round up to next 2 KiB + 4 KiB):
-   292 KiB JS. */
-/* Hunter mobile section dropdown & form select polish (2026-10-25): bespoke
-   Liquid Glass section switcher and SVG chevrons took CSS to 49.0 KiB.
-   Same rule (round up to next 2 KiB + 4 KiB): 54 KiB CSS. */
-/* Hunter Liquid Glass custom form select component across all tabs (2026-10-25):
-   accessible combobox/listbox select component with floating popover menus,
-   checkmarks, and full two-way sync took Hunter JS to 294.2 KiB.
-   Same rule (round up to next 2 KiB + 4 KiB): 300 KiB JS. */
-/* Hunter review-card Job match block (2026-10-27, spec 2026-10-27-hunter-
-   tailoring-followups R11): measured 297.1 KiB JS and 53.5 KiB CSS.
-   Same rule (round up to next 2 KiB + 4 KiB): 302 KiB JS, 58 KiB CSS. */
-/* Hunter profile UX (2026-10-27, spec 2026-10-27-hunter-autonomy-and-site-
-   theme R11-R16): inline validation, the countries multi-select, the skills
-   inventory editor and the Autonomous claim log took Hunter JS to 311.2 KiB.
-   Same rule (round up to next 2 KiB + 4 KiB): 316 KiB JS; CSS stays inside 58. */
-/* Hunter employer match (2026-10-28, spec 2026-10-28-hunter-employer-match
-   R17, R21, R22): the employer label, the "Switch to employer site" action,
-   the Autonomous-accounts consent switch and the "still waits for you" list
-   took Hunter JS to 316.4 KiB. Same rule (round up to next 2 KiB + 4 KiB):
-   322 KiB JS; CSS stays inside 58. */
-/* Hunter board filters (2026-10-29, spec 2026-10-29-hunter-board-filters
-   R11-R18): hunter-filters.js (about 7.3 KiB minified - the search, Status,
-   two toggles and eight "More filters" selects over ApplicationSummary)
-   took Hunter JS to 328.8 KiB. Same rule (round up to next 2 KiB + 4 KiB):
-   334 KiB JS; CSS stays inside 58 (57.5 KiB). */
-/* Hunter queued skip & batch skip (2026-10-30, spec 2026-10-30-hunter-queued-skip-batch):
-   selection toolbar, checkbox column, and bulk skip UI took Hunter CSS to 58.0 KiB.
-   Same rule: 60 KiB CSS; JS stays inside 334. */
-/* Hunter tailoring truthfulness & fallback notice (2026-10-30, spec 2026-10-30-hunter-tailoring-truthfulness):
-   fallback reason banner and truthfulness claim labels took Hunter JS to 334.1 KiB.
-   Same rule: 336 KiB JS; CSS stays inside 60. */
-/* Hunter domain bridge & multi-channel outreach engine (2026-11-01, spec 2026-11-01-hunter-domain-bridge-and-outreach):
-   application notes, LinkedIn DM, and cold email review UI took Hunter JS to 338.0 KiB.
-   Same rule (round up to next 2 KiB + 4 KiB): 342 KiB JS; CSS stays inside 60. */
-const HUNTER_BUDGETS_KIB = { js: 342, css: 60 };
+/* Hunter's own budget line (HUNTER_BUDGETS_KIB, last { js: 342, css: 60 })
+   went with the old page (2026-12-24, .claude/specs/2026-12-24-integration.md
+   R7): the React Hunter is built and budgeted in apps/hunter/. */
 /* Critical-path ceilings (2026-11-19, .claude/specs/2026-11-19-review-followups.md
    R9): what every visitor's first load fetches - the precache shell's scripts
    and stylesheets - measured apart from the SPA+apps totals above. Those
@@ -472,7 +395,6 @@ const HUNTER_BUDGETS_KIB = { js: 342, css: 60 };
    1.5 KiB larger, taking critical JS from 224.4 to 225.9 KiB. Nothing else
    moved, so the same 1 KiB of headroom: 227 KiB JS; CSS stays inside 230. */
 const CRITICAL_BUDGETS_KIB = { js: 227, css: 230 };
-const isHunterAsset = (rel) => /^hunter-/.test(rel);
 /* Quant moved out of frontend/ into its own React/TS/Vite app under quant/
    (ADR-038), built into dist/quant/ at deploy time and budgeted independently
    in quant/scripts/check-budget.mjs. */
@@ -735,30 +657,6 @@ async function main() {
     );
   }
 
-  // Hunter (/hunter.html), a staff-only page, built apart from both groups
-  // above: sharing the SPA's splitting group would re-cut its chunks and move
-  // Hunter's weight into the SPA's budget, and it shares nothing with the
-  // apps. One file, no splitting, so every byte it ships is named hunter-*.
-  const hunterResult = await esbuild.build({
-    entryPoints: { hunter: join(SRC, "js/hunter/hunter.js") },
-    bundle: true,
-    format: "esm",
-    minify: true,
-    sourcemap: true,
-    target: ["es2022"],
-    outdir: join(OUT, "assets"),
-    entryNames: "[name]-[hash]",
-    metafile: true,
-    logLevel: "warning",
-  });
-  for (const [outPath, meta] of Object.entries(hunterResult.metafile.outputs)) {
-    if (outPath.endsWith(".map") || !meta.entryPoint) continue;
-    const src = relative(SRC, join(ROOT, meta.entryPoint)).replace(/\\/g, "/");
-    if (src === "js/hunter/hunter.js") {
-      rewrites.set(src, relative(OUT, join(ROOT, outPath)).replace(/\\/g, "/"));
-    }
-  }
-
   // --- CSS -----------------------------------------------------------------
   const cssAssets = new Set();
   for (const css of [
@@ -774,7 +672,6 @@ async function main() {
     "crypto.css",
     "json.css",
     "diff.css",
-    "hunter.css",
   ]) {
     const result = await esbuild.build({
       entryPoints: [join(SRC, css)],
@@ -862,10 +759,6 @@ async function main() {
     text = rewriteReferences(text, rewrites);
     if (rel === "index.html") {
       if (text === before) throw new Error("index.html: no asset references were rewritten");
-    }
-    // Like admin.html's entry: an unrewritten module path would 404 in dist/.
-    if (rel === "hunter.html" && (text.includes("js/hunter/hunter.js") || !text.includes("assets/hunter-"))) {
-      throw new Error("hunter.html: its entry point or stylesheet was not rewritten to the hashed build");
     }
     if (rel.endsWith(".html")) text = stripLoopbackOrigins(rel, text);
     if (rel.endsWith(".html")) text = stripHtmlComments(text);
@@ -972,10 +865,7 @@ async function main() {
   };
 
   const overspent = [];
-  const groups = [
-    ["", BUDGETS_KIB, (rel) => !isHunterAsset(rel)],
-    ["hunter ", HUNTER_BUDGETS_KIB, isHunterAsset],
-  ];
+  const groups = [["", BUDGETS_KIB, () => true]];
   for (const [group, budgets, include] of groups) {
     for (const [kind, ceiling] of Object.entries(budgets)) {
       const used = await byExtension(`.${kind}`, include);
@@ -1010,7 +900,7 @@ async function main() {
   if (overspent.length > 0) {
     throw new Error(
       `Size budget exceeded:\n  ${overspent.join("\n  ")}\n` +
-        "Trim the bundle, or raise BUDGETS_KIB / HUNTER_BUDGETS_KIB / CRITICAL_BUDGETS_KIB in scripts/build.mjs and say why in the commit.",
+        "Trim the bundle, or raise BUDGETS_KIB / CRITICAL_BUDGETS_KIB in scripts/build.mjs and say why in the commit.",
     );
   }
 }

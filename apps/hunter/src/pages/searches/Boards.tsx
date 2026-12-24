@@ -39,7 +39,7 @@ interface BoardsProps {
 
 /**
  * The boards a search lists: per board its type, its token and, for Lever, its region. "Add
- * a job board" up to 50, Remove per row. As `boardsEditor()` in `hunter-searches.js`.
+ * a job board" up to 50, Remove per row. Ported from `boardsEditor()` in `hunter-searches.js`.
  */
 export function Boards({ rows, onRows, problem, addId }: BoardsProps) {
   const id = useId();

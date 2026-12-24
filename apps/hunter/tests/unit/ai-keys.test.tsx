@@ -19,8 +19,8 @@ import {
   stepUp,
 } from "./profile-page";
 
-/* R36: Profile's AI model part (`frontend/js/hunter/hunter-ai-keys.js` and
-   `frontend/tests/hunter-ai-keys.test.js`). */
+/* R36: Profile's AI model part, ported from `frontend/js/hunter/hunter-ai-keys.js` and
+   `frontend/tests/hunter-ai-keys.test.js`. */
 
 // Plainly not a real key.
 const SECRET = "ABSKexample-bedrock-api-key-0123456789";

@@ -1157,7 +1157,7 @@ The client fetches `GET /theme` after `DOMContentLoaded` and caches it in
 ## Hunter 🔒
 
 Hunter is the job-application copilot for the admin and superusers granted Hunter (ADR-027, ADR-037): a separate app at
-`/hunter/` (`apps/hunter/`, ADR-039; the old `/hunter.html` ships until its removal), over eight routers: `server/routes/hunter_routes.py`;
+`/hunter/` (`apps/hunter/`, ADR-039; the old address `/hunter.html` 301s there), over eight routers: `server/routes/hunter_routes.py`;
 `hunter_automation_routes.py` (automatic submission: status, consent, pause,
 portal automation, and the unschedule and resolve-uncertain moves);
 `hunter_discovery_routes.py` (board-polling status, poll-now, and the boards a
@@ -1504,7 +1504,7 @@ budget's `ai_budget_exhausted` and `ai_busy` and, with the user's own Bedrock ke
 active, its `ai_key_refused`, `ai_key_throttled`, `ai_key_model_unavailable`,
 `ai_key_unreadable` or `ai_key_no_documents`. The worker adds its
 own failure reasons, `confirmation_missing` among them; the page's label map is
-`BLOCK_REASONS` in `frontend/js/hunter/hunter-labels.js`.
+`BLOCK_REASONS` in `apps/hunter/src/domain/labels.ts`.
 
 ---
 
@@ -1786,11 +1786,11 @@ endpoint in the left column exists on the backend.
 | `GET /admin/analytics/{overview,funnel,locations,llm,errors}` | `admin-overview.js` on `/admin`; configured admin, and superusers holding `owner_analytics` (the four aggregates) or `client_errors` (`errors`) - the page requests only the panels the account holds |
 | `GET /admin/analytics/ip-activity` | `admin-visitors.js` on `/admin`; configured admin and superusers holding `visitor_ips` |
 | `GET /admin/users*` · `PUT /admin/users/{user_id}/permissions` | `admin-users.js` on `/admin`; configured admin only |
-| `GET /theme` | `site-theme.js` on the SPA, `/admin` and `/hunter.html` (anonymous); `admin-theme.js` on `/admin` (`no-store`). `/quant.html` loads the site theme too |
+| `GET /theme` | `site-theme.js` on the SPA and `/admin` (anonymous); `admin-theme.js` on `/admin` (`no-store`). `/quant.html` loads the site theme too |
 | `PUT /admin/theme` · `DELETE /admin/theme` | `admin-theme.js` on `/admin`; configured admin only |
 | `GET /admin/logs` | `admin-logs.js` on `/admin`; configured admin only |
 | `GET /admin/contact` · `PATCH` / `DELETE /admin/contact/{message_id}` | `admin-inbox.js` on `/admin`; configured admin only |
-| `/hunter/*` except `GET /hunter/postings` and the two OAuth callbacks | `apps/hunter/src/api/` on `/hunter/`, and `frontend/js/hunter/*.js` on the old `/hunter.html` until its removal; configured admin and superusers holding `hunter`. The contract test pins the exact set in `HUNTER_PATHS` |
+| `/hunter/*` except `GET /hunter/postings` and the two OAuth callbacks | `apps/hunter/src/api/` on `/hunter/`; configured admin and superusers holding `hunter`. The contract test pins the exact set in `HUNTER_PATHS` |
 | `/quant/*` | `frontend/js/quant/*.js` on `/quant.html`; the configured admin, and superusers holding `quant` for everything but the trading controls (`ADMIN_ONLY`). The contract test pins every (method, path) the page sends through `api.js`'s `send()` as `QUANT_CALLS`, and `test_quant_routes.py` holds the gate on every path |
 | `GET /hunter/mail/oauth/google/callback` · `GET /hunter/mail/oauth/microsoft/callback` | — the provider's redirect, not a `fetch` |
 | `POST /events` (single) | — server/API consumers only |

@@ -26,8 +26,8 @@
    Inventory, findings and method ... docs/design-system.md
 
    Annotation key (Part 1, on a token's first declaration in source order):
-     n=<count>     direct var() uses in styles.css, auth-modal.css, admin.css,
-                   privacy.css and hunter.css; token-to-token references are
+     n=<count>     direct var() uses in styles.css, auth-modal.css, admin.css
+                   and privacy.css; token-to-token references are
                    not counted
      via=<names>   used only through other tokens
      js=<count>    quoted '--name', var(--name) and motionMs("name") references
@@ -543,7 +543,7 @@ body {
    --card-pad-inline on #resume .item, --route-shift, --header-action-size, --act-flow-cycle, the --ai-* layout set
    on #ai, --bottom-nav-idle and --bottom-nav-active on .mobile-bottom-nav;
    --auth-hang in auth-modal.css; --admin-*, --badge-ink and --log-ink in
-   admin.css and hunter.css. Written by JS at runtime: --chip-a, --chip-b, --chip-c,
+   admin.css. Written by JS at runtime: --chip-a, --chip-b, --chip-c,
    --selected-color and --color-popover-top (js/theme-customizer.js),
    --stagger-delay (js/hero-title.js), --i and --h (js/chat.js), --ptr-travel
    and --ptr-progress (js/swipe-handler.js). The app pages (crypto, json, diff,

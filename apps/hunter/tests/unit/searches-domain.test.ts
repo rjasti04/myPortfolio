@@ -36,7 +36,7 @@ import {
 } from "@/domain/searches";
 import { discoveryStatus, KNOWN_BOARDS, knownBoard, search, searchDiscovery, watchingSearch } from "../stand-in";
 
-/* The live cases (`frontend/tests/hunter-searches.test.js`), as words and requests. */
+/* Ported from the old page's cases (`frontend/tests/hunter-searches.test.js`), as words and requests. */
 
 /** What the form reads, after `edit` changes the search's own form. */
 function read(edit: (draft: SearchDraft) => void, stored: Search | null = search()) {
@@ -81,7 +81,7 @@ describe("a search in words", () => {
 });
 
 describe("where a search looks (R30)", () => {
-  it("offers the three scopes in the live words", () => {
+  it("offers the three scopes in the old page's words", () => {
     expect(Object.values(SCOPES)).toEqual([
       "Only the boards listed below",
       "Companies Hunter watches (recommended)",
@@ -146,7 +146,7 @@ describe("the form (R38)", () => {
       }),
     );
     expect(change).toEqual({
-      // Workplaces in the form's order, as the live page sends them.
+      // Workplaces in the form's order, as the old page sent them.
       criteria: { ...search().criteria, keywords: ["Spark", "Kafka", "Flink"], workplace_types: ["remote", "onsite"] },
     });
   });

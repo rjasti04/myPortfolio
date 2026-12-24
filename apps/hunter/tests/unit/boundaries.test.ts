@@ -17,7 +17,7 @@ describe("check-boundaries", () => {
   });
 
   it.each([
-    ["the live page's modules", 'import { labelFor } from "../../../frontend/js/hunter/hunter-labels.js";'],
+    ["the old page's modules", 'import { labelFor } from "../../../frontend/js/hunter/hunter-labels.js";'],
     ["its styles", 'import "../../../frontend/hunter.css";'],
     ["another app", 'import { api } from "../../../quant/src/lib/api";'],
     ["another app under apps/", 'import { Panel } from "../../portfolio/src/Panel";'],

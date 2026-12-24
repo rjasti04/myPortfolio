@@ -214,8 +214,8 @@
      used to say was the only caller, and the other eleven are ordinary UI.
      The weight ships; only the name was missing. */
   --weight-regular: 400;
-  /* No 500 face ships, so "medium" is an alias: admin.css and hunter.css
-     named it while it was undefined, and those rules fell back to inherit. */
+  /* No 500 face ships, so "medium" is an alias: admin.css named it
+     while it was undefined, and those rules fell back to inherit. */
   --weight-medium: var(--weight-semibold);
   --weight-semibold: 600;
   --weight-bold: 700;

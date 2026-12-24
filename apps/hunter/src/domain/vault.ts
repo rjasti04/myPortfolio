@@ -1,5 +1,5 @@
 /**
- * Vault, as the live page words and decides it (`frontend/js/hunter/hunter-vault.js`): the
+ * Vault, as the old page worded and decided it (ported from `frontend/js/hunter/hunter-vault.js`): the
  * accounts in words, the add and rotate forms and what they need, the reveal's countdown and
  * the export's warning. No React, and no password: those stay in the page that shows them.
  */
@@ -28,7 +28,7 @@ export const PURPOSE =
   "Keep the logins you create on employer job portals in one place. Passwords are encrypted, " +
   "and showing or exporting one asks for your password and authenticator code.";
 
-/** The vendors `PortalAccountIn.vendor` accepts, in words, in the live page's order. */
+/** The vendors `PortalAccountIn.vendor` accepts, in words, in the old page's order. */
 export const PORTAL_VENDORS: [vendor: string, name: string][] = [
   "workday",
   "greenhouse",

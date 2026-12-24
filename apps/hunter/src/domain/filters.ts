@@ -1,7 +1,7 @@
 /**
  * The filters on Jobs. Each reads a field that the list already has, so filtering
- * sends nothing, and the downloads stay whole. The rules are the live page's
- * (`frontend/js/hunter/hunter-filters.js`).
+ * sends nothing, and the downloads stay whole. The rules are the old page's, ported from
+ * `frontend/js/hunter/hunter-filters.js`.
  */
 import type { Application } from "@/api/types";
 import { hostOf, needsUser, statusRank } from "./jobs";

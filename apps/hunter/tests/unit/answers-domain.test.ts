@@ -18,7 +18,7 @@ import {
 } from "@/domain/answers";
 import { question, storedAnswer } from "../stand-in";
 
-/** The live cases (`frontend/tests/hunter-answers.test.js`): what each control is, shows and sends. */
+/** Ported from the old page's cases (`frontend/tests/hunter-answers.test.js`): what each control is, shows and sends. */
 const asked = (answer_type: string, options: string[] | null = null) => ({ answer_type, options });
 const EMPLOYMENT = ["Full-time", "Part-time", "Contract", "Contract-to-hire", "Temporary", "Internship", "Seasonal"];
 

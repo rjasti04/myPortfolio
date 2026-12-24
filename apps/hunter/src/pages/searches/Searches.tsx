@@ -52,7 +52,7 @@ const isDenied = (error: unknown) => error instanceof HunterError && error.isDen
 type FocusLater = ReturnType<typeof useFocusLater>;
 
 /**
- * Searches (`frontend/js/hunter/hunter-searches.js`): the saved searches in words with their
+ * Searches, ported from `frontend/js/hunter/hunter-searches.js`: the saved searches in words with their
  * polling status, "New search", and the companies Hunter watches. The polling status and the
  * sponsor data are waited for, but either may fail without taking the searches with it.
  */

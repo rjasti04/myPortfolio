@@ -12,15 +12,15 @@ paths:
 specs. This one says which helper to call, so markup and behaviour are not
 written twice.
 
-| Need | Admin (`js/admin-ui.js`) | Hunter (`js/hunter/hunter-api.js`) |
-| :--- | :--- | :--- |
-| An element | `el(tag, className, text)` | the same, imported from `admin-ui.js` |
-| Dropdown | `selectField({ id, label, options, value, onChange })` | `select(options, value, { name })`, `multiSelect(groups, values, { … })` |
-| Field and input | `searchField({ … })` | `field(label, control, { hint, action })`, `input(type, { … })` |
-| Button | a `.admin-btn` built with `el()` | `button(text, { variant, iconName })`; `busy(btn, promise)` while it works |
-| Card, badge | `card({ title, … })`, `badge(text, variant)` | the same, imported from `admin-ui.js` |
-| Feedback | `emptyState()`, `failureCard()` | `message(text, tone)` inline, `announce(text)` for the live region |
-| Confirmation | `confirmAction({ … })` in `js/confirm-dialog.js` | `confirmFirst({ … })` |
+| Need | Admin (`js/admin-ui.js`) |
+| :--- | :--- |
+| An element | `el(tag, className, text)` |
+| Dropdown | `selectField({ id, label, options, value, onChange })` |
+| Field and input | `searchField({ … })` |
+| Button | a `.admin-btn` built with `el()` |
+| Card, badge | `card({ title, … })`, `badge(text, variant)` |
+| Feedback | `emptyState()`, `failureCard()` |
+| Confirmation | `confirmAction({ … })` in `js/confirm-dialog.js` |
 
 - **No bare `<select>`.** The native one exists only as the hidden twin of a
   custom combobox (`sr-only`), kept in step both ways with a `change` event. The
@@ -28,10 +28,10 @@ written twice.
 - **Text goes in as text**: `textContent`, or the third argument of `el()`. A value
   interpolated into an HTML string goes through `escapeHTML()` (`js/utils.js`).
   HTML that came from a user, a model or the API goes through
-  `DOMPurify.sanitize()`. A URL from data goes through `safeHref()`
-  (`hunter-api.js`).
+  `DOMPurify.sanitize()`. A URL from data is checked for an `http:` or `https:`
+  scheme before it becomes an `href`.
 - **Breakpoints come from `js/config.js`** (`compactViewport`, `mobileDevice`,
-  `adminSheetViewport`, `hunterSidebarViewport`). Add a missing one there rather
+  `adminSheetViewport`). Add a missing one there rather
   than restating a width.
 - **Durations come from the tokens**: `motionMs("fast", 120)` in `js/config.js`
   reads `--motion-fast`. Check `prefersReducedMotion` before animating.

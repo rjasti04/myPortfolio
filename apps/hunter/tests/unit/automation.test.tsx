@@ -20,8 +20,8 @@ import {
   terms,
 } from "./profile-page";
 
-/* R35: How Hunter works (`frontend/js/hunter/hunter-automation.js`, the modes of
-   `hunter-profile.js`, and `frontend/tests/hunter-automation.test.js`). */
+/* R35: How Hunter works, ported from `frontend/js/hunter/hunter-automation.js`, the modes of
+   `hunter-profile.js`, and `frontend/tests/hunter-automation.test.js`. */
 
 const ALL_MODES = ["copilot", "review_each", "review_documents", "auto_strong", "auto_all", "autonomous", "paused"];
 const PAUSE = "POST /hunter/automation/pause";

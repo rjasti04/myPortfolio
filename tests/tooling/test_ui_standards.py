@@ -34,7 +34,7 @@ def test_html_select_without_sr_only_fails(ui_standards, tmp_path):
 def test_html_select_with_sr_only_passes(ui_standards, tmp_path):
     page = tmp_path / "frontend" / "test.html"
     page.parent.mkdir(parents=True)
-    page.write_text('<div><select id="tone" class="hunter-input sr-only"><option>1</option></select></div>', encoding="utf-8")
+    page.write_text('<div><select id="tone" class="form-input sr-only"><option>1</option></select></div>', encoding="utf-8")
 
     errors = ui_standards.check_html_selects(page)
     assert errors == []
@@ -82,8 +82,8 @@ def test_css_standards_flags_undefined_tokens_and_invalid_recipes(ui_standards, 
         "}\n",
         encoding="utf-8",
     )
-    hunter = css_dir / "hunter.css"
-    hunter.write_text(
+    page = css_dir / "page.css"
+    page.write_text(
         ".bad-hover { background: var(--surface-hover); }\n"
         ".bad-shadow { box-shadow: var(--elev-2), var(--glass-sheen); }\n"
         ".bad-rim { box-shadow: inset 0 0 0 1px var(--glass-rim); }\n"
@@ -91,7 +91,7 @@ def test_css_standards_flags_undefined_tokens_and_invalid_recipes(ui_standards, 
         encoding="utf-8",
     )
 
-    errors = ui_standards.check_css_standards([styles, hunter])
+    errors = ui_standards.check_css_standards([styles, page])
     assert len(errors) == 4
     assert any("Undefined CSS custom property '--surface-hover'" in e for e in errors)
     assert any("Invalid box-shadow containing '--glass-sheen'" in e for e in errors)

@@ -1,6 +1,6 @@
 /**
- * The modes and the automation part of Profile, as the live page words and decides them
- * (`frontend/js/hunter/hunter-profile.js`, `hunter-automation.js` and `consentState` in
+ * The modes and the automation part of Profile, as the old page worded and decided them
+ * (ported from `frontend/js/hunter/hunter-profile.js`, `hunter-automation.js` and `consentState` in
  * `hunter-portal.js`). No React: the page draws what these say.
  */
 import type { AutomationStatus, DiscoveryStatus, Profile } from "@/api/types";

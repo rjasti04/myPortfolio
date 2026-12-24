@@ -1,8 +1,8 @@
 # Hunter (React)
 
-The new Hunter, served at `/hunter/` (ADR-039). The deploy builds it and stages it
-as `dist/hunter/`; the old `frontend/hunter.html` still ships, and its address leads
-here, until its removal pull request. What is there and what is still to come: section 4 of
+Hunter, served at `/hunter/` (ADR-039). The deploy builds it and stages it as
+`dist/hunter/`. It replaced the old page, `frontend/hunter.html`, which has been removed;
+the old address still leads here. What was built: section 4 of
 [the spec](../../.claude/specs/2026-12-23-hunter-react.md).
 
 ```bash
@@ -32,10 +32,10 @@ no API on this machine it asks production, which refuses other origins.
 - **`src/api/`** has every request. `client.ts` turns a failure into a sentence, and tells
   a refusal (the gate asks again who this is) from a lost connection (the page stays).
 - **`src/domain/`** has the rules without React: labels, filters, sorting, what is believed
-  of a link from another site. The labels and error sentences are the live page's, word for
-  word. A backend test holds the two together, and the live ones to the server's codes.
+  of a link from another site. The labels and error sentences were ported from the old page,
+  word for word. A backend test holds them to the server's codes.
 - **`src/ui/`** has the parts that pages are built from, and **`src/pages/`** one folder per
-  page, loaded when it is first opened. A page that is not built yet leads to the live one.
+  page, loaded when it is first opened.
 - **`src/styles/app.css`** has the design's tokens for light and dark. Green is for the
   frame and for actions. Orange means one thing: this waits for you.
 - **`src/pages/job/`** is one job. `src/api/steps.ts` has the steps the server takes for it,

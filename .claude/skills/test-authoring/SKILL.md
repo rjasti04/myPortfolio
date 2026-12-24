@@ -76,8 +76,6 @@ async def test_the_anonymous_read_ignores_a_bad_token(async_client):
 - For anything that renders outside text, use a hostile string and assert on the parsed
   DOM (no element, no attribute), with the real copies in `frontend/vendor/`, as
   `frontend/tests/chat-render.test.js` does. A stubbed sanitiser tests the stub.
-- Hunter's tests start from `useHunterDom()` in `frontend/tests/hunter-test-helpers.js`.
-  A request with no route answers 404, so an unexpected call fails.
 
 ## 5. Quant's Frontend (Vitest and Playwright)
 

@@ -8,7 +8,7 @@ import { StepUps, useStepUp } from "@/app/stepup";
 import { user } from "../stand-in";
 import { fromAnotherTab, heading, later, logIn, screen, serve, settle, status, waitFor } from "./page";
 
-/* R33: the step-up (`frontend/js/hunter/hunter-stepup.js` and its test). A sensitive action
+/* R33: the step-up, ported from `frontend/js/hunter/hunter-stepup.js` and its test. A sensitive action
    the server refuses with 403 `step_up_required` asks for the password, and the code where
    two-step login is on, then runs once more. */
 

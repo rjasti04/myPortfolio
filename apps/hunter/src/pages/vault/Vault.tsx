@@ -15,7 +15,7 @@ import { Once } from "./Once";
 import { ACCOUNTS_HEADING, ACCOUNTS_ID, useDropOnSessionEnd } from "./shared";
 
 /**
- * Vault (`frontend/js/hunter/hunter-vault.js` and `hunter-portal.js`): who can see the
+ * Vault, ported from `frontend/js/hunter/hunter-vault.js` and `hunter-portal.js`: who can see the
  * passwords, what the page is for, one consent card per portal vendor, the accounts, and then
  * "Add a portal account", in that order. A failed automation status drops only the cards.
  */

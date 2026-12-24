@@ -37,7 +37,7 @@ on 2026-12-23: do not extend `apps/portfolio/`.
   `test:e2e` and `test:visual`. On a cloud session prefix the last two with
   `CHROMIUM_PATH=/opt/pw-browsers/chromium`.
 - `apps/hunter/`: the same scripts without `test:visual`. Its labels, error sentences
-  and API calls are held by `tests/backend/unit/test_hunter_app_labels_contract.py`
+  and API calls are held by `tests/backend/unit/test_hunter_labels_contract.py`
   and `tests/backend/integration/test_frontend_api_contract.py`.
 - `apps/admin/`: the same as `apps/hunter/`, with
   `tests/backend/unit/test_admin_app_labels_contract.py` and the same API contract test.

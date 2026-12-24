@@ -9,7 +9,7 @@ import { vaultQuery } from "./queries";
 import type { NewPortalAccount, PortalAccount, PortalAccountCreated, Revealed } from "./types";
 
 /**
- * The portal accounts (`frontend/js/hunter/hunter-vault.js`). Saving a typed password, a
+ * The portal accounts, ported from `frontend/js/hunter/hunter-vault.js`. Saving a typed password, a
  * reveal, the export and Forget need a step-up when the server asks; generating needs none,
  * but goes the same way.
  *
@@ -136,7 +136,7 @@ export function useVaultSecrets() {
   const exportAccounts = useCallback(async (): Promise<Outcome<null>> => {
     const outcome = await withStepUp(async () => {
       const response = await respond("/vault/export", { method: "POST" });
-      // As text, as the live page reads it: a Blob from another realm is not read into a new one.
+      // As text, as the old page read it: a Blob from another realm is not read into a new one.
       return response.text();
     });
     if (!outcome.isDone || signal.aborted) return { isDone: false };

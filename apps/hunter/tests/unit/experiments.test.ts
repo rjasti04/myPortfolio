@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { leaderOf, pText, rateWithInterval, variantName, verdictText } from "@/domain/experiments";
 import { experiment, resumeFile, variant } from "../stand-in";
 
-/** The live module's cases (`frontend/tests/hunter-experiments.test.js`), and what it leaves to chance. */
+/** Ported from the old module's cases (`frontend/tests/hunter-experiments.test.js`), and what it leaves to chance. */
 describe("experiments in words", () => {
   it("words a rate with its interval, and each verdict", () => {
     expect(rateWithInterval(variant())).toBe("12% (5-24%)");

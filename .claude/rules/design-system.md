@@ -97,8 +97,8 @@ Never apply `backdrop-filter` indiscriminately. `frontend/tests/liquid-glass.tes
 - A token built from an accent, secondary, data or `--on-accent` token goes on
   `body`, not `:root`. One built from a token `body.dark-theme` redefines is
   redeclared there.
-- Colour and elevation tokens get a `body.dark-theme` value. The SPA and staff
-  consoles (`admin.css`, `hunter.css`) switch dark mode via `body.dark-theme`,
+- Colour and elevation tokens get a `body.dark-theme` value. The SPA and the staff
+  console (`admin.css`) switch dark mode via `body.dark-theme`,
   **never** `[data-theme="dark"]`.
 - Renaming a colour token also edits `clearCustomPalette` in
   `js/theme-palette.js`.

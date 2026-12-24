@@ -2,8 +2,8 @@ import { AI_KEY_ERRORS } from "@/domain/labels";
 
 /**
  * Every coded refusal the server raises, worded as what to do next. Word for word
- * the live page's (`frontend/js/hunter/hunter-api.js`), and held to the server's
- * codes by `tests/backend/unit/test_hunter_app_labels_contract.py`.
+ * the old page's (ported from `frontend/js/hunter/hunter-api.js`), and held to the server's
+ * codes by `tests/backend/unit/test_hunter_labels_contract.py`.
  */
 export const MESSAGES: Record<string, string> = {
   // Step-up, mode and versioning

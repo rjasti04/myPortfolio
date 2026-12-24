@@ -1,6 +1,6 @@
 /**
- * The portal pieces of Vault, as the live page words and decides them
- * (`frontend/js/hunter/hunter-portal.js`): one consent card per portal vendor, the switch
+ * The portal pieces of Vault, as the old page worded and decided them
+ * (ported from `frontend/js/hunter/hunter-portal.js`): one consent card per portal vendor, the switch
  * that lets Autonomous mode create employer accounts, and the two switches of a Workday
  * account. The consent's state is `portalConsentState` in `automation.ts`, shared with
  * Profile. No React: the page draws what these say.
@@ -75,7 +75,7 @@ export function purposeOf(entry: Pick<PortalEntry, "vendor" | "applies" | "label
   return `With this on, Hunter can sign in to ${entry.label} in your name and apply through it, using the accounts kept below.`;
 }
 
-/** Element ids: Workday keeps the live page's; another vendor's carry its name. */
+/** Element ids: Workday keeps the old page's; another vendor's carry its name. */
 export function consentIds(vendor: string) {
   const suffix = vendor === "workday" ? "" : `-${vendor}`;
   return {
