@@ -271,8 +271,8 @@ its own (an operator console with its own tokens and charts drawn in the page). 
 the live page's tabs for the same permissions, each at its own address
 (`/admin/overview`, `/admin/visitors`, …), and leads the live page's `admin.html#tab`
 addresses to it. CI builds it; production serves `frontend/admin.html` until the cutover.
-Overview and Visitors are built; Users and Inbox, then Theme and Logs, come in two later
-steps ([`MIGRATION.md`](MIGRATION.md#admin-progress)).
+Overview, Visitors, Users and Inbox are built; Theme and Logs come in a later step
+([`MIGRATION.md`](MIGRATION.md#admin-progress)).
 
 | Path | What it is |
 | :--- | :--- |

@@ -152,7 +152,7 @@ def _level_tones() -> tuple[object, object]:
 def _permission_info() -> tuple[object, object]:
     live = _labels(LIVE / "js/permissions.js", "PERMISSION_INFO")
     without_glyphs = {key: {k: v for k, v in info.items() if k != "glyph"} for key, info in live.items()}
-    return _labels(APP / "domain/permissions.ts", "PERMISSION_INFO"), without_glyphs
+    return _labels(APP / "domain/labels/permissions.ts", "PERMISSION_INFO"), without_glyphs
 
 
 # Each app map, and how to read it and its live twin into comparable values.
@@ -211,3 +211,14 @@ def test_the_failed_panel_line_is_the_live_one():
     found = re.search(r'PANEL_FAILED = "([^"]+)"', _source(APP / "api/messages.ts"))
     assert found
     assert f'"{found.group(1)}"' in _source(LIVE / "js/admin-ui.js")
+
+
+def test_the_inbox_sentences_are_the_live_ones():
+    """Every sentence of `domain/inbox.ts`'s `INBOX_WORDS` is a quoted string of `admin-inbox.js`."""
+    block = re.search(r"export const INBOX_WORDS = \{(.*?)\n\} as const;", _source(APP / "domain/inbox.ts"), re.S)
+    assert block
+    sentences = re.findall(r'"([^"]+)"', block.group(1))
+    assert len(sentences) == 10, f"read {len(sentences)} sentences; the shape of INBOX_WORDS probably changed"
+    live = _source(LIVE / "js/admin-inbox.js")
+    missing = [s for s in sentences if not any(f"{q}{s}{q}" in live for q in "\"'`")]
+    assert missing == [], f"not on the live page: {missing}"

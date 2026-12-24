@@ -19,7 +19,15 @@ export function useModal() {
     const node = dialog.current;
     const opener = document.activeElement;
     node?.showModal();
+    // The browser may close it itself on a repeated Escape, whatever `cancel` says. While it
+    // is still rendered the owner has not let it go (it may be asking first), so open it
+    // again: shut but mounted, it would be hidden with the page behind no longer inert.
+    const reopen = () => {
+      if (node && node.isConnected && !node.open) node.showModal();
+    };
+    node?.addEventListener("close", reopen);
     return () => {
+      node?.removeEventListener("close", reopen);
       node?.close();
       if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
     };

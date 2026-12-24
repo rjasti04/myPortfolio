@@ -30,12 +30,12 @@ describe("the frame", () => {
   });
 
   it("leads a tab still to come to the same tab on the live page", async () => {
-    await open("/#users");
-    await heading("Users");
-    expect(address()).toBe("/admin/users");
-    expect(screen.getByRole("link", { name: "Open Users on the current page" })).toHaveAttribute(
+    await open("/#theme");
+    await heading("Theme");
+    expect(address()).toBe("/admin/theme");
+    expect(screen.getByRole("link", { name: "Open Theme on the current page" })).toHaveAttribute(
       "href",
-      "/admin.html#users",
+      "/admin.html#theme",
     );
     expect(screen.queryByRole("group", { name: "Reporting window" })).toBeNull();
   });

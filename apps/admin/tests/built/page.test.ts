@@ -3,7 +3,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { JSDOM } from "jsdom";
 import { describe, expect, it } from "vitest";
-import { PERMISSION_INFO } from "@/domain/permissions";
+import { PERMISSION_INFO } from "@/domain/labels/permissions";
 
 const path = (from: string) => fileURLToPath(new URL(from, import.meta.url));
 const parse = (file: string) => new JSDOM(readFileSync(path(file), "utf8")).window.document;

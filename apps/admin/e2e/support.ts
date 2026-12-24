@@ -1,7 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { test as base, expect, type Page, type Request, type Route } from "@playwright/test";
 import type { User } from "@shared/types/auth.ts";
-import { adminAnswers } from "../tests/answers";
+import { adminAnswers, adminWrite } from "../tests/answers";
 import { tokenFor, user } from "../tests/stand-in";
 
 /** The page's own policy stops its look for an API on this machine, so it settles on production's. */
@@ -15,10 +15,13 @@ const CORS = {
   "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE",
 };
 
-/** An API answer, which comes from another origin here, after what a browser asks first. */
+/** An API answer, which comes from another origin here, after what a browser asks first. A 204 has no body. */
 export async function answer(route: Route, json: unknown, status = 200): Promise<void> {
   const isPreflight = route.request().method() === "OPTIONS";
-  await route.fulfill(isPreflight ? { status: 204, headers: CORS } : { status, headers: CORS, json });
+  const isEmpty = isPreflight || status === 204 || json === undefined;
+  await route.fulfill(
+    isEmpty ? { status: isPreflight ? 204 : status, headers: CORS } : { status, headers: CORS, json },
+  );
 }
 
 /** Answers one path, whatever its query. Returns the requests as they come in. */
@@ -37,8 +40,9 @@ export async function serve(page: Page, path: string, json: unknown, status = 20
 /**
  * Every page here is cut off from the network, so that a test never reaches production.
  * `account` is logged in (the admin unless a test uses another), and the admin routes answer
- * with made-up figures. A route with no answer is a 404, which the console reports, and the
- * test fails on. A test that needs another answer routes it itself: a page's route is asked first.
+ * with made-up figures; their writes (a permission change, archiving or deleting a message)
+ * answer as the server would (`adminWrite`). A route with no answer is a 404, which the
+ * console reports, and the test fails on. A test that needs another answer routes it itself: a page's route is asked first.
  */
 export const test = base.extend<{ account: User; problems: string[] }>({
   account: [user(), { option: true }],
@@ -52,8 +56,15 @@ export const test = base.extend<{ account: User; problems: string[] }>({
     await context.route(
       (url) => url.href.startsWith(API),
       async (route) => {
-        const path = new URL(route.request().url()).pathname.slice("/api".length);
-        if (Object.hasOwn(answers, path)) await answer(route, answers[path]);
+        const request = route.request();
+        const path = new URL(request.url()).pathname.slice("/api".length);
+        const method = request.method();
+        if (method === "OPTIONS" || (method === "GET" && Object.hasOwn(answers, path))) {
+          await answer(route, answers[path]);
+          return;
+        }
+        const written = adminWrite(method, path, request.postDataJSON() as unknown);
+        if (written) await answer(route, written.json, written.status);
         else await answer(route, { detail: `No answer for ${path}` }, 404);
       },
     );

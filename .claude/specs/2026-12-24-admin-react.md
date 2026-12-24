@@ -1,7 +1,7 @@
 # Technical Specification: Admin in React, redesigned
 
 **Date**: 2026-12-24
-**Status**: Approved (owner, 2026-12-24); step A in progress
+**Status**: Approved (owner, 2026-12-24); step A merged (#409), step B in review
 **Related Intent**: `.claude/intents/2026-12-24-admin-react.md`
 **Target Audience**: Owner, Work Sample
 
@@ -119,6 +119,10 @@ None.
 | Narrow tables turn into cards (`data-label`) | Tables scroll inside their own region (R22) |
 | A `theme-color` meta tag | None, so no colour is written outside `src/styles/` |
 | A failed request with no sentence of its own shows the server's detail or a fixed card | A sentence by kind of failure (unreachable, session not renewed, no access, not found, changed meanwhile, not valid, too many, other), from `src/api/messages.ts` |
+| Toasts | Notices in the app's own region; a failure waits to be read, and focus goes back to the control that failed |
+| A 403 on a write clears the tab | The gate's "No access", as for every other request |
+| Users' filters are comboboxes, its switches checkboxes, the held reason on each switch | Styled native selects; `role="switch"` buttons, with one held reason on the Access fieldset; Save with nothing to save is `aria-disabled`, so focus stays on it |
+| Inbox's Delete is a red button on every row, beside "Show archived" in a toolbar row | Delete uses the plain look and its question's confirm the danger one; "Show archived" is a pressed toggle in the page head |
 
 Two things for the cutover. The build writes `dist/.vite/manifest.json` for the budget check; the
 copy that ships leaves `.vite/` out. And `/admin.html` lies outside `/admin/`: the server has to redirect it to
@@ -217,7 +221,27 @@ R2–R12, R21–R27 for what exists by then.
 8. Gates (section 7), `performance-reviewer` (a new bundle), `security-reviewer` (the gate,
    permissions, user-controlled output), then `verifier` on R1–R15, R21–R27.
 
-Steps B and C are planned here, in order, when step A merges.
+**Step B, in order.** Built on step A's tree while #409 is in review, and pushed when it merges.
+
+1. Users (R16): `src/tabs/users/`, `src/domain/users.ts` (the live `PAGE_SIZE`, `COLUMNS`, filters
+   and the switch rules), the words with a live twin in `src/domain/labels/users.ts` (the rest in `src/domain/users.ts`, checked against the live module by `users-domain.test.ts`), and `PERMISSION_INFO` moved out
+   of `src/domain/permissions.ts` (which the first load imports) into `src/domain/labels/`. Its wire
+   types sit beside it, not in `src/api/types.ts`. Tests ported from `frontend/tests/admin-users.test.js`
+   and the sheet's part of `admin-layout.test.js`, and `e2e/users.spec.ts`. Owner: `frontend-implementer`.
+   R16, R21–R24.
+2. Inbox (R17): `src/tabs/inbox/`, `src/domain/inbox.ts` (the live `PAGE_SIZE`, `PREVIEW_CHARS`,
+   `REPLY_SUBJECT`, `replyHref`, and its sentences as `INBOX_WORDS`, each held to `admin-inbox.js` by the labels contract test); `src/domain/labels/inbox.ts` keeps `INBOX_STATUSES`. Tests ported from
+   `frontend/tests/admin-inbox.test.js`, and `e2e/inbox.spec.ts`. Owner: a second
+   `frontend-implementer`, beside step 1; the two share no file but `e2e/support.ts` and
+   `tests/answers.ts`, which step 1 owns and step 2 asks for. R17, R21–R24.
+3. Contract tests: the labels test reads `PERMISSION_INFO` in `src/domain/labels/permissions.ts` and holds
+   `INBOX_WORDS` to the live module; `ADMIN_APP_FLOOR` gains the Users and Inbox calls, writes included. Owner: the orchestrator. R9, R10.
+4. Docs: `docs/MIGRATION.md`'s Admin table, `docs/TESTING.md`'s Admin suite table. Owner:
+   `docs-implementer`. R27.
+5. Gates, `security-reviewer` (permission changes, visitor-typed text, the reply link), then
+   `verifier` on R16, R17 and R2–R12, R21–R27.
+
+Step C is planned here when step B is built.
 
 For step B: `PERMISSION_INFO` sits in `src/domain/permissions.ts`, which the first load imports.
 When Users uses its descriptions they would join the first load, and `test:dist` fails; move it

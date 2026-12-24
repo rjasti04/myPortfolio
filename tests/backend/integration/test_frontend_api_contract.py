@@ -460,6 +460,10 @@ ADMIN_APP_FLOOR = {
     "/admin/analytics/llm",
     "/admin/analytics/errors",
     "/admin/analytics/ip-activity",
+    "/admin/users",
+    "/admin/users/{}/permissions",
+    "/admin/contact",
+    "/admin/contact/{}",
 }
 
 # A string that opens on an API path: `/admin/<route>`, `/auth/…` or `/theme`. Not the page's

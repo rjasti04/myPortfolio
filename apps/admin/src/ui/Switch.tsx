@@ -9,12 +9,16 @@ interface SwitchProps {
   onChange: (isOn: boolean) => void;
   /** Why it cannot be changed. A switch that is off for a reason says the reason. */
   disabledReason?: string;
+  /** Cannot be changed, for a reason said once for its whole group (Users' access fieldset). */
+  isDisabled?: boolean;
+  /** Its `name`, as the form the live page had would send it. */
+  name?: string;
 }
 
 /** An on/off choice that takes effect with the form it is in, not on its own. */
-export function Switch({ label, description, isOn, onChange, disabledReason }: SwitchProps) {
+export function Switch({ label, description, isOn, onChange, disabledReason, isDisabled: isHeld, name }: SwitchProps) {
   const id = useId();
-  const isDisabled = Boolean(disabledReason);
+  const isDisabled = Boolean(isHeld || disabledReason);
   const described = [description && `${id}-description`, disabledReason && `${id}-reason`].filter(Boolean).join(" ");
   return (
     <div className="flex items-start gap-3 py-2">
@@ -22,6 +26,7 @@ export function Switch({ label, description, isOn, onChange, disabledReason }: S
         type="button"
         role="switch"
         id={id}
+        name={name}
         aria-checked={isOn}
         aria-describedby={described || undefined}
         disabled={isDisabled}
