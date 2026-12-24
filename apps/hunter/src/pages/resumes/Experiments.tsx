@@ -241,7 +241,7 @@ function StartForm({ bases, searches, onDone }: StartFormProps) {
       nameBox.current?.focus();
       return;
     }
-    // In the order of the list, as the live page sends them.
+    // In the order of the list, as the old page sent them.
     const chosen = bases.map(({ id }) => id).filter((id) => picked.includes(id));
     if (chosen.length < 2 || chosen.length > 3) {
       setProblems({ picks: "Choose two or three resumes to compare." });

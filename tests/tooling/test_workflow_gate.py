@@ -679,10 +679,9 @@ def test_every_server_module_that_uses_a_credential_is_listed():
 SANITISERS = {
     "DOMPurify": None, "marked": None,  # vendored: frontend/vendor/
     "escapeHTML": "frontend/js/utils.js", "highlightCode": "frontend/js/syntax-highlighter.js",
-    "safeHref": "frontend/js/hunter/hunter-api.js", "safeMailto": "frontend/js/hunter/hunter-followups.js",
     "replyHref": "frontend/js/admin-inbox.js",
 }
-# `el()` builds the admin and Hunter pages, and writes every string through textContent. Its
+# `el()` builds the admin page, and writes every string through textContent. Its
 # callers only pass text to it, so its own module is the one that has to be listed.
 TEXT_HELPER = "frontend/js/admin-ui.js"
 
@@ -719,10 +718,10 @@ def test_every_spa_module_that_sanitises_outside_text_is_listed():
 
 @pytest.mark.parametrize("source,expected", [
     ('import { escapeHTML } from "./utils.js";', {"escapeHTML"}),
-    ("import {\n  safeHref,\n} from './x.js';", {"safeHref"}),
+    ("import {\n  replyHref,\n} from './x.js';", {"replyHref"}),
     ("rows.map(escapeHTML)", {"escapeHTML"}),
     ("import { el, escapeHTML as esc } from './utils.js';", {"escapeHTML"}),
-    ("export { safeHref as link };", {"safeHref"}),
+    ("export { replyHref as link };", {"replyHref"}),
     ("DOMPurify?.sanitize(x) || [escapeHTML]", {"DOMPurify", "escapeHTML"}),
     ("DOMPurify['sanitize'](x)", {"DOMPurify"}),
     ("root.innerHTML = DOMPurify.sanitize(marked.parse(text));", {"DOMPurify", "marked"}),

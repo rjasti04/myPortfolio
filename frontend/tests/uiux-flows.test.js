@@ -632,7 +632,6 @@ describe("Phase 3a Chat UI/UX flows (R7, A11Y-7)", () => {
 
 describe("Phase 3b Customizer & High Contrast (R8, A11Y-6)", () => {
   const ADMIN_HTML = readFileSync(new URL("../admin.html", import.meta.url), "utf8");
-  const HUNTER_HTML = readFileSync(new URL("../hunter.html", import.meta.url), "utf8");
   const MANAGED_GLOBALS = [
     "window",
     "document",
@@ -724,11 +723,10 @@ describe("Phase 3b Customizer & High Contrast (R8, A11Y-6)", () => {
     return { dom, window, doc: window.document };
   }
 
-  it("keeps #theme-preview-badge, #color-contrast-status, and #theme-customizer-undo in parity across index, admin, and hunter headers", () => {
+  it("keeps #theme-preview-badge, #color-contrast-status, and #theme-customizer-undo in parity across the index and admin headers", () => {
     const pages = [
       ["index.html", INDEX_HTML],
       ["admin.html", ADMIN_HTML],
-      ["hunter.html", HUNTER_HTML],
     ];
 
     for (const [name, html] of pages) {
@@ -968,203 +966,11 @@ describe("Phase 3b Customizer & High Contrast (R8, A11Y-6)", () => {
   });
 });
 
-describe("Phase 4b Staff & Hunter (R10)", () => {
+describe("Phase 4b Staff (R10)", () => {
   const ADMIN_HTML = readFileSync(new URL("../admin.html", import.meta.url), "utf8");
-  const HUNTER_HTML = readFileSync(new URL("../hunter.html", import.meta.url), "utf8");
-  const MANAGED_GLOBALS = [
-    "window",
-    "document",
-    "HTMLElement",
-    "Element",
-    "Event",
-    "MouseEvent",
-    "KeyboardEvent",
-    "AbortController",
-    "localStorage",
-    "sessionStorage",
-    "getComputedStyle",
-    "matchMedia",
-    "requestAnimationFrame",
-    "cancelAnimationFrame",
-    "fetch",
-  ];
-  const originalDescriptors = Object.fromEntries(
-    MANAGED_GLOBALS.map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)]),
-  );
-  const openDoms = [];
-  let phase4bId = 0;
 
-  afterEach(() => {
-    while (openDoms.length) {
-      openDoms.pop().window.close();
-    }
-    for (const key of MANAGED_GLOBALS) {
-      const desc = originalDescriptors[key];
-      if (desc) {
-        Object.defineProperty(globalThis, key, desc);
-      } else {
-        delete globalThis[key];
-      }
-    }
-  });
-
-  it('uses "Staff navigation" subtitle on both admin.html and hunter.html while keeping #header parity', () => {
+  it('uses the "Staff navigation" subtitle on admin.html', () => {
     const adminDoc = new JSDOM(ADMIN_HTML).window.document;
-    const hunterDoc = new JSDOM(HUNTER_HTML).window.document;
     assert.strictEqual(adminDoc.querySelector(".nav-menu-subtitle")?.textContent.trim(), "Staff navigation");
-    assert.strictEqual(hunterDoc.querySelector(".nav-menu-subtitle")?.textContent.trim(), "Staff navigation");
-
-    const squash = (node) =>
-      node.outerHTML
-        .replace(/<!--[\s\S]*?-->/g, "")
-        .replace(/ class="active"| aria-current="page"/g, "")
-        // admin.html links the React Admin, /admin/; hunter.html, removed in its own PR, still says /admin.
-        .replace(/ href="\/admin\/"/g, ' href="/admin"')
-        .replace(/\s+/g, " ")
-        .trim();
-    assert.strictEqual(squash(hunterDoc.getElementById("header")), squash(adminDoc.getElementById("header")));
-  });
-
-  it("supports KPI quick-filter toggling, aria-pressed sync, and .hunter-kbd-hint on Hunter Home", async () => {
-    const dom = new JSDOM(HUNTER_HTML, { url: "https://rjasti.com/hunter.html", pretendToBeVisual: true });
-    openDoms.push(dom);
-    const { window } = dom;
-    const doc = window.document;
-
-    window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
-    window.scrollTo = () => {};
-    window.localStorage.setItem("rj_access_token", "staff-token");
-
-    for (const key of [
-      "window",
-      "document",
-      "HTMLElement",
-      "Element",
-      "Event",
-      "MouseEvent",
-      "KeyboardEvent",
-      "AbortController",
-      "localStorage",
-      "sessionStorage",
-      "getComputedStyle",
-      "matchMedia",
-      "requestAnimationFrame",
-      "cancelAnimationFrame",
-    ]) {
-      globalThis[key] = window[key]?.bind ? window[key].bind(window) : window[key];
-    }
-    globalThis.window = window;
-    globalThis.document = doc;
-    globalThis.AbortController = window.AbortController;
-    globalThis.fetch = async (url) => {
-      const path = new URL(String(url)).pathname;
-      const payload =
-        path === "/api/hunter/applications"
-          ? {
-              items: [
-                {
-                  id: "a1",
-                  posting_id: "p1",
-                  status: "queued",
-                  block_reason: null,
-                  target: "greenhouse",
-                  title: "Queued Engineer",
-                  company: "Acme",
-                  apply_url: null,
-                  fit_score: 80,
-                  rewrite_level: 1,
-                  apply_mode_at_decision: null,
-                  submitted_at: null,
-                  status_changed_at: "2026-10-01T12:00:00Z",
-                  ghosted: false,
-                  version: 1,
-                  allowed_moves: [],
-                },
-                {
-                  id: "a2",
-                  posting_id: "p2",
-                  status: "submitted",
-                  block_reason: null,
-                  target: "lever",
-                  title: "Sent Engineer",
-                  company: "Globex",
-                  apply_url: null,
-                  fit_score: 75,
-                  rewrite_level: 1,
-                  apply_mode_at_decision: null,
-                  submitted_at: "2026-10-02T12:00:00Z",
-                  status_changed_at: "2026-10-02T12:00:00Z",
-                  ghosted: false,
-                  version: 1,
-                  allowed_moves: [],
-                },
-              ],
-              counts: { queued: 1, submitted: 1 },
-            }
-          : path === "/api/hunter/suggestions" || path === "/api/hunter/follow-ups"
-            ? { items: [] }
-            : { complete: true };
-      return { ok: true, status: 200, json: async () => payload };
-    };
-
-    const { createShare } = await import(`../js/hunter/hunter-share.js?phase4b=${++phase4bId}`);
-    const { createPipeline } = await import(`../js/hunter/hunter-pipeline.js?phase4b=${phase4bId}`);
-
-    const panel = doc.getElementById("hunter-panel-pipeline");
-    const kpiBar = doc.getElementById("hunter-kpi-bar");
-    let pipeline = null;
-    const share = createShare({ openReview: (id) => pipeline.openReview(id), onLinked: () => pipeline.load() });
-    await share.admit();
-    pipeline = createPipeline(panel, { kpiSlot: kpiBar, share });
-
-    const stored = { local: window.localStorage.length, session: window.sessionStorage.length };
-    await pipeline.load();
-
-    const activeBtn = kpiBar.querySelector('button.hunter-kpi-tile[data-metric="active"]');
-    const attentionBtn = kpiBar.querySelector('button.hunter-kpi-tile[data-metric="attention"]');
-    const employerBtn = kpiBar.querySelector('button.hunter-kpi-tile[data-metric="interviews"]');
-    assert.ok(activeBtn && attentionBtn && employerBtn);
-    assert.strictEqual(activeBtn.getAttribute("aria-pressed"), "false");
-
-    const rowIds = () =>
-      [...panel.querySelectorAll('#hunter-board [data-group="open"] tbody [data-application-id]')].map(
-        (node) => node.dataset.applicationId,
-      );
-
-    assert.deepStrictEqual(rowIds(), ["a1", "a2"]);
-
-    activeBtn.focus();
-    activeBtn.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
-    assert.deepStrictEqual(rowIds(), ["a1"]);
-    assert.strictEqual(activeBtn.getAttribute("aria-pressed"), "true");
-    assert.strictEqual(activeBtn.classList.contains("is-active"), true);
-    assert.strictEqual(panel.querySelector('#hunter-board select[name="status"]').value, "group:progress");
-    assert.strictEqual(doc.activeElement, activeBtn);
-
-    employerBtn.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
-    assert.deepStrictEqual(rowIds(), ["a2"]);
-    assert.strictEqual(activeBtn.getAttribute("aria-pressed"), "false");
-    assert.strictEqual(employerBtn.getAttribute("aria-pressed"), "true");
-    assert.strictEqual(employerBtn.classList.contains("is-active"), true);
-
-    attentionBtn.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
-    assert.deepStrictEqual(rowIds(), []);
-    assert.strictEqual(attentionBtn.getAttribute("aria-pressed"), "true");
-
-    const clearBtn = [...panel.querySelectorAll("#hunter-board .hunter-board-filtered button")].find((b) =>
-      b.textContent.includes("Clear filters"),
-    );
-    clearBtn.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
-    assert.deepStrictEqual(rowIds(), ["a1", "a2"]);
-    assert.strictEqual(employerBtn.getAttribute("aria-pressed"), "false");
-    assert.strictEqual(attentionBtn.getAttribute("aria-pressed"), "false");
-
-    const hint = panel.querySelector("#hunter-board .hunter-board-tools .hunter-kbd-hint");
-    assert.ok(hint, "expected .hunter-kbd-hint inside .hunter-board-tools");
-    assert.strictEqual(hint.textContent, "j / k: move · Enter: open");
-
-    pipeline.clear();
-    assert.strictEqual(activeBtn.getAttribute("aria-pressed"), "false");
-    assert.deepStrictEqual({ local: window.localStorage.length, session: window.sessionStorage.length }, stored);
   });
 });

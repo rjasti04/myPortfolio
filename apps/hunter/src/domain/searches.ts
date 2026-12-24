@@ -1,9 +1,9 @@
 /**
- * Searches, as the live page words and decides them (`frontend/js/hunter/hunter-searches.js`):
+ * Searches, as the old page worded and decided them (ported from `frontend/js/hunter/hunter-searches.js`):
  * a search's criteria in words, the form's fields and limits, the boards it lists, the
  * changed-fields patch and each search's polling status. No React: the page draws what these
  * say. The limits are the server's (`SearchIn`, `SearchCriteria` and `SearchBoard` in
- * `server/schemas/hunter.py`), as the live inputs carry them.
+ * `server/schemas/hunter.py`), as the old page's inputs carried them.
  */
 import type {
   DiscoveryStatus,
@@ -133,7 +133,7 @@ export const BOARD_TOKEN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$/;
 /** `MAX_SEARCH_BOARDS`. */
 export const MAX_BOARDS = 50;
 
-/** What each field may hold, checked while it is typed, as the live inputs do. */
+/** What each field may hold, checked while it is typed, as the old page's inputs were. */
 export const SEARCH_RULES = {
   name: { isRequired: true, maxLength: 80 },
   min_salary: { type: "number", min: 0, max: 10_000_000, step: 1000 },

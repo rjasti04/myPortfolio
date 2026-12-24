@@ -16,8 +16,8 @@ matches no script (dead entries in the allowlist).
 
     python scripts/check_csp_hashes.py [page.html ...]
 
-With no arguments it checks frontend/index.html and frontend/hunter.html and,
-when present, their built copies under dist/.
+With no arguments it checks frontend/index.html and, when present, its built
+copy under dist/.
 """
 
 from __future__ import annotations
@@ -34,10 +34,6 @@ ROOT = Path(__file__).resolve().parent.parent
 # script bodies, so the built page is checked too - if a minifier ever reaches
 # them, the deployed site breaks silently while the source still passes.
 DEFAULT_PAGES = [ROOT / "frontend" / "index.html", ROOT / "dist" / "index.html"]
-# hunter.html carries no inline script and pins no hash; checking it anyway
-# means one added later fails here (it would also be blocked by its
-# `script-src 'self'`) instead of failing silently in the browser.
-DEFAULT_PAGES += [ROOT / "frontend" / "hunter.html", ROOT / "dist" / "hunter.html"]
 
 # <script> with neither src= nor type= (a type makes it a data block, e.g.
 # application/ld+json, which is not executed and so is not hash-checked).

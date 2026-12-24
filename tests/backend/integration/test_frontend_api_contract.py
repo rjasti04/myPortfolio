@@ -22,14 +22,12 @@ from pathlib import Path
 import pytest
 
 REPO = Path(__file__).resolve().parents[3]
-FRONTEND_JS = sorted((REPO / "frontend" / "js").glob("*.js")) + sorted(
-    (REPO / "frontend" / "js" / "hunter").glob("*.js")
-)
+FRONTEND_JS = sorted((REPO / "frontend" / "js").glob("*.js"))
 
-# Every /api/hunter path the Hunter page calls (spec R26). Listed rather than
-# derived, so a new call has to be added here on purpose, and the set must
-# match the frontend exactly: a call nobody listed fails as surely as a
-# listed route the backend does not serve.
+# Every /api/hunter path the Hunter app (`apps/hunter/src/`) calls (spec R26). Listed
+# rather than derived, so a new call has to be added here on purpose, and the set must
+# match the app's calls exactly: a call nobody listed fails as surely as a listed
+# route the backend does not serve.
 HUNTER_PATHS = [
     "/hunter/profile",
     # A user's own Bedrock API keys (ADR-030).
@@ -213,12 +211,10 @@ def test_logout_revokes_tokens_rather_than_only_clearing_the_client(app):
     assert "update(RefreshToken)" in service and "is_revoked=True" in service
 
 
-def test_every_hunter_path_the_frontend_calls_is_listed():
-    called = {path for path in _frontend_endpoints() if path.startswith("/hunter")}
-    assert called == set(HUNTER_PATHS), (
-        f"unlisted: {sorted(called - set(HUNTER_PATHS))}; listed but not called: "
-        f"{sorted(set(HUNTER_PATHS) - called)}"
-    )
+def test_the_spa_calls_no_hunter_path():
+    """Hunter's old page (`frontend/js/hunter/`) is gone (spec 2026-12-24, step 3): only the
+    app calls `/hunter`, and its calls are read below."""
+    assert [path for path in _frontend_endpoints() if path.startswith("/hunter")] == []
 
 
 @pytest.mark.parametrize("path", HUNTER_PATHS)
@@ -399,8 +395,8 @@ def test_every_quant_call_is_served(app, method, path):
 # --- The new Hunter app (ADR-039, spec 2026-12-23) -------------------------------------------
 #
 # `apps/hunter/src/` calls the API through `request(path, { method, json })` and
-# `respond(path)`, which put `/hunter` in front. It replaces the live page call for call, so
-# its paths have to be among HUNTER_PATHS.
+# `respond(path)`, which put `/hunter` in front. It replaced the old page call for call, and
+# is now the only caller, so its paths are HUNTER_PATHS, no more and no fewer.
 
 HUNTER_APP_TS = sorted(
     path for suffix in ("*.ts", "*.tsx") for path in (REPO / "apps" / "hunter" / "src").rglob(suffix)
@@ -429,7 +425,15 @@ def test_every_call_of_the_hunter_app_is_served_and_known(app):
     for (method, path), files in _hunter_app_sends().items():
         full = f"{API_PREFIX}/hunter{path}"
         assert method.lower() in operations.get(full, set()), f"{method} {full} ({sorted(files)}) is not served"
-        assert f"/hunter{path}" in HUNTER_PATHS, f"{path} is not a call of the live page"
+        assert f"/hunter{path}" in HUNTER_PATHS, f"{path} is not listed in HUNTER_PATHS"
+
+
+def test_every_hunter_path_the_app_calls_is_listed():
+    called = {f"/hunter{path}" for _, path in _hunter_app_sends()}
+    assert called == set(HUNTER_PATHS), (
+        f"unlisted: {sorted(called - set(HUNTER_PATHS))}; listed but not called: "
+        f"{sorted(set(HUNTER_PATHS) - called)}"
+    )
 
 
 # --- The new Admin app (ADR-039, spec 2026-12-24, R10) ----------------------------------------

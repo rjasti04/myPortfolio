@@ -1,9 +1,9 @@
 /**
  * The one map from the server's codes to words.
  *
- * Every map is the live page's, word for word (`frontend/js/hunter/hunter-labels.js`),
+ * Every map is the old page's, word for word (ported from `frontend/js/hunter/hunter-labels.js`),
  * and every key is a value the server sends.
- * `tests/backend/unit/test_hunter_app_labels_contract.py` holds all three together.
+ * `tests/backend/unit/test_hunter_labels_contract.py` holds them to the server.
  */
 
 export type Tone = "muted" | "info" | "new" | "ok" | "warn" | "danger";
@@ -123,7 +123,7 @@ export const STATUSES: Record<string, StatusInfo> = {
 /* Your own Bedrock API keys (ADR-030): every `ai_key_*` code in
    `server/services/hunter/common.py`, as `AIKeyOut.last_error` shows it in
    Profile, as a blocked tailoring job's reason (`BLOCK_REASONS`) and, with a
-   full stop, as `hunter-api.js`'s `MESSAGES`. */
+   full stop, as `MESSAGES` in `api/messages.ts`. */
 export const AI_KEY_ERRORS = {
   ai_key_refused: "AWS refused your AI key: check it in Profile or switch to the System key",
   ai_key_throttled: "AWS is limiting your AI key right now: try again in a few minutes or switch to the System key",

@@ -621,7 +621,7 @@ it means changing both.
 
 Adding a new API origin also requires adding it to the `connect-src` directive
 of the CSP in `index.html`, and in each standalone page that calls the API
-(`admin.html`, `hunter.html` and `apps/hunter/index.html` among them).
+(`admin.html` and `apps/hunter/index.html` among them).
 
 ---
 

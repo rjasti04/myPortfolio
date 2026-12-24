@@ -492,7 +492,7 @@ darker high-contrast ink wins (`A11Y-6`, **fixed 2026-11-12**). `@media
 (forced-colors: active)` appears three times in `styles.css`: for the gradient
 text (`.home-role`, `.section-title`, `.contact-title`, `.stat-number`), the
 résumé pill (`.home-resume`) and `.shortcut-switch:focus-visible`. `admin.css`
-and `hunter.css` have their own.
+has its own.
 
 **Touch.** `--min-touch-target` (44px, 48px at `width <=640px`) has 64 uses in
 the SPA stylesheets; the app stylesheets do not have the token and write 44px.

@@ -41,7 +41,7 @@ logger = structlog.get_logger(__name__)
 
 TAILOR_MAX_TOKENS = 8192
 # Why an L2/L3 run ended on the L1 reorder. `verification.tailoring` stores one,
-# and `hunter-labels.js` labels each.
+# and `apps/hunter/src/domain/labels.ts` labels each.
 MODEL_FAILED = "model_failed"
 INVALID_ANSWER = "invalid_answer"
 FAILED_VERIFICATION = "failed_verification"

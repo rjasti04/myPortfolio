@@ -3,9 +3,9 @@ import { forgetHiddenNotes, hideNote, isNoteHidden, NOTES_KEY } from "@/lib/note
 
 afterEach(() => forgetHiddenNotes());
 
-/** A note that was hidden stays hidden: under the live page's key, a list of names and nothing else. */
+/** A note that was hidden stays hidden: under the old page's key, a list of names and nothing else. */
 describe("notes that stay hidden", () => {
-  it("keeps the names of the hidden notes under the live page's key", () => {
+  it("keeps the names of the hidden notes under the old page's key", () => {
     expect(NOTES_KEY).toBe("hunter.notes.dismissed");
     expect(isNoteHidden("resumes")).toBe(false);
     hideNote("resumes");
@@ -17,7 +17,7 @@ describe("notes that stay hidden", () => {
     expect(isNoteHidden("searches")).toBe(false);
   });
 
-  it("adds to what the live page hid, and ignores what is not a name", () => {
+  it("adds to what the old page hid, and ignores what is not a name", () => {
     localStorage.setItem(NOTES_KEY, JSON.stringify(["searches", 4, null]));
     hideNote("resumes");
     expect(JSON.parse(localStorage.getItem(NOTES_KEY) ?? "null")).toEqual(["searches", "resumes"]);

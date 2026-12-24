@@ -9,8 +9,7 @@
  * after passing it, and all text goes in through `textContent`.
  *
  * The mode control is a custom combobox over a hidden native <select>
- * (design-system rule 2): the admin page does not load hunter.css, so it
- * cannot borrow Hunter's `select()`.
+ * (design-system rule 2).
  *
  * Saved themes (admin-theme-library.js) render as a second card below the
  * editor. Loading one only fills this form; Save is still what publishes.

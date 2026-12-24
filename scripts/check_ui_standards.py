@@ -3,16 +3,16 @@
 
 Enforces rules documented in .claude/rules/design-system.md:
 1. Prohibit unstyled native <select> elements in modern application pages (SPA,
-   Hunter, Admin). Any <select> in user-facing views must be an accessible,
+   Admin). Any <select> in user-facing views must be an accessible,
    hidden control (carrying 'sr-only') synchronized with a bespoke Liquid Glass
    combobox component.
 2. Ensure dynamic JavaScript modules create selects through standard helpers
-   (e.g. `select()` in hunter-api.js or `selectField()` in admin-ui.js) with
+   (e.g. `selectField()` in admin-ui.js) with
    'sr-only' rather than unstyled ad-hoc DOM nodes.
 3. Prohibit undefined CSS custom properties (`var(--*)`), invalid `box-shadow`
    recipes (`var(--glass-sheen)` in `box-shadow` or `inset 0 0 0 1px var(--glass-rim)`),
    and `[data-theme=` selectors across the SPA and staff stylesheets (`styles.css`,
-   `auth-modal.css`, `admin.css`, `hunter.css`, `privacy.css`).
+   `auth-modal.css`, `admin.css`, `privacy.css`).
 
 Exemptions:
 - Standalone tournament predictors (`ucl.html`, `worldcup.html`) are exempt per ADR-016.
@@ -34,14 +34,12 @@ ROOT = Path(__file__).resolve().parent.parent
 # Pages governed by the modern Liquid Glass design system
 MODERN_PAGES = [
     ROOT / "frontend" / "index.html",
-    ROOT / "frontend" / "hunter.html",
     ROOT / "frontend" / "admin.html",
     ROOT / "frontend" / "privacy.html",
 ]
 
 # Modern JS module trees that construct UI controls
 MODERN_JS_ROOTS = [
-    ROOT / "frontend" / "js" / "hunter",
     ROOT / "frontend" / "js" / "admin.js",
     ROOT / "frontend" / "js" / "admin-ui.js",
     ROOT / "frontend" / "js" / "admin-theme.js",
@@ -53,7 +51,6 @@ MODERN_CSS_FILES = [
     ROOT / "frontend" / "styles.css",
     ROOT / "frontend" / "auth-modal.css",
     ROOT / "frontend" / "admin.css",
-    ROOT / "frontend" / "hunter.css",
     ROOT / "frontend" / "privacy.css",
 ]
 
@@ -142,8 +139,8 @@ def check_js_selects(target: Path) -> list[str]:
                 if not (classes & ALLOWED_JS_SELECT_CLASSES):
                     errors.append(
                         f"{rel}:{line_num} Direct unstyled <select> creation. "
-                        f"Use the standard component factory (e.g. `select()` in "
-                        f"hunter-api.js or `selectField()` in admin-ui.js) or ensure "
+                        f"Use the standard component factory (e.g. `selectField()` "
+                        f"in admin-ui.js) or ensure "
                         f"the native element carries 'sr-only'."
                     )
     return errors

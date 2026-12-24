@@ -137,13 +137,6 @@ export function closeAllDropdowns() {
     navAuth.classList.remove("is-open");
   }
 
-  document.querySelectorAll(".hunter-select-wrap.is-open").forEach((wrap) => {
-    wrap.classList.remove("is-open");
-    wrap.querySelector(".hunter-select-trigger")?.setAttribute("aria-expanded", "false");
-    const menu = wrap.querySelector(".hunter-select-menu");
-    if (menu) menu.hidden = true;
-  });
-
   document.body.classList.remove("dropdown-open");
 }
 

@@ -6,7 +6,7 @@ import { mailMessagesQuery, mailQuery, setupQuery } from "./queries";
 import type { ForwardAddress, ImapDetails, MailSignIn, MailStatus } from "./types";
 
 /**
- * Email (`frontend/js/hunter/hunter-mail.js`). None of these asks for a step-up. A connect or
+ * Email, ported from `frontend/js/hunter/hunter-mail.js`. None of these asks for a step-up. A connect or
  * a disconnect changes the mailbox, its mail and Today's setup, which counts email.
  */
 const refreshMail = (client: QueryClient): Promise<unknown> =>

@@ -1,7 +1,7 @@
 /**
  * Insights in words: the windows, the funnel, the splits of the response rate and the
- * evidence of a retargeting suggestion. The live page's rules and wording
- * (`frontend/js/hunter/hunter-dashboard.js`, `hunter-insights.js`).
+ * evidence of a retargeting suggestion. The old page's rules and wording, ported from
+ * `frontend/js/hunter/hunter-dashboard.js` and `hunter-insights.js`.
  */
 import type { Funnel, Metrics, RateRow } from "@/api/types";
 import { applyModeLabel, humanize, label, POSTING_SOURCES, RETARGET_EVIDENCE, rewriteLevelLabel } from "./labels";

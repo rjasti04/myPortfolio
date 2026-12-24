@@ -7,8 +7,8 @@ import { MAIL, MAIL_MESSAGES, mailMessage, mailStatus } from "../stand-in";
 import { address, heading, later, open, screen, settle, status, waitFor } from "./page";
 import { inTurn } from "./profile-page";
 
-/* R39: the Email page (`frontend/js/hunter/hunter-mail.js` and
-   `frontend/tests/hunter-mail.test.js`). The browser is never sent anywhere: `leaveFor` says
+/* R39: the Email page, ported from `frontend/js/hunter/hunter-mail.js` and
+   `frontend/tests/hunter-mail.test.js`. The browser is never sent anywhere: `leaveFor` says
    where it would have gone. */
 
 vi.mock("@/pages/email/leave", () => ({ leaveFor: vi.fn() }));
@@ -418,7 +418,7 @@ describe("back from a sign-in", () => {
     await waitFor(() => expect(address()).toBe("/hunter/email?from=today"));
   });
 
-  it.each(Object.keys(OAUTH_REASONS))("words %s as the live page does, on the page, once", async (reason) => {
+  it.each(Object.keys(OAUTH_REASONS))("words %s as the old page did, on the page, once", async (reason) => {
     const page = await openEmail(MAIL.none, {}, `/?mail=error&reason=${reason}`);
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent(`Your mailbox was not connected. ${OAUTH_REASONS[reason]}`);

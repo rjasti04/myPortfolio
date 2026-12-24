@@ -1,7 +1,7 @@
 """Request and response bodies for `/api/hunter/*` (spec §2).
 
 Every string and list is bounded: these are the only shapes the routes accept,
-and the frontend (`frontend/js/hunter/`) is written against them. Error bodies
+and the Hunter app (`apps/hunter/`) is written against them. Error bodies
 are FastAPI's `{"detail": ...}`; the coded refusals the UI branches on
 (`step_up_required`, `phase_unavailable`, `snapshot_mismatch`,
 `l3_claims_unacknowledged`, `ai_budget_exhausted`, ...) carry the code itself

@@ -42,7 +42,6 @@ What it produces:
 | `dist/assets/theme-bootstrap-<hash>.js` | IIFE build of the pre-paint script |
 | `dist/assets/styles-<hash>.css` etc. | Minified CSS with hashed font assets and rewritten `url()` |
 | `dist/index.html` | Asset references rewritten to hashed paths |
-| `dist/assets/hunter-<hash>.js`, `hunter-<hash>.css` | `/hunter.html`'s entry, built on its own with no shared chunk, and its stylesheet. Measured against their own budget, so the staff page never spends the SPA's headroom |
 | `dist/sw.js` | `CACHE_NAME` and `PRECACHE_URLS` regenerated from what was built |
 | `dist/**` | Static files copied by extension allowlist, plus vendor scripts, `.htaccess`, `worldcup.html`, `ucl.html`, `arcade.html` |
 
@@ -338,12 +337,12 @@ comparison or a push to `main` included, runs it.
 
 Hunter (ADR-039), run from `apps/hunter/` and served at `/hunter/`.
 `hunter-changes` skips it on a pull request that touches none of `apps/hunter/`,
-`shared/`, `frontend/hunter.html` or `ci.yml`, as above.
+`shared/` or `ci.yml`, as above.
 
 1. `npm ci --no-audit --no-fund`
 2. `npm run typecheck`, `npm run lint` — both also cover `shared/`
 3. `npm test` — Vitest
-4. `npm run build`, then `npm run test:dist` — the live page's security policy, and
+4. `npm run build`, then `npm run test:dist` — the built page's expected security policy, and
    every file the page names
 5. `npm run check:budget`, `npm run check:boundaries`
 6. `npx playwright install --with-deps chromium`, then `npm run test:e2e`
@@ -1870,7 +1869,7 @@ in `dist/`. To load it in Chrome (or another Chromium browser):
    `http://127.0.0.1[:port]` for development. Anything else is refused and the
    default kept.
 4. Click the toolbar button (or `Alt+Shift+H`) on a job page, or right-click a
-   link and **Send link to Hunter**. A new tab opens `hunter.html` with the link;
+   link and **Send link to Hunter**. A new tab opens `/hunter/` with the link;
    a LinkedIn or Indeed posting still needs its text pasted.
 
 Publishing it to a store, and the extension id that comes with that, is the

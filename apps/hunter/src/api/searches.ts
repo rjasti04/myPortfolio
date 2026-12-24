@@ -5,7 +5,7 @@ import { discoveryQuery, searchesQuery } from "./queries";
 import type { KnownBoard, NewSearch, PollNow, Search, SearchChange } from "./types";
 
 /**
- * Searches and the companies Hunter watches (`frontend/js/hunter/hunter-searches.js`). None
+ * Searches and the companies Hunter watches, ported from `frontend/js/hunter/hunter-searches.js`. None
  * of these asks for a step-up. Each search's polling status is on `/discovery/status`, so a
  * change to a search asks for it again.
  */
@@ -54,7 +54,7 @@ export function useDeleteSearch() {
 
 /**
  * `POST /searches/{id}/poll-now`: the search's boards are checked at the worker's next turn.
- * 429 `poll_too_soon` within 10 minutes of the last. As on the live page, the polling status
+ * 429 `poll_too_soon` within 10 minutes of the last. As on the old page, the polling status
  * on screen is not asked for again.
  */
 export function usePollNow() {

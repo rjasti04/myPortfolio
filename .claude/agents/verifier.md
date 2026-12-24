@@ -131,7 +131,7 @@ npm --prefix apps/portfolio run check:boundaries
 npm --prefix apps/portfolio run test:e2e   # after the build
 npm --prefix apps/portfolio run test:visual   # after the build
 
-# 6. New Hunter (if anything under apps/hunter/ or shared/, or frontend/hunter.html, modified)
+# 6. Hunter (if anything under apps/hunter/ or shared/ modified)
 npm --prefix apps/hunter run typecheck
 npm --prefix apps/hunter run lint
 npm --prefix apps/hunter test

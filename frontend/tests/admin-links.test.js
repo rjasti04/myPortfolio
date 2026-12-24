@@ -5,9 +5,8 @@
 //
 // Scans the shipped sources that link to Admin: the SPA's modules and pages,
 // its manifest and service worker, the browser extension and the three apps.
-// Allowed: the old Hunter page (frontend/hunter.html, frontend/js/hunter/),
-// which its removal PR deletes; sw.js's bypass of the old addresses; and the
-// Admin app's mapping of them onto its tabs.
+// Allowed: sw.js's bypass of the old addresses, and the Admin app's mapping of
+// them onto its tabs.
 //
 // Not a link to Admin: the API's /api/admin/..., the Admin app's API paths
 // (/admin/users, a path under the API base), the SPA's own /admin.css and
@@ -39,12 +38,11 @@ const SOURCES = [
   { dir: "apps/portfolio/src", ext: /\.(ts|tsx|js|json|html|css)$/ },
 ];
 
-const ALLOWED = new Set(["frontend/hunter.html", "apps/admin/src/domain/addresses.ts"]);
-const ALLOWED_DIRS = ["frontend/js/hunter/"];
+const ALLOWED = new Set(["apps/admin/src/domain/addresses.ts"]);
 /** Files where only some lines may name the old addresses. */
 const ALLOWED_LINES = { "frontend/sw.js": /url\.pathname === "\/admin(\.html)?"/ };
 
-const allowed = (path) => ALLOWED.has(path) || ALLOWED_DIRS.some((dir) => path.startsWith(dir));
+const allowed = (path) => ALLOWED.has(path);
 
 function files() {
   const out = [];

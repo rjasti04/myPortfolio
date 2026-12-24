@@ -1,6 +1,6 @@
 /**
- * Profile's AI model part in words, as the live page has them
- * (`frontend/js/hunter/hunter-ai-keys.js`). The key itself is never among them: the server
+ * Profile's AI model part in words, as the old page had them (ported from
+ * `frontend/js/hunter/hunter-ai-keys.js`). The key itself is never among them: the server
  * sends only its last four characters.
  */
 import type { AIKey, AIKeys, NewAIKey } from "@/api/types";

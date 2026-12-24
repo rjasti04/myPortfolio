@@ -25,7 +25,7 @@ import {
   withDay,
 } from "@/domain/profile";
 
-/** The live cases (`frontend/tests/hunter-profile.test.js`), and `constraintMessage` in `hunter-api.js`. */
+/** Ported from the old page's cases (`frontend/tests/hunter-profile.test.js`), and `constraintMessage` in `hunter-api.js`. */
 describe("a field's limits, checked while it is typed", () => {
   it("says a number out of range, and a number that is not whole", () => {
     expect(problemOf("3", NUMBER_RULES.ghost_after_days)).toBe("Must be at least 7.");

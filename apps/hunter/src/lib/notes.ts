@@ -2,8 +2,8 @@ import { useState } from "react";
 
 /**
  * The names of the notes that were hidden. It is the one thing Hunter keeps in the
- * browser's storage: a list of names, never data. The live page's key
- * (`frontend/js/hunter/hunter-ui.js`).
+ * browser's storage: a list of names, never data. The old page's key, ported from
+ * `frontend/js/hunter/hunter-ui.js`.
  */
 export const NOTES_KEY = "hunter.notes.dismissed";
 

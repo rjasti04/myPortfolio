@@ -130,20 +130,17 @@ describe("Theme toggle (2-state binary toggle, light default)", () => {
     assert.strictEqual(dom.window.document.body.classList.contains("dark-theme"), false);
   });
 
-  it("header markup ships matching light-default theme-toggle across index, admin, and hunter", () => {
+  it("header markup ships matching light-default theme-toggle across index and admin", () => {
     const parse = (file) => new JSDOM(readFileSync(new URL(`../${file}`, import.meta.url), "utf8")).window.document;
     const squash = (node) => node.outerHTML.replace(/\s+/g, " ").trim();
 
     const indexBtn = parse("index.html").getElementById("theme-toggle");
     const adminBtn = parse("admin.html").getElementById("theme-toggle");
-    const hunterBtn = parse("hunter.html").getElementById("theme-toggle");
 
     assert.ok(indexBtn, "index.html has #theme-toggle");
     assert.ok(adminBtn, "admin.html has #theme-toggle");
-    assert.ok(hunterBtn, "hunter.html has #theme-toggle");
 
     assert.strictEqual(squash(adminBtn), squash(indexBtn));
-    assert.strictEqual(squash(hunterBtn), squash(indexBtn));
 
     assert.strictEqual(indexBtn.getAttribute("aria-label"), "Theme: light. Switch to dark.");
     assert.strictEqual(indexBtn.getAttribute("title"), "Theme: light. Switch to dark.");
@@ -152,7 +149,7 @@ describe("Theme toggle (2-state binary toggle, light default)", () => {
 
   it("header places #theme-toggle before #nav-auth-container as the last header-action", () => {
     const parse = (file) => new JSDOM(readFileSync(new URL(`../${file}`, import.meta.url), "utf8")).window.document;
-    for (const file of ["index.html", "admin.html", "hunter.html"]) {
+    for (const file of ["index.html", "admin.html"]) {
       const doc = parse(file);
       const actions = [...doc.querySelectorAll("#header .header-actions > *")];
       const authIndex = actions.findIndex((el) => el.id === "nav-auth-container");

@@ -1,12 +1,15 @@
-"""The Hunter UI has a human label for every code the server sends (spec R36).
+"""The Hunter app has a human label for every code the server sends (spec R36).
 
-The UI shows a status, a block reason, a provider or an error through
-`frontend/js/hunter/hunter-labels.js` and the `MESSAGES` map in
-`hunter-api.js`. A code missing from them falls back to `humanize()`, which
+The app (`apps/hunter/`, ADR-039) shows a status, a block reason, a provider or an
+error through `apps/hunter/src/domain/labels.ts` and the `MESSAGES` map in
+`src/api/messages.ts`. A code missing from them falls back to `humanize()`, which
 prints the code itself - "Jd text required", "Gmail oauth" - the defect
 Revision 2 set out to remove. The server's own constants and raise sites are
 the source of truth here, so a status or an error code that ships without a
 label fails this test instead of reaching the screen.
+
+The maps were ported from the old page (`frontend/js/hunter/`, removed in spec
+2026-12-24 step 3), which this test held to the server until then.
 """
 
 import re
@@ -29,8 +32,9 @@ from server.services.hunter.states import EVENT_TYPES
 from server.services.hunter.tailor import FALLBACK_REASONS
 
 ROOT = Path(__file__).resolve().parents[3]
-LABELS = (ROOT / "frontend/js/hunter/hunter-labels.js").read_text(encoding="utf-8")
-API = (ROOT / "frontend/js/hunter/hunter-api.js").read_text(encoding="utf-8")
+APP = ROOT / "apps/hunter/src"
+LABELS = (APP / "domain/labels.ts").read_text(encoding="utf-8")
+API = (APP / "api/messages.ts").read_text(encoding="utf-8")
 SERVICES = ROOT / "server/services/hunter"
 RAISE_SITES = [*sorted((ROOT / "server/routes").glob("hunter*_routes.py")), *sorted(SERVICES.glob("*.py"))]
 
@@ -40,8 +44,8 @@ def source(name: str) -> str:
 
 
 def js_keys(text: str, name: str) -> set[str]:
-    """The top-level keys of `export const NAME = { ... };`."""
-    match = re.search(rf"export const {name} = \{{\n(.*?)\n\}};", text, re.S)
+    """The top-level keys of `export const NAME = { ... };`, a type annotation allowed."""
+    match = re.search(rf"^export const {name}\b[^=\n]*= \{{\n(.*?)\n\}};", text, re.S | re.M)
     assert match, f"{name} is not exported as an object literal"
     return set(re.findall(r'^  "?([A-Za-z0-9_]+)"?\s*:', match.group(1), re.M))
 
@@ -69,7 +73,7 @@ def test_the_scan_finds_the_codes_it_is_meant_to():
 
 def test_every_error_code_the_server_raises_has_a_message():
     missing = raised_codes() - js_keys(API, "MESSAGES")
-    assert not missing, f"hunter-api.js MESSAGES lacks {sorted(missing)}"
+    assert not missing, f"messages.ts MESSAGES lacks {sorted(missing)}"
 
 
 @pytest.mark.parametrize("name, server_values", [
@@ -92,7 +96,7 @@ def test_every_error_code_the_server_raises_has_a_message():
 ])
 def test_every_server_enum_value_has_a_label(name, server_values):
     missing = set(server_values) - js_keys(LABELS, name)
-    assert not missing, f"hunter-labels.js {name} lacks {sorted(missing)}"
+    assert not missing, f"labels.ts {name} lacks {sorted(missing)}"
 
 
 def test_every_mail_connection_state_has_a_label():
@@ -169,3 +173,32 @@ def test_the_phase_2_registry_has_labels():
 
 def test_every_event_type_has_a_label():
     assert not set(EVENT_TYPES) - js_keys(LABELS, "EVENT_TYPES")
+
+
+# Folded in from `test_hunter_app_labels_contract.py`, which held the app's maps to the old
+# page's word for word until the page was removed (spec 2026-12-24, step 3, R9). The keys are
+# held to the server above; what that file checked besides is held here to the values the
+# page had, written down: no map the page exported has been dropped, and MESSAGES still words
+# every code the page did.
+PORTED_MAPS = {
+    "AI_KEY_ERRORS", "ANSWER_MODES", "ANSWER_SOURCES", "APPLY_MODES", "BLOCK_REASONS", "BOARD_ATS",
+    "BOARD_COLUMNS", "BOARD_COLUMN_OF", "BOARD_ORIGINS", "BOARD_REGIONS", "CLAIM_REASONS",
+    "CONSENT_STATES", "COPY_STATES", "DELETE_BLOCKED", "DISCOVERY_ERRORS", "EMPLOYER_MATCH_STATES",
+    "EVENT_TYPES", "EXPERIMENT_STATES", "FALLBACK_REASONS", "FLAG_KINDS", "LANGUAGES", "LINKEDIN_TONES",
+    "MAIL_CLASSES", "MAIL_PROVIDERS", "MAIL_STATES", "OAUTH_REASONS", "PAUSE_REASONS", "PORTAL_STATES",
+    "POSTING_SOURCES", "POSTING_VIAS", "RETARGET_ACTIONS", "RETARGET_EVIDENCE", "RETARGET_RULES",
+    "REWRITE_LEVELS", "SPONSOR_MATCHES", "SPONSOR_SOURCES", "STATUSES", "VENDORS", "WORKER_STATES",
+    "WORKPLACE_TYPES",
+}
+
+
+def test_the_app_exports_every_map_the_old_page_did():
+    exported = set(re.findall(r"^export const ([A-Z_]+)\b[^=\n]*= [{\[]$", LABELS, re.M))
+    assert len(PORTED_MAPS) == 40
+    assert not PORTED_MAPS - exported, f"labels.ts no longer exports {sorted(PORTED_MAPS - exported)}"
+
+
+def test_messages_still_words_every_code_the_old_page_did():
+    """The page's MESSAGES had 93 entries; fewer means a sentence went missing, falling back to
+    `humanize()`, even where no raise site names the code literally."""
+    assert len(js_keys(API, "MESSAGES")) >= 93

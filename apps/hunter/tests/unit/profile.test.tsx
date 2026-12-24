@@ -17,7 +17,7 @@ import {
 } from "./profile-page";
 
 /* R34: Profile's About you and Pace & budget, and the form they share with How Hunter works
-   (`frontend/js/hunter/hunter-profile.js` and `frontend/tests/hunter-profile.test.js`). */
+   (ported from `frontend/js/hunter/hunter-profile.js` and `frontend/tests/hunter-profile.test.js`). */
 
 const saveButton = () => screen.getByRole("button", { name: "Save profile" });
 const field = (name: string) => screen.getByLabelText(name) as HTMLInputElement;
@@ -91,7 +91,7 @@ describe("the mode picker", () => {
 });
 
 describe("the form", () => {
-  it("sends every field as the live page does, with no AI budget, retry cadence or token limits", async () => {
+  it("sends every field as the old page did, with no AI budget, retry cadence or token limits", async () => {
     const { user, to } = await openProfile({ [SAVE]: profile() });
     expect(document.querySelector('[name="ai_daily_budget_usd"]')).toBeNull();
     expect(document.querySelector('[name="enrich_retry_minutes"]')).toBeNull();

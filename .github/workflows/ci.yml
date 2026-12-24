@@ -517,10 +517,10 @@ jobs:
           exit "$status"
 
   # ─── 1d. HUNTER APP QUALITY GATE (ADR-039) ────────────────────────────
-  # The new Hunter (`apps/hunter/`), served at /hunter/. It is checked when it, shared/
-  # or the old page, whose security policy it has to match until its removal, changes. The rest is as in
-  # the Portfolio jobs above. Its labels and API calls are compared with the live
-  # page's and the server's in the backend job, which always runs.
+  # Hunter (`apps/hunter/`), served at /hunter/. It is checked when it or shared/
+  # changes. The rest is as in
+  # the Portfolio jobs above. Its labels and API calls are held to the server's in
+  # the backend job, which always runs.
   hunter-changes:
     name: Detect Hunter Changes
     runs-on: ubuntu-latest
@@ -543,7 +543,7 @@ jobs:
         run: |
           needed=true
           if [ "$EVENT" = pull_request ] && git rev-parse --verify --quiet HEAD^2 && git diff --quiet HEAD^1 HEAD -- \
-            apps/hunter shared frontend/hunter.html .github/workflows/ci.yml; then
+            apps/hunter shared .github/workflows/ci.yml; then
             needed=false
           fi
           echo "needed=$needed" | tee -a "$GITHUB_OUTPUT"
@@ -586,7 +586,7 @@ jobs:
       - name: Build Hunter Production Page
         run: npm run build
 
-      # The security policy against the live page's, and every file the page names.
+      # The security policy it is expected to have, and every file the page names.
       - name: Check the Built Page
         run: npm run test:dist
 

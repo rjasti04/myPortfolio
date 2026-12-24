@@ -278,7 +278,7 @@ the `/admin` Theme tab and served by the anonymous `GET /api/theme`
 3. then the OS `prefers-color-scheme` and the shipped palette.
 
 `js/site-theme.js` `loadSiteTheme()` fetches the default after
-`DOMContentLoaded`, never before first paint (the SPA, `/admin` and `/hunter`
+`DOMContentLoaded`, never before first paint (the SPA and `/admin`
 call it), validates each colour against `^#[0-9a-fA-F]{6}$` and the mode, derives
 both palettes with the customiser's `getDerivedPalette`, and caches
 `{mode, raw, palette, updated_at}` in `localStorage.rj_theme_default` (removed on
@@ -400,8 +400,8 @@ three `android-chrome-*` icons — the 192 and 512 as `purpose: "any"`, plus
 `android-chrome-maskable-512x512.png` as `purpose: "maskable"`.
 
 `share_target` makes the installed app a target of the system share sheet: a
-`GET` to `/hunter.html` with `title`, `text` and `url`. `js/hunter/hunter-share.js`
-takes the first https URL among the three (apps disagree on which one carries
+`GET` to `/hunter/` with `title`, `text` and `url`. The React Hunter's
+`apps/hunter/src/domain/share.ts` takes the first https URL among the three (apps disagree on which one carries
 the link), posts it once the role gate admits the account, and strips the
 params.
 
@@ -600,48 +600,14 @@ None has an inline script, so each carries its own CSP with
   `disabled` - so it is not fetched - until the Activity section's App activity
   tab, which draws the same Overview, switches it on. `noindex`, and absent
   from the sitemap.
-- **`/hunter`** (`hunter.html`, `hunter.css` on top of `admin.css`, the
-  `js/hunter/*` entry) is the job-application copilot for the admin and superusers granted Hunter (ADR-037). It wears
-  `admin.html`'s header control for control, but for which nav link carries
-  `aria-current="page"` and its Dashboard link's `/admin` (`admin.html`'s names `/admin/`) (`frontend/tests/hunter-gate.test.js` checks): the same
-  Dashboard / Hunter / Quant / View site nav, Hunter current, the Quant link
-  hidden unless the account holds `quant` (`js/permissions.js`). It has the same kind of gate:
-  only the `admin` and a superuser holding `hunter` get past `/auth/me`, and nobody else causes a
-  single `/hunter` request. Its ten tabs - the daily Home, Insights, Network and
-  Prep, then after a "Setup" divider Resumes, Profile, Answers, Searches, Email
-  and Vault - give way to a labelled select (the same two groups as
-  `<optgroup>`s) at
-  `(width <= 768px), (orientation: portrait)` and, since ten tabs need about
-  1,100px, at `(width <= 1180px)` as well.
-  Every Hunter dropdown and popover - `.hunter-select-menu`,
-  `.hunter-section-menu`, the multi-select popover, and the account dropdown
-  (`.nav-user-dropdown-container`, overridden in `hunter.css`) - is **opaque**:
-  `var(--glass-solid)`, which has light and dark values, and no
-  `backdrop-filter`, so a list never shows the page through it. Site chrome
-  and modal backdrops elsewhere keep their glass.
-  Its CSP is admin.html's - `connect-src 'self'` plus the API origins,
-  `form-action 'none'`, `object-src 'none'`, no third-party origin (ADR-016;
-  `scripts/tests/build.test.js` checks the shipped page). It is the manifest's
-  `share_target`, and `scripts/check_csp_hashes.py` checks it alongside
-  `index.html`. Its `#hunter-kpi-bar` holds three `<button type="button"
-  class="hunter-kpi-tile" data-metric="..." aria-pressed>` quick-filters (`active`,
-  `attention`, `interviews`) synced in-memory with the filter bar and
-  `pipeline.clear()`, while `.hunter-board-tools` surfaces a `.hunter-kbd-hint`
-  (`"j / k: move · Enter: open"`). Built as its own esbuild entry with its own
-  budget line (`HUNTER_BUDGETS_KIB`: **342 KiB of JS** and **60 KiB of CSS**;
-  measured **310.3 KiB JS, 59.6 KiB CSS**), so it never spends the SPA's
-  headroom.
-  `noindex`, absent from the sitemap, and linked from the account menus (and
-  the staff nav's `#nav-menu-hunter` on `/admin` and `/quant`) only for an
-  account holding `hunter`.
-- **`/hunter/`** is Hunter's React app (`apps/hunter/`, ADR-039), which replaces
-  the page above at its cutover. `.github/workflows/deploy.yml` builds it and
+- **`/hunter/`** is Hunter's React app (`apps/hunter/`, ADR-039), the
+  job-application copilot for the admin and superusers granted Hunter (ADR-037). `.github/workflows/deploy.yml` builds it and
   stages `apps/hunter/dist/` (without `.vite/`) into `dist/hunter/`, with its own
   `.htaccess` fallback; `frontend/sw.js` bypasses `/hunter`, `/hunter/*` and
   `/hunter.html`, as it does Quant's. Every link to Hunter, the manifest's share
-  target and the browser extension name `/hunter/`. `frontend/hunter.html` still
-  ships until the pull request that removes it, and `/hunter.html` 301s to
-  `/hunter`, which Apache slashes to `/hunter/`.
+  target and the browser extension name `/hunter/`. `frontend/` ships no Hunter
+  page or asset; the old address `/hunter.html` 301s to `/hunter`
+  (`frontend/.htaccess`), which Apache slashes to `/hunter/`.
 - **`/admin/`** is Admin's React app (`apps/admin/`, ADR-039), which replaces
   `/admin` above at its cutover. `.github/workflows/deploy.yml` builds it and
   stages `apps/admin/dist/` (without `.vite/`) into `dist/admin/`, with its own
@@ -658,8 +624,8 @@ None has an inline script, so each carries its own CSP with
   (ADR-037). `frontend/` ships zero Quant assets, `frontend/sw.js` explicitly
   bypasses `/quant`, `/quant/*`, and `/quant.html`, and `.github/workflows/deploy.yml`
   stages `quant/dist/` into `dist/quant/`. Links from the staff nav
-  (`#nav-menu-quant` on `/admin` and `/hunter.html`) and account menus
-  (`#nav-quant-btn` on `/` and `/hunter.html`) remain permission-gated and
+  (`#nav-menu-quant` on `/admin`) and account menus
+  (`#nav-quant-btn` on `/`) remain permission-gated and
   resolve cleanly via Apache's `.htaccess` canonical redirect (`/quant.html` →
   `/quant` → `/quant/`).
 - **`/privacy`** (`privacy.html`, `privacy.css`) is a static document with a
@@ -769,8 +735,8 @@ pages *are* under a CSP (`script-src 'self'`), so they resolve the theme before
 first paint with a file instead, `js/app-shared/theme-prepaint.js`, loaded
 blocking ahead of their stylesheets - querying `(prefers-color-scheme: dark)`
 so an unset OS preference resolves to `"light"` just like the SPA (`APP-7`),
-instead of painting dark and flashing light at `DOMContentLoaded`. `/admin` and
-`/hunter` load `theme-prepaint.js` ahead of `theme-bootstrap.js` as well.
+instead of painting dark and flashing light at `DOMContentLoaded`. `/admin`
+loads `theme-prepaint.js` ahead of `theme-bootstrap.js` as well.
 
 ---
 
@@ -1098,10 +1064,9 @@ file from an unchanged one.
 | `theme-bootstrap.js` | Built separately as an IIFE — it runs before first paint as a plain script |
 | `app-shared/theme-prepaint.js` | Built separately as an IIFE for the same reason, and loaded by the four Dev Tools pages only |
 | `js/arcade/shell.js` | Built separately as an ESM entry for `/arcade`. Kept out of the `splitting` group on purpose: it shares no module with the SPA, and the service worker's shell list is derived from the SPA's graph |
-| CSS | `styles.css`, `auth-modal.css`, `fonts.css`, `admin.css`, `privacy.css`, `app-chrome.css`, `app-shared.css`, `arcade.css`, `cron.css`, `crypto.css`, `json.css`, `diff.css`, `hunter.css` bundled and minified, font and image assets emitted as hashed file assets with `url()` references rewritten |
+| CSS | `styles.css`, `auth-modal.css`, `fonts.css`, `admin.css`, `privacy.css`, `app-chrome.css`, `app-shared.css`, `arcade.css`, `cron.css`, `crypto.css`, `json.css`, `diff.css` bundled and minified, font and image assets emitted as hashed file assets with `url()` references rewritten |
 | Static | Copied by extension allowlist; `tests/` skipped; `fonts/` and CSS assets skipped (the hashed copies come from the CSS build); vendor scripts, `.htaccess`, `worldcup.html`, `ucl.html` and `arcade.html` copied explicitly. Every other `.html` in `frontend/` (including `cron.html`, `crypto.html` and `json.html`) is discovered by the rewrite pass, so a new standalone page needs no registration here. Images and PDFs ship content-hashed and the pages point at the hashed name; `rjasti_resume.pdf`, `favicon.ico` and every root `*-preview.png` **also** ship un-hashed at their source path (`isStableAlias`), because bookmarks, crawlers and `sitemap.xml` hold those URLs and nothing can rewrite them. Shipped only hashed, all of them 404'd. `.htaccess` serves the aliases `max-age=3600, must-revalidate` |
 | `index.html` | Asset `src`/`href` attributes rewritten to hashed paths. **Inline `<script>` bodies are never touched.** Throws if no reference was rewritten |
-| `js/hunter/hunter.js` | Built separately as one ESM file with no splitting, so every byte `/hunter.html` ships is named `hunter-*` and counted against `HUNTER_BUDGETS_KIB` (**342 KiB JS / 60 KiB CSS**; measured **310.3 KiB JS / 59.6 KiB CSS**) instead of the SPA's `BUDGETS_KIB` (**506 KiB JS / 378 KiB CSS**; measured **504.9 KiB JS / 372.3 KiB CSS**). The build throws if `hunter.html`'s entry or stylesheet is left unrewritten |
 | `sw.js` | `CACHE_NAME` and `PRECACHE_URLS` rewritten from what was actually built. Throws naming the constant if either one cannot be rewritten |
 
 Two invariants the script protects:

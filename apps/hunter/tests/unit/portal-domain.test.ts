@@ -14,7 +14,7 @@ import {
 } from "@/domain/portal";
 import { NOW, portalAccount, portalStatus, portalVendor } from "../stand-in";
 
-/* The live cases (`frontend/tests/hunter-vault.test.js`, its Workday part, and
+/* Ported from the old page's cases (`frontend/tests/hunter-vault.test.js`, its Workday part, and
    `frontend/tests/hunter-portal.test.js`), as words and choices. */
 const days = (n: number) => new Date(NOW + n * 86_400_000).toISOString();
 const entry = (vendor: string): PortalEntry => {

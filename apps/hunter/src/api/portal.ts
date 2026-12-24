@@ -6,8 +6,8 @@ import { automationQuery, vaultQuery } from "./queries";
 import type { AutomationStatus, PortalAccount } from "./types";
 
 /**
- * Vault's portal switches (`frontend/js/hunter/hunter-portal.js`). Every one goes through the
- * step-up, as the live page's do: the server asks only to turn a thing on, so turning one off
+ * Vault's portal switches, ported from `frontend/js/hunter/hunter-portal.js`. Every one goes
+ * through the step-up, as the old page's did: the server asks only to turn a thing on, so turning one off
  * never shows the dialog. Not done: the confirmation was cancelled.
  */
 

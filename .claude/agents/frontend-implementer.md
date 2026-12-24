@@ -57,7 +57,8 @@ evidence. You do not decide what the task is, and you do not decide whether it i
   what you ran, and the `verifier` re-runs it.
 - **In `frontend/`**: no framework or component model (ADR-001). Outside text reaches the
   DOM one of the four ways in `.claude/rules/frontend-js-ui.md`: `textContent`,
-  `escapeHTML()`, `DOMPurify.sanitize()` for HTML, `safeHref()` for a URL.
+  `escapeHTML()`, `DOMPurify.sanitize()` for HTML, and a URL only once its scheme is
+  checked as `http:` or `https:`.
 - **In `quant/`** (ADR-038): React and TypeScript, under `.claude/rules/quant-frontend.md`.
   Nothing is shared with `frontend/`, in either direction: no import, no token, no
   stylesheet. Outside text is a React text node, never an HTML sink. A research-only
@@ -68,7 +69,7 @@ evidence. You do not decide what the task is, and you do not decide whether it i
   breaks all three.
 - Design Standards for the SPA: All UI elements must follow `.claude/rules/design-system.md`. Never
   render an unstyled native `<select>` dropdown in user-facing UI (use the Liquid Glass
-  combobox helpers `select()` in `hunter-api.js` or `selectField()` in `admin-ui.js`, with
+  combobox helper `selectField()` in `admin-ui.js`, with
   an accessible `.sr-only` native select). Always use canonical design tokens for surfaces
   (`--card-bg`, `--surface-soft`, `--glass-dense`, `--glass-solid`), hover washes
   (`--wash-raise`), rims (`box-shadow: var(--glass-rim), var(--elev-*)`), and minimum 44px

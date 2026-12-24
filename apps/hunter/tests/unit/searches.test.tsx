@@ -14,7 +14,7 @@ import {
 } from "../stand-in";
 import { heading, later, open, screen, settle, status, waitFor } from "./page";
 
-/* R38: Searches (`frontend/js/hunter/hunter-searches.js`), ported from
+/* R38: Searches, ported from `frontend/js/hunter/hunter-searches.js` and
    `frontend/tests/hunter-searches.test.js`. */
 
 const SEARCHES = "GET /hunter/searches";
@@ -24,7 +24,7 @@ const PATCH = `PATCH /hunter/searches/${SEARCH_ID}`;
 const CREATE = "POST /hunter/searches";
 const POLL = `POST /hunter/searches/${SEARCH_ID}/poll-now`;
 
-/** The live test's search: no boards, no scope, so it looks at the companies Hunter watches. */
+/** The old page's test search: no boards, no scope, so it looks at the companies Hunter watches. */
 const plain = (patch: Partial<Search> = {}): Search => {
   const { boards: _, scope: __, ...criteria } = search().criteria;
   return search({ criteria: criteria as Search["criteria"], ...patch });
@@ -88,7 +88,7 @@ describe("the page", () => {
     expect(await screen.findByRole("heading", { level: 3, name: "Data roles" })).toBeVisible();
   });
 
-  it("asks only the routes the live page asks", async () => {
+  it("asks only the routes the old page asked", async () => {
     const page = await openSearches();
     expect(page.sent.map(({ route }) => route).filter((route) => !route.startsWith("GET /auth"))).toEqual(
       expect.arrayContaining([SEARCHES, DISCOVERY, SPONSORS]),

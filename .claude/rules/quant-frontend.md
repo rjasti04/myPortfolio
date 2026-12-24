@@ -18,8 +18,8 @@ its own design system, component library, build, tests, and bundle budget.
   `frontend/` (`../frontend/...`), and nothing under `frontend/` may import
   from `quant/`. Enforced by ESLint `no-restricted-imports` and
   `quant/scripts/check-boundaries.mjs`.
-- **Zero portfolio styling or tokens**: Never link `styles.css`, `admin.css`,
-  `hunter.css`, or `fonts.css`. Never reference portfolio CSS variables
+- **Zero portfolio styling or tokens**: Never link `styles.css`, `admin.css`
+  or `fonts.css`. Never reference portfolio CSS variables
   (`--card-bg`, `--glass-sheen`, `--glass-rim`, `--accent-fill`, etc.) or
   classes (`.admin-*`, `.hunter-*`). Every Quant token is namespaced `--q-*`
   in `quant/src/styles/tokens.css`.

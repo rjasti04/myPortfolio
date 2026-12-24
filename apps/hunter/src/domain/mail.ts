@@ -1,5 +1,5 @@
 /**
- * Email, as the live page words and decides it (`frontend/js/hunter/hunter-mail.js`): the
+ * Email, as the old page worded and decided it (ported from `frontend/js/hunter/hunter-mail.js`): the
  * four states and their words, the ways to connect and which is Recommended, the return from
  * a sign-in, and the words of recent mail. No React: the page draws what these say.
  */

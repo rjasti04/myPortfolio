@@ -20,7 +20,7 @@ import {
 } from "@/domain/vault";
 import { ACCOUNTS, portalAccount } from "../stand-in";
 
-/* The live cases (`frontend/tests/hunter-vault.test.js`), as words and choices. */
+/* Ported from the old page's cases (`frontend/tests/hunter-vault.test.js`), as words and choices. */
 
 describe("a revealed password (R40)", () => {
   it("counts down from 30 s, stepped by the second, and is gone at exactly 30 s", () => {
@@ -69,7 +69,7 @@ describe("the accounts", () => {
     ]);
   });
 
-  it("titles and describes each account as the live row does", () => {
+  it("titles and describes each account as the old row did", () => {
     const [workday, greenhouse, oracle] = ACCOUNTS as [
       (typeof ACCOUNTS)[0],
       (typeof ACCOUNTS)[0],

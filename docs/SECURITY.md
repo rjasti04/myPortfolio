@@ -1200,8 +1200,8 @@ Autonomous opt-in and turning bot access off need none.
   fallback (see Known limitations).
 
 **Egress.** Hunter adds server-side destinations only. The browser still talks
-to nothing but the API: `hunter.html`'s CSP is `connect-src 'self'` plus the
-API origins, with `form-action 'none'`, `object-src 'none'` and no inline
+to nothing but the API: the React Hunter's CSP (`apps/hunter/index.html`) is
+`connect-src 'self'` plus the API origins, with `form-action 'none'`, `object-src 'none'` and no inline
 script.
 
 | Destination | Why | Guard |
@@ -1663,7 +1663,7 @@ that holds **no credential**. Its permissions are exactly `activeTab`,
 `contextMenus` and `storage`, with no host permissions, content scripts,
 `scripting`, web-accessible resources or `externally_connectable`, and its
 pages' CSP is `script-src 'self'; object-src 'none'`. The toolbar button or a
-right-clicked link opens `{origin}/hunter.html?url=&title=&source=extension` - the
+right-clicked link opens `{origin}/hunter/?url=&title=&source=extension` - the
 existing share target - in a new tab, where the page's own session and role gate
 do the intake (`via: "extension"`). It makes no request, injects no script and
 reads no page on any site, LinkedIn and Indeed included; only the tab's URL and
@@ -1761,7 +1761,7 @@ only when the readiness list is empty.
   (`server/services/hunter/step_up.py`) checks an access dependency before it
   spends anything. Hunter keeps the default; Quant's `/activate` passes
   `gate=require_admin`, so a superuser holding a grant (taken on
-  `/hunter.html`) - or the Quant permission - still cannot spend it on an
+  `/hunter/`) - or the Quant permission - still cannot spend it on an
   admin action.
 - **One grant per session, shared.** `POST /quant/step-up` is Hunter's
   `grant_step_up` with Quant's own audit event (`quant.step_up.granted`) and
@@ -1783,15 +1783,15 @@ exhaustive**: a fund missing from them passes. The page says so; an addition
 is a reviewed code change. A curated cash-like fund stays refused for a trend
 template whatever asset class the owner claims for it.
 
-**The page.** `/quant.html` carries Hunter's CSP unchanged - `default-src
+**The page.** `/quant.html` carries `admin.html`'s CSP unchanged - `default-src
 'self'`, `script-src 'self'` with no inline hash (it has no inline script),
 `object-src 'none'`, `form-action 'none'`, `connect-src 'self'` plus the
 first-party API origins (the loopback pair is stripped from `dist/`) - and no
 third-party origin (ADR-016); `scripts/tests/build.test.js` checks the shipped
 copy. It is `noindex`, `no-referrer`, in neither the sitemap, `robots.txt` nor
 the service worker's precache, and linked only from the staff nav on `/admin`
-and `/hunter.html` (`#nav-menu-quant`), the `/admin` account menu, and the
-account menu on `/` and `/hunter.html` (`#nav-quant-btn`), each rendered only
+(`#nav-menu-quant`), the `/admin` account menu, and the
+account menu on `/` (`#nav-quant-btn`), each rendered only
 for an account holding Quant (`permissions` from `/auth/me`). Those links are UI
 only, never the control: an account without it who types the URL meets the
 page's own gate and the router's `require_permission`. Its gate asks

@@ -195,9 +195,6 @@ SECURITY_SENSITIVE = (
     "frontend/js/admin-inbox.js",
     "frontend/js/admin-ui.js",
     "frontend/js/chat.js",
-    "frontend/js/hunter/hunter-api.js",
-    "frontend/js/hunter/hunter-followups.js",
-    "frontend/js/hunter/hunter-review.js",
     "frontend/js/syntax-highlighter.js",
     "frontend/js/utils.js",
     # Automation that can merge or deploy, the agents' own guards, and what a review has to

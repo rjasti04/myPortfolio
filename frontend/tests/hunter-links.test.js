@@ -1,12 +1,12 @@
-// R4 (.claude/specs/2026-12-24-integration.md): every link to Hunter names
-// /hunter/, the React app. The old page still ships until its removal PR, and
-// /hunter.html only reaches the app through the live .htaccess's 301, so a
-// link left on the old address costs a redirect and keeps the old page alive.
+// R4 and R7 (.claude/specs/2026-12-24-integration.md): every link to Hunter
+// names /hunter/, the React app. The old page is gone, and /hunter.html only
+// reaches the app through the live .htaccess's 301, so a link left on the old
+// address costs a redirect and points at a file that no longer ships.
 //
-// Scans the shipped sources that link to Hunter: the SPA's modules and pages,
-// its manifest, the browser extension and the Admin app. The old page itself
-// (frontend/hunter.html) and its modules (frontend/js/hunter/) are the only
-// files allowed to name it; both go in the removal PR.
+// Scans the shipped sources that link to Hunter: the SPA's modules, pages,
+// service worker and manifest, the browser extension and the Admin and
+// Portfolio apps. No file may name the old address but the service worker's
+// bypass line, which keeps a request for it off the portfolio's cache.
 
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
@@ -22,16 +22,25 @@ const OLD_ADDRESS = /[/"'`]hunter\.html\b/;
 
 const SOURCES = [
   { dir: "frontend/js", ext: /\.js$/ },
-  { dir: "frontend", ext: /\.(html|json)$/, flat: true },
+  { dir: "frontend", ext: /\.(html|json|js)$/, flat: true },
   { dir: "extension/hunter", ext: /\.(js|html|json)$/ },
   { dir: "apps/admin/src", ext: /\.(ts|tsx|js|json|html|css)$/ },
   { dir: "apps/portfolio/src", ext: /\.(ts|tsx|js|json|html|css)$/ },
 ];
 
-const ALLOWED = new Set(["frontend/hunter.html"]);
-const ALLOWED_DIRS = ["frontend/js/hunter/"];
+/** The one line allowed the old address: sw.js lets /hunter, /hunter/ and
+ *  /hunter.html through to the network. */
+const SW_BYPASS = 'url.pathname === "/hunter.html") return;';
+const allowed = (path, line) => path === "frontend/sw.js" && line.trim().endsWith(SW_BYPASS);
 
-const allowed = (path) => ALLOWED.has(path) || ALLOWED_DIRS.some((dir) => path.startsWith(dir));
+/** Each line of `text` that names the old address and is not allowed to. */
+function offendersIn(path, text) {
+  const out = [];
+  text.split("\n").forEach((line, index) => {
+    if (OLD_ADDRESS.test(line) && !allowed(path, line)) out.push(`${path}:${index + 1}: ${line.trim()}`);
+  });
+  return out;
+}
 
 function files() {
   const out = [];
@@ -56,11 +65,22 @@ describe("links to Hunter (R4)", () => {
       assert.doesNotMatch(prose, OLD_ADDRESS, prose);
   });
 
-  it("names /hunter/, never /hunter.html, in every shipped source but the old page", () => {
+  it("catches a planted link, in sw.js too, and lets only the bypass line through", () => {
+    const bypass = readFileSync(join(ROOT, "frontend/sw.js"), "utf8")
+      .split("\n")
+      .find((line) => line.trim().endsWith(SW_BYPASS));
+    assert.ok(bypass, "frontend/sw.js no longer bypasses /hunter.html: update SW_BYPASS");
+    assert.deepEqual(offendersIn("frontend/sw.js", bypass), []);
+    assert.equal(offendersIn("frontend/js/auth-ui.js", `a.href = "/hunter.html";\n${bypass}`).length, 2);
+    assert.equal(offendersIn("frontend/sw.js", 'fetch("/hunter.html");').length, 1);
+  });
+
+  it("names /hunter/, never /hunter.html, in every shipped source", () => {
     const scanned = files();
     for (const must of [
       "frontend/js/auth-ui.js",
       "frontend/manifest.json",
+      "frontend/sw.js",
       "extension/hunter/intake.js",
       "apps/portfolio/src/features/account/AccountMenu.tsx",
     ])
@@ -71,14 +91,20 @@ describe("links to Hunter (R4)", () => {
     );
 
     const offenders = [];
-    for (const path of scanned) {
-      if (allowed(path)) continue;
-      readFileSync(join(ROOT, path), "utf8")
-        .split("\n")
-        .forEach((line, index) => {
-          if (OLD_ADDRESS.test(line)) offenders.push(`${path}:${index + 1}: ${line.trim()}`);
-        });
-    }
+    for (const path of scanned) offenders.push(...offendersIn(path, readFileSync(join(ROOT, path), "utf8")));
     assert.deepEqual(offenders, [], "link to /hunter/ instead");
+  });
+});
+
+describe("the manifest's share target", () => {
+  // Moved from hunter-share.test.js when the old page went: the installed
+  // share target opens the React app.
+  it("declares the share target", () => {
+    const manifest = JSON.parse(readFileSync(join(ROOT, "frontend/manifest.json"), "utf8"));
+    assert.deepEqual(manifest.share_target, {
+      action: "/hunter/",
+      method: "GET",
+      params: { title: "title", text: "text", url: "url" },
+    });
   });
 });

@@ -285,7 +285,7 @@ export interface Search extends SearchName {
   created_at: string | null;
 }
 
-/** `SearchIn`, as the live page sends it: no key whose value is null. */
+/** `SearchIn`, as the old page sent it: no key whose value is null. */
 export interface NewSearch {
   name: string;
   criteria: Partial<SearchCriteria>;

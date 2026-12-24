@@ -4,7 +4,7 @@ import { deleteQuestionBody, grouped, jobOf, sizeText } from "@/domain/resumes";
 import { copyFile, metrics, resumeFile } from "../stand-in";
 
 describe("insights in words", () => {
-  // The live module's case (`frontend/tests/hunter-insights.test.js`).
+  // Ported from the old module's case (`frontend/tests/hunter-insights.test.js`).
   it("words evidence as one sentence of counts", () => {
     expect(evidenceText({ submitted: 8, responded: 0 })).toBe("Based on 8 sent and 0 answered.");
     expect(evidenceText({ discovered: 1200, ghost_suspected: 700, odd_key: 2 })).toBe(
@@ -59,7 +59,7 @@ describe("insights in words", () => {
 });
 
 describe("resumes in words", () => {
-  it("writes a size as the live page does", () => {
+  it("writes a size as the old page did", () => {
     expect([sizeText(800), sizeText(48_213), sizeText(2_400_000)]).toEqual(["800 B", "47 KB", "2.3 MB"]);
   });
 

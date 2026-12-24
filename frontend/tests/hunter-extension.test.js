@@ -1,4 +1,4 @@
-import { describe, it, before, after } from "node:test";
+import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { JSDOM } from "jsdom";
@@ -7,7 +7,8 @@ import { JSDOM } from "jsdom";
    extension holds no credential and reads no page. Its manifest asks for
    `activeTab`, `contextMenus` and `storage` and nothing else; a click opens
    Hunter's own share target with the tab's URL and title and
-   `source=extension`, which the page posts as `via: "extension"`. */
+   `source=extension`. The React app's share intake, which posts it as
+   `via: "extension"`, is tested in apps/hunter/tests/unit/share.test.ts. */
 
 const EXTENSION = new URL("../../extension/hunter/", import.meta.url);
 const manifest = JSON.parse(readFileSync(new URL("manifest.json", EXTENSION), "utf8"));
@@ -175,7 +176,7 @@ describe("buildIntakeUrl (R102)", () => {
   });
 
   it("accepts https origins and only local http ones", () => {
-    assert.equal(intake.normaliseOrigin("https://rjasti.com/hunter.html?x=1"), "https://rjasti.com");
+    assert.equal(intake.normaliseOrigin("https://rjasti.com/hunter/?x=1"), "https://rjasti.com");
     assert.equal(intake.normaliseOrigin("https://staging.example.com:8443"), "https://staging.example.com:8443");
     assert.equal(intake.normaliseOrigin("http://localhost:8000"), "http://localhost:8000");
     assert.equal(intake.normaliseOrigin("http://127.0.0.1:5500/"), "http://127.0.0.1:5500");
@@ -269,100 +270,5 @@ describe("options page (R102)", () => {
     assert.equal(input.hasAttribute("aria-invalid"), false);
     assert.match(status.textContent, /^Saved\./);
     dom.window.close();
-  });
-});
-
-describe('Hunter page takes the extension\'s share as via "extension" (R103)', () => {
-  let dom;
-  const posts = [];
-  const ok = (body) => ({ ok: true, status: 200, json: async () => body });
-  const settle = async () => {
-    for (let i = 0; i < 6; i += 1) await new Promise((resolve) => setTimeout(resolve, 2));
-  };
-
-  before(async () => {
-    const html = readFileSync(new URL("../hunter.html", import.meta.url), "utf8");
-    const opened = intake.buildIntakeUrl("https://rjasti.com", {
-      url: "https://www.linkedin.com/jobs/view/1234567890/",
-      title: "Platform Engineer",
-    });
-    dom = new JSDOM(html, { url: opened, pretendToBeVisual: true });
-    global.window = dom.window;
-    global.document = dom.window.document;
-    global.localStorage = dom.window.localStorage;
-    global.getComputedStyle = dom.window.getComputedStyle.bind(dom.window);
-    global.requestAnimationFrame = dom.window.requestAnimationFrame.bind(dom.window);
-    global.MutationObserver = dom.window.MutationObserver;
-    global.Element = dom.window.Element;
-    global.AbortController = dom.window.AbortController;
-    global.Event = dom.window.Event;
-    dom.window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
-    dom.window.scrollTo = () => {};
-    global.fetch = async (url, init = {}) => {
-      const parsed = new URL(String(url));
-      if (parsed.pathname.endsWith("/auth/me"))
-        return ok({ username: "owner", email: "o@example.com", role: "superuser", permissions: ["hunter"] });
-      if (parsed.pathname === "/api/hunter/links") {
-        posts.push(JSON.parse(init.body));
-        return ok({
-          created: true,
-          application_id: "a1",
-          posting_id: "p1",
-          status: "needs_input",
-          block_reason: "jd_text_required",
-          canonical_key: "linkedin:1234567890",
-          target: "linkedin",
-        });
-      }
-      if (parsed.pathname === "/api/hunter/setup")
-        return ok({
-          profile_ready: true,
-          active_resume: null,
-          resumes: 0,
-          core_answers: { answered: 0, total: 14 },
-          mail: { connected: false },
-          applications: 0,
-        });
-      if (parsed.pathname === "/api/hunter/applications") return ok({ items: [], counts: {} });
-      if (parsed.pathname === "/api/hunter/suggestions") return ok({ items: [] });
-      return { ok: false, status: 404, json: async () => ({}) };
-    };
-    localStorage.setItem("rj_access_token", "token");
-    await import("../js/hunter/hunter.js");
-    document.dispatchEvent(new dom.window.Event("DOMContentLoaded"));
-    await settle();
-  });
-
-  after(() => {
-    dom.window.close();
-    for (const name of [
-      "window",
-      "document",
-      "localStorage",
-      "getComputedStyle",
-      "requestAnimationFrame",
-      "MutationObserver",
-      "Element",
-      "AbortController",
-      "Event",
-      "fetch",
-    ]) {
-      delete global[name];
-    }
-  });
-
-  it('posts the link once, as via "extension", with the title and no page text', () => {
-    assert.deepEqual(posts, [
-      {
-        url: "https://www.linkedin.com/jobs/view/1234567890/",
-        via: "extension",
-        title: "Platform Engineer",
-      },
-    ]);
-  });
-
-  it("strips url, title and source from the address", () => {
-    assert.equal(dom.window.location.search, "");
-    assert.equal(dom.window.location.pathname, "/hunter/");
   });
 });

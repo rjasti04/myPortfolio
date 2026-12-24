@@ -25,7 +25,7 @@ import {
 import { mailClassLabel, mailStateLabel, mailStateTone, OAUTH_REASONS } from "@/domain/labels";
 import { MAIL, MAIL_MESSAGES, mailStatus } from "../stand-in";
 
-/* The live cases (`frontend/tests/hunter-mail.test.js`), as words and choices. */
+/* Ported from the old page's cases (`frontend/tests/hunter-mail.test.js`), as words and choices. */
 const SNAKE = /\b[a-z]+_[a-z_]+\b/;
 
 describe("the four states (R39)", () => {

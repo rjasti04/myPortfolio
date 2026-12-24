@@ -21,7 +21,7 @@ import { heading, open, screen, status, waitFor } from "./page";
 const rail = () => screen.getAllByRole("navigation", { name: "Hunter" })[0] as HTMLElement;
 
 describe("the way around", () => {
-  it("has every page of the live Hunter, and says where one is", async () => {
+  it("has every page of the old Hunter, and says where one is", async () => {
     const { user: person } = await open("/");
     await heading("Nothing needs you right now");
     expect(

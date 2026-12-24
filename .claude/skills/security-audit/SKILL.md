@@ -89,7 +89,8 @@ minimum enforced by `server/config/settings.py`.
 - Anything a user or the model wrote reaches the DOM one of four ways
   (`.claude/rules/frontend-js-ui.md`, "Text goes in as text"): as text through
   `textContent`; through `escapeHTML()` inside a template string; through
-  `DOMPurify.sanitize()` when it is HTML; and through `safeHref()` when it is a URL.
+  `DOMPurify.sanitize()` when it is HTML; and, when it is a URL, only once its scheme is
+  checked as `http:` or `https:`.
 - Vendored libraries (`DOMPurify` and `marked`) are strictly self-hosted; never import from CDNs.
   `scripts/tests/build.test.js` fails if a copy differs from the locked npm package.
   `permissions.deny` refuses reading them, and a repo-wide search skips them.

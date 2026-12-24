@@ -9,7 +9,7 @@ const CHECK_OK = {
   untranslated: [],
 };
 
-/** The live module's cases (`frontend/tests/hunter-translate.test.js`). */
+/** Ported from the old module's cases (`frontend/tests/hunter-translate.test.js`). */
 describe("a translation's check in words", () => {
   it("words every issue of a failed check", () => {
     const issues = translationIssues(

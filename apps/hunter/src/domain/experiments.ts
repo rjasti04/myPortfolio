@@ -1,6 +1,6 @@
 /**
  * Resume experiments in words: a rate with its 95% range, a p-value, the verdict. Word for
- * word the live page's (`frontend/js/hunter/hunter-experiments.js`).
+ * word the old page's, ported from `frontend/js/hunter/hunter-experiments.js`.
  */
 import type { Experiment, ResumeFile, Variant } from "@/api/types";
 

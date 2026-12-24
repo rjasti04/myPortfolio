@@ -19,7 +19,7 @@ import {
 import { AI_KEY_ERRORS } from "@/domain/labels";
 import { aiKey, aiKeys } from "../stand-in";
 
-/** The live cases (`frontend/tests/hunter-ai-keys.test.js`), as words. */
+/** Ported from the old page's cases (`frontend/tests/hunter-ai-keys.test.js`), as words. */
 describe("a saved key in words", () => {
   it("says its use, one call and many", () => {
     expect(usageText(aiKey())).toBe("3 calls · 1,200 in / 340 out tokens");

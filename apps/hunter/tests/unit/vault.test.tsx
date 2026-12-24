@@ -6,8 +6,8 @@ import { NOT_SAVED } from "@/domain/stepup";
 import { ACCOUNTS, automationStatus, portalAccount, portalAccounts } from "../stand-in";
 import { act, fromAnotherTab, heading, later, open, screen, settle, status, waitFor } from "./page";
 
-/* R40: Vault's accounts (`frontend/js/hunter/hunter-vault.js` and
-   `frontend/tests/hunter-vault.test.js`): the notice first, the reveal for 30 seconds through
+/* R40: Vault's accounts, ported from `frontend/js/hunter/hunter-vault.js` and
+   `frontend/tests/hunter-vault.test.js`: the notice first, the reveal for 30 seconds through
    the step-up, the password generated once, Rotate, Forget and the export. */
 
 const LIST = "GET /hunter/vault/accounts";
