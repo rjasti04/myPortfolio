@@ -1,8 +1,13 @@
 import "@testing-library/jest-dom/vitest";
+import { configure } from "@testing-library/react";
 import * as axeMatchers from "vitest-axe/matchers";
 import { expect } from "vitest";
 
 expect.extend(axeMatchers);
+
+// Every page is loaded on first use, and on a busy CI runner that can take longer than
+// Testing Library's default second, so a `findBy` waits as long as it does in the other apps.
+configure({ asyncUtilTimeout: 4000 });
 
 class ResizeObserverMock {
   observe() {}
