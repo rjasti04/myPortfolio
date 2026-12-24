@@ -1,7 +1,7 @@
 # Intent: Admin in React, redesigned
 
 **Date**: 2026-12-24
-**Status**: Draft
+**Status**: Approved (owner, 2026-12-24); step A in progress
 **Companion spec**: `.claude/specs/2026-12-24-admin-react.md`
 
 ## 1. Problem & Persona Context

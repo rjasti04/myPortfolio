@@ -1,7 +1,7 @@
 # Technical Specification: Admin in React, redesigned
 
 **Date**: 2026-12-24
-**Status**: Draft
+**Status**: Approved (owner, 2026-12-24); step A in progress
 **Related Intent**: `.claude/intents/2026-12-24-admin-react.md`
 **Target Audience**: Owner, Work Sample
 
