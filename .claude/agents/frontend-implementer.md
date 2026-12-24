@@ -57,7 +57,8 @@ evidence. You do not decide what the task is, and you do not decide whether it i
   what you ran, and the `verifier` re-runs it.
 - **In `frontend/`**: no framework or component model (ADR-001). Outside text reaches the
   DOM one of the four ways in `.claude/rules/frontend-js-ui.md`: `textContent`,
-  `escapeHTML()`, `DOMPurify.sanitize()` for HTML, `safeHref()` for a URL.
+  `escapeHTML()`, `DOMPurify.sanitize()` for HTML, and a URL only once its scheme is
+  checked as `http:` or `https:`.
 - **In `quant/`** (ADR-038): React and TypeScript, under `.claude/rules/quant-frontend.md`.
   Nothing is shared with `frontend/`, in either direction: no import, no token, no
   stylesheet. Outside text is a React text node, never an HTML sink. A research-only

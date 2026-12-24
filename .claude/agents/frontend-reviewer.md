@@ -50,7 +50,8 @@ Preloaded skills: `frontend-module`, `testing`, `accessibility`.
 ## Audit Criteria
 - **Outside text (`.claude/rules/frontend-js-ui.md`)**: a value from a user, a model or the
   API that reaches the page other than through `textContent`, `escapeHTML()`,
-  `DOMPurify.sanitize()` or `safeHref()` is **Security (High)**. In `quant/`, so is any
+  `DOMPurify.sanitize()`, or as a URL whose `http:` or `https:` scheme was checked, is
+  **Security (High)**. In `quant/`, so is any
   HTML sink at all.
 - **Product boundary (ADR-038)**: a framework or JSX in `frontend/`, or an import, token or
   stylesheet shared between `frontend/` and `quant/`, is **Architecture (Critical)**.

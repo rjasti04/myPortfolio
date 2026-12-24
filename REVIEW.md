@@ -19,7 +19,7 @@ one appears to be wrong, argue it against the ADR - do not silently pass it.
 - **Paper trading only (ADR-035)**: Does anything add a broker host beyond Alpaca's paper API, or send an order without `QUANT_PAPER_TRADING_ENABLED` on both sides? If yes, flag as **Critical**.
 - **CSP Integrity**: If `frontend/index.html` was touched, did inline script hashes change? In `quant/index.html`, are `script-src` and `style-src` still `'self'` alone, with no inline script?
 - **Database Migrations**: Does any change in `server/models/` include a matching Alembic migration with a single head? Is it non-destructive? Does a new table have a grant decision?
-- **Outside text**: Does text from a user, a model or the API reach the page in one of the four ways: `textContent`, `escapeHTML()`, `DOMPurify.sanitize()` for HTML, `safeHref()` for a URL? In `quant/`, is it a React text node, with no HTML sink?
+- **Outside text**: Does text from a user, a model or the API reach the page in one of the four ways: `textContent`, `escapeHTML()`, `DOMPurify.sanitize()` for HTML, and a URL only once its scheme is checked as `http:` or `https:`? In `quant/`, is it a React text node, with no HTML sink?
 
 ## 3. The Repository's Own Guards
 - **Checks**: Does the PR skip, narrow or make optional a test, a CI step or a guard? The reason belongs in the PR. Without one, flag as **High**.
