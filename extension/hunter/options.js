@@ -29,7 +29,7 @@ export async function initOptions(doc, api) {
     input.value = origin;
     try {
       await api.storage.sync.set({ [ORIGIN_KEY]: origin });
-      status.textContent = `Saved. Links will open ${origin}/hunter.html.`;
+      status.textContent = `Saved. Links will open ${origin}/hunter/.`;
     } catch {
       status.textContent = "Could not save. Try again.";
     }

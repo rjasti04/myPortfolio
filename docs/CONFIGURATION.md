@@ -356,7 +356,7 @@ environments.
 | `GOOGLE_OAUTH_CLIENT_ID` | *(unset)* | The Google Cloud OAuth client for Gmail. Unset, or without its secret → 503 `gmail_not_configured` |
 | `GOOGLE_OAUTH_CLIENT_SECRET` | *(unset)* | **Secret.** That client's secret. Never logged |
 | `HUNTER_GOOGLE_REDIRECT_URI` | `https://rjasti.com/api/hunter/mail/oauth/google/callback` | Must be registered on the OAuth client exactly as written. Its path also scopes the transaction cookie |
-| `HUNTER_APP_URL` | `https://rjasti.com/hunter.html` | Where the OAuth callback sends the browser back to |
+| `HUNTER_APP_URL` | `https://rjasti.com/hunter/` | Where the OAuth callback sends the browser back to |
 | `HUNTER_MAIL_SYNC_INTERVAL_SECONDS` | `300` | Period of the `hunter-mail-sync` loop: Gmail, Microsoft Graph and IMAP polling, and the SES queue |
 | `HUNTER_RETENTION_INTERVAL_SECONDS` | `3600` | Period of the `hunter-retention` loop: excerpts, used or expired codes, and retired secrets |
 
@@ -621,7 +621,7 @@ it means changing both.
 
 Adding a new API origin also requires adding it to the `connect-src` directive
 of the CSP in `index.html`, and in each standalone page that calls the API
-(`admin.html` and `hunter.html` among them).
+(`admin.html`, `hunter.html` and `apps/hunter/index.html` among them).
 
 ---
 

@@ -1899,7 +1899,7 @@ async function setupNavUI() {
                         </a>`
             : "",
           holds("hunter")
-            ? `<a href="/hunter.html" class="nav-dropdown-item" id="nav-hunter-btn">
+            ? `<a href="/hunter/" class="nav-dropdown-item" id="nav-hunter-btn">
                             <i class="fas fa-briefcase" aria-hidden="true"></i> Hunter
                         </a>`
             : "",

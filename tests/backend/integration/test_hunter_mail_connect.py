@@ -28,7 +28,7 @@ def google(monkeypatch):
     monkeypatch.setattr(settings, "GOOGLE_OAUTH_CLIENT_ID", CLIENT_ID)
     monkeypatch.setattr(settings, "GOOGLE_OAUTH_CLIENT_SECRET", "test-client-secret")
     monkeypatch.setattr(settings, "HUNTER_GOOGLE_REDIRECT_URI", "https://rjasti.com" + CALLBACK)
-    monkeypatch.setattr(settings, "HUNTER_APP_URL", "https://rjasti.com/hunter.html")
+    monkeypatch.setattr(settings, "HUNTER_APP_URL", "https://rjasti.com/hunter/")
     state = {"email": None, "scope": f"openid {mail_connect.GMAIL_READONLY} https://www.googleapis.com/auth/userinfo.email",
              "calls": [], "raw": None, "drop": set(), "exp": None}
 
@@ -101,6 +101,14 @@ async def _callback(async_client, cookie, state, code="auth-code"):
     return response
 
 
+def test_the_default_return_address_is_the_react_hunter():
+    """The callback lands on the React Hunter at `/hunter/`, not the retired `/hunter.html`.
+
+    conftest leaves `HUNTER_APP_URL` unset, so this is the shipped default.
+    """
+    assert settings.HUNTER_APP_URL == "https://rjasti.com/hunter/"
+
+
 @pytest.mark.asyncio
 async def test_the_callback_connects_with_cookie_state_and_matching_email(async_client, google):
     account = await make_account(async_client, "gmail-ok")
@@ -109,7 +117,7 @@ async def test_the_callback_connects_with_cookie_state_and_matching_email(async_
     cookie = response.cookies[mail_connect.COOKIE_NAME]
     done = await _callback(async_client, cookie, query["state"][0])
     assert done.status_code == 303
-    assert done.headers["location"] == "https://rjasti.com/hunter.html?mail=connected"
+    assert done.headers["location"] == "https://rjasti.com/hunter/?mail=connected"
     token_call = next(params for url, params in google["calls"] if url == mail_connect.GOOGLE_TOKEN_URL)
     assert token_call["grant_type"] == ["authorization_code"]
     assert token_call["code_verifier"] and len(token_call["code_verifier"][0]) >= 43

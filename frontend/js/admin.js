@@ -192,7 +192,7 @@ function renderAccountMenu(user) {
   adminLink.append(icon("chart-line"), " Admin Panel");
   const hunterLink = el("a", "nav-dropdown-item");
   hunterLink.id = "nav-hunter-btn";
-  hunterLink.href = "/hunter.html";
+  hunterLink.href = "/hunter/";
   hunterLink.append(icon("briefcase"), " Hunter");
   const home = el("a", "nav-dropdown-item");
   home.href = "/";
@@ -498,7 +498,7 @@ function applyRole(user) {
 function showNothingHere(user) {
   const links = $("admin-state-empty-links");
   const items = [];
-  if (holds(user, "hunter")) items.push(["/hunter.html", "briefcase", "Open Hunter"]);
+  if (holds(user, "hunter")) items.push(["/hunter/", "briefcase", "Open Hunter"]);
   if (holds(user, "quant")) items.push(["/quant/", "scale-balanced", "Open Quant"]);
   items.push(["/", "home", "Back to portfolio"]);
   links?.replaceChildren(

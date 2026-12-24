@@ -517,8 +517,8 @@ jobs:
           exit "$status"
 
   # ─── 1d. HUNTER APP QUALITY GATE (ADR-039) ────────────────────────────
-  # The new Hunter (`apps/hunter/`), not deployed yet. It is checked when it, shared/
-  # or the live page whose security policy it has to match changes. The rest is as in
+  # The new Hunter (`apps/hunter/`), served at /hunter/. It is checked when it, shared/
+  # or the old page, whose security policy it has to match until its removal, changes. The rest is as in
   # the Portfolio jobs above. Its labels and API calls are compared with the live
   # page's and the server's in the backend job, which always runs.
   hunter-changes:

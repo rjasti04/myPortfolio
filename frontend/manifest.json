@@ -8,7 +8,7 @@
   "theme_color": "#0a0e14",
   "orientation": "any",
   "share_target": {
-    "action": "/hunter.html",
+    "action": "/hunter/",
     "method": "GET",
     "params": {
       "title": "title",

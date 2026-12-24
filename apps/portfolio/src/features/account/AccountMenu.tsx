@@ -169,7 +169,7 @@ function StaffLinks({ user }: { user: User }) {
       icon: "chart-line",
       text: "Admin",
     },
-    holds(user, "hunter") && { id: "nav-hunter-btn", href: "/hunter.html", icon: "briefcase", text: "Hunter" },
+    holds(user, "hunter") && { id: "nav-hunter-btn", href: "/hunter/", icon: "briefcase", text: "Hunter" },
     holds(user, "quant") && { id: "nav-quant-btn", href: "/quant/", icon: "scale-balanced", text: "Quant" },
   ].filter((link) => link !== false);
   if (!links.length) return null;

@@ -137,7 +137,7 @@ describe("the tabs an account may open", () => {
     await heading("Overview");
     expect(screen.getByText("Superuser")).toBeVisible();
     await openMenu(person, "Account menu for staff");
-    expect(await screen.findByRole("menuitem", { name: "Hunter" })).toHaveAttribute("href", "/hunter.html");
+    expect(await screen.findByRole("menuitem", { name: "Hunter" })).toHaveAttribute("href", "/hunter/");
     expect(screen.queryByRole("menuitem", { name: "Quant" })).toBeNull();
     expect(screen.getByRole("menuitem", { name: "Back to portfolio" })).toHaveAttribute("href", "/");
   });

@@ -2,7 +2,7 @@
  * The address the extension opens: Hunter's own share target (R101-R103).
  *
  * The extension holds no credential and calls no API (ADR-029). A click opens
- * `{origin}/hunter.html?url=...&title=...&source=extension` in a new tab, and
+ * `{origin}/hunter/?url=...&title=...&source=extension` in a new tab, and
  * the page - under the user's own session, after its role gate - does the
  * intake exactly as for a pasted link. Nothing here reads a page: the URL and
  * title come from the tab the user clicked on (the `activeTab` grant) or from
@@ -58,7 +58,7 @@ function intakeUrl(origin, page, title) {
   params.set("url", page);
   if (title) params.set("title", title);
   params.set("source", "extension");
-  return `${origin}/hunter.html?${params}`;
+  return `${origin}/hunter/?${params}`;
 }
 
 /**

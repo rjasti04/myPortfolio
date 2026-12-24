@@ -299,7 +299,7 @@ describe("the manifest", () => {
   it("declares the share target", () => {
     const manifest = JSON.parse(readFileSync(new URL("../manifest.json", import.meta.url), "utf8"));
     assert.deepEqual(manifest.share_target, {
-      action: "/hunter.html",
+      action: "/hunter/",
       method: "GET",
       params: { title: "title", text: "text", url: "url" },
     });

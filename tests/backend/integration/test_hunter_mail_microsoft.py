@@ -60,7 +60,7 @@ def microsoft(monkeypatch):
     monkeypatch.setattr(settings, "MICROSOFT_OAUTH_CLIENT_SECRET", "test-ms-secret")
     monkeypatch.setattr(settings, "HUNTER_MS_REDIRECT_URI", "https://rjasti.com" + CALLBACK)
     monkeypatch.setattr(settings, "HUNTER_MS_AUTHORITY", "common")
-    monkeypatch.setattr(settings, "HUNTER_APP_URL", "https://rjasti.com/hunter.html")
+    monkeypatch.setattr(settings, "HUNTER_APP_URL", "https://rjasti.com/hunter/")
     state = {
         "claims": {}, "scope": "openid profile email offline_access https://graph.microsoft.com/Mail.Read",
         "drop": set(), "calls": [], "refresh": "ok", "issued": 0, "unauthorized": set(),
@@ -126,7 +126,7 @@ async def _connect(async_client, microsoft, label):
     microsoft["claims"] = {"email": account.email}
     response, _, query = await _start(async_client, account)
     done = await _callback(async_client, response.cookies[mail_connect.MICROSOFT_COOKIE_NAME], query["state"][0])
-    assert done.headers["location"] == "https://rjasti.com/hunter.html?mail=connected", done.headers["location"]
+    assert done.headers["location"] == "https://rjasti.com/hunter/?mail=connected", done.headers["location"]
     return account
 
 
@@ -182,7 +182,7 @@ async def test_the_callback_connects_and_seals_the_refresh_token(async_client, m
     response, _, query = await _start(async_client, account)
     cookie = response.cookies[mail_connect.MICROSOFT_COOKIE_NAME]
     done = await _callback(async_client, cookie, query["state"][0])
-    assert done.status_code == 303 and done.headers["location"] == "https://rjasti.com/hunter.html?mail=connected"
+    assert done.status_code == 303 and done.headers["location"] == "https://rjasti.com/hunter/?mail=connected"
     assert done.headers["cache-control"] == "no-store"
     form = microsoft["forms"][0]
     assert form["grant_type"] == ["authorization_code"]
