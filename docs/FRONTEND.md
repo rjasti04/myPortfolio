@@ -603,7 +603,7 @@ None has an inline script, so each carries its own CSP with
 - **`/hunter`** (`hunter.html`, `hunter.css` on top of `admin.css`, the
   `js/hunter/*` entry) is the job-application copilot for the admin and superusers granted Hunter (ADR-037). It wears
   `admin.html`'s header control for control, but for which nav link carries
-  `aria-current="page"` (`frontend/tests/hunter-gate.test.js` checks): the same
+  `aria-current="page"` and its Dashboard link's `/admin` (`admin.html`'s names `/admin/`) (`frontend/tests/hunter-gate.test.js` checks): the same
   Dashboard / Hunter / Quant / View site nav, Hunter current, the Quant link
   hidden unless the account holds `quant` (`js/permissions.js`). It has the same kind of gate:
   only the `admin` and a superuser holding `hunter` get past `/auth/me`, and nobody else causes a
@@ -642,6 +642,15 @@ None has an inline script, so each carries its own CSP with
   target and the browser extension name `/hunter/`. `frontend/hunter.html` still
   ships until the pull request that removes it, and `/hunter.html` 301s to
   `/hunter`, which Apache slashes to `/hunter/`.
+- **`/admin/`** is Admin's React app (`apps/admin/`, ADR-039), which replaces
+  `/admin` above at its cutover. `.github/workflows/deploy.yml` builds it and
+  stages `apps/admin/dist/` (without `.vite/`) into `dist/admin/`, with its own
+  `.htaccess`, which sends `www.` to the apex before its fallback;
+  `frontend/sw.js` bypasses `/admin`, `/admin/*` and `/admin.html` (not
+  `/admin.css`, `/js/admin-*.js` or `/api/admin/`). Every link to Admin names
+  `/admin/`. `frontend/admin.html` still ships until the pull request that
+  removes it, and `/admin.html` 301s to `/admin`, which Apache slashes to
+  `/admin/`.
 - **`/quant/`** (moved out of `frontend/` to standalone `quant/`, ADR-038;
   see [`QUANT_FRONTEND.md`](QUANT_FRONTEND.md) and
   [`QUANT_DESIGN.md`](QUANT_DESIGN.md)) is the admin's Quant research and

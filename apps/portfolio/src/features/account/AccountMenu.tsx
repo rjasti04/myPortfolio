@@ -165,7 +165,7 @@ function StaffLinks({ user }: { user: User }) {
   const links = [
     holdsAny(user, ADMIN_PAGE_PERMISSIONS) && {
       id: "nav-admin-btn",
-      href: "/admin",
+      href: "/admin/",
       icon: "chart-line",
       text: "Admin",
     },

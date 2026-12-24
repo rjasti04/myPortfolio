@@ -273,7 +273,10 @@ without bundled fonts (the system UI stack), its own lockfile and tests, and a d
 its own (an operator console with its own tokens and charts drawn in the page). It has
 the live page's tabs for the same permissions, each at its own address
 (`/admin/overview`, `/admin/visitors`, …), and leads the live page's `admin.html#tab`
-addresses to it. CI builds it; production serves `frontend/admin.html` until the cutover.
+addresses to it. CI builds it, and the deploy stages `apps/admin/dist/` (without `.vite/`)
+into `release/dist/admin/`, served at `/admin/`. `frontend/sw.js` bypasses `/admin`,
+`/admin/*` and `/admin.html`. `frontend/admin.html` stays in the release until the pull
+request that removes it; `/admin.html` 301s to `/admin`, which Apache slashes to `/admin/`.
 Every tab is built: Overview, Visitors, Users, Inbox, Theme and Logs
 ([`MIGRATION.md`](MIGRATION.md#admin-progress)).
 

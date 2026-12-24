@@ -221,7 +221,7 @@ describe("Header session handling", () => {
         const link = document.getElementById("nav-admin-btn");
         assert.ok(link, `${role} must see the link`);
         assert.equal(link.tagName, "A");
-        assert.equal(link.getAttribute("href"), "/admin");
+        assert.equal(link.getAttribute("href"), "/admin/");
         assert.equal(link.textContent.trim(), "Admin");
       }
 
