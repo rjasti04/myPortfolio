@@ -341,7 +341,7 @@ The Hunter app (ADR-039), run from `apps/hunter/`; the deploy serves it at `/hun
 1. `npm ci --no-audit --no-fund`
 2. `npm run typecheck`, `npm run lint` — both also cover `shared/`
 3. `npm test` — Vitest
-4. `npm run build`, then `npm run test:dist` — the live page's security policy, and
+4. `npm run build`, then `npm run test:dist` — the built page's expected security policy, and
    every file the page names
 5. `npm run check:budget`, `npm run check:boundaries`
 6. `npx playwright install --with-deps chromium`, then `npm run test:e2e`

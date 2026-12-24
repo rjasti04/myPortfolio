@@ -519,8 +519,8 @@ jobs:
   # ─── 1d. HUNTER APP QUALITY GATE (ADR-039) ────────────────────────────
   # Hunter (`apps/hunter/`), served at /hunter/. It is checked when it or shared/
   # changes. The rest is as in
-  # the Portfolio jobs above. Its labels and API calls are compared with the live
-  # page's and the server's in the backend job, which always runs.
+  # the Portfolio jobs above. Its labels and API calls are held to the server's in
+  # the backend job, which always runs.
   hunter-changes:
     name: Detect Hunter Changes
     runs-on: ubuntu-latest
@@ -586,7 +586,7 @@ jobs:
       - name: Build Hunter Production Page
         run: npm run build
 
-      # The security policy against the live page's, and every file the page names.
+      # The security policy it is expected to have, and every file the page names.
       - name: Check the Built Page
         run: npm run test:dist
 
