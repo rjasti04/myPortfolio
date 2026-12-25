@@ -83,16 +83,20 @@ describe("the files", () => {
     for (const name of assets) expect(name).toMatch(/-[\w-]{8}\.(css|js|woff2)$/);
   });
 
-  // The system's own faces: the stylesheet names no file at all, let alone another site's.
-  it("load nothing from another site, and no font", () => {
+  // Self-hosted latin-subset IBM Plex fonts only: every url() points inside /admin/assets/.
+  it("load nothing from another site, and only self-hosted woff2 fonts", () => {
     const sheets = files.filter((file) => file.endsWith(".css"));
     expect(sheets).toHaveLength(1);
     for (const name of sheets) {
       const css = readFileSync(`${dist}/${name}`, "utf8");
-      expect([...css.matchAll(/url\(([^)]+)\)/g)].map(([, url]) => url)).toEqual([]);
-      expect(css).not.toMatch(/@import|@font-face/);
+      const urls = [...css.matchAll(/url\(([^)]+)\)/g)].map(([, url]) => (url ?? "").replace(/^["']|["']$/g, ""));
+      expect(urls.length).toBeGreaterThan(0);
+      for (const url of urls) expect(url).toMatch(/^\/admin\/assets\/[\w-]+-[\w-]{8}\.woff2$/);
+      expect(css).not.toMatch(/@import/);
     }
-    expect(files.filter((file) => /\.(woff2?|ttf|otf)$/.test(file))).toEqual([]);
+    const fonts = files.filter((file) => /\.(woff2?|ttf|otf)$/.test(file));
+    expect(fonts.length).toBeGreaterThan(0);
+    for (const font of fonts) expect(font).toMatch(/^assets\/[\w-]+-[\w-]{8}\.woff2$/);
   });
 
   it("are the app's own: Hunter's and the old page's are not among them", () => {

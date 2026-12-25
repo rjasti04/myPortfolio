@@ -24,60 +24,66 @@ export function Gate({ state, user, onRetry, onLogOut }: GateProps) {
   );
   return (
     <main id="content" className="grid min-h-dvh place-items-center p-4">
-      <div className="w-full max-w-md rounded-lg border border-line bg-surface p-5">
-        <p className="mb-5 flex items-center gap-2 text-sm font-semibold">
-          <Mark /> Admin
+      <div className="w-full max-w-md overflow-hidden rounded-xl border border-line bg-surface shadow-panel">
+        <p className="flex items-center gap-2.5 border-b border-rail-line bg-rail px-5 py-3.5 text-sm font-semibold tracking-tight text-on-rail">
+          <Mark isOnRail /> Admin
         </p>
-        {state === "loading" && (
-          <p role="status" className="text-fg-soft">
-            Checking access…
-          </p>
-        )}
-        {state === "signed-out" && (
-          <Words
-            icon={Lock}
-            title="Sign in required"
-            text="Sign in on the portfolio with an admin or superuser account, then come back."
-          >
-            <ButtonAnchor href="/" look="primary">
-              Go to the portfolio
-            </ButtonAnchor>
-          </Words>
-        )}
-        {state === "denied" && (
-          <Words
-            icon={ShieldHalf}
-            title="No access"
-            text="This account doesn't have admin access. Only the site owner can grant it."
-          >
-            <ButtonAnchor href="/" look="primary">
-              Back to portfolio
-            </ButtonAnchor>
-            {user && logOut}
-          </Words>
-        )}
-        {state === "empty" && (
-          <Words icon={Info} title="Nothing on this page for your account" text="Your access is on other staff pages.">
-            {otherPages(user).map(({ href, label }, index) => (
-              <ButtonAnchor key={href} href={href} look={index === 0 ? "primary" : "secondary"}>
-                Open {label}
+        <div className="p-6">
+          {state === "loading" && (
+            <p role="status" className="text-fg-soft">
+              Checking access…
+            </p>
+          )}
+          {state === "signed-out" && (
+            <Words
+              icon={Lock}
+              title="Sign in required"
+              text="Sign in on the portfolio with an admin or superuser account, then come back."
+            >
+              <ButtonAnchor href="/" look="primary">
+                Go to the portfolio
               </ButtonAnchor>
-            ))}
-            <ButtonAnchor href="/">Back to portfolio</ButtonAnchor>
-            {logOut}
-          </Words>
-        )}
-        {state === "error" && (
-          <Words
-            icon={CircleAlert}
-            title="Couldn't check access"
-            text="Couldn't reach the server. Try again in a moment."
-          >
-            <Button look="primary" icon={RotateCw} onClick={onRetry}>
-              Try again
-            </Button>
-          </Words>
-        )}
+            </Words>
+          )}
+          {state === "denied" && (
+            <Words
+              icon={ShieldHalf}
+              title="No access"
+              text="This account doesn't have admin access. Only the site owner can grant it."
+            >
+              <ButtonAnchor href="/" look="primary">
+                Back to portfolio
+              </ButtonAnchor>
+              {user && logOut}
+            </Words>
+          )}
+          {state === "empty" && (
+            <Words
+              icon={Info}
+              title="Nothing on this page for your account"
+              text="Your access is on other staff pages."
+            >
+              {otherPages(user).map(({ href, label }, index) => (
+                <ButtonAnchor key={href} href={href} look={index === 0 ? "primary" : "secondary"}>
+                  Open {label}
+                </ButtonAnchor>
+              ))}
+              <ButtonAnchor href="/">Back to portfolio</ButtonAnchor>
+              {logOut}
+            </Words>
+          )}
+          {state === "error" && (
+            <Words
+              icon={CircleAlert}
+              title="Couldn't check access"
+              text="Couldn't reach the server. Try again in a moment."
+            >
+              <Button look="primary" icon={RotateCw} onClick={onRetry}>
+                Try again
+              </Button>
+            </Words>
+          )}
+        </div>
       </div>
     </main>
   );
@@ -96,12 +102,14 @@ function Words({
 }) {
   return (
     <div role="status">
-      <h1 className="flex items-center gap-2 text-xl font-semibold">
-        <Icon aria-hidden size={20} className="text-fg-faint" />
+      <h1 className="flex items-center gap-2.5 text-xl font-semibold tracking-tight">
+        <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-accent-tint text-accent-fg">
+          <Icon aria-hidden size={18} />
+        </span>
         {title}
       </h1>
-      <p className="mt-1.5 text-fg-soft">{text}</p>
-      <div className="mt-5 flex flex-wrap gap-2">{children}</div>
+      <p className="mt-2.5 text-sm text-fg-soft">{text}</p>
+      <div className="mt-6 flex flex-wrap gap-2">{children}</div>
     </div>
   );
 }

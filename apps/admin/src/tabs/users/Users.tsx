@@ -313,32 +313,34 @@ export default function Users() {
   return (
     <>
       <PageHead title="Users" />
-      <div className="mb-3 flex flex-wrap items-end gap-2">
+      <div className="mb-4 flex flex-wrap items-end gap-3 rounded-xl border border-line bg-surface p-3.5 shadow-card">
         <SearchField
-          className="min-w-60 flex-1 sm:max-w-md"
+          className="min-w-0 flex-[1_1_16rem] sm:max-w-md"
           label="Search email or username"
           placeholder="Email or username"
           onSearch={(search) => change({ search })}
         />
-        <Select label="Role" value={filters.role} options={ROLE_OPTIONS} onChange={(role) => change({ role })} />
-        <Select
-          label="Status"
-          value={filters.status}
-          options={STATUS_OPTIONS}
-          onChange={(status) => change({ status })}
-        />
-        <Select
-          label="Access"
-          value={filters.permission}
-          options={PERMISSION_OPTIONS}
-          onChange={(permission) => change({ permission })}
-        />
+        <div className="grid w-full grid-cols-1 gap-2.5 sm:flex sm:w-auto sm:flex-wrap sm:items-end">
+          <Select label="Role" value={filters.role} options={ROLE_OPTIONS} onChange={(role) => change({ role })} />
+          <Select
+            label="Status"
+            value={filters.status}
+            options={STATUS_OPTIONS}
+            onChange={(status) => change({ status })}
+          />
+          <Select
+            label="Access"
+            value={filters.permission}
+            options={PERMISSION_OPTIONS}
+            onChange={(permission) => change({ permission })}
+          />
+        </div>
       </div>
       <Arrived
         isBusy={query.isFetching}
         text={query.data && !query.isError ? usersMeta(query.data.total, filtered) : ""}
       />
-      <div className={clsx(opened && isWide && "grid grid-cols-[minmax(0,1fr)_minmax(19rem,23rem)] items-start gap-3")}>
+      <div className={clsx(opened && isWide && "grid grid-cols-[minmax(0,1fr)_minmax(19rem,23rem)] items-start gap-4")}>
         <div ref={list} aria-busy={query.isFetching || undefined} className="min-w-0">
           {query.isPending ? (
             <Loading rows={5} />
@@ -358,7 +360,7 @@ export default function Users() {
                     isRowCurrent={isOpen}
                   />
                   {query.data.total > query.data.limit && (
-                    <div className="border-t border-line px-3 pb-2">
+                    <div className="border-t border-line bg-sunken/50 px-4 pb-3">
                       <Pager
                         offset={query.data.offset}
                         limit={query.data.limit}
@@ -370,7 +372,7 @@ export default function Users() {
                   )}
                 </>
               ) : (
-                <div className="px-3">
+                <div className="px-4">
                   <Empty>{usersEmpty(filtered)}</Empty>
                 </div>
               )}
@@ -418,16 +420,16 @@ function tableColumns(isOpen: (user: AdminUser) => boolean, onOpen: (user: Admin
         aria-controls={PANEL_ID}
         aria-expanded={isOpen(user)}
         onClick={() => onOpen(user)}
-        className="-mx-1 flex max-w-64 min-w-0 items-center gap-2 rounded-md px-1 py-0.5 text-left hover:bg-hover pointer-coarse:min-h-11"
+        className="-mx-1.5 flex max-w-64 min-w-0 items-center gap-2.5 rounded-lg px-1.5 py-1 text-left transition-colors duration-150 hover:bg-hover pointer-coarse:min-h-11"
       >
         <span
           aria-hidden
-          className="grid size-7 shrink-0 place-items-center rounded-full bg-accent-tint text-xs font-semibold text-accent-fg"
+          className="grid size-8 shrink-0 place-items-center rounded-full bg-accent-tint text-xs font-semibold text-accent-fg"
         >
           {(user.username || user.email || "?").charAt(0).toUpperCase()}
         </span>
         <span className="flex min-w-0 flex-col">
-          <span className="truncate font-medium">{user.username || "No display name"}</span>
+          <span className="truncate font-semibold text-fg">{user.username || "No display name"}</span>
           {/* One line with an ellipsis; the full address stays on hover. */}
           <span className="truncate text-xs text-fg-soft" title={user.email || undefined}>
             {user.email}
@@ -466,24 +468,24 @@ function SidePanel({
       id={PANEL_ID}
       role="dialog"
       aria-labelledby={titleId}
-      className="sticky top-3 flex max-h-[calc(100dvh-1.5rem)] min-w-0 flex-col rounded-lg border border-line bg-surface"
+      className="sticky top-16 flex max-h-[calc(100dvh-5rem)] min-w-0 flex-col overflow-hidden rounded-xl border border-line bg-surface shadow-panel"
       onKeyDown={(event) => {
         if (event.key !== "Escape" || event.defaultPrevented) return;
         event.preventDefault();
         onClose();
       }}
     >
-      <div className="flex items-start justify-between gap-3 border-b border-line px-3 py-2">
+      <div className="flex items-start justify-between gap-3 border-b border-line bg-sunken/50 px-4 py-3">
         <div className="min-w-0">
-          <h2 id={titleId} ref={title} tabIndex={-1} className="text-base font-semibold break-all">
+          <h2 id={titleId} ref={title} tabIndex={-1} className="text-base font-semibold tracking-tight break-all">
             {heading}
           </h2>
-          {email && <p className="text-sm break-all text-fg-soft">{email}</p>}
+          {email && <p className="mt-0.5 text-xs break-all text-fg-soft">{email}</p>}
         </div>
         <Button isIcon look="quiet" icon={X} aria-label="Close account panel" className="-mr-1.5" onClick={onClose} />
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3">{children}</div>
-      {footer && <div className="flex justify-end gap-2 border-t border-line px-3 py-2">{footer}</div>}
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4">{children}</div>
+      {footer && <div className="flex justify-end gap-2 border-t border-line bg-sunken/50 px-4 py-3">{footer}</div>}
     </section>
   );
 }

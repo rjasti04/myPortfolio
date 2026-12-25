@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 /**
- * Holds the first load to a size: the scripts, stylesheets and HTML that every page
- * needs before it can show anything. Sizes are minified bytes, as in scripts/build.mjs.
- * React, its router and its queries are about 290 KiB of the JS. A tab's own code
- * loads when it is first opened and is not counted there. Admin has no fonts to load.
+ * Holds the first load to a size: the scripts, stylesheets, HTML and self-hosted fonts that
+ * the page serves. Sizes are minified bytes, as in scripts/build.mjs. React, its router and
+ * its queries are about 290 KiB of the JS. A tab's own code loads when it is first opened
+ * and is not counted in JS first load.
  *
  * Each tab has a ceiling of its own, read from Vite's manifest: what opening it downloads
  * that the first load has not, its file and those only tabs share. And the page must not
@@ -11,14 +11,16 @@
  *
  * Before raising a ceiling, see whether the new code can load with its page.
  */
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const DIST = fileURLToPath(new URL("../dist", import.meta.url));
-// Below Hunter's 480, 40 and 4: no fonts, and the menu library loads on first use (about
-// 94 KiB: back on the first load, it fails this). The CSS holds every tab's classes.
-const CEILING_KIB = { js: 360, css: 32, html: 2 };
+// JS stays at 360 KiB (the menu library loads on first use). CSS is 40 KiB (matching Hunter)
+// to hold @font-face declarations, dark chassis tokens, elevation and chart/table utilities.
+// Self-hosted latin-subset IBM Plex Sans + Mono .woff2 files are capped separately at 160 KiB.
+const CEILING_KIB = { js: 360, css: 40, html: 2 };
+const FONT_CEILING_KIB = 160;
 const TAB_CEILING_KIB = 40;
 
 const page = join(DIST, "index.html");
@@ -41,6 +43,19 @@ for (const [kind, ceiling] of Object.entries(CEILING_KIB)) {
   failed ||= size > ceiling;
   console.log(`${kind.toUpperCase().padEnd(5)}${size.toFixed(1).padStart(6)} KiB of ${ceiling} KiB`);
 }
+
+const assetsDir = join(DIST, "assets");
+const fonts = existsSync(assetsDir)
+  ? readdirSync(assetsDir)
+      .filter((name) => name.endsWith(".woff2"))
+      .sort()
+  : [];
+if (!fonts.length) throw new Error("dist/assets has no self-hosted .woff2 fonts");
+const fontSize = fonts.reduce((sum, file) => sum + readFileSync(join(assetsDir, file)).length, 0) / 1024;
+failed ||= fontSize > FONT_CEILING_KIB;
+console.log(
+  `FONT ${fontSize.toFixed(1).padStart(6)} KiB of ${FONT_CEILING_KIB} KiB (${fonts.length} file${fonts.length === 1 ? "" : "s"})`,
+);
 
 const manifestPath = join(DIST, ".vite", "manifest.json");
 if (!existsSync(manifestPath))
@@ -95,6 +110,6 @@ for (const key of Object.keys(manifest).filter((name) => manifest[name].isDynami
 }
 
 if (failed) {
-  console.error("The first load, or a tab, is over its size budget.");
+  console.error("The first load, fonts, or a tab is over its size budget.");
   process.exit(1);
 }

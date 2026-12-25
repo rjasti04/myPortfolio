@@ -65,7 +65,7 @@ export function Notices({ children }: { children: ReactNode }) {
         ref={region}
         role="status"
         aria-label="Latest change"
-        className="pointer-events-none fixed inset-x-0 bottom-0 z-30 flex justify-center px-3 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:justify-end sm:px-4"
+        className="pointer-events-none fixed inset-x-0 bottom-16 z-30 flex justify-center px-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] lg:bottom-0 lg:justify-end lg:px-6 lg:pb-5"
         onFocus={(event) => {
           if (!event.currentTarget.contains(event.relatedTarget)) from.current = event.relatedTarget;
         }}
@@ -73,11 +73,13 @@ export function Notices({ children }: { children: ReactNode }) {
         {notice && (
           <div
             className={clsx(
-              "pointer-events-auto flex max-w-xl items-center gap-2 rounded-lg border py-1 pr-1 pl-3 shadow-lift",
-              notice.tone === "error" ? "border-transparent bg-bad-tint text-fg" : "border-line bg-surface text-fg",
+              "pointer-events-auto flex max-w-xl items-center gap-2 rounded-xl border border-l-[3px] py-1.5 pr-1.5 pl-3.5 shadow-lift",
+              notice.tone === "error"
+                ? "border-line border-l-bad bg-bad-tint text-fg"
+                : "border-line border-l-accent bg-surface text-fg",
             )}
           >
-            <p className="min-w-0 py-1 text-sm">{notice.text}</p>
+            <p className="min-w-0 py-1 text-sm font-medium">{notice.text}</p>
             {notice.action && (
               <Button
                 look="quiet"

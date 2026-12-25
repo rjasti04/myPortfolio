@@ -1,9 +1,58 @@
 @import "tailwindcss" source("../");
 @import "./tokens.css";
 
+/* Self-hosted latin-subset IBM Plex Sans & Mono (SIL OFL 1.1, ADR-016). */
+@font-face {
+  font-family: "IBM Plex Sans";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400;
+  src: url("../assets/fonts/ibm-plex-sans-latin-400.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "IBM Plex Sans";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 500;
+  src: url("../assets/fonts/ibm-plex-sans-latin-500.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "IBM Plex Sans";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 600;
+  src: url("../assets/fonts/ibm-plex-sans-latin-600.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "IBM Plex Sans";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 700;
+  src: url("../assets/fonts/ibm-plex-sans-latin-700.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "IBM Plex Mono";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400;
+  src: url("../assets/fonts/ibm-plex-mono-latin-400.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "IBM Plex Mono";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 500;
+  src: url("../assets/fonts/ibm-plex-mono-latin-500.woff2") format("woff2");
+}
+
 /*
  * The tokens, as Tailwind's names. Tailwind's own palette is switched off, so a class
- * can only name a colour of the design (`bg-surface`, `text-bad-fg`, `border-line`).
+ * can only name a colour of the design (`bg-surface`, `text-bad-fg`, `bg-rail`).
  */
 @theme inline {
   --color-*: initial;
@@ -31,6 +80,12 @@
   --color-bad-strong: var(--bad-strong);
   --color-bad-fg: var(--bad-fg);
   --color-bad-tint: var(--bad-tint);
+  --color-rail: var(--rail);
+  --color-rail-lit: var(--rail-lit);
+  --color-rail-line: var(--rail-line);
+  --color-on-rail: var(--on-rail);
+  --color-rail-soft: var(--rail-soft);
+  --color-rail-accent: var(--rail-accent);
   --color-series-1: var(--series-1);
   --color-series-2: var(--series-2);
   --color-series-3: var(--series-3);
@@ -41,30 +96,36 @@
   --color-transparent: transparent;
   --color-current: currentColor;
 
-  /* The system's own faces: nothing to download. */
-  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  --font-sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
   --shadow-lift: var(--lift);
+  --shadow-panel: var(--panel-shadow);
+  --shadow-card: var(--card-shadow);
+  --shadow-card-hover: var(--card-hover);
   --shadow-raise: var(--raise);
 
-  /* A compact scale: 12, 13, 14, 16, 20 and 26 px. */
+  /* Instrument type scale: 11, 12, 13, 14, 16, 20, 26 and 30 px. */
   --text-xs: 0.75rem;
   --text-xs--line-height: 1rem;
   --text-sm: 0.8125rem;
-  --text-sm--line-height: 1.125rem;
+  --text-sm--line-height: 1.1875rem;
   --text-base: 0.875rem;
-  --text-base--line-height: 1.25rem;
+  --text-base--line-height: 1.3125rem;
   --text-lg: 1rem;
   --text-lg--line-height: 1.375rem;
   --text-xl: 1.25rem;
   --text-xl--line-height: 1.625rem;
   --text-2xl: 1.625rem;
   --text-2xl--line-height: 2rem;
+  --text-3xl: 1.875rem;
+  --text-3xl--line-height: 2.25rem;
 
-  /* Square-ish: a console, not a card deck. */
-  --radius-sm: 0.1875rem;
-  --radius-md: 0.3125rem;
-  --radius-lg: 0.5rem;
+  /* Precision studio corners: crisp, slightly softened hardware radii. */
+  --radius-sm: 0.25rem;
+  --radius-md: 0.4375rem;
+  --radius-lg: 0.625rem;
+  --radius-xl: 0.75rem;
 }
 
 @layer base {
@@ -76,6 +137,11 @@
     line-height: 1.45;
     -webkit-text-size-adjust: 100%;
     scrollbar-gutter: stable;
+    /* Keep focused elements clear of the mobile top bar and bottom nav. */
+    scroll-padding-block: 4.5rem calc(4.75rem + env(safe-area-inset-bottom));
+    @media (width >= 64rem) {
+      scroll-padding-block: 4rem 1.5rem;
+    }
   }
   body {
     font-size: var(--text-base);
@@ -86,7 +152,7 @@
   h1,
   h2,
   h3 {
-    line-height: 1.25;
+    line-height: 1.22;
     text-wrap: balance;
   }
   button,
@@ -123,6 +189,14 @@
       animation-iteration-count: 1 !important;
       transition-duration: 0.01ms !important;
     }
+  }
+}
+
+/* On the dark instrument chassis, use the bright rail accent for focus visibility. */
+@utility on-rail {
+  &:focus-visible,
+  & :focus-visible {
+    outline-color: var(--rail-accent);
   }
 }
 

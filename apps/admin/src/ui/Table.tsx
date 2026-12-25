@@ -24,8 +24,8 @@ interface TableProps<Row> {
 }
 
 /**
- * A table in its own scroll region: a wide one scrolls sideways inside its panel, never the
- * page (R22). The region takes the focus, so that the keyboard can scroll it too.
+ * A scannable table in its own scroll region: a wide one scrolls sideways inside its panel,
+ * never the page (R22). The region takes the focus, so that the keyboard can scroll it too.
  */
 export function Table<Row>({ caption, columns, rows, rowKey, isRowCurrent, className }: TableProps<Row>) {
   return (
@@ -33,7 +33,7 @@ export function Table<Row>({ caption, columns, rows, rowKey, isRowCurrent, class
       role="region"
       aria-label={caption}
       tabIndex={0}
-      className={clsx("overflow-x-auto overscroll-x-contain", className)}
+      className={clsx("overflow-x-auto overscroll-x-contain focus-visible:-outline-offset-2", className)}
     >
       <table className="w-full border-collapse text-sm">
         <caption className="sr-only">{caption}</caption>
@@ -44,7 +44,7 @@ export function Table<Row>({ caption, columns, rows, rowKey, isRowCurrent, class
                 key={column.key}
                 scope="col"
                 className={clsx(
-                  "px-3 py-1.5 text-xs font-semibold text-fg-soft",
+                  "px-4 py-2.5 text-[11px] font-semibold tracking-wider whitespace-nowrap text-fg-soft uppercase",
                   column.align === "end" ? "text-right" : "text-left",
                 )}
               >
@@ -61,16 +61,17 @@ export function Table<Row>({ caption, columns, rows, rowKey, isRowCurrent, class
                 key={rowKey(row)}
                 aria-current={isCurrent || undefined}
                 className={clsx(
-                  "border-b border-line last:border-b-0",
-                  isCurrent ? "bg-accent-tint" : "hover:bg-hover",
+                  "border-b border-line transition-colors duration-150 last:border-b-0",
+                  isCurrent ? "bg-accent-tint" : "odd:bg-surface even:bg-sunken/50 hover:bg-hover",
                 )}
               >
-                {columns.map((column) => (
+                {columns.map((column, colIndex) => (
                   <td
                     key={column.key}
                     className={clsx(
-                      "px-3 py-2 align-top",
-                      column.align === "end" && "text-right whitespace-nowrap",
+                      "px-4 py-2.5 align-top",
+                      colIndex === 0 && isCurrent && "border-l-[3px] border-l-accent pl-[13px]",
+                      column.align === "end" && "text-right font-mono text-xs whitespace-nowrap",
                       column.isMono && "font-mono text-xs",
                       column.className,
                     )}

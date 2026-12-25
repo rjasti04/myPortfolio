@@ -4,7 +4,7 @@ import { type FormEvent, useId, useRef } from "react";
 import { Button } from "./Button";
 
 const box =
-  "min-h-8 rounded-md border border-edge bg-surface text-sm text-fg pointer-coarse:min-h-11 placeholder:text-fg-faint";
+  "min-h-9 rounded-lg border border-edge bg-surface text-sm text-fg shadow-raise transition-colors duration-150 pointer-coarse:min-h-11 placeholder:text-fg-faint";
 
 interface SelectProps {
   label: string;
@@ -22,7 +22,10 @@ export function Select({ label, value, options, onChange, isLabelHidden = false,
   const id = useId();
   return (
     <div className={clsx("flex min-w-0 flex-col gap-1", className)}>
-      <label htmlFor={id} className={isLabelHidden ? "sr-only" : "text-xs font-medium text-fg-soft"}>
+      <label
+        htmlFor={id}
+        className={isLabelHidden ? "sr-only" : "text-[11px] font-semibold tracking-wider text-fg-soft uppercase"}
+      >
         {label}
       </label>
       <span className="relative">
@@ -30,7 +33,7 @@ export function Select({ label, value, options, onChange, isLabelHidden = false,
           id={id}
           value={value}
           onChange={(event) => onChange(event.target.value)}
-          className={clsx(box, "w-full appearance-none truncate pr-8 pl-2.5")}
+          className={clsx(box, "w-full appearance-none truncate pr-8 pl-3")}
         >
           {options.map(([key, text]) => (
             <option key={key} value={key}>
@@ -97,7 +100,7 @@ export function SearchField({
         <Search
           aria-hidden
           size={15}
-          className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-fg-faint"
+          className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-fg-faint"
         />
         <input
           ref={input}
@@ -111,11 +114,11 @@ export function SearchField({
           autoComplete="off"
           spellCheck={false}
           onChange={onInput && ((event) => onInput(event.target.value))}
-          className={clsx(box, "w-full pr-2.5 pl-8")}
+          className={clsx(box, "w-full pr-3 pl-9")}
         />
       </span>
       {!isLive && (
-        <Button type="submit" look="primary">
+        <Button type="submit" look="primary" className="min-h-9">
           Search
         </Button>
       )}

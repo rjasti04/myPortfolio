@@ -5,16 +5,16 @@ import { messageOf } from "@/api/client";
 import { PANEL_FAILED } from "@/api/messages";
 import { Button } from "./Button";
 
-/** Grey lines in the shape of what is on its way. Read out once, as "Loading…". */
+/** Subtle lines in the shape of what is on its way. Read out once, as "Loading…". */
 export function Loading({ rows = 3, label = "Loading…" }: { rows?: number; label?: string }) {
   return (
-    <div role="status" className="space-y-2.5 py-1">
+    <div role="status" className="space-y-3 py-1.5">
       <span className="sr-only">{label}</span>
       {Array.from({ length: rows }, (_, row) => (
         <div
           key={row}
           aria-hidden
-          className="h-3 animate-pulse rounded-sm bg-sunken"
+          className="h-3.5 animate-pulse rounded-full bg-sunken"
           style={{ width: `${[72, 54, 86, 61][row % 4]}%` }}
         />
       ))}
@@ -36,11 +36,11 @@ export function Failure({
   onRetry?: () => void;
 }) {
   return (
-    <div role="alert" className="rounded-md border border-transparent bg-bad-tint px-3 py-2.5">
-      <p className="text-sm font-medium text-bad-fg">{title}</p>
-      {error !== undefined && <p className="mt-0.5 text-sm text-fg-soft">{messageOf(error)}</p>}
+    <div role="alert" className="rounded-lg border border-line border-l-[3px] border-l-bad bg-bad-tint px-3.5 py-3">
+      <p className="text-sm font-semibold text-bad-fg">{title}</p>
+      {error !== undefined && <p className="mt-1 text-sm text-fg-soft">{messageOf(error)}</p>}
       {onRetry && (
-        <Button icon={RotateCw} className="mt-2" onClick={onRetry}>
+        <Button icon={RotateCw} className="mt-2.5" onClick={onRetry}>
           Retry
         </Button>
       )}
@@ -51,7 +51,7 @@ export function Failure({
 /** Nothing to show, in a sentence. */
 export function Empty({ children, action }: { children: ReactNode; action?: ReactNode }) {
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 py-4 text-sm text-fg-soft">
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 py-5 text-sm text-fg-soft">
       <Info aria-hidden size={16} className="shrink-0 text-fg-faint" />
       <span>{children}</span>
       {action}
@@ -60,10 +60,10 @@ export function Empty({ children, action }: { children: ReactNode; action?: Reac
 }
 
 const TONES = {
-  bad: "bg-bad-tint text-fg",
-  warn: "bg-warn-tint text-fg",
-  good: "bg-good-tint text-fg",
-  neutral: "bg-sunken text-fg",
+  bad: "border-line border-l-bad bg-bad-tint text-fg",
+  warn: "border-line border-l-warn bg-warn-tint text-fg",
+  good: "border-line border-l-good bg-good-tint text-fg",
+  neutral: "border-line border-l-accent bg-sunken text-fg",
 };
 
 /** A line beside what it is about: a caveat, a result. An error is read out at once. */
@@ -82,7 +82,7 @@ export function Message({
     <p
       id={id}
       role={tone === "bad" ? "alert" : "status"}
-      className={clsx("rounded-md px-3 py-2 text-sm", TONES[tone], className)}
+      className={clsx("rounded-lg border border-l-[3px] px-3.5 py-2.5 text-sm", TONES[tone], className)}
     >
       {children}
     </p>

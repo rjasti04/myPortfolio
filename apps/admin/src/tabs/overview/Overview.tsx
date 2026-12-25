@@ -107,7 +107,7 @@ export default function Overview() {
     <>
       <PageHead title="Overview" />
       <Arrived isBusy={isBusy} text="Overview updated" />
-      <div aria-busy={isBusy || undefined} className="space-y-3">
+      <div aria-busy={isBusy || undefined} className="space-y-4">
         {hasAggregates && (
           <Headline
             query={overview}
@@ -220,10 +220,10 @@ function Headline({
   reportWindow: ReportWindow;
   onOpenVisitors?: () => void;
 }) {
-  const frame = "grid grid-cols-2 gap-3 lg:grid-cols-4";
+  const frame = "grid grid-cols-2 gap-3.5 lg:grid-cols-4";
   if (query.isPending) {
     return (
-      <div className="rounded-lg border border-line bg-surface px-3 py-2.5">
+      <div className="rounded-xl border border-line bg-surface p-4 shadow-card">
         <Loading rows={2} />
       </div>
     );
@@ -285,11 +285,11 @@ function TrafficChart({ data, reportWindow }: { data: OverviewReport; reportWind
   if (!trend) return <Empty>No events in this window.</Empty>;
   return (
     <>
-      <dl className="mb-3 grid grid-cols-1 gap-2 sm:grid-cols-3">
+      <dl className="mb-3.5 grid grid-cols-1 gap-2.5 sm:grid-cols-3">
         {trend.facts.map(([term, value]) => (
-          <div key={term} className="min-w-0">
-            <dt className="text-xs text-fg-soft">{term}</dt>
-            <dd className="truncate text-sm font-semibold">{value}</dd>
+          <div key={term} className="min-w-0 rounded-lg border border-line bg-sunken/50 px-3 py-2">
+            <dt className="text-[11px] font-semibold tracking-wider text-fg-faint uppercase">{term}</dt>
+            <dd className="mt-0.5 truncate font-mono text-sm font-semibold text-fg">{value}</dd>
           </div>
         ))}
       </dl>
@@ -312,8 +312,10 @@ function Devices({ data }: { data: OverviewReport }) {
   if (!total || !lead) return <Empty>No sessions in this window.</Empty>;
   return (
     <>
-      <p className="mb-3 flex flex-wrap items-baseline gap-x-2">
-        <span className="text-2xl font-semibold">{formatPercent(Number(lead.count) / total, 0)}</span>
+      <p className="mb-4 flex flex-wrap items-baseline gap-x-2">
+        <span className="text-3xl font-semibold tracking-tight text-fg tabular-nums">
+          {formatPercent(Number(lead.count) / total, 0)}
+        </span>
         <span className="text-sm text-fg-soft">of sessions on {lead.device}</span>
       </p>
       <Split
@@ -338,7 +340,7 @@ function Places({ data }: { data: LocationsReport }) {
       noun="places"
       extra={
         note && (
-          <p className="mt-3 flex gap-1.5 text-xs text-fg-soft">
+          <p className="mt-3.5 flex gap-1.5 rounded-lg border border-line bg-sunken/50 px-2.5 py-2 text-xs text-fg-soft">
             <Info aria-hidden size={14} className="mt-px shrink-0 text-fg-faint" />
             <span>{note}</span>
           </p>
@@ -356,25 +358,25 @@ function ErrorRow({ group }: { group: ClientErrorGroup }) {
   const where = errorWhere(group);
   const count = Number(group.count) || 0;
   return (
-    <li className="py-2.5 first:pt-0 last:pb-0">
+    <li className="border-l-[3px] border-l-bad py-3 pl-3 first:pt-1 last:pb-1">
       <div className="flex items-start justify-between gap-3">
-        <p className="min-w-0 text-sm font-medium break-words">{group.message || "(no message)"}</p>
-        <span className="shrink-0 text-sm font-semibold">
+        <p className="min-w-0 text-sm font-semibold break-words text-fg">{group.message || "(no message)"}</p>
+        <span className="shrink-0 rounded-full border border-transparent bg-bad-tint px-2 py-0.5 font-mono text-xs font-semibold text-bad-fg">
           {formatNumber(count)}
           <span className="sr-only">{count === 1 ? " occurrence" : " occurrences"}</span>
         </span>
       </div>
-      {where && <p className="mt-0.5 font-mono text-xs break-all text-fg-soft">{where}</p>}
-      <p className="mt-0.5 text-xs text-fg-faint">
+      {where && <p className="mt-1 font-mono text-xs break-all text-fg-soft">{where}</p>}
+      <p className="mt-1 text-xs text-fg-faint">
         {plural(Number(group.sessions) || 0, "session")} · last seen <Time value={group.last_seen} />
       </p>
-      <details className="group mt-1">
-        <summary className="inline-flex min-h-7 cursor-pointer list-none items-center gap-1 text-xs font-medium text-fg-soft hover:text-fg pointer-coarse:min-h-11 [&::-webkit-details-marker]:hidden">
-          <ChevronRight aria-hidden size={13} className="group-open:rotate-90" />
+      <details className="group mt-1.5">
+        <summary className="inline-flex min-h-7 cursor-pointer list-none items-center gap-1 text-xs font-medium text-fg-soft transition-colors duration-150 hover:text-fg pointer-coarse:min-h-11 [&::-webkit-details-marker]:hidden">
+          <ChevronRight aria-hidden size={13} className="transition-transform duration-150 group-open:rotate-90" />
           Stack trace
         </summary>
         {group.stack_head ? (
-          <pre className="mt-1 overflow-x-auto rounded-md bg-sunken p-2 font-mono text-xs whitespace-pre">
+          <pre className="mt-1.5 overflow-x-auto rounded-lg border border-line bg-sunken p-3 font-mono text-xs whitespace-pre">
             {group.stack_head}
           </pre>
         ) : (
@@ -389,9 +391,10 @@ function ErrorRow({ group }: { group: ClientErrorGroup }) {
 function AiUsage({ data }: { data: LlmReport }) {
   return (
     <>
-      <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
-        <Stat label="Turns" value={formatNumber(data.turns)} />
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <Stat isInset label="Turns" value={formatNumber(data.turns)} />
         <Stat
+          isInset
           label="Mean latency"
           // A dash until a turn has been measured: 0 ms is a measurement, this is none.
           value={
@@ -400,12 +403,12 @@ function AiUsage({ data }: { data: LlmReport }) {
               : `${formatNumber(Math.round(data.mean_latency_ms))} ms`
           }
         />
-        <Stat label="Input tokens" value={formatNumber(data.input_tokens)} />
-        <Stat label="Output tokens" value={formatNumber(data.output_tokens)} />
+        <Stat isInset label="Input tokens" value={formatNumber(data.input_tokens)} />
+        <Stat isInset label="Output tokens" value={formatNumber(data.output_tokens)} />
       </div>
       {(data.by_model ?? []).length > 0 && (
         <>
-          <h3 className="mt-4 mb-2 text-xs font-semibold text-fg-soft">By model</h3>
+          <h3 className="mt-5 mb-2.5 text-[11px] font-semibold tracking-wider text-fg-soft uppercase">By model</h3>
           <Bars
             rows={data.by_model}
             label={(row) => modelName(row.model_id)}

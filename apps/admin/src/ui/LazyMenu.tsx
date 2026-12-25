@@ -37,11 +37,13 @@ export function LazyMenu({
   trigger,
   label,
   align,
+  side,
   children,
 }: {
   trigger: ReactElement<{ ref?: Ref<HTMLButtonElement> }>;
   label?: ReactNode;
   align?: "start" | "end";
+  side?: "top" | "bottom";
   /** The items, from the loaded module. */
   children: (menus: Menus) => ReactNode;
 }) {
@@ -99,6 +101,7 @@ export function LazyMenu({
         trigger={cloneElement(trigger, { ref: button })}
         label={label}
         align={align}
+        side={side}
         defaultOpen={isOpenAtStart}
       >
         {children(loaded)}

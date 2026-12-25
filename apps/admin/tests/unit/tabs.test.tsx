@@ -9,6 +9,7 @@ import { describe, expect, it } from "vitest";
 import type { Permission } from "@/domain/permissions";
 import { adminRoutes } from "../answers";
 import { superuser, user } from "../stand-in";
+import { onPhone } from "./setup";
 import { address, heading, open, openMenu, screen, settle, waitFor } from "./page";
 
 const ALL = ["Overview", "Visitors", "Users", "Inbox", "Theme", "Logs"];
@@ -122,12 +123,15 @@ describe("the tabs an account may open", () => {
     expect(screen.getByRole("link", { name: "Users" })).toHaveAttribute("aria-current", "page");
   });
 
-  it("are offered as a menu too, which names the open one", async () => {
+  it("are offered as a bottom bar with a More dialog on phone widths", async () => {
+    onPhone();
     const { user: person } = await open("/visitors", adminRoutes());
     await heading("Visitors");
-    await openMenu(person, "Admin sections: Visitors");
-    expect(await screen.findByRole("menuitem", { name: "Visitors" })).toHaveAttribute("aria-current", "page");
-    await person.click(screen.getByRole("menuitem", { name: "Logs" }));
+    expect(screen.getByRole("link", { name: "Visitors" })).toHaveAttribute("aria-current", "page");
+    await person.click(screen.getByRole("button", { name: "More" }));
+    const dialog = await screen.findByRole("dialog", { name: "More sections" });
+    expect(dialog).toBeVisible();
+    await person.click(screen.getByRole("link", { name: "Logs" }));
     expect(await heading("Logs")).toBeVisible();
     expect(address()).toBe("/admin/logs");
   });

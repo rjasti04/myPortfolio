@@ -39,7 +39,7 @@ const faint = <span className="text-fg-faint">—</span>;
 const CELLS: Record<ColumnKey, (row: IpActivityItem) => ReactNode> = {
   ip: (row) => (
     <span className="flex flex-wrap items-center gap-1.5">
-      <span className="font-mono text-xs break-all">{row.ip_address}</span>
+      <span className="font-mono text-xs whitespace-nowrap">{row.ip_address}</span>
       {row.live && (
         <Tag tone="good" icon={Circle}>
           Live
@@ -126,20 +126,20 @@ export default function Visitors() {
   return (
     <>
       <PageHead title="Visitors" />
-      <details className="mb-3 rounded-lg border border-line bg-surface px-3 py-1.5 text-sm">
-        <summary className="flex min-h-7 cursor-pointer items-center gap-1.5 font-medium text-fg-soft hover:text-fg pointer-coarse:min-h-11">
-          <Info aria-hidden size={15} className="shrink-0 text-fg-faint" />
+      <details className="mb-4 rounded-xl border border-line bg-surface px-4 py-2.5 text-sm shadow-card">
+        <summary className="flex min-h-7 cursor-pointer items-center gap-2 font-medium text-fg-soft transition-colors duration-150 hover:text-fg pointer-coarse:min-h-11">
+          <Info aria-hidden size={15} className="shrink-0 text-accent-fg" />
           {CAVEATS_TITLE}
         </summary>
-        <ul className="mt-1 mb-1.5 list-disc space-y-1 pl-5 text-fg-soft">
+        <ul className="mt-2 mb-1 list-disc space-y-1.5 pl-5 text-fg-soft">
           {CAVEATS.map((text) => (
             <li key={text}>{text}</li>
           ))}
         </ul>
       </details>
-      <div className="mb-3 flex flex-wrap items-end gap-2">
+      <div className="mb-4 flex flex-wrap items-end gap-3 rounded-xl border border-line bg-surface p-3.5 shadow-card">
         <SearchField
-          className="min-w-60 flex-1 sm:max-w-md"
+          className="min-w-0 flex-[1_1_16rem] sm:max-w-md"
           label="Filter by IP address prefix"
           placeholder="IP prefix, e.g. 203.0.113"
           maxLength={PREFIX_MAX_LENGTH}
@@ -150,6 +150,7 @@ export default function Visitors() {
           }}
         />
         <Select
+          className="min-w-[10rem] flex-1 sm:flex-none"
           label="Sort by"
           value={sort}
           options={SORTS}
@@ -191,7 +192,7 @@ function Results({ data, q, onPage }: { data: IpActivityReport; q: string; onPag
             rowKey={(row) => row.ip_address}
           />
           {data.total_ips > data.limit && (
-            <div className="border-t border-line px-3 pb-2">
+            <div className="border-t border-line bg-sunken/50 px-4 pb-3">
               <Pager
                 offset={data.offset}
                 limit={data.limit}
@@ -203,7 +204,7 @@ function Results({ data, q, onPage }: { data: IpActivityReport; q: string; onPag
           )}
         </>
       ) : (
-        <div className="px-3">
+        <div className="px-4">
           <Empty>{visitorsEmpty(q)}</Empty>
         </div>
       )}

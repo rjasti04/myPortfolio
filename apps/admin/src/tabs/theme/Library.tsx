@@ -244,10 +244,13 @@ type Library = ReturnType<typeof useSavedThemes>;
 export function SaveAs({ library }: { library: Library }) {
   const errorId = "admin-theme-preset-name-error";
   return (
-    <form noValidate className="mt-4 border-t border-line pt-3" onSubmit={(event) => void library.saveAs(event)}>
-      <div className="flex flex-wrap items-end gap-2">
+    <form noValidate className="mt-5 border-t border-line pt-4" onSubmit={(event) => void library.saveAs(event)}>
+      <div className="flex flex-wrap items-end gap-2.5">
         <div className="flex min-w-0 flex-[1_1_14rem] flex-col gap-1">
-          <label htmlFor="admin-theme-preset-name" className="text-xs font-medium text-fg-soft">
+          <label
+            htmlFor="admin-theme-preset-name"
+            className="text-[11px] font-semibold tracking-wider text-fg-soft uppercase"
+          >
             {LIBRARY_WORDS.nameLabel}
           </label>
           <input
@@ -264,7 +267,7 @@ export function SaveAs({ library }: { library: Library }) {
             className={FIELD}
           />
         </div>
-        <Button type="submit" icon={Plus} isBusy={library.isSaving}>
+        <Button type="submit" icon={Plus} isBusy={library.isSaving} className="min-h-9">
           {LIBRARY_WORDS.saveAs}
         </Button>
       </div>
@@ -289,7 +292,7 @@ export function SavedThemes({
   const items = query.data?.items ?? [];
   if (query.isError) {
     return (
-      <Panel title={LIBRARY_WORDS.title} className="mt-3">
+      <Panel title={LIBRARY_WORDS.title} className="mt-4">
         <Failure onRetry={() => void query.refetch()} />
       </Panel>
     );
@@ -298,7 +301,7 @@ export function SavedThemes({
     <Panel
       title={LIBRARY_WORDS.title}
       meta={query.data ? countText(items.length, query.data.limit) : undefined}
-      className="mt-3"
+      className="mt-4"
       isFlush={items.length > 0}
     >
       {!query.data ? (
@@ -339,11 +342,11 @@ function Row({
   return (
     <li
       data-preset-id={preset.id}
-      className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-line px-3 py-2.5 last:border-b-0"
+      className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-line px-4 py-3 transition-colors duration-150 last:border-b-0 hover:bg-hover"
     >
       <div className="min-w-0 flex-[1_1_12rem]">
         <div className="flex min-w-0 items-center gap-2">
-          <span className="truncate text-sm font-semibold" title={preset.name}>
+          <span className="truncate text-sm font-semibold text-fg" title={preset.name}>
             {preset.name}
           </span>
           {isLive && (
@@ -352,14 +355,14 @@ function Row({
             </Tag>
           )}
         </div>
-        <div className="mt-1 flex items-center gap-2 text-xs text-fg-soft">
-          <span aria-hidden className="flex gap-1">
+        <div className="mt-1.5 flex items-center gap-2.5 text-xs text-fg-soft">
+          <span aria-hidden className="inline-flex overflow-hidden rounded-md border border-line">
             {COLOUR_KEYS.map((key) => (
               <span
                 key={key}
                 data-swatch={key}
                 ref={(node) => paint(node, { "--swatch": preset[key] })}
-                className="size-4 rounded-sm border border-line bg-(--swatch)"
+                className="h-4 w-6 bg-(--swatch)"
               />
             ))}
           </span>
