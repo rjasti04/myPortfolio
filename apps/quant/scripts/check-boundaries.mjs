@@ -5,7 +5,7 @@
  */
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { dirname, extname, join, relative } from "node:path";
+import { dirname, extname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const QUANT_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -96,6 +96,14 @@ for (const file of quantFiles) {
 
   if (/from\s+["'][^"']*frontend\//.test(stripped) || /import\s*\([^)]*frontend\//.test(stripped)) {
     problems.push(`${rel}: imports from frontend/ (prohibited by ADR-038)`);
+  }
+
+  // Quant sits beside the other apps in apps/: a relative import that leaves
+  // apps/quant/ (another app, shared/, the repo) is refused like frontend/ is.
+  for (const [, spec] of stripped.matchAll(/(?:from\s+|import\s*\(\s*|import\s+)["'](\.{1,2}\/[^"']*)["']/g)) {
+    if (relative(QUANT_ROOT, resolve(dirname(file), spec)).startsWith("..")) {
+      problems.push(`${rel}: imports '${spec}' from outside apps/quant/ (ADR-038)`);
+    }
   }
 
   if (!isTest) {

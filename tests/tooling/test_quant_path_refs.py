@@ -26,7 +26,9 @@ THIS = Path(__file__).resolve()
 
 # Folders walked whole, and root files read one by one.
 WALKED = (".github", ".claude", ".agents", "scripts", "docs", "shared", "deploy", "tests/tooling",
-          "frontend/tests", "ai_prompts")
+          "frontend/tests", "ai_prompts", "apps")
+# Quant itself: its own files name its own folders (`src/`, `public/`), not the old directory.
+OWN_DIR = "apps/quant/"
 ROOT_FILES = ("AGENTS.md", "REVIEW.md", "README.md", "package.json", ".prettierignore", ".antigravityignore",
               ".gitignore", ".dockerignore", ".containerignore", ".ignore", ".gitleaks.toml")
 # Records of what was decided or found at the time, not instructions about today's tree.
@@ -51,9 +53,15 @@ OLD_DIR_FORMS = (
     re.compile(r"working-directory:\s*['\"]?(?:\./)?quant(?![\w-])"),
     # A Dependabot entry.
     re.compile(r"(?<![\w-])directory:\s*['\"]?/quant(?![\w-])"),
-    # A shell join onto a directory variable, `$ROOT/quant/` or `${PROJECT_DIR}/quant`. Not
-    # onto an address (`$SITE_URL/quant/`), where `/quant/` is the URL.
-    re.compile(r"\$\{?(?![A-Z0-9_]*(?:URL|ORIGIN|HOST|BASE)(?![A-Z0-9_]))[A-Z_][A-Z0-9_]*\}?/quant(?![\w-])"),
+    # A shell join onto a directory variable, `$ROOT/quant/`, `${PROJECT_DIR}/quant` or
+    # `$root/quant`. Not onto an address (`$SITE_URL/quant/`, `${base}/quant`), where
+    # `/quant/` is the URL; `$DATABASE` is not an address.
+    re.compile(r"\$\{?(?!(?:[A-Z0-9_]*_)?(?:URL|ORIGIN|HOST|BASE)(?![A-Z0-9_]))[A-Z_][A-Z0-9_]*\}?/quant(?![\w-])"),
+    re.compile(r"\$\{?(?!(?:[a-z0-9_]*_)?(?:url|origin|host|base)(?![a-z0-9_]))[a-z_][a-z0-9_]*\}?/quant(?![\w-])"),
+    # A GitHub Actions expression joined onto it, `${{ github.workspace }}/quant`.
+    re.compile(r"\}\}\s*/quant(?![\w-])"),
+    # A comma join, `join(ROOT, "quant")`, but not `join(ROOT, "apps", "quant")`.
+    re.compile(r"join\((?![^)]*(['\"])apps\1\s*,\s*['\"]quant['\"])[^)]*,\s*(['\"])quant\2"),
 )
 # A pathlib join, `ROOT / "quant"`. Checked apart, so `ROOT / "apps" / "quant"` passes.
 PATHLIB_JOIN = re.compile(r"/\s*(['\"])quant\1")
@@ -82,7 +90,8 @@ def walked_files():
         for path in sorted(base.rglob("*")):
             rel = path.relative_to(ROOT).as_posix()
             if (not path.is_file() or path.resolve() == THIS or SKIPPED_DIRS & set(path.parts)
-                    or path.suffix.lower() in BINARY_SUFFIXES or rel.startswith(HISTORY)):
+                    or path.suffix.lower() in BINARY_SUFFIXES or rel.startswith(HISTORY)
+                    or rel.startswith(OWN_DIR)):
                 continue
             yield path
 
@@ -118,10 +127,11 @@ def test_the_walk_reaches_the_files_that_matter():
     seen = {path.relative_to(ROOT).as_posix() for path in walked_files()}
     for rel in ("AGENTS.md", ".github/workflows/ci.yml", ".claude/hooks/readonly-bash.py", ".claude/settings.json",
                 ".agents/hooks/pre_tool_guard.py", "scripts/serve.py", "docs/QUANT_FRONTEND.md",
-                "tests/tooling/test_readonly_bash_guard.py"):
+                "tests/tooling/test_readonly_bash_guard.py", "apps/admin/tests/unit/boundaries.test.ts"):
         assert rel in seen, rel
     assert not any(rel.startswith(HISTORY) for rel in seen)
     assert "tests/tooling/test_quant_path_refs.py" not in seen
+    assert not any(rel.startswith(OWN_DIR) for rel in seen)
 
 
 FLAGGED = [
@@ -147,6 +157,13 @@ FLAGGED = [
     "cd quant && npm test -- -u",
     "find . -path ./quant -prune",
     "Move `quant/` to `apps/quant/`, and `quant/src/x.ts` with it.",
+    "cd ${{ github.workspace }}/quant",
+    'test -d "$root/quant"',
+    "cp -a ${release}/quant/dist out/",
+    "$DATABASE/quant/",
+    "$CODEBASE/quant/src",
+    'join(ROOT, "quant")',
+    "path.join(repoRoot, 'quant', 'src')",
 ]
 
 PASSES = [
@@ -179,6 +196,14 @@ PASSES = [
     "| 6 Integration | Cutovers, `quant/` → `apps/quant/` |",
     "- Whether to move `quant/` to `apps/quant/`: decided 2026-12-24, it moves.",
     "cd apps/quant && npm test",
+    "cd ${{ github.workspace }}/apps/quant",
+    '"$root/apps/quant"',
+    'curl "${base}/quant/"',
+    'fetch(`${origin}/quant/api`)',
+    'fetch(`${api_url}/quant/x`)',
+    'join(ROOT, "apps", "quant")',
+    "path.join(repoRoot, 'apps', 'quant', 'src')",
+    "${{ env.SITE_URL }}/apps/quant",
 ]
 
 

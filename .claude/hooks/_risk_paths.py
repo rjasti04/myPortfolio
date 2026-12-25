@@ -102,6 +102,7 @@ SECURITY_SENSITIVE = (
     "server/quant_worker/guard.py",
     "apps/quant/public/.htaccess",
     "apps/quant/scripts/check-boundaries.mjs",
+    "apps/quant/eslint.config.js",
     "apps/quant/src/api/auth.ts",
     "apps/quant/src/auth/",
     "apps/quant/vite.config.ts",
