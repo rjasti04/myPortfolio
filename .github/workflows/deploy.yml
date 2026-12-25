@@ -661,7 +661,16 @@ jobs:
             echo "GET /admin.html -> $landed"
           fi
 
-          # 7. The document root's .htaccess is in effect. Only it defines
+          # 7. Quant's app answers at /quant/, built from apps/quant/ and staged
+          #    into dist/quant/.
+          code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 15 "$SITE_URL/quant/" || echo 000)"
+          if [ "$code" != "200" ]; then
+            echo "::error::GET /quant/ returned $code - the Quant app is not being served"; failed=1
+          else
+            echo "GET /quant/ -> 200"
+          fi
+
+          # 8. The document root's .htaccess is in effect. Only it defines
           #    /regex (a 301 to /cron#regex); the vhost does not, so a 404 here
           #    means its security headers, cache policy and redirects are not
           #    live either. A warning rather than a failure: rolling back could
