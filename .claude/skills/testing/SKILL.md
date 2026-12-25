@@ -17,7 +17,7 @@ Identify modified files and run the corresponding targeted tests first:
 | **Formatting** | Any HTML, CSS, JS, TS, JSON or YAML, in any folder | `npm run format:check`; `npm run format` fixes it |
 | **Frontend (SPA)** | `frontend/js/**`, `frontend/*.html`, `frontend/*.css` | `npm run lint` && `npm test` |
 | **UI standards** | Markup, CSS, or UI built in `frontend/js/**` | `python3 scripts/check_ui_standards.py` |
-| **Quant frontend** | `quant/**` | `npm --prefix quant run typecheck` && `npm --prefix quant run lint` && `npm --prefix quant test`, with no other suite running. After a dependency or build change, or before a pull request, also `run build`, `run check:budget` and `run check:boundaries`; `run test:e2e` after the build when a page or flow changed |
+| **Quant frontend** | `apps/quant/**` | `npm --prefix apps/quant run typecheck` && `npm --prefix apps/quant run lint` && `npm --prefix apps/quant test`, with no other suite running. After a dependency or build change, or before a pull request, also `run build`, `run check:budget` and `run check:boundaries`; `run test:e2e` after the build when a page or flow changed |
 | **Backend** | `server/**/*.py`, `tests/backend/**` | `ruff check server tests` && `PYTHONPATH=. pytest` |
 | **Quant worker and API** | `server/quant_worker/**`, `server/services/quant/**`, `server/routes/quant_routes.py` | `PYTHONPATH=. pytest tests/backend/quant` first, then the backend row |
 | **Agent configuration, CI, Autopilot** | `.claude/**`, `.agents/**`, `AGENTS.md`, `REVIEW.md`, `.github/**`, `scripts/pr_autopilot/**` | `python3 scripts/check_agent_config.py` && `PYTHONPATH=. pytest tests/tooling` |
@@ -29,7 +29,7 @@ Identify modified files and run the corresponding targeted tests first:
 
 Run the full suite before submitting PRs or completing significant features:
 
-1. **Frontend Full Gate** (`npm test` already builds `dist/` and checks bundle budgets via `scripts/tests/build.test.js`; `format:check` also covers `quant/`, `scripts/`, YAML and JSON, and `npm run format` fixes what it reports):
+1. **Frontend Full Gate** (`npm test` already builds `dist/` and checks bundle budgets via `scripts/tests/build.test.js`; `format:check` also covers `apps/quant/`, `scripts/`, YAML and JSON, and `npm run format` fixes what it reports):
    ```bash
    npm run format:check
    npm run lint
@@ -55,12 +55,12 @@ Run the full suite before submitting PRs or completing significant features:
    ```
 4. **Quant Frontend Full Gate**, on its own:
    ```bash
-   npm --prefix quant run typecheck
-   npm --prefix quant run lint
-   npm --prefix quant test
-   npm --prefix quant run build
-   npm --prefix quant run check:budget
-   npm --prefix quant run check:boundaries
+   npm --prefix apps/quant run typecheck
+   npm --prefix apps/quant run lint
+   npm --prefix apps/quant test
+   npm --prefix apps/quant run build
+   npm --prefix apps/quant run check:budget
+   npm --prefix apps/quant run check:boundaries
    ```
 5. **Documentation & Hash Invariants**:
    ```bash

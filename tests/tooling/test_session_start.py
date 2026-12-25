@@ -23,8 +23,8 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 HOOK = ROOT / ".claude/hooks/session-start.sh"
 BASH = shutil.which("bash") or "/bin/bash"
-SERVER = "quant/node_modules/.bin/typescript-language-server"
-QUANT_INSTALL = "--prefix quant ci --no-audit --no-fund"
+SERVER = "apps/quant/node_modules/.bin/typescript-language-server"
+QUANT_INSTALL = "--prefix apps/quant ci --no-audit --no-fund"
 
 
 def executable(path: Path, text: str = "#!/bin/sh\n") -> None:
@@ -39,8 +39,8 @@ def project(tmp_path: Path) -> Path:
     root = tmp_path / "project"
     (root / "node_modules").mkdir(parents=True)
     executable(root / "server/.venv/bin/python")
-    (root / "quant").mkdir()
-    (root / "quant/package-lock.json").write_text("{}\n", encoding="utf-8")
+    (root / "apps" / "quant").mkdir(parents=True)
+    (root / "apps/quant/package-lock.json").write_text("{}\n", encoding="utf-8")
     executable(tmp_path / "bin/npm", f'#!/bin/sh\necho "$*" >> "{tmp_path}/npm.log"\n'
                                      f'[ -f "{tmp_path}/npm-fails" ] && exit 1\n'
                                      f'mkdir -p "$(dirname {SERVER})" && printf "#!/bin/sh\\n" > {SERVER}'
@@ -76,7 +76,7 @@ def test_present_packages_are_not_installed_again(project):
 
 
 def test_packages_from_before_the_server_was_added_are_replaced(project):
-    (project / "quant/node_modules/react").mkdir(parents=True)
+    (project / "apps/quant/node_modules/react").mkdir(parents=True)
     assert start(project)[0] == [QUANT_INSTALL]
 
 
@@ -183,5 +183,5 @@ def test_the_linked_server_reports_a_type_error(tmp_path):
     """One error and no other: it found TypeScript, and Quant's own compiler options."""
     link = tmp_path / "typescript-language-server"
     link.symlink_to(ROOT / SERVER)
-    text = (ROOT / "quant/src/App.tsx").read_text(encoding="utf-8")
-    assert published_errors(link, "quant/src/App.tsx", f'{text}\nexport const wrong: number = "a";\n') == [2322]
+    text = (ROOT / "apps/quant/src/App.tsx").read_text(encoding="utf-8")
+    assert published_errors(link, "apps/quant/src/App.tsx", f'{text}\nexport const wrong: number = "a";\n') == [2322]

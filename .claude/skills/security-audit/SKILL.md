@@ -98,10 +98,10 @@ minimum enforced by `server/config/settings.py`.
   one asks for `security-reviewer`. A **new** sink elsewhere is not caught by any list:
   look for it.
 
-## 4. Quant (`quant/`, `server/quant_worker/`)
-- **CSP**: in `quant/index.html`, `script-src` and `style-src` are `'self'` alone, with no
+## 4. Quant (`apps/quant/`, `server/quant_worker/`)
+- **CSP**: in `apps/quant/index.html`, `script-src` and `style-src` are `'self'` alone, with no
   inline `<script>` and no loopback origin in the build. Only `style-src-attr` allows
-  inline. `npm --prefix quant run check:boundaries` checks the source and the build.
+  inline. `npm --prefix apps/quant run check:boundaries` checks the source and the build.
 - **HTML sinks**: none at all. No `dangerouslySetInnerHTML`, `innerHTML`, `outerHTML`,
   `insertAdjacentHTML`, `document.write` or `eval`; every string is a React text node.
 - **Trading controls**: a research-only superuser (ADR-037) never sees one, and the API

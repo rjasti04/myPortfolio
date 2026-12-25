@@ -43,10 +43,10 @@ whole doc only when you genuinely need all of it.
 | `docs/OPERATIONS.md` | ~39,500 | changing CI/CD, diagnosing a deploy, or running a manual procedure | `grep -n '^#\{2,3\} '` (71 headings) |
 | `docs/TESTING.md` | ~69,000 | writing tests, or checking whether something is actually covered | `grep -n '^#\{2,3\} '` (25 headings) |
 | `docs/QUANT.md` | ~11,500 | configuring a Quant deployment or explaining what a strategy template does | `grep -n '^#\{2,3\} '` (18 headings) |
-| `docs/QUANT_DESIGN.md` | ~2,500 | styling or designing UI/charts in `quant/` (`--q-*` tokens, Radix primitives, ECharts, WCAG 2.2 AA) | `grep -n '^#\{2,3\} '` (6 headings) |
-| `docs/QUANT_FRONTEND.md` | ~3,500 | changing `quant/` routes, auth/step-up, wire adapters, CSP, bundle budgets, or `dist/quant/` cutover | `grep -n '^#\{2,3\} '` (6 headings) |
+| `docs/QUANT_DESIGN.md` | ~2,500 | styling or designing UI/charts in `apps/quant/` (`--q-*` tokens, Radix primitives, ECharts, WCAG 2.2 AA) | `grep -n '^#\{2,3\} '` (6 headings) |
+| `docs/QUANT_FRONTEND.md` | ~3,500 | changing `apps/quant/` routes, auth/step-up, wire adapters, CSP, bundle budgets, or `dist/quant/` cutover | `grep -n '^#\{2,3\} '` (6 headings) |
 | `docs/AUTOPILOT.md` | ~6,500 | setting up, operating or recovering PR Autopilot, or changing its policy or workflows | `grep -n '^#\{2,3\} '` (13 headings) |
-| `docs/MIGRATION.md` | ~5,000 | touching `apps/` or `shared/`, or planning what the four-app migration does next (ADR-039) | `grep -n '^#\{2,3\} '` (17 headings) |
+| `docs/MIGRATION.md` | ~5,000 | touching `apps/` or `shared/`, or planning what the four-app migration does next (ADR-039) | `grep -n '^#\{2,3\} '` (18 headings) |
 | `docs/ADR.md` | ~27,000 | you want to know why a decision was made and whether it still holds | Read the status table at the top (lines 1-58) first, then `sed -n` the one ADR you need |
 | `docs/ECC.md` | ~3,000 | you are adding, upgrading or removing a vendored Everything Claude Code skill, or want to know why the rest of ECC was refused | `grep -n '^## '` (6 headings) |
 | `docs/COMMANDS.md` | ~2,500 | you need local development commands for running services, seeding data, or migrations | Small enough to read whole |

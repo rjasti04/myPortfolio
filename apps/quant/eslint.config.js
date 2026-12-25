@@ -29,8 +29,14 @@ export default tseslint.config(
         {
           patterns: [
             {
-              group: ["../frontend/*", "**/frontend/*", "../../frontend/*"],
-              message: "Quant (quant/) is strictly isolated from Portfolio/Hunter (frontend/) per ADR-038.",
+              group: [
+                "../frontend/*",
+                "**/frontend/*",
+                "../../frontend/*",
+                "../../../frontend/*",
+                "../../../../frontend/*",
+              ],
+              message: "Quant (apps/quant/) is strictly isolated from Portfolio/Hunter (frontend/) per ADR-038.",
             },
           ],
         },

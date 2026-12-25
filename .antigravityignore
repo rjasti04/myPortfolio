@@ -14,9 +14,9 @@ dist/
 build/
 out/
 
-# Quant's test output. Its build output, quant/dist/, is covered by dist/ above.
-quant/playwright-report/
-quant/test-results/
+# Quant's test output. Its build output, apps/quant/dist/, is covered by dist/ above.
+apps/quant/playwright-report/
+apps/quant/test-results/
 
 # .claude/ is not listed: .agents/rules links into it, .agents/skills.json reads its
 # skills, the plugin agents read their contracts from it, and the guards read

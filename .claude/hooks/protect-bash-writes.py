@@ -73,18 +73,18 @@ SPA_GUARDED = [
     "frontend/*.html",
     "frontend/*.js",
     "frontend/*.css",
-    "quant/index.html",
-    "quant/src/*.ts",
-    "quant/src/*.tsx",
-    "quant/src/*.js",
-    "quant/src/*.jsx",
-    "quant/src/*.mjs",
-    "quant/src/*.css",
-    "quant/public/*.js",
-    "quant/public/*.mjs",
-    "quant/public/*.html",
-    "quant/public/*.css",
-    "quant/public/*.svg",
+    "apps/quant/index.html",
+    "apps/quant/src/*.ts",
+    "apps/quant/src/*.tsx",
+    "apps/quant/src/*.js",
+    "apps/quant/src/*.jsx",
+    "apps/quant/src/*.mjs",
+    "apps/quant/src/*.css",
+    "apps/quant/public/*.js",
+    "apps/quant/public/*.mjs",
+    "apps/quant/public/*.html",
+    "apps/quant/public/*.css",
+    "apps/quant/public/*.svg",
 ]
 
 # The deliberate ADR-016 exception: standalone single-file predictors outside the
@@ -93,8 +93,8 @@ SPA_EXEMPT = [
     "frontend/ucl.html",
     "frontend/worldcup.html",
     "frontend/tests/*",
-    "quant/src/test/*",
-    "quant/e2e/*",
+    "apps/quant/src/test/*",
+    "apps/quant/e2e/*",
 ]
 
 # Single source of truth, shared with protect-spa-egress.sh so the two guards

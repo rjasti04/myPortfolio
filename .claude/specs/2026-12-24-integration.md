@@ -1,7 +1,7 @@
 # Technical Specification: Phase 6 — cutovers, old pages and Quant's move
 
 **Date**: 2026-12-24
-**Status**: Approved (owner, 2026-12-24); steps 1, 2 and 3 merged (#411, #413, #415), step 4 in progress
+**Status**: Approved (owner, 2026-12-24); steps 1 to 4 merged (#411, #413, #415, #416), step 5 in progress
 **Related Intent**: `.claude/intents/2026-12-24-integration.md`
 **Target Audience**: Owner (and visitors, whose SPA must not change)
 
@@ -175,3 +175,36 @@ module.
 4. **Docs** (`docs-implementer`, `readme-implementer`).
 5. Gates, `security-reviewer` on the guard-rail and CI changes and on `admin-inbox.js`'s and
    `admin-ui.js`'s places on the risk lists, then the verifier on R8, R9, R12.
+
+### Step 5, in order
+
+Steps 1 to 4 merged on 2026-12-24 and 2026-12-25 (#411, #413, #415, #416). The intent keeps this
+pull request to the move: Quant's code, behaviour, address, budgets, CSP and RBAC do not change.
+A path inside `apps/quant/` changes only where it climbs out of the app (`../frontend` becomes
+`../../frontend`), and `/quant/` as an address, `server/…/quant/` and the `quant` schema are
+not paths to Quant's frontend and stay as they are. Quant's header links to `/admin` and
+`/hunter` without the slash, and the link guards' scan of Quant's source, are a separate pull
+request after this one, since they change Quant's code.
+
+1. **The move** (orchestrator): `git mv quant apps/quant`, alone in its own commit, so the
+   rename reads as one.
+2. **Guard rails, CI and settings** (orchestrator): `ci.yml` (Quant's job, which has no path
+   filter: its `working-directory` and cache paths), `deploy.yml` (Quant's install, build and staging,
+   and a `GET /quant/` smoke check beside `/hunter/` and `/admin/`'s, which the deploy lacked),
+   `pr-autopilot.json` (`dependabot.yml` has no Quant entry, so nothing there moves),
+   `.claude/settings.json`'s deny list, every hook in `.claude/hooks/` and `.agents/hooks/`
+   that names `quant/` or `--prefix quant`, and `session-start.sh`, which installs Quant.
+3. **Quant's own configuration and the build** (`frontend-implementer`): paths inside
+   `apps/quant/` that leave the app, the root `package.json`, ESLint, Stylelint and Prettier
+   configurations, `.prettierignore`, `.antigravityignore`, `scripts/build.mjs`, the scripts'
+   and `shared/`'s tests and comments that name `quant/`.
+4. **Python scripts and tests** (`backend-implementer`): `scripts/serve.py`,
+   `scripts/check_docs.py`, `scripts/check_agent_config.py`, every test in `tests/` that names
+   `quant/` as a path, and a new tooling test (R11) that fails on any `quant/` path left in a
+   guard rail, CI filter, Dependabot entry, lockfile guard, hook, agent file, rule or doc,
+   history (specs, intents, reviews, ADR records) excepted.
+5. **Agents, rules, skills and docs** (`docs-implementer`, `readme-implementer`): `.claude/agents`,
+   `.claude/rules`, the project's own skills (never the vendored ECC three), the
+   `.agents/plugins` mirror, `AGENTS.md`, `REVIEW.md`, `docs/` and `README.md`.
+6. Gates (Quant's under `apps/quant`), `security-reviewer` on every guard rail (each still covers
+   `apps/quant/`), then the verifier on R10, R11, R12.

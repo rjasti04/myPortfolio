@@ -1,28 +1,28 @@
 ---
 trigger: glob
-globs: "quant/**"
-description: "Quant's separate design system, CSP and RBAC rules for quant/."
+globs: "apps/quant/**"
+description: "Quant's separate design system, CSP and RBAC rules for apps/quant/."
 paths:
-  - quant/**
+  - apps/quant/**
 ---
 
 # Quant Frontend — Design System, Separation & Security Rules (ADR-038)
 
-Quant (`quant/`) is an independent React 19 + TypeScript + Vite 6 product
+Quant (`apps/quant/`) is an independent React 19 + TypeScript + Vite 6 product
 frontend served at `/quant/` (ADR-038, amending ADR-001 and ADR-035). It owns
 its own design system, component library, build, tests, and bundle budget.
 
 ## Hard Separation Boundaries
 
-- **Zero cross-product imports**: Nothing under `quant/` may import from
+- **Zero cross-product imports**: Nothing under `apps/quant/` may import from
   `frontend/` (`../frontend/...`), and nothing under `frontend/` may import
-  from `quant/`. Enforced by ESLint `no-restricted-imports` and
-  `quant/scripts/check-boundaries.mjs`.
+  from `apps/quant/`. Enforced by ESLint `no-restricted-imports` and
+  `apps/quant/scripts/check-boundaries.mjs`.
 - **Zero portfolio styling or tokens**: Never link `styles.css`, `admin.css`
   or `fonts.css`. Never reference portfolio CSS variables
   (`--card-bg`, `--glass-sheen`, `--glass-rim`, `--accent-fill`, etc.) or
   classes (`.admin-*`, `.hunter-*`). Every Quant token is namespaced `--q-*`
-  in `quant/src/styles/tokens.css`.
+  in `apps/quant/src/styles/tokens.css`.
 - **Independent theme persistence**: Theme state lives in `localStorage` under
   `quant_theme` (`"dark"` default, `"light"` optional) and switches via
   `[data-quant-theme="light"|"dark"]` on `<html>`. Never read or mutate
@@ -51,7 +51,7 @@ its own design system, component library, build, tests, and bundle budget.
 
 - **Zero third-party asset origins (ADR-016)**: Fonts, icons, and libraries are
   bundled locally. Never load external scripts, stylesheets, fonts, or images.
-- **Strict CSP**: `quant/index.html` pins `script-src 'self'`, `style-src 'self'`,
+- **Strict CSP**: `apps/quant/index.html` pins `script-src 'self'`, `style-src 'self'`,
   `font-src 'self'`, `object-src 'none'`, `form-action 'none'` with zero inline
   `<script>` tags and zero runtime CSS-in-JS. Loopback API origins are injected
   only during Vite dev and stripped from production builds.
@@ -69,11 +69,11 @@ its own design system, component library, build, tests, and bundle budget.
 ## Quality Gates
 
 ```bash
-npm --prefix quant run typecheck
-npm --prefix quant run lint
-npm --prefix quant test
-npm --prefix quant run build
-npm --prefix quant run check:budget
-npm --prefix quant run check:boundaries
-npm --prefix quant run test:e2e
+npm --prefix apps/quant run typecheck
+npm --prefix apps/quant run lint
+npm --prefix apps/quant test
+npm --prefix apps/quant run build
+npm --prefix apps/quant run check:budget
+npm --prefix apps/quant run check:boundaries
+npm --prefix apps/quant run test:e2e
 ```

@@ -1,6 +1,6 @@
 ---
 name: test-authoring
-description: Use when writing or changing tests: async pytest on SQLite, Node with jsdom, Vitest and Playwright in quant/, table-driven hook tests.
+description: Use when writing or changing tests: async pytest on SQLite, Node with jsdom, Vitest and Playwright in apps/quant/, table-driven hook tests.
 ---
 
 # Writing Tests in This Repository
@@ -32,8 +32,8 @@ The `testing` skill says which gates to run. This one says how to write the test
 | Quant's worker or API | `tests/backend/quant/` | pytest |
 | A frontend module | `frontend/tests/` | Node test runner, jsdom |
 | The build or its size budget | `scripts/tests/` | Node test runner |
-| Quant's React code | `quant/src/test/` | Vitest, Testing Library |
-| A whole flow in Quant's browser app | `quant/e2e/` | Playwright |
+| Quant's React code | `apps/quant/src/test/` | Vitest, Testing Library |
+| A whole flow in Quant's browser app | `apps/quant/e2e/` | Playwright |
 | A hook, a guard, a validator, Autopilot | `tests/tooling/` | pytest |
 
 `npm test` globs one level (`frontend/tests/*.test.js`), so a test in a subfolder never
@@ -80,8 +80,8 @@ async def test_the_anonymous_read_ignores_a_bad_token(async_client):
 ## 5. Quant's Frontend (Vitest and Playwright)
 
 - Query by role or label, act with `userEvent`, and take data from
-  `quant/src/test/fixtures.ts`. `quant/src/test/setup.ts` fills what jsdom lacks.
-- A new page or dialog gets a case in `quant/src/test/a11y.test.tsx`. A trading control
+  `apps/quant/src/test/fixtures.ts`. `apps/quant/src/test/setup.ts` fills what jsdom lacks.
+- A new page or dialog gets a case in `apps/quant/src/test/a11y.test.tsx`. A trading control
   gets one that shows a research-only superuser never sees it.
 - Playwright runs against the production build, with every API call mocked by
   `page.route`. Build first, and assert that the console has no error and no request
@@ -98,7 +98,7 @@ async def test_the_anonymous_read_ignores_a_bad_token(async_client):
 - A validator check needs a failing case for each thing it rejects, built from a copy of
   the real files, and the real tree as the passing case.
 - The secret scan skips `tests/`, `frontend/tests/` and `scripts/tests/`, so a fake
-  credential goes there. Anywhere else, `quant/` included, use a value that is plainly
+  credential goes there. Anywhere else, `apps/quant/` included, use a value that is plainly
   fake. Never split one to get past the scan: a real key split that way passes too.
 
 ## 7. Before Handing Over

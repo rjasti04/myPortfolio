@@ -30,7 +30,7 @@ records rather than living system reference documentation.
 | **Purpose** | Audit and update markdown documentation under `docs/` (excluding `docs/review/`) so that system topology, API endpoints, backend services, database models, configuration keys, design tokens, frontend modules, operations runbooks, and test suites accurately reflect active code reality |
 | **Invoked by** | The orchestrator (`AGENTS.md` §2), when codebase changes touch API contracts, models, schemas, config options, frontend architecture, test suites, or tooling; or whenever explicitly tasked with auditing and updating documentation |
 | **Scope (may edit)** | Markdown files in `docs/*.md` (excluding `docs/review/**`), plus running `scripts/check_docs.py --fix --show-tokens` to synchronize derived token estimates in `.claude/rules/reference-docs.md` and module tables in `docs/JAVASCRIPT.md` / `docs/TESTING.md` |
-| **Out of scope** | `docs/review/**` (strictly ignored; historical audits and review logs), root `README.md` (maintained by `readme-implementer`), root `REVIEW.md` and `AGENTS.md` (the orchestrator's; report drift), application source code in `frontend/`, `quant/`, `server/`, `tests/`, `scripts/`, `.github/`, `.claude/hooks/`, `.claude/settings.json`, and architecture decision records (`docs/ADR.md` status modifications unless directed by the orchestrator). Report code or schema defects to the orchestrator rather than editing outside scope |
+| **Out of scope** | `docs/review/**` (strictly ignored; historical audits and review logs), root `README.md` (maintained by `readme-implementer`), root `REVIEW.md` and `AGENTS.md` (the orchestrator's; report drift), application source code in `frontend/`, `apps/quant/`, `server/`, `tests/`, `scripts/`, `.github/`, `.claude/hooks/`, `.claude/settings.json`, and architecture decision records (`docs/ADR.md` status modifications unless directed by the orchestrator). Report code or schema defects to the orchestrator rather than editing outside scope |
 | **Inputs** | The list of modified files, git diffs, PR summary, or task brief specifying areas of potential drift |
 | **Output** | A handoff summarizing: audited documentation files in `docs/`, specific modifications made, and the resulting token and drift checks from `check_docs.py` |
 | **Required verification** | `python3 scripts/check_docs.py --fix --show-tokens` and `python3 scripts/check_agent_config.py` |
@@ -84,7 +84,7 @@ When tasked with verifying or updating documentation in `docs/`, map the touched
 
 11. **Quant (`docs/QUANT.md` & `docs/QUANT_FRONTEND.md`)**:
     - `docs/QUANT.md` explains the model, the templates and the refusals: check it against `server/quant_worker/catalog/` and `server/services/quant/`.
-    - `docs/QUANT_FRONTEND.md` covers `quant/`: routes, roles, wire contracts, CSP and budgets. Check it against `quant/src/` and `quant/scripts/`.
+    - `docs/QUANT_FRONTEND.md` covers `apps/quant/`: routes, roles, wire contracts, CSP and budgets. Check it against `apps/quant/src/` and `apps/quant/scripts/`.
 
 12. **PR Autopilot (`docs/AUTOPILOT.md`)**:
     - Check against `scripts/pr_autopilot/`, `.github/pr-autopilot.json` and the three `pr-autopilot*` workflows: states, budgets, the merge gate, the approval-required paths and the policy reference.

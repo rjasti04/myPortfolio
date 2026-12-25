@@ -113,7 +113,7 @@ GIT_CONFIG_WRITES = ("--unset", "--add", "--replace", "--rename", "--remove", "-
 READ_SCRIPTS = {"lint", "lint:js", "lint:css", "test", "build", "format:check",
                 "check:csp", "check:traces", "check:docs", "check:resume", "audit"}
 WRITE_SCRIPTS = {"format", "generate:resume"}
-# The same for quant/package.json, reached with `npm --prefix quant`. The ones left
+# The same for apps/quant/package.json, reached with `npm --prefix apps/quant`. The ones left
 # out start a server or a watcher, which never ends.
 QUANT_READ_SCRIPTS = {"typecheck", "lint", "test", "build", "check:budget",
                       "check:boundaries", "test:e2e"}
@@ -209,7 +209,7 @@ PLAIN_LIST = re.compile(r"\{[\w./][\w./*-]*(?:,[\w./][\w./*-]*)+\}")
 # Tools installed into the repo rather than on PATH. AGENTS.md §6 names
 # server/.venv/bin as the place to look when pytest is not on PATH; a path to one
 # of these is judged as the tool it names (20260928-CS6).
-LOCAL_TOOL_DIRS = ("server/.venv/bin/", "node_modules/.bin/", "quant/node_modules/.bin/")
+LOCAL_TOOL_DIRS = ("server/.venv/bin/", "node_modules/.bin/", "apps/quant/node_modules/.bin/")
 
 # awk's tokens, as far as telling a string or a regular expression from code needs. A
 # `/` divides after an operand and opens a regular expression anywhere else.
@@ -389,7 +389,7 @@ def check_own_code(name: str, args: list[Word], shell: Shell) -> None:
     """A tool that runs code runs the repository's, and nothing a command adds to it."""
     starts = {shell.home, shell.home / "server"} if name == "alembic" else {shell.home}
     if not shell.places <= starts:
-        hint = "; Quant's scripts are `npm --prefix quant run …`" if name == "npm" else ""
+        hint = "; Quant's scripts are `npm --prefix apps/quant run …`" if name == "npm" else ""
         refuse(f"`{name}` runs the code of the directory it starts in; run it from the repository root, "
                f"in a command with no other `cd`{hint}")
     for arg in args:
@@ -750,7 +750,7 @@ def check_git(args: list[str], root: Path) -> None:
 
 
 def npm_package(own: list[str], root: Path) -> tuple[str, list[str]]:
-    """("" for the root package or "quant", npm's arguments without the prefix)."""
+    """("" for the root package or "apps/quant", npm's arguments without the prefix)."""
     prefixes: list[str] = []
     rest: list[str] = []
     words = iter(own)
@@ -764,9 +764,9 @@ def npm_package(own: list[str], root: Path) -> tuple[str, list[str]]:
     if not prefixes:
         return "", rest
     for prefix in prefixes:
-        if normalize(prefix, root) != "quant":
-            refuse(f"`npm --prefix {prefix}` runs another package's scripts; only `quant` is known here")
-    return "quant", rest
+        if normalize(prefix, root) != "apps/quant":
+            refuse(f"`npm --prefix {prefix}` runs another package's scripts; only `apps/quant` is known here")
+    return "apps/quant", rest
 
 
 def check_reporter(args: list[str], option: str, builtin: set[str]) -> None:
@@ -825,7 +825,7 @@ def check_npm(args: list[str], root: Path) -> None:
         return
     if script not in (QUANT_READ_SCRIPTS if package else READ_SCRIPTS):
         hint = "" if package or script not in QUANT_READ_SCRIPTS else (
-            f"; Quant's is `npm --prefix quant run {script}`")
+            f"; Quant's is `npm --prefix apps/quant run {script}`")
         refuse(f"`npm run {script}` is not a read-only script{hint}")
     check_script_arguments(package, script, rest[1:], root)
 

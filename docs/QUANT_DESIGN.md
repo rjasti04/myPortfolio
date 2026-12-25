@@ -2,12 +2,12 @@
 
 Visual identity, semantic tokens, typography, component standards, charting
 rules, and accessibility guarantees for the standalone Quant frontend under
-`quant/` ([ADR-038](ADR.md)).
+`apps/quant/` ([ADR-038](ADR.md)).
 
 Quant and the portfolio website (`frontend/`) are two separate products with
 independent design systems. Quant never imports portfolio stylesheets, tokens
 (`--glass-*`, `--card-bg`, `--accent-fill`, `body.dark-theme`), or `.admin-` /
-`.hunter-` selectors (`quant/scripts/check-boundaries.mjs` enforces this on
+`.hunter-` selectors (`apps/quant/scripts/check-boundaries.mjs` enforces this on
 every build).
 
 ---
@@ -21,7 +21,7 @@ every build).
 - **Independent Light Mode**: Full high-contrast light palette toggled via
   `[data-quant-theme="light"]` on `<html>`, persisted in
   `localStorage.quant_theme` (`"dark"` default). First-paint theme application
-  is handled by `quant/public/quant-prepaint.js` (external script, CSP-safe)
+  is handled by `apps/quant/public/quant-prepaint.js` (external script, CSP-safe)
   with zero coupling to the portfolio's `theme` key or `body.dark-theme`.
 - **Split-Screen Access Gate (`LoginPage.tsx` + `LoginScreenView.tsx`)**:
   Headerless (`no <header>`) full-viewport 50–50 split gate (`lg:grid-cols-2`,
@@ -35,14 +35,14 @@ every build).
 - **Honest Operational Framing**: Persistent `Paper trading only` badge in the
   gate, header, and paper ledger; unrecorded metrics render `—` or explicit
   empty states; user-facing copy exposes zero leaked internal spec codes,
-  pairing plain labels with `quant/src/lib/glossary.ts` definitions.
+  pairing plain labels with `apps/quant/src/lib/glossary.ts` definitions.
 
 ---
 
-## Semantic Design Tokens (`quant/src/styles/tokens.css`)
+## Semantic Design Tokens (`apps/quant/src/styles/tokens.css`)
 
 All Quant CSS custom properties are namespaced `--q-*` and mapped into Tailwind
-CSS v4 in `quant/src/styles/global.css`. Components consume semantic tokens
+CSS v4 in `apps/quant/src/styles/global.css`. Components consume semantic tokens
 exclusively — never raw hex literals.
 
 | Group | Tokens | Dark Default | Light Mode |
@@ -69,7 +69,7 @@ exclusively — never raw hex literals.
   `font-variant-numeric: tabular-nums` on every financial figure, date, ratio,
   count, and identifier (including `DataTable` columns aligned `"end"` or
   `"right"`) so columns align cleanly without layout jitter.
-- **Deterministic Formatters (`quant/src/lib/format.ts`, `quant/src/lib/analytics.ts`)**:
+- **Deterministic Formatters (`apps/quant/src/lib/format.ts`, `apps/quant/src/lib/analytics.ts`)**:
   - Currency (`fmtMoney`), percentages (`fmtPct`, `fmtSignedPct` with explicit
     `+`/`−` sign), basis points (`fmtBps`), fixed decimals (`fmtNum`), age
     (`fmtAge`), dates (`fmtDate`), and acronym-aware labels (`humanize`: ADV,
@@ -80,7 +80,7 @@ exclusively — never raw hex literals.
 
 ---
 
-## Reusable Component Library (`quant/src/components/ui/`)
+## Reusable Component Library (`apps/quant/src/components/ui/`)
 
 Owned Radix UI + TanStack Table primitives styled strictly on `--q-*` tokens:
 
@@ -95,7 +95,7 @@ Owned Radix UI + TanStack Table primitives styled strictly on `--q-*` tokens:
 - **Controls & Overlays**: `Button`, `Select` (Radix Select with auto `useId()`),
   `Switch` (Radix Switch with auto `useId()`), `Tabs`, `Tooltip`
   (`<TooltipProvider>` mounted inside lazy `AppShell` with
-  `quant/src/lib/glossary.ts` definitions for `DSR`, `PSR`, `PBO`, `MinTRL`,
+  `apps/quant/src/lib/glossary.ts` definitions for `DSR`, `PSR`, `PBO`, `MinTRL`,
   `CDaR`, `Ulcer`, `Lo Sharpe`, `NW t-stat`, `Hindsight selected`, `Ramp`, and
   `Internal cross`), `Dialog`, `ConfirmDialog`, `Drawer`, `Toast`
   (bottom-center stack so header and footer CTAs are never obscured).
@@ -108,7 +108,7 @@ Owned Radix UI + TanStack Table primitives styled strictly on `--q-*` tokens:
 
 ---
 
-## Charting & Visualization Standards (`quant/src/components/charts/`)
+## Charting & Visualization Standards (`apps/quant/src/components/charts/`)
 
 - **Engine**: Tree-shaken `echarts/core` (`LineChart`, `BarChart`,
   `HeatmapChart`, `CanvasRenderer`) isolated in a lazy async chunk (`charts-echarts`).
@@ -151,4 +151,4 @@ Owned Radix UI + TanStack Table primitives styled strictly on `--q-*` tokens:
 - **Automated Auditing**: `LoginPage` / `LoginScreenView`, `AppShell` across
   sidebar modes, all 11 workspace routes, and open Radix portals (`Dialog`,
   `ConfirmDialog`, `Drawer`) are audited with `vitest-axe` in dark and light
-  themes (`quant/src/test/a11y.test.tsx`).
+  themes (`apps/quant/src/test/a11y.test.tsx`).

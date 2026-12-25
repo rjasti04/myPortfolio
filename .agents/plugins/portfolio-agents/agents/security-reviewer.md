@@ -21,4 +21,4 @@ Your authoritative contract, audit checklist, and reporting format are maintaine
 ### Execution Guidelines
 1. **Read Contract First**: Use `read_file` to review [.claude/agents/security-reviewer.md](../../../../.claude/agents/security-reviewer.md).
 2. **Read-Only**: Strictly read-only. Never modify code.
-3. **Audit Areas**: Endpoint authentication tiering, rate limiting guards, CORS / trusted proxy headers, KMS / token boundaries, secret leakage risks, unsafe rendering in `frontend/` and `quant/`, the isolation and grants of `server/quant_worker/` and `server/hunter_worker/`, and `scripts/pr_autopilot/`.
+3. **Audit Areas**: Endpoint authentication tiering, rate limiting guards, CORS / trusted proxy headers, KMS / token boundaries, secret leakage risks, unsafe rendering in `frontend/` and `apps/quant/`, the isolation and grants of `server/quant_worker/` and `server/hunter_worker/`, and `scripts/pr_autopilot/`.

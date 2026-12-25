@@ -6,10 +6,10 @@ Serves the frontend/ directory and transparently resolves extensionless routes
 .html files, mirroring Apache rewrite rule 3 in frontend/.htaccess.
 
 Quant (ADR-038) is mirrored too: /quant.html and /quant 301 to /quant/
-(frontend/.htaccess rule 1), and /quant/* is served from quant/dist/ with an
-index.html fallback for deep links (quant/public/.htaccess). Build it first
-with `npm --prefix quant run build`. There is no /api proxy here, so Quant's
-API calls need the Vite dev server (`npm --prefix quant run dev`).
+(frontend/.htaccess rule 1), and /quant/* is served from apps/quant/dist/ with
+an index.html fallback for deep links (apps/quant/public/.htaccess). Build it
+first with `npm --prefix apps/quant run build`. There is no /api proxy here, so
+Quant's API calls need the Vite dev server (`npm --prefix apps/quant run dev`).
 
 Usage:
     python scripts/serve.py [port]
@@ -25,7 +25,7 @@ from urllib.parse import urlparse
 
 ROOT = Path(__file__).resolve().parent.parent
 FRONTEND_DIR = ROOT / "frontend"
-QUANT_DIST_DIR = ROOT / "quant" / "dist"
+QUANT_DIST_DIR = ROOT / "apps" / "quant" / "dist"
 QUANT_PREFIX = "/quant/"
 QUANT_REDIRECTS = frozenset({"/quant", "/quant.html"})
 
@@ -45,7 +45,7 @@ class ExtensionlessHandler(http.server.SimpleHTTPRequestHandler):
             self.end_headers()
             return None
         if parsed.path.startswith(QUANT_PREFIX) and not (QUANT_DIST_DIR / "index.html").is_file():
-            self.send_error(404, "Quant is not built: run `npm --prefix quant run build`")
+            self.send_error(404, "Quant is not built: run `npm --prefix apps/quant run build`")
             return None
         return super().send_head()
 
@@ -69,7 +69,7 @@ class ExtensionlessHandler(http.server.SimpleHTTPRequestHandler):
         return translated
 
     def _translate_quant_path(self, sub_path: str) -> str:
-        # Resolve against quant/dist/ with the base class's traversal-safe logic.
+        # Resolve against apps/quant/dist/ with the base class's traversal-safe logic.
         frontend_dir = self.directory
         self.directory = str(QUANT_DIST_DIR)
         try:
@@ -87,7 +87,7 @@ def run(port: int = 8080, host: str = "127.0.0.1") -> None:
     httpd = http.server.HTTPServer(server_address, ExtensionlessHandler)
     print(f"Serving frontend/ at http://{host}:{port}/")
     print("Extensionless routes (/ucl, /cron, etc.) automatically mapped to .html")
-    print("Quant: /quant.html -> /quant/, served from quant/dist/")
+    print("Quant: /quant.html -> /quant/, served from apps/quant/dist/")
     print("Press Ctrl+C to stop.")
     try:
         httpd.serve_forever()

@@ -12,9 +12,9 @@ describe("Quant PR 4 cutover", () => {
   });
 
   it("owns a standalone Quant app and route", () => {
-    assert.equal(existsSync(new URL("../../quant/index.html", import.meta.url)), true);
-    assert.equal(existsSync(new URL("../../quant/src/main.tsx", import.meta.url)), true);
-    const index = readFileSync(new URL("../../quant/index.html", import.meta.url), "utf8");
+    assert.equal(existsSync(new URL("../../apps/quant/index.html", import.meta.url)), true);
+    assert.equal(existsSync(new URL("../../apps/quant/src/main.tsx", import.meta.url)), true);
+    const index = readFileSync(new URL("../../apps/quant/index.html", import.meta.url), "utf8");
     assert.match(index, /name="robots" content="noindex, nofollow"/);
     assert.match(index, /script type="module" src="\/src\/main\.tsx"/);
   });

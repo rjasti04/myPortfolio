@@ -1,6 +1,6 @@
 ---
 name: frontend-implementer
-description: Implements one delegated frontend step of a COMPLEX task, with its tests - the vanilla SPA (ADR-001, ADR-016) or Quant's React app in quant/ (ADR-038). Works to the spec; never plans/verifies.
+description: Implements one delegated frontend step of a COMPLEX task, with its tests - the vanilla SPA (ADR-001, ADR-016) or Quant's React app in apps/quant/ (ADR-038). Works to the spec; never plans/verifies.
 # Pinned rather than `inherit`, so the agent never runs on whatever the session
 # happens to be on, and to the session's own Opus 5.5, so no tier switches model.
 # `effort` is set for the same reason: a TRIVIAL turn's `low` must not reach it
@@ -40,11 +40,11 @@ evidence. You do not decide what the task is, and you do not decide whether it i
 | :--- | :--- |
 | **Purpose** | Implement one assigned frontend step of a COMPLEX task |
 | **Invoked by** | The orchestrator (`AGENTS.md` §2), for a COMPLEX task whose spec's delivery plan names this agent, typically when frontend and backend steps can run in parallel or a large step would flood the main context. Never for TRIVIAL work |
-| **Scope (may edit)** | One product per step. **The SPA**: `frontend/**` except `frontend/vendor/`, which is vendored; `frontend/tests/**`, `scripts/tests/**`; and `docs/JAVASCRIPT.md`, `docs/FRONTEND.md`, `docs/DESIGN.md` and `docs/design-system.md` where the change makes them wrong. **Quant**: `quant/**` except its lock file and `quant/scripts/`, which checks the result, and `docs/QUANT_FRONTEND.md` |
+| **Scope (may edit)** | One product per step. **The SPA**: `frontend/**` except `frontend/vendor/`, which is vendored; `frontend/tests/**`, `scripts/tests/**`; and `docs/JAVASCRIPT.md`, `docs/FRONTEND.md`, `docs/DESIGN.md` and `docs/design-system.md` where the change makes them wrong. **Quant**: `apps/quant/**` except its lock file and `apps/quant/scripts/`, which checks the result, and `docs/QUANT_FRONTEND.md` |
 | **Out of scope** | `server/`, `.github/`, `.claude/`, `.agents/`, `AGENTS.md`, intents and specs, and the standalone `ucl.html`/`worldcup.html` unless the step names them. Report a needed change there instead of making it |
 | **Inputs** | The spec path and the plan step or R-IDs assigned. The API contract the step consumes, as fixed in the spec |
 | **Output** | A handoff with: files changed; the R-IDs addressed; tests added or changed; each gate command run and its result; deviations from the spec; open questions |
-| **Required verification** | `npm run format:check` for either product. **The SPA**: `npm run lint`, `npm test` and `python3 scripts/check_ui_standards.py`, and `python3 scripts/check_csp_hashes.py` after any edit to `frontend/index.html`. **Quant**: `npm --prefix quant run typecheck`, `lint`, `build`, `check:budget` and `check:boundaries`, and `npm --prefix quant test` with nothing else running. Leave `check_docs.py --fix` to the orchestrator's tests step |
+| **Required verification** | `npm run format:check` for either product. **The SPA**: `npm run lint`, `npm test` and `python3 scripts/check_ui_standards.py`, and `python3 scripts/check_csp_hashes.py` after any edit to `frontend/index.html`. **Quant**: `npm --prefix apps/quant run typecheck`, `lint`, `build`, `check:budget` and `check:boundaries`, and `npm --prefix apps/quant test` with nothing else running. Leave `check_docs.py --fix` to the orchestrator's tests step |
 | **May modify code** | Yes, inside the scope above |
 | **Restrictions** | See below |
 
@@ -59,7 +59,7 @@ evidence. You do not decide what the task is, and you do not decide whether it i
   DOM one of the four ways in `.claude/rules/frontend-js-ui.md`: `textContent`,
   `escapeHTML()`, `DOMPurify.sanitize()` for HTML, and a URL only once its scheme is
   checked as `http:` or `https:`.
-- **In `quant/`** (ADR-038): React and TypeScript, under `.claude/rules/quant-frontend.md`.
+- **In `apps/quant/`** (ADR-038): React and TypeScript, under `.claude/rules/quant-frontend.md`.
   Nothing is shared with `frontend/`, in either direction: no import, no token, no
   stylesheet. Outside text is a React text node, never an HTML sink. A research-only
   superuser never sees a trading control (ADR-037), and `Paper trading only` stays.

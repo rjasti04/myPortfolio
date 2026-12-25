@@ -17,7 +17,7 @@ the launch step offers shadow only, with no budget, limits or risk controls. The
 [`OPERATIONS.md`](OPERATIONS.md#run-quant-paper-trading).
 
 **Standalone Quant frontend ([ADR-038](ADR.md)).** Quant ships as an
-independent React 19 + TypeScript + Vite 6 application in top-level `quant/`
+independent React 19 + TypeScript + Vite 6 application in `apps/quant/`
 (served at `/quant/` via `dist/quant/`). Legacy `frontend/quant.*` has been
 retired and `frontend/sw.js` bypasses `/quant`, `/quant/*`, and `/quant.html`.
 See [`QUANT_FRONTEND.md`](QUANT_FRONTEND.md) and

@@ -138,16 +138,18 @@ def test_non_trivial_code_without_tests_is_sent_back(repo):
 
 def test_quant_plus_backend_code_is_sent_back(repo):
     fire(repo, "SessionStart")
-    write(repo, "quant/src/pages/A.tsx", lines=2)
+    write(repo, "apps/quant/src/pages/A.tsx", lines=2)
     write(repo, "server/services/a.py", lines=2)
     result = stop(repo)
     assert result.returncode == 2 and "Quant frontend + backend code" in result.stderr
+    # apps/quant/ is under apps/, but it is one cross-layer change, not also an app's.
+    assert "app + backend code" not in result.stderr
 
 
 def test_typescript_counts_as_code(repo):
     fire(repo, "SessionStart")
-    write(repo, "quant/src/pages/A.tsx", lines=20)
-    write(repo, "quant/src/lib/a.ts", lines=20)
+    write(repo, "apps/quant/src/pages/A.tsx", lines=20)
+    write(repo, "apps/quant/src/lib/a.ts", lines=20)
     result = stop(repo)
     assert result.returncode == 2
     assert "40 changed lines" in result.stderr and "No test file changed" in result.stderr
@@ -156,11 +158,11 @@ def test_typescript_counts_as_code(repo):
 @pytest.mark.parametrize("rel", [
     "tests/backend/test_a.py",
     "frontend/tests/a.test.js",
-    "quant/src/test/fixtures.ts",
-    "quant/src/pages/A.test.tsx",
-    "quant/src/lib/a.test.ts",
-    "quant/e2e/smoke.spec.ts",
-    "quant/e2e/helpers.ts",
+    "apps/quant/src/test/fixtures.ts",
+    "apps/quant/src/pages/A.test.tsx",
+    "apps/quant/src/lib/a.test.ts",
+    "apps/quant/e2e/smoke.spec.ts",
+    "apps/quant/e2e/helpers.ts",
 ])
 def test_test_lines_do_not_count_as_code_churn_quant_included(repo, rel):
     fire(repo, "SessionStart")
@@ -560,7 +562,7 @@ def page(repo: Path, rel: str, policy: str | None, body: str) -> None:
     path.write_text(f"<head>\n{tag}</head>\n<body>{body}</body>\n", encoding="utf-8")
 
 
-@pytest.mark.parametrize("rel", ["frontend/index.html", "quant/index.html"])
+@pytest.mark.parametrize("rel", ["frontend/index.html", "apps/quant/index.html"])
 def test_only_the_policy_text_of_a_page_asks_for_a_review(repo, rel):
     page(repo, rel, "default-src 'self'", "one")
     commit(repo)

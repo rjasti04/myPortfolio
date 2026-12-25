@@ -24,7 +24,7 @@ describe("check-boundaries", () => {
     ["a script of the live page", 'import { initChat } from "@site/js/chat.js";'],
     ["the same script by its path", 'import { initChat } from "../../../frontend/js/chat.js";'],
     ["the same script on demand", 'const chat = await import("../../../frontend/js/chat.js");'],
-    ["another app", 'import { api } from "../../../quant/src/lib/api";'],
+    ["another app", 'import { api } from "../../quant/src/lib/api";'],
     ["another app under apps/", 'import { Inbox } from "../../hunter/src/Inbox";'],
     ["the backend", 'import settings from "../../../server/config/settings.json";'],
     ["a script reached through shared/", 'import "@shared/../frontend/js/chat.js";'],

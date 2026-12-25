@@ -9,7 +9,7 @@ import { apiUrl } from "../api-client/base.ts";
 import type { TokenPair } from "../types/auth.ts";
 import { announceAuthChange, clearTokens, getAccessToken, getRefreshToken, setTokens } from "./tokens.ts";
 
-/** Shared with `frontend/` and `quant/`; a different name is no lock at all. */
+/** Shared with `frontend/` and `apps/quant/`; a different name is no lock at all. */
 export const REFRESH_LOCK = "rj-auth-refresh";
 
 interface RefreshOutcome {

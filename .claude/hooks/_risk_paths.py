@@ -100,11 +100,12 @@ SECURITY_SENSITIVE = (
     "server/quant_worker/cycle/orders.py",
     "server/quant_worker/data/fetch.py",
     "server/quant_worker/guard.py",
-    "quant/public/.htaccess",
-    "quant/scripts/check-boundaries.mjs",
-    "quant/src/api/auth.ts",
-    "quant/src/auth/",
-    "quant/vite.config.ts",
+    "apps/quant/public/.htaccess",
+    "apps/quant/scripts/check-boundaries.mjs",
+    "apps/quant/eslint.config.js",
+    "apps/quant/src/api/auth.ts",
+    "apps/quant/src/auth/",
+    "apps/quant/vite.config.ts",
     # Every app's session code, and the client that addresses and reads its requests (ADR-039)
     "shared/api-client/",
     "shared/auth/",
@@ -215,7 +216,7 @@ PLAN_DIRS = (".claude/intents/", ".claude/specs/")
 
 CODE_SUFFIXES = {".py", ".js", ".mjs", ".cjs", ".sh", ".ts", ".tsx", ".jsx"}
 VENDORED = ("frontend/vendor/",)
-TEST_DIRS = ("tests/", "frontend/tests/", "scripts/tests/", "quant/src/test/", "quant/e2e/", "shared/tests/",
+TEST_DIRS = ("tests/", "frontend/tests/", "scripts/tests/", "apps/quant/src/test/", "apps/quant/e2e/", "shared/tests/",
              "apps/portfolio/tests/", "apps/portfolio/e2e/", "apps/hunter/tests/", "apps/hunter/e2e/",
              "apps/admin/tests/", "apps/admin/e2e/")
 TEST_SUFFIXES = (".test.js", ".test.ts", ".test.tsx", ".spec.ts", ".spec.tsx")
@@ -256,9 +257,10 @@ def cross_layer(paths: set[str]) -> list[str]:
     if not any(p.startswith("server/") and is_code(p) for p in paths):
         return []
     return [label for frontend, label in (("frontend/", "frontend + backend code"),
-                                          ("quant/", "Quant frontend + backend code"),
+                                          ("apps/quant/", "Quant frontend + backend code"),
                                           ("apps/", "app + backend code"))
-            if any(p.startswith(frontend) and is_code(p) for p in paths)]
+            if any(p.startswith(frontend) and is_code(p)
+                   and not (frontend == "apps/" and p.startswith("apps/quant/")) for p in paths)]
 
 
 def is_plan(path: str) -> bool:
@@ -271,7 +273,7 @@ def is_security_sensitive(path: str) -> bool:
 
 def may_carry_policy(path: str) -> bool:
     """A page that can declare its own Content Security Policy."""
-    return (path in ("quant/index.html", "apps/portfolio/index.html", "apps/hunter/index.html",
+    return (path in ("apps/quant/index.html", "apps/portfolio/index.html", "apps/hunter/index.html",
                      "apps/admin/index.html")
             or (path.startswith("frontend/") and path.endswith(".html")))
 

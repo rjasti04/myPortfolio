@@ -116,13 +116,13 @@ def is_egress_guarded_path(rel: str) -> bool:
         and not rel.startswith("frontend/tests/")
     ):
         return True
-    if rel.startswith("quant/src/test/") or rel.startswith("quant/e2e/"):
+    if rel.startswith("apps/quant/src/test/") or rel.startswith("apps/quant/e2e/"):
         return False
-    if rel == "quant/index.html":
+    if rel == "apps/quant/index.html":
         return True
-    if rel.startswith("quant/public/") and rel.endswith((".js", ".mjs", ".html", ".css", ".svg")):
+    if rel.startswith("apps/quant/public/") and rel.endswith((".js", ".mjs", ".html", ".css", ".svg")):
         return True
-    if rel.startswith("quant/src/") and rel.endswith((".ts", ".tsx", ".js", ".jsx", ".mjs", ".css")):
+    if rel.startswith("apps/quant/src/") and rel.endswith((".ts", ".tsx", ".js", ".jsx", ".mjs", ".css")):
         return True
     return False
 
@@ -203,7 +203,7 @@ def check_file_edit(name: str, args: dict, root: Path, allowed_egress: set[str] 
     # 4. Package Lockfile Direct Edit
     if rel in (
         "package-lock.json",
-        "quant/package-lock.json",
+        "apps/quant/package-lock.json",
         "server/requirements.txt",
         "server/requirements-dev.txt",
     ):
@@ -419,7 +419,7 @@ def check_shell_command(cmd: str, root: Path, allowed_egress: set[str] | None = 
             return verdict
 
     # Delegate lockfile & package-manager checks to Claude Code's protect-lockfiles.py
-    # so `npm --prefix quant install <pkg>`, `tee`, `mv`, `uninstall`, and `requirements-dev.txt`
+    # so `npm --prefix apps/quant install <pkg>`, `tee`, `mv`, `uninstall`, and `requirements-dev.txt`
     # receive identical enforcement across both tools.
     lock_guard = load_hook_file(root, "protect-lockfiles.py", "_claude_protect_lockfiles")
     if lock_guard is not None and getattr(lock_guard, "PARSER_ERROR", None) is None:
@@ -437,7 +437,7 @@ def check_shell_command(cmd: str, root: Path, allowed_egress: set[str] | None = 
     # Block direct redirection or deletion of lockfiles and migrations
     for target in (
         "package-lock.json",
-        "quant/package-lock.json",
+        "apps/quant/package-lock.json",
         "server/requirements.txt",
         "server/requirements-dev.txt",
     ):

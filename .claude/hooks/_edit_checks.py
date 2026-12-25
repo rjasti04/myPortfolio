@@ -44,11 +44,11 @@ DOCS_COVERED = [
     "frontend/js/*/*.js",
     "frontend/tests/*.test.js",
     "scripts/tests/*.test.js",
-    "quant/package-lock.json",
-    "quant/src/pages/DeploymentWorkspacePage.tsx",
-    "quant/src/pages/ValidationPage.tsx",
-    "quant/src/pages/RiskPage.tsx",
-    "quant/src/components/charts/QuantCharts.tsx",
+    "apps/quant/package-lock.json",
+    "apps/quant/src/pages/DeploymentWorkspacePage.tsx",
+    "apps/quant/src/pages/ValidationPage.tsx",
+    "apps/quant/src/pages/RiskPage.tsx",
+    "apps/quant/src/components/charts/QuantCharts.tsx",
 ]
 
 PYTHON_DIRS = ("server/", "tests/", "scripts/")
@@ -87,12 +87,12 @@ def linters(rel: str, root: Path) -> list[Check]:
     if (rel.startswith("frontend/") and suffix == ".js" and not rel.startswith(VENDORED)) or (
             rel.startswith("scripts/") and suffix in (".js", ".mjs")):
         found.append(("ESLINT", _tool(root, "node_modules/.bin/eslint"), ["--", rel], root))
-    if rel.startswith("quant/") and suffix in (".ts", ".tsx", ".js", ".mjs"):
+    if rel.startswith("apps/quant/") and suffix in (".ts", ".tsx", ".js", ".mjs"):
         # Quant's configuration needs Quant's own ESLint, run from its folder.
         # There is no fallback: the root's is an older major version.
-        eslint = root / "quant/node_modules/.bin/eslint"
+        eslint = root / "apps/quant/node_modules/.bin/eslint"
         found.append(("ESLINT", str(eslint) if eslint.exists() else None,
-                      ["--", rel.removeprefix("quant/")], root / "quant"))
+                      ["--", rel.removeprefix("apps/quant/")], root / "apps/quant"))
     if rel.startswith("frontend/") and suffix == ".css":
         found.append(("STYLELINT", _tool(root, "node_modules/.bin/stylelint"), ["--", rel], root))
     if suffix in PRETTIER_SUFFIXES:

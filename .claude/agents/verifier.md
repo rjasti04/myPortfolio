@@ -63,7 +63,7 @@ until you have produced the evidence yourself.
      - `docs/SECURITY.md`'s pre-merge checklist, when auth, session tokens, rate limits,
        the CSP or user-controlled output changed;
      - `.claude/rules/design-system.md`, when the SPA's UI, components, or styles changed;
-     - `.claude/rules/quant-frontend.md`, when `quant/` changed, and
+     - `.claude/rules/quant-frontend.md`, when `apps/quant/` changed, and
        `.claude/rules/quant-worker.md`, when Quant's worker or API did;
      - `.claude/skills/alembic-guard/SKILL.md`, when a model or migration changed.
 2. **Read the change.** Use `git status`, `git diff`, and `git diff <base>` for committed
@@ -110,14 +110,14 @@ npm run lint
 npm test
 python3 scripts/check_ui_standards.py
 
-# 4. Quant Frontend (if anything under quant/ modified). Run the tests on their own: beside another suite they time out
-npm --prefix quant run typecheck
-npm --prefix quant run lint
-npm --prefix quant test
-npm --prefix quant run build
-npm --prefix quant run check:budget
-npm --prefix quant run check:boundaries
-npm --prefix quant run test:e2e   # after the build, when a page or a flow changed
+# 4. Quant Frontend (if anything under apps/quant/ modified). Run the tests on their own: beside another suite they time out
+npm --prefix apps/quant run typecheck
+npm --prefix apps/quant run lint
+npm --prefix apps/quant test
+npm --prefix apps/quant run build
+npm --prefix apps/quant run check:budget
+npm --prefix apps/quant run check:boundaries
+npm --prefix apps/quant run test:e2e   # after the build, when a page or a flow changed
 
 # 5. React Portfolio (if anything under apps/portfolio/, shared/ or content/, or frontend/ outside its tests, modified)
 node --test shared/tests/*.test.ts

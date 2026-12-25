@@ -25,7 +25,7 @@ The ordered steps and the checks that close them are in each spec's delivery pla
 | 3 Portfolio | The SPA, then the Dev Tools and `/privacy`, in React | Dropped by the owner on 2026-12-23. The SPA was ported and matched the live page (below); the Dev Tools and `/privacy` were not started |
 | 4 Hunter | Feature-parity redesign in `apps/hunter/` | In progress (below) |
 | 5 Admin | Feature-parity redesign in `apps/admin/` | In progress (below) |
-| 6 Integration | Cutovers, `quant/` → `apps/quant/`, removal of replaced files | In progress: Hunter and Admin cut over, both old pages removed (below) |
+| 6 Integration | Cutovers, Quant's move to `apps/quant/`, removal of replaced files | In progress: Hunter and Admin cut over, both old pages removed, Quant moved (below) |
 
 ### Hunter progress
 
@@ -62,7 +62,15 @@ has left `frontend/`.
 | Users, Inbox | Done (#410) |
 | Theme with saved themes, Logs | Done (#412) |
 | Cutover: `/admin/` in the release, the service worker, links | Done (#413) |
-| Removal: `frontend/admin.html`, `js/admin.js`, `js/admin-{inbox,logs,theme,theme-library,users,visitors}.js` and their tests leave `frontend/`; `admin.css` keeps only what App activity uses | Done; pull request pending merge |
+| Removal: `frontend/admin.html`, `js/admin.js`, `js/admin-{inbox,logs,theme,theme-library,users,visitors}.js` and their tests leave `frontend/`; `admin.css` keeps only what App activity uses | Done (#416) |
+
+### Quant's move
+
+Step 5 of the integration (`.claude/specs/2026-12-24-integration.md`): Quant's frontend
+moved from the top level to `apps/quant/`, with its behaviour unchanged. The release
+still serves it at `/quant/`, and its isolation, budgets, CSP and RBAC are as they
+were (ADR-038). Quant's header links to `/admin` and `/hunter` without the slash, and
+the link guards' scan of Quant's source, follow in a separate pull request after the move.
 
 ### Portfolio progress
 
@@ -108,7 +116,7 @@ and browser tests cover how those behave, not how they look next to the live pag
 flowchart TB
   B[Browser] --> A[Apache: rjasti.com]
   A -->|/| D["dist/ (esbuild of frontend/)"]
-  A -->|/quant/| Q["dist/quant/ (Vite build of quant/)"]
+  A -->|/quant/| Q["dist/quant/ (Vite build of apps/quant/)"]
   A -->|/api/*, prefix stripped| F[FastAPI, one Uvicorn process]
   D --- P[index.html: Portfolio SPA]
   D --- DT["arcade, cron, crypto, json, diff"]
@@ -150,7 +158,7 @@ the document and toggled by `.active`.
 
 ### Quant
 
-`quant/`: React 19, strict TypeScript, Vite 6, 41 endpoints under `/quant`.
+`apps/quant/`: React 19, strict TypeScript, Vite 6, 41 endpoints under `/quant`.
 Login with 2FA, Overview, Deployments (wizard and workspace), Backtests,
 Compare, Validation, Paper, Risk with the kill switch, Data, Alerts. Step-up
 before any trading control. **Protected: no redesign, no refactor.**
@@ -215,21 +223,21 @@ permission (ADR-037):
 | 6 | Service worker serves old HTML after cutover, or intercepts another app | High | Same worker URL and cache-name scheme, `/api/` and `/quant` bypasses, rollback restores the previous tree |
 | 7 | CSP weakened by a build tool | High | Same policy and the same three pinned hashes, checked on the built page |
 | 8 | Guard rails and CI skip the new paths | Medium | Risk paths, autopilot policy, Dependabot and lockfile guards are extended with the app |
-| 9 | Moving `quant/` breaks a live product | Medium | Its own mechanical change, after approval |
+| 9 | Moving Quant to `apps/quant/` breaks a live product | Medium | Its own mechanical change, after approval |
 
 ## Target architecture
 
 ```text
 apps/
-  portfolio/     React + TS + Vite, base "/"         (built, not used)
-  hunter/        base "/hunter/"                      (Phase 4)
-  admin/         base "/admin/"                       (Phase 5)
-  quant/         base "/quant/"                       (moves from quant/ in Phase 6)
+├── portfolio/   React + TS + Vite, base "/"         (built, not used)
+├── hunter/      base "/hunter/"                      (Phase 4)
+├── admin/       base "/admin/"                       (Phase 5)
+└── quant/       base "/quant/"                       (moved here in Phase 6, step 5)
 shared/          framework-free TypeScript, no React, no CSS
-  api-client/    API address, JSON requests, error messages
-  auth/          token storage, refresh with the shared lock, session events
-  types/         wire types used by more than one app
-  utils/         clipboard, timing
+├── api-client/  API address, JSON requests, error messages
+├── auth/        token storage, refresh with the shared lock, session events
+├── types/       wire types used by more than one app
+└── utils/       clipboard, timing
 frontend/        live until cutover, then removed page by page
 server/  tests/  scripts/  docs/
 ```
@@ -251,7 +259,7 @@ Hunter is first, as its own pull request once every page is built; Admin follows
 in its own pull request once steps B and C are in.
 
 1. The release adds `apps/hunter/dist` to the tree as `hunter/`, with its own Apache
-   fallback, as `quant/public/.htaccess` does today. The rest keeps coming from
+   fallback, as `apps/quant/public/.htaccess` does today. The rest keeps coming from
    `frontend/`. Done for Hunter: the deploy stages it without `.vite/` and fails if
    `hunter/index.html` or `hunter/.htaccess` is missing.
 2. The live rules already send `/hunter.html` to `/hunter`, with whatever was shared.
@@ -286,7 +294,7 @@ None.
 - Whether to cut Admin over to React in production: decided 2026-12-24, it is cut
   over, with the `/admin.html` redirect.
 - Whether to keep `apps/portfolio/`: decided 2026-12-24, it stays as it is, not served.
-- Whether to move `quant/` to `apps/quant/`: decided 2026-12-24, it moves.
+- Whether to move Quant to `apps/quant/`: decided 2026-12-24, it moves (step 5).
 - Whether to delete a page's files from `frontend/` once its replacement is live:
   decided 2026-12-24, the old pages are removed.
 

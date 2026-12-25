@@ -86,41 +86,41 @@ REFUSED = [
     ("npm test preload", "npm test -- --import=./x.mjs"),
     ("npm script shell", "npm run lint --script-shell=./x.sh"),
     # Quant (2026-11-12-agent-config-modernization R31).
-    ("quant install", "npm --prefix quant install"),
-    ("quant ci", "npm --prefix quant ci"),
-    ("quant dev server", "npm --prefix quant run dev"),
-    ("quant preview server", "npm --prefix quant run preview"),
-    ("quant watcher", "npm --prefix quant run test:watch"),
-    ("quant unknown script", "npm --prefix quant run format"),
-    ("quant lint --fix", "npm --prefix quant run lint -- --fix"),
-    ("quant build elsewhere", "npm --prefix quant run build -- --outDir src"),
-    ("quant snapshot update", "npm --prefix quant test -- -u"),
-    ("quant snapshot update, long", "npm --prefix quant test -- --update"),
-    ("quant report file", "npm --prefix quant test -- --reporter=json --outputFile=src/x.json"),
-    ("quant coverage", "npm --prefix quant test -- --coverage"),
-    ("quant reporter from a path", "npm --prefix quant test -- --reporter ./x.js"),
-    ("quant config from a path", "npm --prefix quant test -- --config /tmp/x.ts"),
-    ("quant e2e snapshot update", "npm --prefix quant run test:e2e -- --update-snapshots"),
+    ("quant install", "npm --prefix apps/quant install"),
+    ("quant ci", "npm --prefix apps/quant ci"),
+    ("quant dev server", "npm --prefix apps/quant run dev"),
+    ("quant preview server", "npm --prefix apps/quant run preview"),
+    ("quant watcher", "npm --prefix apps/quant run test:watch"),
+    ("quant unknown script", "npm --prefix apps/quant run format"),
+    ("quant lint --fix", "npm --prefix apps/quant run lint -- --fix"),
+    ("quant build elsewhere", "npm --prefix apps/quant run build -- --outDir src"),
+    ("quant snapshot update", "npm --prefix apps/quant test -- -u"),
+    ("quant snapshot update, long", "npm --prefix apps/quant test -- --update"),
+    ("quant report file", "npm --prefix apps/quant test -- --reporter=json --outputFile=src/x.json"),
+    ("quant coverage", "npm --prefix apps/quant test -- --coverage"),
+    ("quant reporter from a path", "npm --prefix apps/quant test -- --reporter ./x.js"),
+    ("quant config from a path", "npm --prefix apps/quant test -- --config /tmp/x.ts"),
+    ("quant e2e snapshot update", "npm --prefix apps/quant run test:e2e -- --update-snapshots"),
     ("another prefix", "npm --prefix extension run lint"),
     ("an absolute prefix", "npm --prefix /tmp/elsewhere test"),
     ("a prefix after the script", "npm run lint --prefix /tmp/elsewhere"),
-    ("a second prefix", "npm --prefix quant --prefix /tmp/elsewhere test"),
+    ("a second prefix", "npm --prefix apps/quant --prefix /tmp/elsewhere test"),
     ("a short prefix", "npm -C /tmp/elsewhere test"),
     ("an abbreviated prefix", "npm run lint --pref=/tmp/elsewhere"),
     ("a worker-grants script", "python3 scripts/check_quant_worker_grants.py"),
-    ("quant's own eslint --fix", "quant/node_modules/.bin/eslint --fix quant/src"),
+    ("quant's own eslint --fix", "apps/quant/node_modules/.bin/eslint --fix apps/quant/src"),
     # npm reads every word after `--` as one more word, its command included.
     ("npm install after --", "npm -- install left-pad"),
     ("npm run format after --", "npm -- run format"),
     ("npm run, then the script after --", "npm run -- format"),
     ("npm audit, then fix after --", "npm audit -- fix"),
-    ("quant ci after --", "npm --prefix quant -- ci"),
+    ("quant ci after --", "npm --prefix apps/quant -- ci"),
     ("npm version, then install", "npm -v -- install x"),
     ("an option that swallows the command", "npm --depth ls run format"),
     ("npm help in a browser", "npm help npm --viewer=browser --browser=x"),
     ("a reader with another shell", "npm ls --script-shell=x"),
-    ("a quant report page", "npm --prefix quant test -- --reporter=html"),
-    ("a quant e2e report page", "npm --prefix quant run test:e2e -- --reporter html"),
+    ("a quant report page", "npm --prefix apps/quant test -- --reporter=html"),
+    ("a quant e2e report page", "npm --prefix apps/quant run test:e2e -- --reporter html"),
     # A tool that runs code runs the repository's. /tmp is where an agent can write.
     ("node test from /tmp", "node --test /tmp/x.test.js"),
     ("node test from /tmp, relative", "node --test ../../../tmp/x.test.js"),
@@ -141,7 +141,7 @@ REFUSED = [
     ("pytest log file, as an ini option", "pytest -o log_file=AGENTS.md"),
     ("pytest on a variable", "for f in /tmp/a.py; do pytest \"$f\"; done"),
     ("alembic config from /tmp", "alembic -c /tmp/alembic.ini current"),
-    ("npm test in quant", "cd quant && npm test -- -u"),
+    ("npm test in quant", "cd apps/quant && npm test -- -u"),
     ("npm test in /tmp", "cd /tmp && npm test"),
     ("npm test after a cd back in a subshell", f"cd /tmp; (cd {ROOT}); npm test"),
     ("npm test after an unknown cd", "cd \"$X\" && npm test"),
@@ -295,8 +295,8 @@ REFUSED = [
     ("git in a function", "ls() { git status; }; cd /tmp/evil; ls"),
     ("git through CDPATH", "CDPATH=/tmp; cd docs && git status"),
     # Code from elsewhere.
-    ("find -execdir", "find quant/package.json -execdir npm run build \\;"),
-    ("find -okdir", "find quant/package.json -okdir npm test \\;"),
+    ("find -execdir", "find apps/quant/package.json -execdir npm run build \\;"),
+    ("find -okdir", "find apps/quant/package.json -okdir npm test \\;"),
     ("NODE_OPTIONS on its own", "NODE_OPTIONS=--require=/tmp/x.js; npm test"),
     ("arguments made variables", "set -k; git status GIT_DIR=/tmp/evil"),
     ("npm_config_* on its own", "npm_config_script_shell=/tmp/x; npm test"),
@@ -358,17 +358,17 @@ ALLOWED = [
     ("npm version", "npm --version"),
     ("ui standards", "python3 scripts/check_ui_standards.py"),
     # Quant (2026-11-12-agent-config-modernization R31).
-    ("quant typecheck", "npm --prefix quant run typecheck"),
-    ("quant lint", "npm --prefix quant run lint"),
-    ("quant test", "npm --prefix quant test"),
-    ("quant test, spelled out", "npm --prefix=quant run test"),
-    ("quant test to a scratch log", "npm --prefix quant test > /tmp/quant.log 2>&1"),
-    ("one quant test", "npm --prefix quant test -- src/test/risk.test.tsx -t 'saves a limit' --reporter=dot"),
-    ("quant build", "npm --prefix quant run build"),
-    ("quant budget", "npm --prefix ./quant run check:budget"),
-    ("quant boundaries", "npm --prefix quant/ run check:boundaries"),
-    ("quant e2e", "npm --prefix quant run test:e2e -- --trace off --project chromium"),
-    ("quant packages", "npm --prefix quant ls typescript"),
+    ("quant typecheck", "npm --prefix apps/quant run typecheck"),
+    ("quant lint", "npm --prefix apps/quant run lint"),
+    ("quant test", "npm --prefix apps/quant test"),
+    ("quant test, spelled out", "npm --prefix=apps/quant run test"),
+    ("quant test to a scratch log", "npm --prefix apps/quant test > /tmp/quant.log 2>&1"),
+    ("one quant test", "npm --prefix apps/quant test -- src/test/risk.test.tsx -t 'saves a limit' --reporter=dot"),
+    ("quant build", "npm --prefix apps/quant run build"),
+    ("quant budget", "npm --prefix ./apps/quant run check:budget"),
+    ("quant boundaries", "npm --prefix apps/quant/ run check:boundaries"),
+    ("quant e2e", "npm --prefix apps/quant run test:e2e -- --trace off --project chromium"),
+    ("quant packages", "npm --prefix apps/quant ls typescript"),
     # The rule that a tool runs the repository's own code leaves these alone.
     ("npm test from an explicit root", f"cd {ROOT} && npm test"),
     ("npm test from the project directory", "cd \"$CLAUDE_PROJECT_DIR\" && npm test"),
@@ -413,7 +413,7 @@ ALLOWED = [
     ("find -exec sed", "find docs -name '*.md' -exec sed -n 1p {} \\;"),
     ("a log in /tmp", "npm test > /tmp/npm.log 2>&1; tail -5 /tmp/npm.log"),
     ("&> in /tmp", "npm test &> /tmp/npm.log"),
-    ("git in a directory of the repository", "cd quant && git diff --stat; git -C ../server log -1"),
+    ("git in a directory of the repository", "cd apps/quant && git diff --stat; git -C ../../server log -1"),
     ("a heredoc into a filter", "cat <<'EOF' | grep x\nit's\nEOF"),
     ("apostrophes in comments", "ls # it's here\ncat docs/API.md # it's there"),
     ("a tab in ANSI-C quotes", "awk -F$'\\t' '{print $2}' docs/API.md; cut -d$'\\t' -f1 docs/API.md"),
@@ -440,16 +440,16 @@ def test_read_only_agent_is_refused(label: str, command: str) -> None:
 
 
 def test_the_working_directory_the_call_starts_in_counts(tmp_path: Path) -> None:
-    """A session started in `quant/` gives its agents that directory."""
-    refused = run("npm test -- -u", cwd=ROOT / "quant")
+    """A session started in `apps/quant/` gives its agents that directory."""
+    refused = run("npm test -- -u", cwd=ROOT / "apps" / "quant")
     assert refused.returncode == 2 and "repository root" in refused.stderr
-    assert run("ls", cwd=ROOT / "quant").returncode == 0
-    assert run(f"cd {ROOT} && npm test", cwd=ROOT / "quant").returncode == 0
+    assert run("ls", cwd=ROOT / "apps" / "quant").returncode == 0
+    assert run(f"cd {ROOT} && npm test", cwd=ROOT / "apps" / "quant").returncode == 0
     assert run("npm test", cwd=ROOT / ".claude/worktrees/x").returncode == 0, "a worktree is a checkout"
     assert run("npm test", cwd=tmp_path).returncode == 2
     # A `cd` that fails, or may not have run, leaves it where it was.
     for moves in (f"cd {ROOT} x;", f"cd {ROOT} | cat;", f"cd {ROOT}/nowhere; cd ..;", f"false && cd {ROOT};"):
-        assert run(f"{moves} npm test", cwd=ROOT / "quant").returncode == 2, moves
+        assert run(f"{moves} npm test", cwd=ROOT / "apps" / "quant").returncode == 2, moves
     # Each `-C` starts from the one before: this one ends outside the repository.
     assert run("git -C ../.. -C ../.. status", cwd=ROOT / "frontend/js").returncode == 2
 
@@ -497,7 +497,7 @@ def test_every_npm_script_is_classified() -> None:
 
 def test_every_quant_script_is_classified() -> None:
     guard = load_guard()
-    scripts = set(json.loads((ROOT / "quant/package.json").read_text(encoding="utf-8"))["scripts"])
+    scripts = set(json.loads((ROOT / "apps/quant/package.json").read_text(encoding="utf-8"))["scripts"])
     assert guard.QUANT_READ_SCRIPTS | guard.QUANT_OTHER_SCRIPTS == scripts
     assert not guard.QUANT_READ_SCRIPTS & guard.QUANT_OTHER_SCRIPTS
 

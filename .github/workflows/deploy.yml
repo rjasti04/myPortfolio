@@ -132,10 +132,10 @@ jobs:
         run: npm run build
 
       - name: Install Quant Dependencies
-        run: npm --prefix quant ci --no-audit --no-fund
+        run: npm --prefix apps/quant ci --no-audit --no-fund
 
       - name: Build Quant Frontend
-        run: npm --prefix quant run build
+        run: npm --prefix apps/quant run build
 
       # Hunter's React app (ADR-039), served at /hunter/ since its cutover.
       - name: Install Hunter Dependencies
@@ -156,7 +156,7 @@ jobs:
           release="$RUNNER_TEMP/release"
           mkdir -p "$release"
           cp -a dist "$release/dist"
-          cp -a quant/dist "$release/dist/quant"
+          cp -a apps/quant/dist "$release/dist/quant"
           # The build's manifest is for the budget check, not for the site.
           rsync -a --exclude=.vite apps/hunter/dist/ "$release/dist/hunter/"
           rsync -a --exclude=.vite apps/admin/dist/ "$release/dist/admin/"
@@ -661,7 +661,16 @@ jobs:
             echo "GET /admin.html -> $landed"
           fi
 
-          # 7. The document root's .htaccess is in effect. Only it defines
+          # 7. Quant's app answers at /quant/, built from apps/quant/ and staged
+          #    into dist/quant/.
+          code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 15 "$SITE_URL/quant/" || echo 000)"
+          if [ "$code" != "200" ]; then
+            echo "::error::GET /quant/ returned $code - the Quant app is not being served"; failed=1
+          else
+            echo "GET /quant/ -> 200"
+          fi
+
+          # 8. The document root's .htaccess is in effect. Only it defines
           #    /regex (a 301 to /cron#regex); the vhost does not, so a 404 here
           #    means its security headers, cache policy and redirects are not
           #    live either. A warning rather than a failure: rolling back could

@@ -32,7 +32,7 @@ Binding context:
 - `REVIEW.md` §1 and §2 define the automatic
   Criticals: a framework or JSX in `frontend/`
   (ADR-001), anything shared between `frontend/` and
-  `quant/` (ADR-038), a third-party asset origin
+  `apps/quant/` (ADR-038), a third-party asset origin
   (ADR-016), a client-sent model ID, system prompt or
   token ceiling (ADR-023), any endpoint without one of
   the four guards that `docs/SECURITY.md` does not

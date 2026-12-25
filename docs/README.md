@@ -21,7 +21,7 @@ Reference documentation for `rjWebApp`. Start with the root
 | [`TESTING.md`](TESTING.md) | What each suite covers, how to run it, and what is deliberately untested |
 | [`QUANT.md`](QUANT.md) | How Quant's six strategy templates work, with worked examples, and how to configure, validate and run a deployment |
 | [`QUANT_DESIGN.md`](QUANT_DESIGN.md) | Quant independent `--q-*` design tokens, typography, Radix component standards, ECharts rules, and WCAG 2.2 AA accessibility (ADR-038) |
-| [`QUANT_FRONTEND.md`](QUANT_FRONTEND.md) | Standalone React/TS/Vite Quant frontend (`quant/`): routes, auth/step-up, wire parity, strict CSP, bundle budgets, and `/quant/` cutover (ADR-038) |
+| [`QUANT_FRONTEND.md`](QUANT_FRONTEND.md) | Standalone React/TS/Vite Quant frontend (`apps/quant/`): routes, auth/step-up, wire parity, strict CSP, bundle budgets, and `/quant/` cutover (ADR-038) |
 | [`ADR.md`](ADR.md) | Why a decision was made, and whether it still holds |
 | [`MIGRATION.md`](MIGRATION.md) | The four-application migration (ADR-039): audit, feature inventory, risks, target layout, phases and what needs approval |
 | [`AUTOPILOT.md`](AUTOPILOT.md) | PR Autopilot: how a labelled pull request is driven from a failing check to merge, its setup, security model, ledger and recovery |
@@ -46,7 +46,7 @@ this repository, including context-efficient navigation of the large files.
 | Add a dependency | [`OPERATIONS.md`](OPERATIONS.md#manual-procedures) — regenerate **both** locks |
 | Diagnose a failing deploy | [`OPERATIONS.md`](OPERATIONS.md#runbook) |
 | Configure or reason about a Quant strategy | [`QUANT.md`](QUANT.md) → [`API.md`](API.md#quant-) |
-| Edit Quant UI, charts, or `--q-*` tokens (`quant/`) | [`QUANT_DESIGN.md`](QUANT_DESIGN.md) → [`QUANT_FRONTEND.md`](QUANT_FRONTEND.md) |
+| Edit Quant UI, charts, or `--q-*` tokens (`apps/quant/`) | [`QUANT_DESIGN.md`](QUANT_DESIGN.md) → [`QUANT_FRONTEND.md`](QUANT_FRONTEND.md) |
 | Work on `apps/` or `shared/`, or plan a cutover | [`MIGRATION.md`](MIGRATION.md) |
 | Understand a past decision | [`ADR.md`](ADR.md) |
 | Write a test | [`TESTING.md`](TESTING.md#writing-new-tests) |

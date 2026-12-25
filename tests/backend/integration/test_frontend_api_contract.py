@@ -224,9 +224,9 @@ def test_every_hunter_path_is_served(app, path):
 
 # --- Quant (ADR-035, spec 2026-11-28 "PR 3 contract") ---------------------------------------
 #
-# `quant/src/` calls the API through `quantSend(path, { method, json })` and
+# `apps/quant/src/` calls the API through `quantSend(path, { method, json })` and
 # `quantFetchOrThrow(path, { method, json })`, both of which go through `quantUrl(path)` in
-# `quant/src/api/client.ts`. This one reads every Quant helper call's first argument and method.
+# `apps/quant/src/api/client.ts`. This one reads every Quant helper call's first argument and method.
 # Listed rather than derived, like HUNTER_PATHS: each (method, path) the page uses, with ids as
 # `{}` and the query string dropped. Three calls pass a variable rather than a literal - the
 # lifecycle buttons (`/deployments/${id}/${path}`), the limits tab's `save(path)` and the paper
@@ -235,7 +235,7 @@ def test_every_hunter_path_is_served(app, path):
 
 QUANT_JS = sorted(
     path
-    for root in (REPO / "quant" / "src",)
+    for root in (REPO / "apps" / "quant" / "src",)
     for path in (*root.rglob("*.ts"), *root.rglob("*.tsx"))
     if "/test/" not in path.as_posix() and "/test." not in path.as_posix()
 )
@@ -351,7 +351,7 @@ def _segments_match(pattern: str, path: str) -> list[str] | None:
 
 def test_the_quant_page_builds_every_call_on_the_quant_prefix():
     """Quant helpers must stay on the `/quant` prefix; the scan must find enough calls."""
-    api = (REPO / "quant" / "src" / "api" / "client.ts").read_text(encoding="utf-8")
+    api = (REPO / "apps" / "quant" / "src" / "api" / "client.ts").read_text(encoding="utf-8")
     assert "return `${getApiBaseUrl()}/quant${suffix}`;" in api
     assert "authenticatedFetch(quantUrl(path), init)" in api
     assert len(_quant_sends()) >= 25

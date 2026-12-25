@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Enforces Quant's independent bundle size budget on `quant/dist/` (ADR-038, R6).
+ * Enforces Quant's independent bundle size budget on `apps/quant/dist/` (ADR-038, R6).
  *
  * Measures gzipped critical-path bytes actually fetched by `dist/index.html`
  * (entry script + static modulepreload chunks + linked stylesheets). Heavy
@@ -22,7 +22,7 @@ const BUDGET_GZIP_KIB = {
 };
 
 if (!existsSync(INDEX_HTML)) {
-  console.error("quant/dist/index.html not found. Run `npm --prefix quant run build` first.");
+  console.error("apps/quant/dist/index.html not found. Run `npm --prefix apps/quant run build` first.");
   process.exit(1);
 }
 

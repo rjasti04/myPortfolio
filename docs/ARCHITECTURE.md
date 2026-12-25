@@ -130,7 +130,7 @@ standalone staff page over the `/api/quant` router - the admin's, with research
 access for a superuser granted Quant and every trading control admin-only
 (ADR-037) - which answers
 404 while `QUANT_ENABLED` is off. An independent React + TypeScript + Vite
-replacement lives in top-level `quant/` ([ADR-038](ADR.md)): PRs 1–3 land its
+replacement lives in `apps/quant/` ([ADR-038](ADR.md)): PRs 1–3 land its
 scaffold, design system, auth, AppShell, Desk Overview, Deployments Workspace,
 4-step Creation Wizard, lazy ECharts suite, Backtests, 5-tab Validation/B2
 Tearsheet, Compare Runs, and CI gates dark/unshipped while
@@ -217,7 +217,7 @@ never starts or stops it. Neither is the Quant worker.
 | `ucl.html` | Standalone side project, unrelated to the portfolio SPA — the 2026/27 Champions League bracket predictor, served at `/ucl`. Reached from the SPA's **Apps** section, which links out to it in a new tab rather than routing to it |
 | `cron.html` + `cron.css`, `crypto.html` + `crypto.css`, `json.html` + `json.css`, `diff.html` + `diff.css` | The four developer utilities, served at `/cron`, `/crypto`, `/json` and `/diff` and reached from the **Apps** section. All four keep the SPA's no-third-party rule and carry their own CSP with no inline script to hash; `/json` and `/diff` additionally ship `connect-src 'none'` and no `'unsafe-eval'` — for `/json` that is what its query engine's hand-written expression evaluator exists to satisfy, and for `/diff` it is the whole proposition: people compare production configs and proprietary source, and nothing they paste can leave the tab |
 
-### `quant/` — the Quant frontend (ADR-038)
+### `apps/quant/` — the Quant frontend (ADR-038)
 
 Independent React 19, TypeScript (strict), and Vite 6 frontend with its own
 `package.json`/`package-lock.json`, Tailwind CSS v4 `--q-*` tokens (dark-default
@@ -226,7 +226,7 @@ self-hosted Inter Variable and JetBrains Mono Variable fonts, strict CSP
 (`script-src 'self'`, `style-src 'self'`, `object-src 'none'`, `form-action
 'none'`, zero inline scripts), `noindex, nofollow`, and zero cross-product
 imports with `frontend/`. All four PRs (PR 1–PR 4) are complete:
-`.github/workflows/deploy.yml` builds `quant/` and stages `quant/dist/` into
+`.github/workflows/deploy.yml` builds `apps/quant/` and stages `apps/quant/dist/` into
 `release/dist/quant/` (served at `/quant/`), `frontend/sw.js` bypasses `/quant`,
 `/quant/*`, and `/quant.html`, and legacy `frontend/quant.*` has been removed.
 See [`QUANT_FRONTEND.md`](QUANT_FRONTEND.md) and
@@ -298,7 +298,7 @@ Framework-free TypeScript with no dependencies: `api-client/` (the API address,
 readable errors), `auth/` (token storage, refresh under the `rj-auth-refresh`
 lock, the `/auth/*` calls, permissions), `types/` and `utils/`. It is the first
 piece of the [four-application migration](MIGRATION.md). No page in production
-uses it yet: `frontend/` and `quant/` keep their own clients, and
+uses it yet: `frontend/` and `apps/quant/` keep their own clients, and
 `shared/tests/` checks that all three use the same keys and lock name.
 
 ### `server/` — the API tier
@@ -312,11 +312,11 @@ domain logic for auth, Bedrock, chat history, ingest, breach checks and email.
 | `main.py` | App construction, middleware stack, lifespan, dual-prefix router mounting |
 | `config/` | `env.py` (side-effect-free readers), `settings.py` (validated configuration), `bedrock.py` (tuned boto3 clients + the concurrency semaphore) |
 | `db/` | `database.py` (async engine, `async_sessionmaker`, declarative `Base`, `get_db` dependency), `schemas.py` (the Postgres schemas Alembic compares), `types.py` (the shared `JSONType`), `worker_grants.py` and `quant_worker_grants.py` (the `hunter_worker` and `quant_worker` roles' grant matrices, standard library only) |
-| `models/` | `User`, `UserSession`, `UserActivityEvent`, `RefreshToken`, `PasswordHistory`, `AIConversation`, `OneTimeToken`, `hunter/`: Hunter's models, every table in the `hunter` schema, and `quant/`: Quant's 28, every table in the `quant` schema |
+| `models/` | `User`, `UserSession`, `UserActivityEvent`, `RefreshToken`, `PasswordHistory`, `AIConversation`, `OneTimeToken`, `hunter/`: Hunter's models, every table in the `hunter` schema, and `models/quant/`: Quant's 28, every table in the `quant` schema |
 | `schemas/` | Pydantic v2 request/response models with the size and vocabulary ceilings |
 | `routes/` | `auth_routes`, `chat_routes`, `session_routes`, `event_routes`, `system_routes`, and Hunter's four: `hunter_routes`, `hunter_automation_routes`, `hunter_discovery_routes`, `hunter_export_routes`, and Quant's `quant_routes` (admin-only, 404 while `QUANT_ENABLED` is off) |
 | `controllers/` | `session_controller`, `event_controller` (including the SSE endpoint), `system_controller` |
-| `services/` | `auth_service`, `bedrock_service`, `chat_history_service`, `kafka_stream`, `hibp_service`, `notification_service`, and `hunter/`: the job-application copilot, its scheduler (`leases`, `autopilot`, `pace`), the secrets broker (`broker`, `broker_protocol`) and the discovery loop; and `quant/`: the admin Quant API (tickers, deployments and versions, limits, research jobs, monitoring reads) and its alert watcher |
+| `services/` | `auth_service`, `bedrock_service`, `chat_history_service`, `kafka_stream`, `hibp_service`, `notification_service`, and `hunter/`: the job-application copilot, its scheduler (`leases`, `autopilot`, `pace`), the secrets broker (`broker`, `broker_protocol`) and the discovery loop; and `services/quant/`: the admin Quant API (tickers, deployments and versions, limits, research jobs, monitoring reads) and its alert watcher |
 | `auth/` | `security.py` (JWT + password hashing), `dependencies.py` (current-user resolution), `session_token.py` (anonymous capability tokens) |
 | `middlewares/` | `request_id`, `body_size`, `rate_limit`, `server_timing` — all pure ASGI |
 | `utils/` | `ip_utils` (trusted-proxy-aware client IP), `role_utils` (Bedrock role alternation), `logging_config` (structlog → JSON) |
