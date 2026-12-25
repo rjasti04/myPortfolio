@@ -400,9 +400,9 @@ const BUDGETS_KIB = { js: 518, css: 378 };
    1.5 KiB larger, taking critical JS from 224.4 to 225.9 KiB. Nothing else
    moved, so the same 1 KiB of headroom: 227 KiB JS; CSS stays inside 230. */
 const CRITICAL_BUDGETS_KIB = { js: 227, css: 230 };
-/* Quant moved out of frontend/ into its own React/TS/Vite app under quant/
+/* Quant moved out of frontend/ into its own React/TS/Vite app under apps/quant/
    (ADR-038), built into dist/quant/ at deploy time and budgeted independently
-   in quant/scripts/check-budget.mjs. */
+   in apps/quant/scripts/check-budget.mjs. */
 
 const hash8 = (contents) => createHash("sha256").update(contents).digest("base64url").slice(0, 8);
 

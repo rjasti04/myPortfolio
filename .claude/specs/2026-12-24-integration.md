@@ -188,11 +188,12 @@ request after this one, since they change Quant's code.
 
 1. **The move** (orchestrator): `git mv quant apps/quant`, alone in its own commit, so the
    rename reads as one.
-2. **Guard rails, CI and settings** (orchestrator): `ci.yml` (Quant's job, its filter and its
-   `working-directory` and cache paths), `deploy.yml` (Quant's install, build and staging),
-   `dependabot.yml`, `pr-autopilot.json`, `.claude/settings.json`'s deny list, every hook in
-   `.claude/hooks/` and `.agents/hooks/` that names `quant/` or `--prefix quant`, and
-   `session-start.sh`, which installs Quant with the other apps.
+2. **Guard rails, CI and settings** (orchestrator): `ci.yml` (Quant's job, which has no path
+   filter: its `working-directory` and cache paths), `deploy.yml` (Quant's install, build and staging,
+   and a `GET /quant/` smoke check beside `/hunter/` and `/admin/`'s, which the deploy lacked),
+   `pr-autopilot.json` (`dependabot.yml` has no Quant entry, so nothing there moves),
+   `.claude/settings.json`'s deny list, every hook in `.claude/hooks/` and `.agents/hooks/`
+   that names `quant/` or `--prefix quant`, and `session-start.sh`, which installs Quant.
 3. **Quant's own configuration and the build** (`frontend-implementer`): paths inside
    `apps/quant/` that leave the app, the root `package.json`, ESLint, Stylelint and Prettier
    configurations, `.prettierignore`, `.antigravityignore`, `scripts/build.mjs`, the scripts'

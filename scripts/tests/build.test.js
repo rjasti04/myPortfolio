@@ -275,7 +275,7 @@ describe("build: caching contract", () => {
     });
   });
 
-  // ADR-038 (R25): Quant is built independently from quant/ into dist/quant/ at
+  // ADR-038 (R25): Quant is built independently from apps/quant/ into dist/quant/ at
   // deploy time. The portfolio frontend build must emit zero legacy quant
   // assets or CSS rules, and sw.js must explicitly bypass /quant routes.
   describe("quant product separation (ADR-038)", () => {
@@ -439,7 +439,7 @@ describe("build: size budget", () => {
     readFileSync(join(ROOT, "scripts", "build.mjs"), "utf8").match(new RegExp(`const ${name} = (\\{[^}]*\\});`))[1];
   const parseBudgets = (name) => JSON.parse(readBudgets(name).replace(/(\w+):/g, '"$1":'));
 
-  // Quant is budgeted independently inside `quant/scripts/check-budget.mjs`
+  // Quant is budgeted independently inside `apps/quant/scripts/check-budget.mjs`
   // (ADR-038), and each app under apps/ by its own build.
   const shippedKib = (extension) =>
     walk(join(DIST, "assets"))

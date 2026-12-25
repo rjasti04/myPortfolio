@@ -1855,6 +1855,10 @@ requirements are `.claude/specs/2026-12-19-quant-ui-redesign.md`.
 - `frontend/sw.js` requires a 1-line `/quant` bypass at PR 4 cutover so the
   portfolio service worker never intercepts or caches Quant routes.
 
+**Note (2026-12-25)**: Quant's frontend moved from `quant/` to `apps/quant/` (Phase 6,
+step 5 of `docs/MIGRATION.md`). Nothing about `/quant/`, its isolation, budgets, CSP or
+RBAC changed.
+
 ---
 
 ## ADR-039: Four React applications on one backend, migrated page by page
@@ -1902,3 +1906,7 @@ them in place would put half-finished pages in front of visitors.
   budget holds the rest down by loading account, chat, activity and the theme
   customiser on demand.
 - A third Node package and lockfile, and one more CI job.
+
+**Note (2026-12-25)**: Quant's frontend moved from `quant/` to `apps/quant/` (Phase 6,
+step 5 of `docs/MIGRATION.md`). Nothing about `/quant/`, its isolation, budgets, CSP or
+RBAC changed.

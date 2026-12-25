@@ -14,6 +14,9 @@ requirements are `.claude/specs/2026-12-23-hunter-react.md`, Admin's
 `.claude/specs/2026-12-24-admin-react.md`. The Portfolio's conversion was dropped
 on 2026-12-23: do not extend `apps/portfolio/`.
 
+`apps/quant/` is Quant (ADR-038), already shipped at `/quant/` and governed by
+`.claude/rules/quant-frontend.md`. Its cutover and `shared/` rules below do not apply to it; the session contract does.
+
 - **Production serves `frontend/`** until the owner approves a cutover. Adding an
   app to `deploy.yml`, or removing a file from `frontend/`, is that cutover.
 - **`shared/` is framework-free TypeScript**: no React, CSS, UI or npm package, and
@@ -22,8 +25,8 @@ on 2026-12-23: do not extend `apps/portfolio/`.
   strip (no `enum`, no parameter properties).
 - **The session contract is frozen**: `rj_access_token`, `rj_refresh_token`, the
   `rj-auth-refresh` Web Lock and the `auth-changed` event are shared with
-  `frontend/` and `quant/`. `shared/tests/` compares them.
-- **An app never imports another app, `quant/` or JavaScript from `frontend/`.**
+  `frontend/` and every app under `apps/`, Quant included. `shared/tests/` compares them.
+- **An app never imports another app or JavaScript from `frontend/`.**
 - **Porting a module**: read the live one and its test, keep its storage keys, event
   names and wording, and port the test with it. The live version is the reference;
   a difference in behaviour is a bug unless the spec names it.

@@ -271,7 +271,7 @@ def test_every_security_sensitive_path_needs_the_owners_approval():
     """The hooks ask for a security review of these; Autopilot must not merge one alone
     (2026-11-12-agent-config-modernization R28)."""
     files = security_sensitive_files()
-    assert {"server/auth/dependencies.py", "frontend/index.html", "quant/index.html",
+    assert {"server/auth/dependencies.py", "frontend/index.html", "apps/quant/index.html",
             "frontend/privacy.html", "apps/admin/index.html"} <= set(files), "the lists were not read"
     unguarded = [f for f in files if not any(glob_match(f, p) for p in CFG.merge["approval_required_paths"])]
     assert not unguarded, f"approval_required_paths in .github/pr-autopilot.json misses {unguarded}"

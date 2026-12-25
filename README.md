@@ -48,7 +48,7 @@ active one; the default is the System key — the instance role plus
 **Quant** (ADR-035) is a research and paper-trading worker
 (`server/quant_worker/`) over its own `quant` schema; all four PRs (the data
 layer; the strategy catalog, backtest engine and validation protocol; the
-`/api/quant/*` API and its standalone `/quant/` console (`quant/`, ADR-038); and
+`/api/quant/*` API and its standalone `/quant/` console (`apps/quant/`, ADR-038); and
 Alpaca **paper** trading — the daily cycle, reconciliation, monthly kill
 criteria and emailed alerts) ship it dark — every Quant route answers 404 while
 `QUANT_ENABLED` is off, and no order reaches Alpaca's paper host unless
@@ -58,7 +58,7 @@ out of scope. The admin and any superuser granted the `quant` permission
 (ADR-037) use its research side; deployments, limits and every trading control
 stay admin-only. Both reach `/quant/` from the account dropdown on `/` and
 `/hunter/` (legacy `/quant.html` redirects cleanly via `.htaccess`). All
-four ADR-038 PRs are complete: `quant/` ships Desk Overview, Deployments
+four ADR-038 PRs are complete: `apps/quant/` ships Desk Overview, Deployments
 Workspace, 4-step Creation Wizard, lazy tree-shaken ECharts suite, Backtests,
 5-tab Validation & 78/78 B2 Diagnostics Tearsheet, Multi-Run Comparison, Paper
 Trading, Risk & Limits (25-row C2 matrix, budgets, 200-row risk events), Data &
@@ -90,15 +90,15 @@ Instrument Explorer, and Alerts, deployed into `dist/quant/` with legacy
 | Tier | Technologies |
 | :--- | :--- |
 | Frontend | HTML5, vanilla CSS (no preprocessor/framework), ES modules, CSS-painted static backdrop (plus 2D-canvas arcade games), service worker, Web App Manifest, DOMPurify, marked, self-hosted fonts |
-| Quant frontend | React 19, TypeScript, Vite 6, Tailwind v4, Radix UI, TanStack Query & Table, React Router v7, tree-shaken ECharts, self-hosted Inter & JetBrains Mono (`quant/`, ADR-038) |
+| Quant frontend | React 19, TypeScript, Vite 6, Tailwind v4, Radix UI, TanStack Query & Table, React Router v7, tree-shaken ECharts, self-hosted Inter & JetBrains Mono (`apps/quant/`, ADR-038) |
 | Build | esbuild (bundling, minification, content hashing) via `scripts/build.mjs` |
 | Backend | FastAPI, Pydantic v2, SQLAlchemy 2 (async) + asyncpg, Alembic, boto3/Amazon Bedrock, structlog, aiokafka, aiosmtplib, httpx; Polars, DuckDB and NumPy in the Quant worker only |
 | Auth | PyJWT (HS256), bcrypt, pyotp (TOTP), qrcode, Have I Been Pwned range API |
 | Database | PostgreSQL (SQLite + aiosqlite in the test harness) |
-| Tooling | Node.js test runner + jsdom, ESLint, Stylelint, Prettier, Vitest, vitest-axe, Playwright (`quant/`), pytest, pytest-asyncio, pytest-cov, ruff |
+| Tooling | Node.js test runner + jsdom, ESLint, Stylelint, Prettier, Vitest, vitest-axe, Playwright (`apps/quant/`), pytest, pytest-asyncio, pytest-cov, ruff |
 | CI/CD | GitHub Actions → rsync/SSH to EC2 (Apache for static, systemd + Uvicorn for the API) |
 
-`frontend/` stays 100% vanilla ES modules + CSS; `quant/` is the sole framework exception (ADR-038).
+`frontend/` stays 100% vanilla ES modules + CSS; `apps/quant/` is the sole framework exception (ADR-038).
 
 ---
 
@@ -145,12 +145,12 @@ Instrument Explorer, and Alerts, deployed into `dist/quant/` with legacy
 ├── apps/portfolio/              # React version of the SPA (ADR-039): built and tested in CI, not deployed yet; see its README
 ├── apps/hunter/                 # Hunter, the job-application copilot, in React (ADR-039), served at /hunter/; see its README
 ├── apps/admin/                  # The Admin dashboard in React (ADR-039), served at /admin/ (`/admin.html` lands there); see its README
-├── shared/                      # Framework-free TypeScript for the four-app migration (ADR-039): API address, session contract, wire types; not used in production yet
-├── quant/                       # Independent Quant UI (ADR-038, PRs 1–4 complete; `base: '/quant/'`, staged into `dist/quant/`)
+├── apps/quant/                  # Independent Quant UI (ADR-038, PRs 1–4 complete; `base: '/quant/'`, staged into `dist/quant/`)
 │   ├── index.html / public/     # Strict CSP, `noindex, nofollow`, `.htaccess`, `quant-prepaint.js`
 │   ├── src/                     # `--q-*` dark/light tokens, UI primitives, lazy ECharts suite, typed `quant.py` client, Web-Lock JWT SSO + Password/2FA Login, Step-Up TOTP, Job Tracker, `Cmd+K` palette, `AppShell`, all 11 Desk/Research/Paper/Risk/Data/Alerts pages, 13 Vitest/`vitest-axe` suites
 │   ├── e2e/                     # Playwright E2E (`auth.spec.ts`, `shell.spec.ts`, `desk-core.spec.ts`, `research-charts.spec.ts`, `ops-execution.spec.ts`)
 │   └── scripts/                 # `check-budget.mjs` (<= 120/25 KiB gzip, lazy ECharts) & `check-boundaries.mjs`
+├── shared/                      # Framework-free TypeScript for the four-app migration (ADR-039): API address, session contract, wire types; not used in production yet
 ├── server/                      # FastAPI service — see docs/BACKEND.md
 │   ├── main.py                  # App factory, middleware stack, dual-prefix router mounting
 │   ├── config/                  # env readers, settings, Bedrock clients + concurrency slots
@@ -181,7 +181,7 @@ Instrument Explorer, and Alerts, deployed into `dist/quant/` with legacy
 │   ├── alembic/                 # Migrations (48 revisions, single head; c5d6e7f8a9b0 adds the `quant` schema, d6e7f8a9b0c1 adds `quant.instruments`, e8f9a0b1c2d3 adds the superuser `perm_*` columns, f9a0b1c2d3e4 adds `quant.controls.api_paper_armed`/`api_armed_at`, a0b1c2d3e4f5 stops the `quant_worker` role writing them, b1c2d3e4f5a7 records where a derived universe came from, c4d5e6f7a8b0 adds the `broker_check` job kind, head d5e6f7a8b9c1 adds a deployment's activation reason)
 │   └── requirements*.{in,txt}   # Direct deps (.in) and generated hash-pinned locks (.txt)
 ├── tests/                       # Automated test suites
-│   ├── backend/                 # pytest suites (unit + integration; quant/ for the Quant models, grants, worker guard, jobs, ingest, factors, catalog, templates, engine, costs, metrics, validation, monitor, research, instruments, deployments, the /quant routes, and PR 4's broker, allocation, limits, risk, alerts, cycle, scheduler and fault suites)
+│   ├── backend/                 # pytest suites (unit + integration; tests/backend/quant/ for the Quant models, grants, worker guard, jobs, ingest, factors, catalog, templates, engine, costs, metrics, validation, monitor, research, instruments, deployments, the /quant routes, and PR 4's broker, allocation, limits, risk, alerts, cycle, scheduler and fault suites)
 │   ├── evals/                   # Amazon Bedrock chat persona and prompt regression suites
 │   └── tooling/                 # Hook integrity, CI configuration, developer tool and PR Autopilot (test_pr_autopilot_*.py) tests
 ├── extension/hunter/            # "Send to Hunter" Manifest V3 extension: no credential, opens Hunter's share target; loaded unpacked, not shipped in dist/
@@ -213,7 +213,7 @@ Instrument Explorer, and Alerts, deployed into `dist/quant/` with legacy
 │   │   ├── docs-implementer.md     # Audits and synchronizes docs/*.md (excluding docs/review/)
 │   │   ├── readme-implementer.md   # Audits and synchronizes README.md with codebase changes
 │   │   ├── backend-reviewer.md  # Python/FastAPI/SQLAlchemy expert reviewer, the Hunter and Quant workers and scripts/pr_autopilot/ included
-│   │   ├── frontend-reviewer.md # Vanilla ES modules and Quant's React/TypeScript app (quant/): CSP, sanitising, CSS and accessibility reviewer
+│   │   ├── frontend-reviewer.md # Vanilla ES modules and Quant's React/TypeScript app (apps/quant/): CSP, sanitising, CSS and accessibility reviewer
 │   │   ├── docs-reviewer.md     # Documentation accuracy and navigation reviewer
 │   │   ├── impact-reviewer.md   # Blast radius of a change outside its diff: callers, consumers, contracts, tests
 │   │   ├── performance-reviewer.md # Core Web Vitals, payload size, and query efficiency reviewer
@@ -232,7 +232,7 @@ Instrument Explorer, and Alerts, deployed into `dist/quant/` with legacy
 │   │   ├── review/              # Orchestrator delegating to specialist reviewer subagents
 │   │   ├── security-audit/      # Security pre-merge verification checklist
 │   │   ├── systematic-debugging/ # Root-cause-first debugging protocol (adapted from Superpowers, MIT)
-│   │   ├── test-authoring/      # Writing tests: async pytest on SQLite, Node + jsdom, Vitest and Playwright in quant/, table-driven hook tests
+│   │   ├── test-authoring/      # Writing tests: async pytest on SQLite, Node + jsdom, Vitest and Playwright in apps/quant/, table-driven hook tests
 │   │   ├── testing/             # Canonical test-runner protocol across frontend/backend
 │   │   ├── tier-trivial/        # Effort level controller for TRIVIAL tasks (low effort)
 │   │   ├── tier-small/          # Effort level controller for SMALL tasks (medium effort)
@@ -273,7 +273,7 @@ Instrument Explorer, and Alerts, deployed into `dist/quant/` with legacy
 │       ├── protect-lockfiles.py # Prevents accidental modifications to root, Quant and Python lockfiles
 │       ├── protect-migrations.sh # Blocks edits to existing Alembic revisions
 │       ├── protect-secrets.py   # Blocks credential-shaped text in Write/Edit to tracked files
-│       ├── protect-spa-egress.sh # Blocks third-party asset links/scripts in the SPA and `quant/`
+│       ├── protect-spa-egress.sh # Blocks third-party asset links/scripts in the SPA and `apps/quant/`
 │       ├── spa-egress.json      # Egress allowlist read by protect-spa-egress.sh
 │       ├── readonly-bash.py     # Read-only Bash command guard
 │       ├── session-start.sh     # Web sessions: installs root, Quant and backend dependencies; links the TypeScript language server
@@ -420,7 +420,7 @@ simulated mode and browser events still reach PostgreSQL through
 npm install
 
 # Install Quant's own packages (the separate React app served at /quant/)
-npm --prefix quant ci
+npm --prefix apps/quant ci
 
 # Create Python virtual environment for the backend
 python3 -m venv server/.venv
@@ -544,7 +544,7 @@ No configuration changes are required to develop locally.
 | **Migrations** | `server/.venv/bin/alembic -c server/alembic.ini upgrade head` | *(Database schema)* |
 | **Backend API** | `server/.venv/bin/uvicorn server.main:app --reload --env-file .env --port 8000` | `http://localhost:8000` |
 | **Frontend SPA** | `python3 scripts/serve.py 8888` | `http://localhost:8888` |
-| **Quant Frontend** | `npm --prefix quant run dev` | `http://localhost:5173/quant/` |
+| **Quant Frontend** | `npm --prefix apps/quant run dev` | `http://localhost:5173/quant/` |
 | **OpenAPI Docs** | *(Served by FastAPI)* | `http://localhost:8000/docs` |
 
 
@@ -588,7 +588,7 @@ npm run check:resume  # Verify resume generator output matches source data
 npm run generate:resume # Regenerate resume targets from content/resume.json
 ```
 
-Quant (`quant/`) scripts (`npm --prefix quant run <name>`): `dev`, `build`, `preview`, `typecheck`, `lint`, `test`, `test:e2e`, `check:budget`, `check:boundaries`.
+Quant (`apps/quant/`) scripts (`npm --prefix apps/quant run <name>`): `dev`, `build`, `preview`, `typecheck`, `lint`, `test`, `test:e2e`, `check:budget`, `check:boundaries`.
 
 > **Never run `npm run format` on `frontend/index.html`.** Its three inline
 > scripts are pinned by `sha256-` hashes in the page's CSP; reformatting one
@@ -601,8 +601,8 @@ Quant (`quant/`) scripts (`npm --prefix quant run <name>`): `dev`, `build`, `pre
 
 ```bash
 npm test                                    # Frontend (Node test runner + jsdom)
-npm --prefix quant test                     # Quant (Vitest + vitest-axe)
-npm --prefix quant run test:e2e             # Quant E2E (Playwright)
+npm --prefix apps/quant test                # Quant (Vitest + vitest-axe)
+npm --prefix apps/quant run test:e2e        # Quant E2E (Playwright)
 PYTHONPATH=. pytest                         # Backend + evals + tooling (pytest; testpaths in pytest.ini)
 PYTHONPATH=. pytest --cov=server --cov-report=term-missing --cov-fail-under=55
 ruff check server tests                     # Backend lint
@@ -793,7 +793,7 @@ python -m server.services.quant.preset_check [--preset KEY]... [--template KEY] 
 | [`docs/TESTING.md`](docs/TESTING.md) | Test suites, how to run them, what each guards |
 | [`docs/QUANT.md`](docs/QUANT.md) | Quant strategy templates, validation protocol, and paper-trading guide |
 | [`docs/QUANT_DESIGN.md`](docs/QUANT_DESIGN.md) | Quant `--q-*` design tokens, Radix UI primitives, ECharts standards, WCAG 2.2 AA (ADR-038) |
-| [`docs/QUANT_FRONTEND.md`](docs/QUANT_FRONTEND.md) | Standalone React/TS/Vite Quant frontend (`quant/`): routes, auth/step-up, wire parity, CSP, budgets, `/quant/` cutover (ADR-038) |
+| [`docs/QUANT_FRONTEND.md`](docs/QUANT_FRONTEND.md) | Standalone React/TS/Vite Quant frontend (`apps/quant/`): routes, auth/step-up, wire parity, CSP, budgets, `/quant/` cutover (ADR-038) |
 | [`docs/ADR.md`](docs/ADR.md) | Architecture decision records |
 | [`docs/AUTOPILOT.md`](docs/AUTOPILOT.md) | PR Autopilot: setup, operation, recovery and security model |
 | [`docs/ECC.md`](docs/ECC.md) | Everything Claude Code vendored skills, boundaries, and upgrade workflow |

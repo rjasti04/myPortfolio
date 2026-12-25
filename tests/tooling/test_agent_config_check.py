@@ -1459,10 +1459,10 @@ def test_agent_scope_missing_a_name_is_rejected(checker, tmp_path, folder, name,
 
 
 def test_agent_scope_is_not_satisfied_by_part_of_another_path(checker, tmp_path):
-    """`server/services/quant/` is not the `quant/` frontend."""
-    put(tmp_path, ".claude/agents/frontend-reviewer.md", "ADR-038, `server/services/quant/`\n")
+    """`server/services/quant/` is not the `apps/quant/` frontend, nor is `release/apps/quant/`."""
+    put(tmp_path, ".claude/agents/frontend-reviewer.md", "ADR-038, `server/services/quant/`, `release/apps/quant/`\n")
     errors = run_check(checker, "check_agent_scopes")
-    assert len(errors) == 1 and "quant/" in errors[0]
+    assert len(errors) == 1 and "apps/quant/" in errors[0]
 
 
 # What CI runs that is not a gate a verifier repeats: installs, and audits that ask a
@@ -1491,7 +1491,7 @@ def ci_gates() -> list[str]:
 def test_verifier_lists_every_gate_ci_runs():
     """A gate CI gained and the verifier did not is a PASS that CI then refuses."""
     gates = ci_gates()
-    assert {"npm test", "npm --prefix quant test", "npm --prefix apps/portfolio test", "npm --prefix apps/hunter test",
+    assert {"npm test", "npm --prefix apps/quant test", "npm --prefix apps/portfolio test", "npm --prefix apps/hunter test",
             "npm --prefix apps/admin test",
             "PYTHONPATH=. pytest", "PYTHONPATH=.. alembic check",
             "python scripts/check_quant_worker_grants.py"} <= set(gates), "the workflow was not read"
@@ -1501,7 +1501,7 @@ def test_verifier_lists_every_gate_ci_runs():
     assert [gate for gate in gates if gate not in text and gate != "npm run build"] == []
 
 
-POLICY = "ADR-001 ADR-037 ADR-038 `quant/`\n"
+POLICY = "ADR-001 ADR-037 ADR-038 `apps/quant/`\n"
 
 
 def test_review_policy_at_the_root_passes(checker, tmp_path):
@@ -1522,7 +1522,7 @@ def test_a_second_review_policy_is_rejected(checker, tmp_path):
     assert len(errors) == 1 and "a second review policy" in errors[0]
 
 
-@pytest.mark.parametrize("name", ["ADR-001", "ADR-037", "ADR-038", "`quant/`"])
+@pytest.mark.parametrize("name", ["ADR-001", "ADR-037", "ADR-038", "`apps/quant/`"])
 def test_review_policy_must_name_what_it_allows(checker, tmp_path, name):
     put(tmp_path, "REVIEW.md", POLICY.replace(name, ""))
     errors = run_check(checker, "check_review_policy")
@@ -1538,9 +1538,15 @@ def test_review_policy_named_at_its_old_path_is_rejected(checker, tmp_path, rel)
     assert len(errors) == 1 and errors[0].startswith(f"{rel} names .claude/REVIEW.md")
 
 
+# Quant's frontend before it moved to apps/quant/, spelled so test_quant_path_refs.py does not
+# read this file as naming it: a reference left at the old path has to be reported.
+OLD_QUANT_DIR = "quant"
+
+
 @pytest.mark.parametrize("rel", [".claude/skills/ci-cd/SKILL.md", ".claude/agents/verifier.md",
                                  ".claude/rules/navigation.md", "AGENTS.md", "REVIEW.md"])
-@pytest.mark.parametrize("token", ["server/gone.py", "docs/GONE.md#heading", "quant/src/gone/", ".github/gone.json"])
+@pytest.mark.parametrize("token", ["server/gone.py", "docs/GONE.md#heading", "apps/quant/src/gone/", "shared/gone.ts",
+                                   f"{OLD_QUANT_DIR}/src/App.tsx", ".github/gone.json"])
 def test_instruction_paths_that_do_not_exist_are_rejected(checker, tmp_path, rel, token):
     put(tmp_path, rel, f"first\nRead `{token}`.\n")
     errors = run_check(checker, "check_instruction_paths")
@@ -1552,7 +1558,7 @@ def test_instruction_paths_that_exist_or_name_no_one_file_pass(checker, tmp_path
     put(tmp_path, ".claude/skills/ci-cd/SKILL.md", "\n".join([
         "`server/main.py`, `server/`, `server/main.py`.",
         "`server/**/*.py` `server/<name>.py` `scripts/{a,b}.py` `docs/YYYY-MM-DD.md`",
-        "`server/.venv/bin` `quant/dist/index.html` `quant/node_modules/.bin/`",
+        "`server/.venv/bin` `apps/quant/dist/index.html` `apps/quant/node_modules/.bin/`",
         "`.claude/intents/2026-09-10-login-alerts.md`",
         "`and/or` `owner/repo` `npm run build` `/api/theme`",
     ]))

@@ -2,7 +2,7 @@
 
 Architecture, routing, authentication, wire contracts, security boundaries,
 build/deploy pipeline, and testing reference for the isolated Quant web
-application in `quant/` ([ADR-038](ADR.md)).
+application in `apps/quant/` ([ADR-038](ADR.md)).
 
 For strategy templates, validation math, and paper-trading policy, see
 [`QUANT.md`](QUANT.md). For visual identity, `--q-*` tokens, and UI/chart
@@ -13,22 +13,22 @@ standards, see [`QUANT_DESIGN.md`](QUANT_DESIGN.md).
 ## Overview & Product Separation (ADR-038)
 
 Quant is built and tested as a standalone **React 19 + TypeScript (strict) +
-Vite 6 + Tailwind CSS v4** application in top-level `quant/` (`base: '/quant/'`),
+Vite 6 + Tailwind CSS v4** application in `apps/quant/` (`base: '/quant/'`),
 completely isolated from the vanilla ES-module portfolio/Admin/Hunter frontend
 in `frontend/`:
 
-- **Own package & lockfile**: `quant/package.json` + `quant/package-lock.json`
+- **Own package & lockfile**: `apps/quant/package.json` + `apps/quant/package-lock.json`
   (guarded by `.claude/hooks/protect-lockfiles.py` and `.agents/hooks/pre_tool_guard.py`).
 - **Served at `/quant/` via `dist/quant/`**: Production deploys merge
-  `quant/dist/` into `release/dist/quant/` inside `.github/workflows/deploy.yml`
-  (including `quant/public/.htaccess` for SPA deep-link rewrites). Existing
+  `apps/quant/dist/` into `release/dist/quant/` inside `.github/workflows/deploy.yml`
+  (including `apps/quant/public/.htaccess` for SPA deep-link rewrites). Existing
   `/quant.html` links in Portfolio, Admin, and Hunter 301-redirect cleanly via
   `frontend/.htaccess` Rule 1 to `/quant` → `/quant/`.
 - **Service Worker Isolation**: `frontend/sw.js` explicitly bypasses `/quant`,
   `/quant/*`, and `/quant.html` so the portfolio PWA worker never intercepts
   Quant navigations or caches Quant documents in `rj-portfolio-*`.
 - **Enforced Boundaries**: ESLint `no-restricted-imports` / `no-restricted-syntax`,
-  `quant/scripts/check-boundaries.mjs`, `scripts/tests/build.test.js`, and
+  `apps/quant/scripts/check-boundaries.mjs`, `scripts/tests/build.test.js`, and
   `.claude/rules/quant-frontend.md` (symlinked as `.agents/rules/quant-frontend.md`)
   block cross-product imports, portfolio/Quant CSS leakage, unsafe DOM sinks,
   and unapproved third-party origins (ADR-016).
@@ -38,7 +38,7 @@ in `frontend/`:
 ## Directory Layout & Route Map
 
 ```
-quant/
+apps/quant/
 ├── index.html                   # Strict CSP, noindex/nofollow, no inline scripts
 ├── public/
 │   ├── images/quant-hero-bg.jpg # First-party access-gate trading backdrop ('self', ADR-016)
@@ -100,7 +100,7 @@ quant/
 ## Auth, RBAC, Step-Up & Wire Contracts
 
 - **API Base Resolution (ADR-008)**: Resolved at runtime from
-  `window.location.hostname` in `quant/src/api/auth.ts` (`https://rjasti.com/api`
+  `window.location.hostname` in `apps/quant/src/api/auth.ts` (`https://rjasti.com/api`
   in production, `https://staging-api.rjasti.com` on staging, `/api` via Vite
   proxy in local dev) — zero build-time API URL configuration.
 - **Same-Origin SSO & Split-Screen Access Gate (`LoginPage.tsx` + `LoginScreenView.tsx`)**:
@@ -131,7 +131,7 @@ quant/
   (`POST /api/quant/deployments/{id}/activate`, admin-only under ADR-037) and
   displays `activation_reason` on activated deployments.
 - **Typed Backend Parity & Wired `/api/quant/*` Contracts**:
-  - `quant/src/api/types.ts` mirrors `server/schemas/quant.py` (including
+  - `apps/quant/src/api/types.ts` mirrors `server/schemas/quant.py` (including
     `VerdictState`: `"judged" | "pending" | "not_judged" | "none"`,
     `UniverseCheckOut`, `DerivedUniverse`, `BrokerCheckIn`,
     `DeploymentPreviewOut`, `ActivateIn`, `FamilyHoldoutOut`,
@@ -155,12 +155,12 @@ quant/
     and polls unsettled runs every 3 s (`getValidationPollInterval`, halting on
     query error); `DataPage.tsx` formats `SnapshotOut.issues` using
     `SnapshotOut.tickers`.
-  - `quant/src/api/ops-queries.ts` isolates operational read/preview queries
+  - `apps/quant/src/api/ops-queries.ts` isolates operational read/preview queries
     into lazy route chunks so initial JS stays `<= 120 KiB` gzipped.
-  - `quant/src/lib/analytics.ts` unwraps real worker `sensitivity.plateau`
+  - `apps/quant/src/lib/analytics.ts` unwraps real worker `sensitivity.plateau`
     (`protocol.py`) and `holdout.metrics.summary` (`research.py`) payloads and
     maintains 78/78 parity with `server/quant_worker/engine/metrics.py:B2_KEYS`.
-  - `quant/src/lib/portfolio-limits.ts` mirrors all 25 C2 directional and
+  - `apps/quant/src/lib/portfolio-limits.ts` mirrors all 25 C2 directional and
     tightening-only bounds from `server/quant_worker/alloc/policy.py` and
     `server/services/quant/limits.py`.
 
@@ -168,19 +168,19 @@ quant/
 
 ## Security, CSP & Bundle Budgets
 
-- **Strict CSP (`quant/index.html`)**:
+- **Strict CSP (`apps/quant/index.html`)**:
   `default-src 'self'; base-uri 'self'; object-src 'none'; form-action 'none'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://rjasti.com https://staging-api.rjasti.com`
   (loopback origins are injected only during `vite serve` and never shipped).
 - **Zero Runtime `<style>` Injection**: Radix's `react-style-singleton` is
-  aliased to `quant/src/lib/csp-style-singleton.ts` (no-op) with static scroll
+  aliased to `apps/quant/src/lib/csp-style-singleton.ts` (no-op) with static scroll
   lock rules in `global.css`, and ECharts uses `CanvasRenderer` exclusively.
 - **XSS & Export Hardening**: Zero `dangerouslySetInnerHTML`, `innerHTML`,
   `outerHTML`, `document.write`, or `eval`. All CSV exports neutralize leading
   formula triggers (`=`, `+`, `-`, `@`, `\t`, `\r`, CWE-1236) and immediately
   revoke Blob URLs.
-- **Budgets (`quant/scripts/check-budget.mjs`)**: Initial JS `<= 120 KiB` gzip
+- **Budgets (`apps/quant/scripts/check-budget.mjs`)**: Initial JS `<= 120 KiB` gzip
   (`117.2 KiB / 120 KiB`), initial CSS `<= 25 KiB` gzip (`9.1 KiB / 25 KiB`),
-  and `charts-echarts` strictly excluded from `quant/dist/index.html`
+  and `charts-echarts` strictly excluded from `apps/quant/dist/index.html`
   (`LoginScreenView`, `AppShell` `<TooltipProvider>`, `glossary.ts`, and
   `ops-queries.ts` remain isolated in lazy chunks).
 
@@ -193,16 +193,16 @@ Automated coverage spans **13 Vitest unit/accessibility files (91 tests)** and
 
 ```bash
 # Development server (http://localhost:5173/quant/, proxies /api -> http://127.0.0.1:8000)
-npm --prefix quant run dev
+npm --prefix apps/quant run dev
 
 # Full quality gate suite (matches CI job `quant-frontend-check`)
-npm --prefix quant run typecheck
-npm --prefix quant run lint
-npm --prefix quant test
-npm --prefix quant run build
-npm --prefix quant run check:budget
-npm --prefix quant run check:boundaries
-npm --prefix quant run test:e2e
+npm --prefix apps/quant run typecheck
+npm --prefix apps/quant run lint
+npm --prefix apps/quant test
+npm --prefix apps/quant run build
+npm --prefix apps/quant run check:budget
+npm --prefix apps/quant run check:boundaries
+npm --prefix apps/quant run test:e2e
 ```
 
 `typescript-language-server` is an exact dev dependency for editor diagnostics and

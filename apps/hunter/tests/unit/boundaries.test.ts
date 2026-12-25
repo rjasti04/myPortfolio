@@ -19,7 +19,7 @@ describe("check-boundaries", () => {
   it.each([
     ["the old page's modules", 'import { labelFor } from "../../../frontend/js/hunter/hunter-labels.js";'],
     ["its styles", 'import "../../../frontend/hunter.css";'],
-    ["another app", 'import { api } from "../../../quant/src/lib/api";'],
+    ["another app", 'import { api } from "../../quant/src/lib/api";'],
     ["another app under apps/", 'import { Panel } from "../../portfolio/src/Panel";'],
     ["the backend", 'import settings from "../../../server/config/settings.json";'],
     ["a file reached through shared/", 'import "@shared/../frontend/js/chat.js";'],

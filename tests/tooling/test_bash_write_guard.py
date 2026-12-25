@@ -284,7 +284,7 @@ NOT_IMMUTABLE = [
     "rm -rf server/alembic/versions/__pycache__", "git rm docs/OLD.md",
     "cd server/alembic/versions && rm 0000_not_committed.py", "cd server/alembic/versions && cat {name}",
     "cd server && rm -rf .pytest_cache", "cd docs && sed -i 's/a/b/' API.md", "cd /tmp && rm -rf versions",
-    "rm -rf /tmp/work", "cd quant && rm -rf dist", "git -C server/alembic/versions log --oneline -- {name}",
+    "rm -rf /tmp/work", "cd apps/quant && rm -rf dist", "git -C server/alembic/versions log --oneline -- {name}",
     "find server/alembic -name '*.pyc' -delete", "find server/alembic -name __pycache__ -exec rm -rf {{}} +",
     "find server/alembic -type d -name __pycache__ | xargs rm -rf",
     "find server/alembic -name '*.py' | xargs grep -l revision",
@@ -407,7 +407,7 @@ FIND_PASSES_BY = [
     "find . -name '*.pyc' -delete",
     "find server -name '*.py' -exec grep -l x {} +",
     "find server -name '*.py' | xargs grep -l revision",
-    "find . -path ./quant -prune -o -path ./server -prune -o -name '*.py' -exec rm {} +",
+    "find . -path ./apps/quant -prune -o -path ./server -prune -o -name '*.py' -exec rm {} +",
     "find server -print -name '*.pyc' -delete", "find . ! ! -name '*.bak' -delete", "find -O3 docs -name '*.py' -delete",
 ]
 

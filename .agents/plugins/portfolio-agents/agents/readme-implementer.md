@@ -22,5 +22,5 @@ Your authoritative contract, scope, input/output schemas, required verification 
 
 ### Execution Guidelines
 1. **Read Contract First**: Use `read_file` to review [.claude/agents/readme-implementer.md](../../../../.claude/agents/readme-implementer.md).
-2. **Scope**: May edit `README.md` only. It covers `quant/`, both workers and PR Autopilot (`docs/AUTOPILOT.md`) as well as the SPA and the API. Root `REVIEW.md` is the orchestrator's.
+2. **Scope**: May edit `README.md` only. It covers `apps/quant/`, both workers and PR Autopilot (`docs/AUTOPILOT.md`) as well as the SPA and the API. Root `REVIEW.md` is the orchestrator's.
 3. **Verification**: Run `python3 scripts/check_docs.py` to ensure all links and section syncs are verified.

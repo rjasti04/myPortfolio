@@ -138,10 +138,10 @@ def test_both_egress_guards_agree(label: str, text: str, refused: bool) -> None:
 
 
 def test_quant_source_files_are_egress_guarded_and_tests_exempt() -> None:
-    """ADR-016 / ADR-038: quant/src/* blocks unapproved external origins; quant tests are exempt."""
+    """ADR-016 / ADR-038: apps/quant/src/* blocks unapproved external origins; quant tests are exempt."""
     bad = 'fetch("https://cdn.example.com/lib.js")'
-    by_edit = run_hook("protect-spa-egress.sh", edit("quant/src/App.tsx", bad))
-    cmd = f"printf '%s' {shlex.quote(bad)} >> quant/src/App.tsx"
+    by_edit = run_hook("protect-spa-egress.sh", edit("apps/quant/src/App.tsx", bad))
+    cmd = f"printf '%s' {shlex.quote(bad)} >> apps/quant/src/App.tsx"
     by_bash = subprocess.run(
         [sys.executable, str(HOOKS / "protect-bash-writes.py")],
         input=json.dumps({"tool_name": "Bash", "tool_input": {"command": cmd}}),
@@ -151,7 +151,7 @@ def test_quant_source_files_are_egress_guarded_and_tests_exempt() -> None:
     assert by_edit.returncode == 2
     assert by_bash.returncode == 2
 
-    exempt_edit = run_hook("protect-spa-egress.sh", edit("quant/src/test/foo.test.ts", bad))
+    exempt_edit = run_hook("protect-spa-egress.sh", edit("apps/quant/src/test/foo.test.ts", bad))
     assert exempt_edit.returncode == 0
 
 
@@ -243,11 +243,11 @@ LINTED = [
     ("frontend/index.html", ["PRETTIER"]),
     ("scripts/build.mjs", ["ESLINT", "PRETTIER"]),
     ("scripts/tests/build.test.js", ["ESLINT", "PRETTIER"]),
-    ("quant/src/App.tsx", ["ESLINT", "PRETTIER"]),
-    ("quant/src/api/auth.ts", ["ESLINT", "PRETTIER"]),
-    ("quant/scripts/check-budget.mjs", ["ESLINT", "PRETTIER"]),
-    ("quant/eslint.config.js", ["ESLINT", "PRETTIER"]),
-    ("quant/src/styles/index.css", ["PRETTIER"]),
+    ("apps/quant/src/App.tsx", ["ESLINT", "PRETTIER"]),
+    ("apps/quant/src/api/auth.ts", ["ESLINT", "PRETTIER"]),
+    ("apps/quant/scripts/check-budget.mjs", ["ESLINT", "PRETTIER"]),
+    ("apps/quant/eslint.config.js", ["ESLINT", "PRETTIER"]),
+    ("apps/quant/src/styles/index.css", ["PRETTIER"]),
     (".github/workflows/ci.yml", ["PRETTIER"]),
     ("docs/API.md", []),
     ("frontend/vendor/purify.min.js", ["PRETTIER"]),  # Prettier's own ignore file passes it
@@ -255,7 +255,7 @@ LINTED = [
 ]
 TOOLS = {"RUFF": "server/.venv/bin/ruff", "ESLINT": "node_modules/.bin/eslint",
          "STYLELINT": "node_modules/.bin/stylelint", "PRETTIER": "node_modules/.bin/prettier",
-         "QUANT ESLINT": "quant/node_modules/.bin/eslint"}
+         "QUANT ESLINT": "apps/quant/node_modules/.bin/eslint"}
 WRITING_FLAGS = {"--fix", "--write", "-w", "--fix-type", "--cache"}
 
 
@@ -281,7 +281,7 @@ def test_each_path_gets_its_linters(rel: str, labels: list[str], linted_root: Pa
     assert [c.label for c in checks] == labels
     for check in checks:
         assert not WRITING_FLAGS & set(check.argv), f"{check.argv} can rewrite the file"
-        quant_eslint = check.label == "ESLINT" and rel.startswith("quant/")
+        quant_eslint = check.label == "ESLINT" and rel.startswith("apps/quant/")
         assert check.argv[0] == str(linted_root / TOOLS["QUANT ESLINT" if quant_eslint else check.label])
         assert (check.cwd / check.argv[-1]).relative_to(linted_root).as_posix() == rel
         assert check.argv[-2] == "--", "a file named like an option would be read as one"
@@ -289,11 +289,11 @@ def test_each_path_gets_its_linters(rel: str, labels: list[str], linted_root: Pa
 
 def test_a_linter_that_is_not_installed_is_left_out(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("PATH", str(tmp_path))
-    assert edit_checks().linters("quant/src/App.tsx", tmp_path) == []
+    assert edit_checks().linters("apps/quant/src/App.tsx", tmp_path) == []
 
 
 def test_auto_lint_reports_every_failure_and_leaves_the_file(linted_root: Path) -> None:
-    target = linted_root / "quant/src/App.tsx"
+    target = linted_root / "apps/quant/src/App.tsx"
     target.parent.mkdir(parents=True)
     target.write_text("export  const a=1", encoding="utf-8")
     result = subprocess.run(
@@ -301,9 +301,9 @@ def test_auto_lint_reports_every_failure_and_leaves_the_file(linted_root: Path) 
         input=json.dumps({"tool_name": "Edit", "tool_input": {"file_path": str(target)}}),
         env={"PATH": "/usr/bin:/bin", "CLAUDE_PROJECT_DIR": str(linted_root)})
     assert result.returncode == 2
-    assert "[AUTO-LINT ESLINT FAILED on quant/src/App.tsx]" in result.stderr
-    assert "quant/node_modules/.bin/eslint in quant: -- src/App.tsx" in result.stderr
-    assert "[AUTO-LINT PRETTIER FAILED on quant/src/App.tsx]" in result.stderr
+    assert "[AUTO-LINT ESLINT FAILED on apps/quant/src/App.tsx]" in result.stderr
+    assert "apps/quant/node_modules/.bin/eslint in quant: -- src/App.tsx" in result.stderr
+    assert "[AUTO-LINT PRETTIER FAILED on apps/quant/src/App.tsx]" in result.stderr
     assert "The file was not changed" in result.stderr
     assert target.read_text(encoding="utf-8") == "export  const a=1"
 
@@ -313,8 +313,8 @@ def test_auto_lint_with_the_real_prettier(tmp_path: Path) -> None:
     """The stand-ins cannot show that the real command line works."""
     (tmp_path / "node_modules/.bin").mkdir(parents=True)
     (tmp_path / "node_modules/.bin/prettier").symlink_to(ROOT / "node_modules/.bin/prettier")
-    (tmp_path / "quant").mkdir()
-    for rel in ("quant/a.json", "--config=b.json"):  # the second is a file, not an option
+    (tmp_path / "apps" / "quant").mkdir(parents=True)
+    for rel in ("apps/quant/a.json", "--config=b.json"):  # the second is a file, not an option
         for text, failed in (('{"a":1}\n', True), ('{ "a": 1 }\n', False)):
             (tmp_path / rel).write_text(text, encoding="utf-8")
             report = edit_checks().failures(rel, edit_checks().linters(rel, tmp_path))

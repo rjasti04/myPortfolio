@@ -981,20 +981,21 @@ def check_agent_counterparts(errors):
 
 
 # What each agent has to name, in both tools. Quant, its worker and Autopilot arrived
-# after most of these agents were written, so a review of `quant/` went to an agent whose
+# after most of these agents were written, so a review of `apps/quant/` went to an agent whose
 # scope said `frontend/`. A name is all this can check: whether the text around it is
 # right is a reader's to judge.
-QUANT_GATES = ("npm --prefix quant run typecheck", "npm --prefix quant run lint", "npm --prefix quant test")
+QUANT_GATES = ("npm --prefix apps/quant run typecheck", "npm --prefix apps/quant run lint",
+               "npm --prefix apps/quant test")
 AGENT_SCOPES = {
-    "frontend-implementer": ("quant/", "ADR-038"),
-    "frontend-reviewer": ("quant/", "ADR-038"),
+    "frontend-implementer": ("apps/quant/", "ADR-038"),
+    "frontend-reviewer": ("apps/quant/", "ADR-038"),
     "backend-implementer": ("server/quant_worker/", "ADR-035", "scripts/pr_autopilot/"),
     "backend-reviewer": ("server/quant_worker/", "scripts/pr_autopilot/"),
-    "security-reviewer": ("quant/", "server/quant_worker/", "server/hunter_worker/", "scripts/pr_autopilot/"),
-    "performance-reviewer": ("quant/", "npm --prefix quant run check:budget"),
+    "security-reviewer": ("apps/quant/", "server/quant_worker/", "server/hunter_worker/", "scripts/pr_autopilot/"),
+    "performance-reviewer": ("apps/quant/", "npm --prefix apps/quant run check:budget"),
     "docs-implementer": ("docs/QUANT.md", "docs/QUANT_FRONTEND.md", "docs/AUTOPILOT.md"),
     "docs-reviewer": ("docs/QUANT.md", "docs/AUTOPILOT.md", "REVIEW.md"),
-    "readme-implementer": ("quant/", "docs/AUTOPILOT.md", "REVIEW.md"),
+    "readme-implementer": ("apps/quant/", "docs/AUTOPILOT.md", "REVIEW.md"),
     "verifier": ("npm run format:check", *QUANT_GATES),
 }
 
@@ -1013,7 +1014,7 @@ def check_agent_scopes(errors):
 
 REVIEW_POLICY = "REVIEW.md"
 OLD_REVIEW_POLICY = ".claude/REVIEW.md"
-REVIEW_POLICY_NAMES = ("ADR-001", "ADR-037", "ADR-038", "`quant/`")
+REVIEW_POLICY_NAMES = ("ADR-001", "ADR-037", "ADR-038", "`apps/quant/`")
 # Files that send a reader to the policy, beside the ones agent_config_files() finds.
 REVIEW_POLICY_READERS = ("README.md", "docs/*.md", "ai_prompts/*.txt")
 
@@ -1029,7 +1030,7 @@ def check_review_policy(errors):
         text = policy.read_text(encoding="utf-8")
         missing = [name for name in REVIEW_POLICY_NAMES if name not in text]
         if missing:
-            errors.append(f"{REVIEW_POLICY} does not name {', '.join(missing)}. React is allowed in `quant/` "
+            errors.append(f"{REVIEW_POLICY} does not name {', '.join(missing)}. React is allowed in `apps/quant/` "
                           "alone (ADR-038), and access goes by permission (ADR-037).")
     readers = [*agent_config_files(), *(f for pattern in REVIEW_POLICY_READERS for f in sorted(ROOT.glob(pattern)))]
     for path in readers:
@@ -1039,8 +1040,10 @@ def check_review_policy(errors):
 
 
 # A path in backticks that starts in one of these folders is a claim that it exists.
-PATH_ROOTS = ("server", "tests", "frontend", "quant", "extension", "scripts", "docs", "deploy", "content",
-              "ai_prompts", ".claude", ".agents", ".github")
+# `quant` stays although the folder moved to `apps/quant/` (Phase 6): a reference left
+# at the old path names a folder that no longer exists, and is reported for it.
+PATH_ROOTS = ("server", "tests", "frontend", "apps", "shared", "quant", "extension", "scripts", "docs", "deploy",
+              "content", "ai_prompts", ".claude", ".agents", ".github")
 BACKTICKED = re.compile(r"`([^`\s]+)`")
 # A glob, a placeholder, an assignment or a call names no one file.
 NOT_ONE_PATH = re.compile(r"[*<>{}$()|=:]|YYYY|\.\.\.")

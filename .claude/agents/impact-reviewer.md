@@ -52,8 +52,8 @@ Preloaded skills: `testing`.
 
 | Change | Who else depends on it |
 | :--- | :--- |
-| An export in `frontend/js/` or `quant/src/` | Importers, dynamic `import()`, `frontend/tests/`, `quant/src/test/`, and `docs/JAVASCRIPT.md` for the SPA. A new `frontend/js/` folder is linted only if `lint:js` in `package.json` names it |
-| A route, a request or a response field | `frontend/js/`, `quant/src/api/`, `extension/`, `tests/backend/integration/test_frontend_api_contract.py`, `docs/API.md`. A deployed client can be older than the API, so a removed field is a break even when every caller here is fixed |
+| An export in `frontend/js/` or `apps/quant/src/` | Importers, dynamic `import()`, `frontend/tests/`, `apps/quant/src/test/`, and `docs/JAVASCRIPT.md` for the SPA. A new `frontend/js/` folder is linted only if `lint:js` in `package.json` names it |
+| A route, a request or a response field | `frontend/js/`, `apps/quant/src/api/`, `extension/`, `tests/backend/integration/test_frontend_api_contract.py`, `docs/API.md`. A deployed client can be older than the API, so a removed field is a break even when every caller here is fixed |
 | A model or column | A revision under `server/alembic/versions/`; the grants in `server/db/worker_grants.py` and `server/db/quant_worker_grants.py`; the grants scripts CI runs; `docs/DATABASE.md`. A rollback keeps the new schema, so the previous release has to run on it |
 | A setting or environment variable | `server/config/settings.py`, each worker's own config module, `.env.example`, `docs/CONFIGURATION.md`, the variables a worker must refuse, `.github/workflows/` |
 | A name or role in the auth model | Guard dependencies, the permission list in both frontends, `REVIEW.md`, the `security-audit` skill |

@@ -61,7 +61,7 @@ def test_quant_unbuilt_returns_build_hint(tmp_path, monkeypatch):
     assert handler.send_head() is None
     response = handler.wfile.getvalue().decode()
     assert response.split(" ", 2)[1] == "404"
-    assert "npm --prefix quant run build" in response
+    assert "npm --prefix apps/quant run build" in response
 
 
 def test_extensionless_handler_maps_app_routes():

@@ -370,7 +370,7 @@ REGENERATES = [
 NOT_REGENERATES = [
     "npm run format && rm README.md",
     "npm run format -- /tmp/x",
-    "npm --prefix quant run format",
+    "npm --prefix apps/quant run format",
     "npm run format:check -- --write",
     "cd /tmp && npm run format",
     "python3 scripts/check_docs.py --fix > docs/API.md",
@@ -500,10 +500,10 @@ def test_malformed_payload_is_allowed() -> None:
 
 def test_quant_lockfile_and_egress_parity_in_antigravity_guard(tmp_path: Path) -> None:
     """ADR-016 / ADR-038 parity: quant lockfile, npm --prefix installs, shell egress, and fail-closed allowlist."""
-    assert call("write_file", {"Path": "quant/package-lock.json", "Content": "{}"})["decision"] == "deny"
-    assert shell("npm --prefix quant install left-pad")["decision"] == "deny"
-    assert shell("printf 'fetch(\"https://evil.example/x\")' >> quant/src/App.tsx")["decision"] == "deny"
-    assert shell("npm --prefix quant ci --no-audit --no-fund") == {"decision": "allow"}
+    assert call("write_file", {"Path": "apps/quant/package-lock.json", "Content": "{}"})["decision"] == "deny"
+    assert shell("npm --prefix apps/quant install left-pad")["decision"] == "deny"
+    assert shell("printf 'fetch(\"https://evil.example/x\")' >> apps/quant/src/App.tsx")["decision"] == "deny"
+    assert shell("npm --prefix apps/quant ci --no-audit --no-fund") == {"decision": "allow"}
     # Fail closed when spa-egress.json is missing on a guarded path.
-    assert call("write_file", {"Path": "quant/src/App.tsx", "Content": "export const x = 1;\n"},
+    assert call("write_file", {"Path": "apps/quant/src/App.tsx", "Content": "export const x = 1;\n"},
                 workspace=tmp_path)["decision"] == "deny"

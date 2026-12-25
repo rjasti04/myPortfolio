@@ -26,7 +26,7 @@ When `/review` is invoked:
 1. Read `REVIEW.md`, at the repository root, for team review policy and severity definitions.
 2. Determine impacted layers based on `git diff` or changed files.
 3. Select relevant specialist subagents in `.claude/agents/`:
-   - `frontend-reviewer` (if `frontend/` or `quant/` files changed)
+   - `frontend-reviewer` (if `frontend/` or `apps/quant/` files changed)
    - `backend-reviewer` (if `server/`, `tests/backend/` or `scripts/pr_autopilot/` changed)
    - `security-reviewer` (if auth, API routes, permissions, secrets, dependencies, worker grants, workflows, hooks or anything else on the security-sensitive list changed)
    - `impact-reviewer` (if something was removed, renamed or moved, or a contract between two layers changed: a route or field, a column, a setting, a CI job or step, a hook or agent)

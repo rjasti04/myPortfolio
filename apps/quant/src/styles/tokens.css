@@ -1,7 +1,7 @@
 /*
  * Quant independent design token system (ADR-038).
  *
- * Every token is namespaced `--q-*` and scoped to `quant/`.
+ * Every token is namespaced `--q-*` and scoped to `apps/quant/`.
  * Dark mode is the institutional default (`:root`, `[data-quant-theme="dark"]`);
  * light mode switches strictly via `[data-quant-theme="light"]` on <html>.
  * Zero portfolio variables or selectors are referenced here.

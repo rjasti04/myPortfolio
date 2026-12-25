@@ -13,7 +13,7 @@ app or from `frontend/`.
 
 The storage keys (`rj_access_token`, `rj_refresh_token`), the Web Lock name
 (`rj-auth-refresh`) and the `auth-changed` event are a contract with
-`frontend/` and `quant/`: every page on the origin reads the same session.
+`frontend/` and `apps/quant/`: every page on the origin reads the same session.
 Changing one signs people out or breaks the refresh in another tab.
 
 It is source, not a package. Each app compiles what it imports. Relative

@@ -53,10 +53,10 @@ ROUND_TO = 500
 NAV_ROWS = 10
 # Its Quant files that share one recipe, a grep for top-level functions.
 QUANT_NAV_FILES = (
-    "quant/src/pages/DeploymentWorkspacePage.tsx",
-    "quant/src/pages/ValidationPage.tsx",
-    "quant/src/pages/RiskPage.tsx",
-    "quant/src/components/charts/QuantCharts.tsx",
+    "apps/quant/src/pages/DeploymentWorkspacePage.tsx",
+    "apps/quant/src/pages/ValidationPage.tsx",
+    "apps/quant/src/pages/RiskPage.tsx",
+    "apps/quant/src/components/charts/QuantCharts.tsx",
 )
 
 # Where JAVASCRIPT.md's `### `name.js`` headings resolve to on disk.

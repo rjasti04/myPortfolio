@@ -94,13 +94,14 @@ def test_stop_after_a_high_risk_change_continues_once(repo, rel, area):
 
 
 def test_stop_counts_typescript_as_code(repo):
-    write(repo, "quant/src/pages/A.tsx", lines=21)
+    write(repo, "apps/quant/src/pages/A.tsx", lines=21)
     result = stop(repo)
     assert result["decision"] == "continue" and "21 lines of non-test code" in result["reason"]
 
 
 @pytest.mark.parametrize("frontend,label", [
-    ("quant/src/pages/A.tsx", "Quant frontend + backend code"),
+    ("apps/quant/src/pages/A.tsx", "Quant frontend + backend code"),
+    ("apps/portfolio/src/A.tsx", "app + backend code"),
     ("frontend/js/a.js", "frontend + backend code"),
 ])
 def test_stop_after_a_small_change_to_a_frontend_and_the_server_continues(repo, frontend, label):
@@ -111,9 +112,11 @@ def test_stop_after_a_small_change_to_a_frontend_and_the_server_continues(repo, 
     write(repo, "server/services/a.py", lines=2)
     result = stop(repo)
     assert result["decision"] == "continue" and f"({label})" in result["reason"]
+    # One label each: apps/quant/ is under apps/, but it is not also "app + backend code".
+    assert result["reason"].count("backend code") == 1, result["reason"]
 
 
-@pytest.mark.parametrize("rel", ["quant/src/test/a.ts", "quant/src/A.test.tsx", "quant/e2e/a.spec.ts",
+@pytest.mark.parametrize("rel", ["apps/quant/src/test/a.ts", "apps/quant/src/A.test.tsx", "apps/quant/e2e/a.spec.ts",
                                  "tests/backend/test_a.py", "docs/API.md", "README.md"])
 def test_stop_does_not_count_tests_or_docs(repo, rel):
     write(repo, rel, lines=200)
@@ -229,14 +232,14 @@ def lint(repo: Path, rel: str, argument: str = "Path") -> str:
 
 @pytest.mark.parametrize("argument", ["Path", "TargetFile", "file_path", "path"])
 def test_lint_runs_what_the_shared_module_names(repo, argument):
-    stand_in(repo, "quant/node_modules/.bin/eslint", '#!/bin/sh\necho "eslint in $(basename "$PWD"): $*"\nexit 1\n')
+    stand_in(repo, "apps/quant/node_modules/.bin/eslint", '#!/bin/sh\necho "eslint in $(basename "$PWD"): $*"\nexit 1\n')
     stand_in(repo, "node_modules/.bin/prettier", '#!/bin/sh\necho "prettier: $*"\nexit 1\n')
-    write(repo, "quant/src/App.tsx")
-    before = (repo / "quant/src/App.tsx").read_text(encoding="utf-8")
-    report = lint(repo, "quant/src/App.tsx", argument)
+    write(repo, "apps/quant/src/App.tsx")
+    before = (repo / "apps/quant/src/App.tsx").read_text(encoding="utf-8")
+    report = lint(repo, "apps/quant/src/App.tsx", argument)
     assert "eslint in quant: -- src/App.tsx" in report
-    assert "prettier: --check -- quant/src/App.tsx" in report
-    assert (repo / "quant/src/App.tsx").read_text(encoding="utf-8") == before
+    assert "prettier: --check -- apps/quant/src/App.tsx" in report
+    assert (repo / "apps/quant/src/App.tsx").read_text(encoding="utf-8") == before
 
 
 def test_lint_also_runs_the_hash_and_docs_checks(repo):
@@ -253,9 +256,9 @@ def test_lint_also_runs_the_hash_and_docs_checks(repo):
 
 def test_lint_says_nothing_about_a_clean_or_uncovered_file(repo):
     stand_in(repo, "node_modules/.bin/prettier", "#!/bin/sh\nexit 0\n")
-    write(repo, "quant/vite.config.ts")
+    write(repo, "apps/quant/vite.config.ts")
     write(repo, "notes.txt")
-    assert lint(repo, "quant/vite.config.ts") == lint(repo, "notes.txt") == ""
+    assert lint(repo, "apps/quant/vite.config.ts") == lint(repo, "notes.txt") == ""
     assert lint(repo, "../outside.py") == lint(repo, "deleted.ts") == ""
 
 

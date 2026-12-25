@@ -14,7 +14,7 @@ which loads with those files. Read it first. This file is the workflow.
 
 1. Find which side owns the change. The **worker** does the numerics and holds the
    paper keys. The **API** (`server/services/quant/`, `server/routes/quant_routes.py`)
-   validates, stores and enqueues. The **browser** (`quant/`) is a separate product
+   validates, stores and enqueues. The **browser** (`apps/quant/`) is a separate product
    with its own rule, `.claude/rules/quant-frontend.md`.
 2. Check whether it moves one of these lines. Each is a decision in ADR-035, not a
    detail, so stop and say so before you write code:

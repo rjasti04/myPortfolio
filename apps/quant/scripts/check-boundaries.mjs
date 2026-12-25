@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Enforces Quant product separation, strict CSP, XSS-sink, and ADR-016 egress
- * invariants across `quant/` and `frontend/` (ADR-038, R5).
+ * invariants across `apps/quant/` and `frontend/` (ADR-038, R5).
  */
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
@@ -9,12 +9,20 @@ import { dirname, extname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const QUANT_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
-const REPO_ROOT = dirname(QUANT_ROOT);
+const REPO_ROOT = dirname(dirname(QUANT_ROOT));
 const QUANT_SRC = join(QUANT_ROOT, "src");
 const QUANT_PUBLIC = join(QUANT_ROOT, "public");
 const QUANT_DIST = join(QUANT_ROOT, "dist");
 const FRONTEND_DIR = join(REPO_ROOT, "frontend");
 const EGRESS_POLICY = join(REPO_ROOT, ".claude", "hooks", "spa-egress.json");
+
+// walk() returns nothing for a missing directory, so a wrong root would pass silently.
+for (const required of [QUANT_SRC, FRONTEND_DIR, EGRESS_POLICY]) {
+  if (!existsSync(required)) {
+    console.error(`Quant boundary check misconfigured: ${required} does not exist.`);
+    process.exit(1);
+  }
+}
 
 const ALLOWED_ORIGINS = new Set(JSON.parse(readFileSync(EGRESS_POLICY, "utf8")).allowed_origins ?? []);
 
@@ -39,7 +47,7 @@ function walk(dir, filter) {
 
 const problems = [];
 
-// 1. Zero cross-product imports, portfolio styling tokens, unsafe HTML sinks, or unapproved external origins in quant/src/ and quant/public/
+// 1. Zero cross-product imports, portfolio styling tokens, unsafe HTML sinks, or unapproved external origins in apps/quant/src/ and apps/quant/public/
 const PORTFOLIO_TOKENS = [
   "--glass-sheen",
   "--glass-rim",
@@ -110,7 +118,7 @@ for (const file of quantFiles) {
   }
 }
 
-// 2. Zero legacy Quant files, quant/ imports, .quant- rules, or --q-* tokens inside frontend/
+// 2. Zero legacy Quant files, (apps/)quant/ imports, .quant- rules, or --q-* tokens inside frontend/
 for (const legacyPath of ["quant.html", "quant.css", "js/quant"]) {
   if (existsSync(join(FRONTEND_DIR, legacyPath))) {
     problems.push(`frontend/${legacyPath}: legacy Quant artifact must not exist after PR 4 cutover (ADR-038)`);
@@ -120,15 +128,15 @@ for (const file of walk(FRONTEND_DIR, (f) => /\.(js|mjs|css|html)$/.test(f))) {
   const rel = relative(REPO_ROOT, file);
   if (rel.startsWith("frontend/tests/")) continue;
   const text = readFileSync(file, "utf8");
-  if (/from\s+["'][^"']*\.\.\/quant\//.test(text) || /--q-[a-z0-9-]+/.test(text)) {
-    problems.push(`${rel}: references quant/ import or --q-* token`);
+  if (/from\s+["'][^"']*\.\.\/(?:apps\/)?quant\//.test(text) || /--q-[a-z0-9-]+/.test(text)) {
+    problems.push(`${rel}: references apps/quant/ import or --q-* token`);
   }
   if (extname(file) === ".css" && /\.quant-[a-z0-9-]+/.test(text)) {
     problems.push(`${rel}: contains legacy .quant-* CSS selector`);
   }
 }
 
-// 3. Exact strict CSP parsing, no inline <script>, noindex, and zero external origins in quant/index.html & quant/dist/index.html
+// 3. Exact strict CSP parsing, no inline <script>, noindex, and zero external origins in apps/quant/index.html & apps/quant/dist/index.html
 const EXACT_CSP_DIRECTIVES = {
   "default-src": ["'self'"],
   "base-uri": ["'self'"],

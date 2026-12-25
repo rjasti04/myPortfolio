@@ -95,7 +95,7 @@ test("debounce runs last, throttle runs first", (t) => {
 
 test("the session contract matches the live site and Quant", () => {
   const live = read("frontend/js/auth.js");
-  const quant = read("quant/src/api/auth.ts") + read("quant/src/api/client.ts");
+  const quant = read("apps/quant/src/api/auth.ts") + read("apps/quant/src/api/client.ts");
   for (const value of ["rj_access_token", "rj_refresh_token", "rj-auth-refresh"]) {
     assert.ok(live.includes(`"${value}"`), `frontend: ${value}`);
     assert.ok(quant.includes(`"${value}"`), `quant: ${value}`);

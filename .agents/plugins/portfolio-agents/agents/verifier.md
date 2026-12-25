@@ -24,7 +24,7 @@ Your authoritative contract, requirements assessment checklist, verification gat
 3. **Run Gates Independently**: Run the required automated test suites:
    - Formatting: `npm run format:check`
    - SPA: `npm test` and `npm run lint`
-   - Quant frontend: `npm --prefix quant run typecheck`, `npm --prefix quant run lint` and `npm --prefix quant test`, on their own
+   - Quant frontend: `npm --prefix apps/quant run typecheck`, `npm --prefix apps/quant run lint` and `npm --prefix apps/quant test`, on their own
    - React Portfolio and `shared/`: the gates in `.claude/rules/apps-migration.md`
    - Backend: `ruff check server tests` and `PYTHONPATH=. pytest`
    - Documentation & Settings: `python3 scripts/check_agent_config.py` and `python3 scripts/check_docs.py`

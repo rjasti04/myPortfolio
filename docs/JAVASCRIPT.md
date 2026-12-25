@@ -14,7 +14,7 @@ syntax; `frontend/` runs directly in a browser.
 - [Logic Inspector (`/cron` and `/regex`)](#logic-inspector-cron-and-regex)
 - [Crypto & Encoders (`/crypto` and `/encode`)](#crypto--encoders-crypto-and-encode)
 - [The Hunter browser extension (`extension/hunter/`)](#the-hunter-browser-extension-extensionhunter)
-- [Quant (`/quant/`, moved to `quant/`)](#quant-quant-moved-to-quant)
+- [Quant (`/quant/`, moved to `apps/quant/`)](#quant-quant-moved-to-appsquant)
 - [Browser storage keys](#browser-storage-keys)
 - [Conventions](#conventions)
 
@@ -1914,12 +1914,12 @@ The React Hunter (`apps/hunter/`) then does the intake under the user's own sess
 as for a shared link (`apps/hunter/src/domain/share.ts`, `via: "extension"`). Covered by
 `frontend/tests/hunter-extension.test.js`.
 
-## Quant (`/quant/`, moved to `quant/`)
+## Quant (`/quant/`, moved to `apps/quant/`)
 
 The legacy vanilla Quant modules (`frontend/js/quant/*.js`, `frontend/quant.html`,
 `frontend/quant.css`) were retired in PR 4 of the Quant UI/UX redesign
 ([ADR-038](ADR.md)). Quant now ships as an independent React 19 + TypeScript +
-Vite 6 application under top-level `quant/` (`base: '/quant/'`, deployed to
+Vite 6 application under `apps/quant/` (`base: '/quant/'`, deployed to
 `dist/quant/`). See [`QUANT_FRONTEND.md`](QUANT_FRONTEND.md) and
 [`QUANT_DESIGN.md`](QUANT_DESIGN.md).
 

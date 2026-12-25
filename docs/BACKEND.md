@@ -75,8 +75,8 @@ background tasks and up to four more:
 | `hunter-discovery` | `discovery.run_discovery` | Always: board polling has no switch of its own |
 | `hunter-autopilot` | `autopilot.run_autopilot` | Only when `HUNTER_WORKER_ENABLED` is true |
 | `hunter-broker` | `broker.serve` | Only when `HUNTER_BROKER_SOCKET` is set |
-| `quant-arming` | `quant.limits.run_arming_publisher` | Always, dark or not: writes `quant.controls.api_paper_armed = QUANT_ENABLED and QUANT_PAPER_TRADING_ENABLED` and a fresh `api_armed_at` at start-up and every 60 s, the API's half of the paper-trading gate - a five-minute lease the worker checks before every cycle and order; a failed write is retried after 5, 15, 30 s, then every 60 s, never giving up, with `quant_arming_lease_lapsed` logged at error once failures outlast the lease ([`quant/`](#quant-package)) |
-| `quant-alert-watcher` | `quant.alerts.run_alert_watcher` | Only when `QUANT_ENABLED` is true: emails the Quant worker's alerts and raises its own when the worker's heartbeat stops during market hours ([`quant/`](#quant-package)) |
+| `quant-arming` | `quant.limits.run_arming_publisher` | Always, dark or not: writes `quant.controls.api_paper_armed = QUANT_ENABLED and QUANT_PAPER_TRADING_ENABLED` and a fresh `api_armed_at` at start-up and every 60 s, the API's half of the paper-trading gate - a five-minute lease the worker checks before every cycle and order; a failed write is retried after 5, 15, 30 s, then every 60 s, never giving up, with `quant_arming_lease_lapsed` logged at error once failures outlast the lease ([`services/quant/`](#servicesquant-package)) |
+| `quant-alert-watcher` | `quant.alerts.run_alert_watcher` | Only when `QUANT_ENABLED` is true: emails the Quant worker's alerts and raises its own when the worker's heartbeat stops during market hours ([`services/quant/`](#servicesquant-package)) |
 | `log-trimmer` | `log_service.run_log_trimmer` | Unless `LOGS_REDIS_URL=off`: keeps the newest `LOGS_MAX_ENTRIES` of `logs:list`, since Vector cannot trim |
 
 On shutdown it cancels them, flushes the remaining write buffer via
@@ -948,7 +948,7 @@ also need the profile's opt-in with a current consent and the account's
 `bot_access_enabled`. The broker logs the operation, the subject id, the code
 and the duration, never its arguments or result.
 
-### `quant/` (package)
+### `services/quant/` (package)
 
 Quant's API services (ADR-035, the spec's "PR 3 contract"). From the worker
 package they may import only `server.quant_worker.catalog.{base, params,
@@ -1170,7 +1170,7 @@ heartbeat from its own thread, and holds the numerics
 stack (Polars, DuckDB, NumPy) the API never loads. It runs six job kinds:
 `ingest` (PR 1), `backtest` and `sensitivity_grid` (PR 2), `trading_cycle`
 and `monitoring` (PR 4), and `broker_check` (R138). Since PR 3 the
-admin API ([`services/quant/`](#quant-package), `routes/quant_routes.py`)
+admin API ([`services/quant/`](#servicesquant-package), `routes/quant_routes.py`)
 queues the research jobs and writes the deployment versions they read; the
 worker in turn writes `quant.instruments`, which the API reads to validate
 tickers. The API reads `QUANT_ENABLED` (404 on every `/quant` route while off,

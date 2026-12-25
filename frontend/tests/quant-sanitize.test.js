@@ -15,6 +15,6 @@ describe("Quant source security cutover", () => {
   });
 
   it("keeps React source outside the portfolio frontend tier", () => {
-    assert.equal(existsSync(new URL("../../quant/src", import.meta.url)), true);
+    assert.equal(existsSync(new URL("../../apps/quant/src", import.meta.url)), true);
   });
 });

@@ -605,13 +605,13 @@ separate React apps served beside the SPA.
   `/admin.css`, `/js/admin-*.js` or `/api/admin/`). Every link to Admin names
   `/admin/`. `frontend/` ships no Admin page; the old address `/admin.html`
   301s to `/admin` (`frontend/.htaccess`), which Apache slashes to `/admin/`.
-- **`/quant/`** (moved out of `frontend/` to standalone `quant/`, ADR-038;
+- **`/quant/`** (moved out of `frontend/` to standalone `apps/quant/`, ADR-038;
   see [`QUANT_FRONTEND.md`](QUANT_FRONTEND.md) and
   [`QUANT_DESIGN.md`](QUANT_DESIGN.md)) is the admin's Quant research and
   paper-trading desk, with research-only access for superusers granted Quant
   (ADR-037). `frontend/` ships zero Quant assets, `frontend/sw.js` explicitly
   bypasses `/quant`, `/quant/*`, and `/quant.html`, and `.github/workflows/deploy.yml`
-  stages `quant/dist/` into `dist/quant/`. Links from the account menu
+  stages `apps/quant/dist/` into `dist/quant/`. Links from the account menu
   (`#nav-quant-btn` on `/`) and the Admin and Hunter apps remain permission-gated and
   resolve cleanly via Apache's `.htaccess` canonical redirect (`/quant.html` →
   `/quant` → `/quant/`).
