@@ -12,13 +12,13 @@ export function PageHead({
   actions?: ReactNode;
 }) {
   return (
-    <div className="mb-4 flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
+    <div className="mb-5 flex flex-wrap items-end justify-between gap-x-6 gap-y-2.5">
       <div className="min-w-0">
         {/* It takes the focus when a tab opens from the menu. */}
-        <h1 tabIndex={-1} className="text-xl font-semibold">
+        <h1 tabIndex={-1} className="text-2xl font-semibold tracking-tight text-fg">
           {title}
         </h1>
-        {description && <p className="mt-0.5 max-w-prose text-sm text-fg-soft">{description}</p>}
+        {description && <p className="mt-1 max-w-prose text-sm text-fg-soft">{description}</p>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
     </div>
@@ -27,7 +27,7 @@ export function PageHead({
 
 /** Twelve columns from 768 px, one below. */
 export function Grid({ children, className }: { children: ReactNode; className?: string }) {
-  return <div className={clsx("grid grid-cols-1 gap-3 md:grid-cols-12", className)}>{children}</div>;
+  return <div className={clsx("grid grid-cols-1 gap-4 md:grid-cols-12", className)}>{children}</div>;
 }
 
 const SPANS = {
@@ -53,22 +53,34 @@ interface PanelProps {
   children: ReactNode;
 }
 
-/** A named part of a tab: one raised level on the page, a hairline round it. */
+/** A named instrument bay: elevated matte surface, structured header band, crisp hairline. */
 export function Panel({ title, meta, actions, span = "full", isFlush = false, className, children }: PanelProps) {
   const titleId = useId();
   return (
     <section
       aria-labelledby={titleId}
-      className={clsx("min-w-0 rounded-lg border border-line bg-surface", SPANS[span], className)}
+      className={clsx(
+        "min-w-0 overflow-hidden rounded-xl border border-line bg-surface shadow-panel",
+        SPANS[span],
+        className,
+      )}
     >
-      <div className="flex min-h-10 flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-line px-3 py-1.5">
-        <h2 id={titleId} tabIndex={-1} className="text-sm font-semibold">
+      <div className="flex min-h-11 flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-b border-line bg-sunken/50 px-4 py-2">
+        <h2
+          id={titleId}
+          tabIndex={-1}
+          className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm font-semibold tracking-tight text-fg"
+        >
           {title}
-          {meta !== undefined && <span className="ml-2 font-normal text-fg-faint">{meta}</span>}
+          {meta !== undefined && (
+            <span className="rounded-md bg-surface px-2 py-0.5 font-mono text-[11px] font-medium text-fg-soft ring-1 ring-line">
+              {meta}
+            </span>
+          )}
         </h2>
         {actions && <div className="flex flex-wrap items-center gap-1.5">{actions}</div>}
       </div>
-      <div className={isFlush ? undefined : "p-3"}>{children}</div>
+      <div className={isFlush ? undefined : "p-4"}>{children}</div>
     </section>
   );
 }

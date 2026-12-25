@@ -49,10 +49,12 @@ for (const theme of ["light", "dark"]) {
     await page.keyboard.press("Escape");
 
     if (isMobile) {
-      await page.getByRole("button", { name: "Admin sections: Overview" }).click();
-      await expect(page.getByRole("menuitem", { name: "Logs" })).toBeVisible();
-      expect(await accessibilityProblems(page), "tab menu").toEqual([]);
-      await page.getByRole("menuitem", { name: "Logs" }).click();
+      await page.getByRole("button", { name: "More" }).click();
+      const more = page.getByRole("dialog", { name: "More sections" });
+      await expect(more).toBeVisible();
+      await expect(more.getByRole("link", { name: "Logs" })).toBeVisible();
+      expect(await accessibilityProblems(page), "more sections").toEqual([]);
+      await more.getByRole("link", { name: "Logs" }).click();
       await expect(heading(page, "Logs")).toBeVisible();
     }
     // Radix's menus would lock the page's scroll with a <style> element; the policy refuses it.

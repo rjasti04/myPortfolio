@@ -284,6 +284,7 @@ the frame and every tab: Overview, Visitors, Users, Inbox, Theme and Logs.
 | `e2e/` (Playwright, on the built page) | The tabs in a real browser; every request outside the preview server refused |
 | `e2e/users.spec.ts`, `e2e/inbox.spec.ts` | Users and Inbox accessible in both themes with a panel or question open, no sideways scroll at 360 px; the Users panel a modal sheet on a phone with the page behind inert, and beside the table above 1024 px; Inbox archiving, deleting after the question and keeping a visitor's markup as text |
 | `e2e/theme.spec.ts`, `e2e/logs.spec.ts` | Theme accessible in both themes with a colour marked and its questions open, a typed colour changing only the preview's own element; Logs accessible with a drawer open, log data kept as text, filters in the address, the focus held in the search box while rows repaint; neither scrolling sideways at 360 px |
+| `scripts/visual-capture.mjs` (`npm run test:visual`) | Captures all 6 tabs in light and dark mode at 375 px and 1280 px (24 PNGs in `test-results/visual/`) against the built app with mocked APIs, refusing external hosts and checking zero console errors, zero `<style>` elements, zero sideways overflow, loaded self-hosted fonts, and zero serious/critical axe findings |
 
 `tests/unit/page.tsx` opens the whole app with a stand-in API (`tests/stand-in.ts`). Two
 backend tests hold the app to the rest of the repository now that the old page is gone

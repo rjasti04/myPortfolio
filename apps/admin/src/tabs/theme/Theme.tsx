@@ -208,7 +208,9 @@ export default function Theme() {
                     className="max-w-xs"
                   />
                   <fieldset className="flex min-w-0 flex-col gap-3">
-                    <legend className="mb-1 text-xs font-medium text-fg-soft">Colours</legend>
+                    <legend className="mb-1 text-[11px] font-semibold tracking-wider text-fg-soft uppercase">
+                      Colours
+                    </legend>
                     {THEME_COLOURS.map(([key, label]) => (
                       <ColourField
                         key={key}
@@ -228,7 +230,7 @@ export default function Theme() {
                 </div>
                 <Preview colours={draft.good} />
               </div>
-              <div className="mt-4 flex flex-wrap gap-2">
+              <div className="mt-5 flex flex-wrap gap-2">
                 <Button icon={WandSparkles} onClick={randomize}>
                   Randomize
                 </Button>
@@ -277,14 +279,14 @@ function ColourField({ id, label, typed, good, isValid, field, onType, onPick }:
       <label htmlFor={id} className="text-xs font-medium text-fg-soft">
         {label}
       </label>
-      <div className="flex items-center gap-2">
+      <div className="flex items-center gap-2.5">
         <input
           type="color"
           id={`${id}-picker`}
           aria-label={`${label} colour picker`}
           value={good}
           onChange={(event) => onPick(event.target.value)}
-          className="h-8 w-11 shrink-0 rounded-md border border-edge bg-surface p-0.5 pointer-coarse:h-11"
+          className="h-9 w-12 shrink-0 rounded-lg border border-edge bg-surface p-0.5 shadow-raise pointer-coarse:h-11"
         />
         <input
           ref={field}
@@ -300,7 +302,7 @@ function ColourField({ id, label, typed, good, isValid, field, onType, onPick }:
           aria-invalid={isValid ? undefined : true}
           aria-describedby={errorId}
           onChange={(event) => onType(event.target.value)}
-          className={clsx(FIELD, "max-w-[9rem] font-mono uppercase")}
+          className={clsx(FIELD, "max-w-[9.5rem] font-mono uppercase")}
         />
       </div>
       <p id={errorId} hidden={isValid} className="text-xs text-bad-fg">
@@ -320,17 +322,18 @@ function Preview({ colours }: { colours: Colours }) {
   useLayoutEffect(() => {
     paint(node.current, { "--preview-primary": primary, "--preview-secondary": secondary, "--preview-accent": accent });
   }, [primary, secondary, accent]);
-  const chip = "inline-flex min-h-8 items-center rounded-md px-3 text-sm font-medium";
+  const chip = "inline-flex min-h-9 items-center rounded-lg px-3.5 text-sm font-medium shadow-raise";
   return (
     <section
       ref={node}
       aria-label="Preview"
       data-preview
-      className="flex min-w-0 flex-col gap-3 self-start rounded-lg border border-line bg-sunken p-4"
+      className="flex min-w-0 flex-col gap-4 self-start rounded-xl border border-line bg-sunken/50 p-5"
     >
       <div>
-        <span className="block text-lg font-semibold">Rajeev Jasti</span>
-        <span aria-hidden className="mt-1 block h-1 w-12 rounded-sm bg-(--preview-primary)" />
+        <span className="block text-[11px] font-semibold tracking-wider text-fg-faint uppercase">Live preview</span>
+        <span className="mt-1 block text-xl font-semibold tracking-tight text-fg">Rajeev Jasti</span>
+        <span aria-hidden className="mt-1.5 block h-1.5 w-14 rounded-full bg-(--preview-primary)" />
       </div>
       <div className="flex flex-wrap gap-2">
         <span className={clsx(chip, "bg-(--preview-primary)", INK[inkFor(primary)])}>Primary action</span>

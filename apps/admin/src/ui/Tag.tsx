@@ -24,11 +24,11 @@ export function Tag({
   return (
     <span
       className={clsx(
-        "inline-flex items-center gap-1 rounded-sm border px-1.5 py-px text-xs font-medium whitespace-nowrap",
+        "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium whitespace-nowrap",
         TONES[tone],
       )}
     >
-      {Icon && <Icon aria-hidden size={12} />}
+      {Icon && <Icon aria-hidden size={11} />}
       {children}
     </span>
   );

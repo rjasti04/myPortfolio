@@ -30,4 +30,4 @@ export const isGone = (error: unknown): boolean => error instanceof AdminError &
 
 /** A text field, drawn as the app's search and select fields are. */
 export const FIELD =
-  "min-h-8 w-full rounded-md border border-edge bg-surface px-2.5 text-sm text-fg pointer-coarse:min-h-11 placeholder:text-fg-faint aria-invalid:border-bad";
+  "min-h-9 w-full rounded-lg border border-edge bg-surface px-3 text-sm text-fg shadow-raise pointer-coarse:min-h-11 placeholder:text-fg-faint aria-invalid:border-bad";

@@ -12,12 +12,14 @@ export function Menu({
   label,
   children,
   align = "end",
+  side = "bottom",
   defaultOpen = false,
 }: {
   trigger: ReactElement;
   label?: ReactNode;
   children: ReactNode;
   align?: "start" | "end";
+  side?: "top" | "bottom";
   /** Open from the start: pressed before this module had arrived (`LazyMenu`). */
   defaultOpen?: boolean;
 }) {
@@ -34,12 +36,15 @@ export function Menu({
       <Radix.Portal>
         <Radix.Content
           align={align}
-          sideOffset={4}
+          side={side}
+          sideOffset={6}
           collisionPadding={8}
           onCloseAutoFocus={onClosed}
-          className="z-40 max-h-[var(--radix-dropdown-menu-content-available-height)] min-w-52 overflow-y-auto rounded-lg border border-line bg-surface p-1 text-fg shadow-lift"
+          className="z-40 max-h-[var(--radix-dropdown-menu-content-available-height)] min-w-56 overflow-y-auto rounded-xl border border-line bg-surface p-1.5 text-fg shadow-lift"
         >
-          {label && <Radix.Label className="px-2.5 pt-1.5 pb-1 text-xs text-fg-faint">{label}</Radix.Label>}
+          {label && (
+            <Radix.Label className="border-b border-line px-2.5 pt-1.5 pb-2 text-xs text-fg-faint">{label}</Radix.Label>
+          )}
           <ChoiceContext value={(run) => void (chosen.current = run)}>{children}</ChoiceContext>
         </Radix.Content>
       </Radix.Portal>
@@ -48,7 +53,7 @@ export function Menu({
 }
 
 const item =
-  "flex min-h-8 w-full items-center gap-2 rounded-md px-2.5 text-sm outline-none select-none pointer-coarse:min-h-11 data-[highlighted]:bg-hover aria-[current=page]:font-semibold aria-[current=page]:text-accent-fg";
+  "flex min-h-8 w-full items-center gap-2 rounded-md px-2.5 text-sm outline-none select-none transition-colors duration-150 pointer-coarse:min-h-11 data-[highlighted]:bg-hover aria-[current=page]:font-semibold aria-[current=page]:text-accent-fg";
 
 export function MenuItem({
   onSelect,
@@ -76,4 +81,4 @@ export function MenuLink({ href, children }: { href: string; children: ReactNode
   );
 }
 
-export const MenuLine = () => <Radix.Separator className="my-1 h-px bg-line" />;
+export const MenuLine = () => <Radix.Separator className="my-1.5 h-px bg-line" />;

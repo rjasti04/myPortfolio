@@ -180,9 +180,10 @@ export default function Inbox() {
         title="Inbox"
         actions={
           <Button
-            look="quiet"
+            look="secondary"
             icon={Eye}
             aria-pressed={isArchivedShown}
+            className="aria-pressed:border-accent aria-pressed:bg-accent-tint aria-pressed:text-accent-fg"
             onClick={() => {
               setIsArchivedShown((before) => !before);
               setOffset(0);
@@ -218,7 +219,7 @@ export default function Inbox() {
                   ))}
                 </ul>
                 {shown.total > PAGE_SIZE && (
-                  <div className="border-t border-line px-3 pb-2">
+                  <div className="border-t border-line bg-sunken/50 px-4 pb-3">
                     <Pager
                       isCompact
                       offset={offset}
@@ -231,7 +232,7 @@ export default function Inbox() {
                 )}
               </>
             ) : (
-              <div className="px-3">
+              <div className="px-4">
                 <Empty>{INBOX_WORDS.empty(isArchivedShown)}</Empty>
               </div>
             )}
@@ -258,12 +259,23 @@ function Row({ message, isOpen, busy, onToggle, onArchive, onDelete }: RowProps)
   const isArchived = Boolean(message.archived_at);
   const [label, tone] = INBOX_STATUSES[message.status] ?? UNKNOWN_STATUS;
   const text = String(message.message ?? "");
+  const stripe =
+    tone === "bad"
+      ? "border-l-bad"
+      : tone === "warn"
+        ? "border-l-warn"
+        : isArchived
+          ? "border-l-line"
+          : "border-l-accent";
   return (
-    <li className="border-b border-line px-3 py-2.5 last:border-b-0" data-archived={isArchived || undefined}>
-      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
+    <li
+      className={`border-b border-line border-l-[3px] px-4 py-3.5 transition-colors duration-150 last:border-b-0 hover:bg-hover ${stripe}`}
+      data-archived={isArchived || undefined}
+    >
+      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1.5">
         <div className="min-w-0">
-          <h3 className="text-sm font-semibold break-words">{who}</h3>
-          <span className="block text-sm break-all text-fg-soft" title={message.email || undefined}>
+          <h3 className="text-sm font-semibold break-words text-fg">{who}</h3>
+          <span className="block font-mono text-xs break-all text-fg-soft" title={message.email || undefined}>
             {message.email}
           </span>
         </div>
@@ -279,15 +291,21 @@ function Row({ message, isOpen, busy, onToggle, onArchive, onDelete }: RowProps)
           )}
         </div>
       </div>
-      <details className="group mt-1.5" open={isOpen} onToggle={(event) => onToggle(id, event.currentTarget.open)}>
+      <details className="group mt-2" open={isOpen} onToggle={(event) => onToggle(id, event.currentTarget.open)}>
         <summary className="flex min-h-8 min-w-0 cursor-pointer list-none items-center gap-1.5 rounded-md text-sm pointer-coarse:min-h-11 [&::-webkit-details-marker]:hidden">
-          <ChevronRight aria-hidden size={15} className="shrink-0 text-fg-faint group-open:rotate-90" />
-          <span className="shrink-0 font-medium">Message</span>
+          <ChevronRight
+            aria-hidden
+            size={15}
+            className="shrink-0 text-fg-faint transition-transform duration-150 group-open:rotate-90"
+          />
+          <span className="shrink-0 font-medium text-fg">Message</span>
           <span className="min-w-0 truncate text-fg-soft">{preview(text)}</span>
         </summary>
-        <p className="mt-1 mb-1 rounded-md bg-sunken px-3 py-2 text-sm break-words whitespace-pre-wrap">{text}</p>
+        <p className="mt-2 mb-1 rounded-lg border border-line bg-sunken/50 px-3.5 py-3 text-sm break-words whitespace-pre-wrap">
+          {text}
+        </p>
       </details>
-      <div className="mt-1.5 flex flex-wrap gap-1.5">
+      <div className="mt-2.5 flex flex-wrap gap-2">
         {message.email && (
           <ButtonAnchor
             href={replyHref(message.email)}
@@ -300,7 +318,7 @@ function Row({ message, isOpen, busy, onToggle, onArchive, onDelete }: RowProps)
         )}
         {isArchived ? (
           <Button
-            look="quiet"
+            look="secondary"
             icon={RotateCcw}
             data-action="archive"
             data-message-id={id}
@@ -312,7 +330,7 @@ function Row({ message, isOpen, busy, onToggle, onArchive, onDelete }: RowProps)
           </Button>
         ) : (
           <Button
-            look="quiet"
+            look="secondary"
             icon={EyeOff}
             data-action="archive"
             data-message-id={id}
@@ -324,7 +342,7 @@ function Row({ message, isOpen, busy, onToggle, onArchive, onDelete }: RowProps)
           </Button>
         )}
         <Button
-          look="secondary"
+          look="quiet"
           icon={Trash2}
           data-action="delete"
           data-message-id={id}

@@ -1,56 +1,70 @@
 /*
- * Admin's look: an operator console. A cool neutral base, one raised level for
- * panels, hairlines instead of shadows, and one accent for where you are, focus and
- * the main action. Good, warn and bad are status tones and never the accent.
+ * Admin's look: Broadcast Control / Signal Desk.
  *
- * This folder is the only place a colour is written (R24). Every other file names a
- * token through Tailwind (`bg-surface`, `text-fg-soft`, `bg-series-2`).
+ * Swiss/Braun studio-monitor restraint: warm stone canvas and matte charcoal dark mode,
+ * crisply elevated instrument panels, recessed plot wells, a dark instrument chassis for
+ * navigation in both themes, and disciplined colour where every hue means one thing.
  *
- * Contrast, worked out for the light and the dark set alike: fg-soft and fg-faint are
- * at least 4.5:1 on canvas, surface and sunken; edge (control borders) at least 3:1 on
- * surface; on-accent at least 4.5:1 on accent and on bad.
+ * This folder is the only place a colour is written (R24). Every other file names a token
+ * through Tailwind (`bg-surface`, `text-fg-soft`, `bg-rail`, `bg-series-2`).
+ *
+ * Verified WCAG 2.2 AA contrast in both themes:
+ * - fg, fg-soft, fg-faint >= 4.5:1 on canvas, surface and sunken (fg-faint >= 5.21:1)
+ * - edge (control borders) >= 3:1 on surface (4.21:1 light, 3.84:1 dark)
+ * - on-accent >= 4.5:1 on accent (6.05:1 light, 4.82:1 dark) and on bad (>= 5.06:1)
+ * - on-rail and rail-soft >= 4.5:1 on rail and rail-lit (>= 6.60:1)
+ * - series-1..4 >= 3:1 on sunken (>= 3.76:1)
  */
 :root {
   color-scheme: light;
 
-  /* Surfaces: the page, a panel on it, and a well inside a panel. */
-  --canvas: #f3f5f8;
+  /* Surfaces: warm stone canvas, matte raised panels, recessed instrument wells. */
+  --canvas: #f4f3ef;
   --surface: #ffffff;
-  --sunken: #eef1f5;
-  --hover: #e8ecf2;
-  /* Hairline between parts, and the border of a control. */
-  --line: #d9dee6;
-  --edge: #8a94a6;
+  --sunken: #eae8e1;
+  --hover: #e3e0d7;
+
+  /* Hairlines between parts, and the border of a control (3:1+). */
+  --line: #d7d4ca;
+  --edge: #787d76;
 
   /* Text. */
-  --fg: #141a23;
-  --fg-soft: #475266;
-  --fg-faint: #5c687a;
+  --fg: #14171a;
+  --fg-soft: #464e56;
+  --fg-faint: #57606a;
 
-  /* The one accent. */
-  --accent: #3451c6;
-  --accent-strong: #2a43a8;
-  --accent-fg: #2c47b5;
-  --accent-tint: #e6ebfb;
+  /* Signal Teal: active navigation, focus ring, primary action, series 1. */
+  --accent: #0d6e6e;
+  --accent-strong: #095757;
+  --accent-fg: #0b6363;
+  --accent-tint: #e2f2f1;
   --on-accent: #ffffff;
 
-  /* Status. `-fg` is text on a surface, the plain name a fill, `-tint` a wash. */
-  --good: #1f8a4c;
-  --good-fg: #17673a;
-  --good-tint: #e2f3e8;
-  --warn: #c98a0b;
-  --warn-fg: #7f5200;
-  --warn-tint: #fbf0d6;
-  --bad: #b42318;
-  --bad-strong: #93190f;
-  --bad-fg: #a5200f;
-  --bad-tint: #fde7e4;
+  /* Status: emerald (healthy/live), amber ochre (warn), vermilion (bad). */
+  --good: #16804a;
+  --good-fg: #12683b;
+  --good-tint: #e2f4ea;
+  --warn: #b87606;
+  --warn-fg: #7d4f00;
+  --warn-tint: #fbf0d4;
+  --bad: #bf2f26;
+  --bad-strong: #9b221a;
+  --bad-fg: #a8241c;
+  --bad-tint: #fde8e6;
 
-  /* Data series for charts: the accent first, then three that stay apart from it. */
-  --series-1: #3451c6;
-  --series-2: #0f8486;
-  --series-3: #8a4fd0;
-  --series-4: #8a94a6;
+  /* Dark instrument chassis: desktop left rail and mobile frame in both themes. */
+  --rail: #15191f;
+  --rail-lit: #232a33;
+  --rail-line: #2a323d;
+  --on-rail: #eef1f4;
+  --rail-soft: #a6b0bd;
+  --rail-accent: #2dd4bf;
+
+  /* Data series for charts: Signal Teal, Steel Cobalt, Burnished Amber, Slate Pewter. */
+  --series-1: #0d6e6e;
+  --series-2: #2b5ea8;
+  --series-3: #a66300;
+  --series-4: #6c7682;
 
   /*
    * Text on a colour the admin chose (the Theme tab's preview): black on a pale one,
@@ -60,53 +74,66 @@
   --on-pale: #000000;
   --on-deep: #ffffff;
 
-  /* What sits under a dialog or a sheet, and the one shadow they cast. */
-  --scrim: rgb(12 17 24 / 0.48);
-  --lift: 0 18px 48px rgb(12 17 24 / 0.22);
-  /* The small one, for what sits on a control or a chart: a switch's thumb, a tooltip. */
-  --raise: 0 1px 3px rgb(12 17 24 / 0.24);
+  /* Elevation & overlays. */
+  --scrim: rgb(14 17 22 / 0.52);
+  --lift: 0 20px 48px rgb(16 20 26 / 0.22), 0 4px 12px rgb(16 20 26 / 0.08);
+  --panel-shadow: 0 1px 2px rgb(20 23 26 / 0.06), 0 4px 12px rgb(20 23 26 / 0.04);
+  --card-shadow: 0 1px 2px rgb(20 23 26 / 0.06), 0 2px 6px rgb(20 23 26 / 0.04);
+  --card-hover: 0 4px 14px rgb(20 23 26 / 0.1), 0 1px 3px rgb(20 23 26 / 0.06);
+  --raise: 0 1px 2px rgb(20 23 26 / 0.16);
 }
 
 [data-theme="dark"] {
   color-scheme: dark;
 
-  --canvas: #0e1217;
-  --surface: #161b22;
-  --sunken: #11151b;
-  --hover: #1f2630;
-  --line: #29303a;
-  --edge: #6b7686;
+  --canvas: #101215;
+  --surface: #171a1f;
+  --sunken: #12151a;
+  --hover: #20252d;
 
-  --fg: #e5e9ef;
-  --fg-soft: #b1bac8;
-  --fg-faint: #929dad;
+  --line: #2a303a;
+  --edge: #6d7785;
 
-  --accent: #3f5fe0;
-  --accent-strong: #3552c8;
-  --accent-fg: #a3b5ff;
-  --accent-tint: #1b2444;
+  --fg: #eef0f3;
+  --fg-soft: #b3bac5;
+  --fg-faint: #8f98a6;
+
+  --accent: #117f7d;
+  --accent-strong: #0e6b69;
+  --accent-fg: #3ee0cc;
+  --accent-tint: #112b2b;
   --on-accent: #ffffff;
 
-  --good: #3fae6e;
-  --good-fg: #79d6a0;
-  --good-tint: #14301f;
-  --warn: #d9a12c;
-  --warn-fg: #f1c66b;
-  --warn-tint: #33280f;
-  --bad: #c0392b;
-  --bad-strong: #a52f23;
-  --bad-fg: #ff9e94;
-  --bad-tint: #3a1a17;
+  --good: #2ea86a;
+  --good-fg: #6ee0a4;
+  --good-tint: #122e20;
+  --warn: #d49824;
+  --warn-fg: #f2c66d;
+  --warn-tint: #30250f;
+  --bad: #c93b31;
+  --bad-strong: #a82e25;
+  --bad-fg: #ff9e96;
+  --bad-tint: #3a1917;
 
-  --series-1: #5b78f0;
-  --series-2: #2fb0b2;
-  --series-3: #a77ee6;
-  --series-4: #6b7686;
+  --rail: #0b0d11;
+  --rail-lit: #1a1f27;
+  --rail-line: #232933;
+  --on-rail: #eef1f4;
+  --rail-soft: #9ba6b5;
+  --rail-accent: #2dd4bf;
+
+  --series-1: #2dd4bf;
+  --series-2: #6096eb;
+  --series-3: #e8a838;
+  --series-4: #8792a1;
 
   --on-pale: #000000;
   --on-deep: #ffffff;
 
-  --scrim: rgb(0 0 0 / 0.6);
-  --lift: 0 18px 48px rgb(0 0 0 / 0.55);
+  --scrim: rgb(0 0 0 / 0.68);
+  --lift: 0 22px 54px rgb(0 0 0 / 0.6), 0 4px 14px rgb(0 0 0 / 0.35);
+  --panel-shadow: 0 1px 0 rgb(255 255 255 / 0.04) inset, 0 4px 16px rgb(0 0 0 / 0.32);
+  --card-shadow: 0 1px 0 rgb(255 255 255 / 0.04) inset, 0 2px 10px rgb(0 0 0 / 0.28);
+  --card-hover: 0 1px 0 rgb(255 255 255 / 0.07) inset, 0 6px 20px rgb(0 0 0 / 0.42);
   --raise: 0 1px 3px rgb(0 0 0 / 0.5);
 }

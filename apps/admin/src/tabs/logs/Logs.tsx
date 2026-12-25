@@ -58,7 +58,7 @@ import { Empty, Loading, Message } from "@/ui/States";
 import { Tag } from "@/ui/Tag";
 
 const segment =
-  "min-h-8 rounded-sm px-2 text-xs font-medium whitespace-nowrap text-fg-soft hover:text-fg pointer-coarse:min-h-11 aria-pressed:bg-surface aria-pressed:text-fg aria-pressed:ring-1 aria-pressed:ring-edge";
+  "min-h-8 rounded-md px-2.5 text-xs font-medium whitespace-nowrap text-fg-soft transition-colors duration-150 hover:text-fg pointer-coarse:min-h-10 aria-pressed:bg-surface aria-pressed:font-semibold aria-pressed:text-fg aria-pressed:shadow-raise aria-pressed:ring-1 aria-pressed:ring-line";
 
 type Notice = { text: string; tone: "warn" | "bad" };
 
@@ -368,6 +368,7 @@ export default function Logs() {
           <Button
             aria-pressed={isLive}
             title={isLive ? LOGS_WORDS.pauseLive : LOGS_WORDS.startLive}
+            className="aria-pressed:border-good aria-pressed:bg-good-tint aria-pressed:text-good-fg"
             onClick={toggleLive}
           >
             <span
@@ -379,7 +380,7 @@ export default function Logs() {
         }
       />
 
-      <div className="mb-3 flex flex-wrap items-center gap-2">
+      <div className="mb-4 flex flex-wrap items-center gap-2.5 rounded-xl border border-line bg-surface p-3 shadow-card">
         <FilterGroup
           label={LOGS_WORDS.serviceGroup}
           options={LOG_SERVICES}
@@ -406,10 +407,10 @@ export default function Logs() {
         />
         {filters.requestId && (
           <span
-            className="inline-flex min-w-0 items-center gap-1 rounded-md border border-edge bg-surface py-0.5 pr-0.5 pl-2 text-xs font-medium"
+            className="inline-flex min-w-0 items-center gap-1 rounded-lg border border-edge bg-sunken py-0.5 pr-0.5 pl-2.5 font-mono text-xs font-medium"
             title={filters.requestId}
           >
-            <Filter aria-hidden size={13} className="shrink-0 text-fg-faint" />
+            <Filter aria-hidden size={13} className="shrink-0 text-accent-fg" />
             <span className="truncate">{LOGS_WORDS.requestPill(filters.requestId)}</span>
             <Button
               ref={ridClear}
@@ -454,21 +455,21 @@ export default function Logs() {
           }}
         >
           {view && view.pending.length > 0 && (
-            <div className="sticky top-0 z-10 flex justify-center p-1.5">
+            <div className="sticky top-0 z-10 flex justify-center p-2">
               <Button ref={pendingButton} look="primary" icon={ArrowUp} onClick={() => release()}>
                 {LOGS_WORDS.newEntries(view.pending.length)}
               </Button>
             </div>
           )}
           {notice && !isFailed && (
-            <div className="px-3 pt-2">
+            <div className="px-4 pt-3">
               <Message tone={notice.tone}>{notice.text}</Message>
             </div>
           )}
           {isFailed ? (
             <Trouble title={LOGS_WORDS.logsUnavailable} detail={failureText(query.error)} onRetry={retry} />
           ) : !view ? (
-            <div className="px-3 py-2">
+            <div className="px-4 py-3">
               <Loading rows={3} label="Loading logs…" />
             </div>
           ) : page && isStoreDown(page) ? (
@@ -491,14 +492,14 @@ export default function Logs() {
               ))}
             </ol>
           ) : empty ? (
-            <div className="px-3">
+            <div className="px-4">
               <Empty>{empty}</Empty>
             </div>
           ) : null}
         </div>
         {view && page?.status === "connected" && (
-          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-t border-line px-3 py-2">
-            <span className="text-xs text-fg-soft">{scopeText(view)}</span>
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-t border-line bg-sunken/50 px-4 py-2.5">
+            <span className="font-mono text-xs text-fg-soft">{scopeText(view)}</span>
             {canLoadOlder(view) && !query.isPlaceholderData && (
               <Button ref={olderButton} icon={ChevronDown} isBusy={isOlderBusy} onClick={() => void loadOlder()}>
                 {LOGS_WORDS.loadOlder}
@@ -526,7 +527,11 @@ interface FilterGroupProps {
 /** One choice of a few, as pressed buttons: the old page's filter row. */
 function FilterGroup({ label, options, value, name, firstRef, onPick }: FilterGroupProps) {
   return (
-    <div role="group" aria-label={label} className="flex flex-wrap gap-0.5 rounded-md bg-sunken p-0.5">
+    <div
+      role="group"
+      aria-label={label}
+      className="flex flex-wrap gap-0.5 rounded-lg border border-line bg-sunken p-0.5"
+    >
       {options.map(([key, text], index) => (
         <button
           key={key}
@@ -565,7 +570,7 @@ function SearchBox({ input, defaultValue, onType, onCommit }: SearchBoxProps) {
       <Search
         aria-hidden
         size={15}
-        className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-fg-faint"
+        className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-fg-faint"
       />
       <input
         ref={input}
@@ -583,7 +588,7 @@ function SearchBox({ input, defaultValue, onType, onCommit }: SearchBoxProps) {
           event.preventDefault();
           onCommit();
         }}
-        className="min-h-8 w-full rounded-md border border-edge bg-surface pr-2.5 pl-8 text-sm text-fg placeholder:text-fg-faint pointer-coarse:min-h-11 pointer-coarse:text-base"
+        className="min-h-9 w-full rounded-lg border border-edge bg-surface pr-3 pl-9 text-sm text-fg shadow-raise placeholder:text-fg-faint pointer-coarse:min-h-11 pointer-coarse:text-base"
       />
     </div>
   );
@@ -595,9 +600,9 @@ function Summary({ page, onPick }: { page: LogsView["page"]; onPick: (item: Serv
   const counts = Array.isArray(page.summary) ? page.summary : null;
   const Icon = isUp ? Info : TriangleAlert;
   return (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 border-b border-line px-3 py-2 text-xs text-fg-soft">
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-line bg-sunken/50 px-4 py-2.5 text-xs text-fg-soft">
       <span className="inline-flex items-center gap-1.5">
-        <Icon aria-hidden size={14} className="shrink-0 text-fg-faint" />
+        <Icon aria-hidden size={14} className={clsx("shrink-0", isUp ? "text-accent-fg" : "text-warn-fg")} />
         {storeText(page)}
       </span>
       {counts && page.summary_scanned > 0 && (
@@ -611,8 +616,8 @@ function Summary({ page, onPick }: { page: LogsView["page"]; onPick: (item: Serv
               title={summaryTitle(item)}
               data-summary={item.service}
               className={clsx(
-                "inline-flex min-h-8 items-center rounded-md border border-edge bg-surface px-2 text-xs font-medium hover:bg-hover pointer-coarse:min-h-11",
-                item.errors ? "text-bad-fg" : "text-warn-fg",
+                "inline-flex min-h-7 items-center rounded-lg border border-transparent px-2.5 font-mono text-xs font-medium shadow-raise transition-colors duration-150 hover:bg-hover pointer-coarse:min-h-10",
+                item.errors ? "bg-bad-tint text-bad-fg" : "bg-warn-tint text-warn-fg",
               )}
               onClick={() => onPick(item)}
             >
@@ -628,11 +633,11 @@ function Summary({ page, onPick }: { page: LogsView["page"]; onPick: (item: Serv
 /** A list that could not be read: what happened, and Retry. */
 function Trouble({ title, detail, onRetry }: { title: string; detail: string; onRetry: () => void }) {
   return (
-    <div className="p-3">
-      <div role="alert" className="rounded-md bg-bad-tint px-3 py-2.5">
-        <p className="text-sm font-medium text-bad-fg">{title}</p>
+    <div className="p-4">
+      <div role="alert" className="rounded-lg border border-line border-l-[3px] border-l-bad bg-bad-tint px-3.5 py-3">
+        <p className="text-sm font-semibold text-bad-fg">{title}</p>
         <p className="mt-0.5 text-sm text-fg-soft">{detail}</p>
-        <Button icon={RotateCw} className="mt-2" onClick={onRetry}>
+        <Button icon={RotateCw} className="mt-2.5" onClick={onRetry}>
           Retry
         </Button>
       </div>
@@ -662,19 +667,33 @@ interface RowProps {
 const Row = memo(function Row({ entry, isOpen, onToggle, onDrill, onCopy }: RowProps) {
   const drawer = useId();
   const level = String(entry.level || "INFO");
+  const tone = LEVEL_TONES[level] ?? "neutral";
   const isExpandable = hasDetails(entry);
   const raw = entry.raw && Object.keys(entry.raw).length ? entry.raw : null;
+  const stripe =
+    tone === "bad"
+      ? "border-l-bad bg-surface hover:bg-hover"
+      : tone === "warn"
+        ? "border-l-warn bg-surface hover:bg-hover"
+        : "border-l-transparent odd:bg-surface even:bg-sunken/50 hover:bg-hover";
   return (
-    <li className="border-b border-line px-3 py-1.5 last:border-b-0" data-id={entry.id} data-level={level}>
-      <div className="flex flex-wrap items-start gap-x-3 gap-y-0.5">
-        <span className="flex shrink-0 items-center gap-2 pt-1.5 text-xs text-fg-soft tabular-nums">
+    <li
+      className={clsx(
+        "border-b border-line border-l-[3px] px-4 py-2 transition-colors duration-150 last:border-b-0",
+        stripe,
+      )}
+      data-id={entry.id}
+      data-level={level}
+    >
+      <div className="flex flex-wrap items-start gap-x-3 gap-y-1">
+        <span className="flex shrink-0 items-center gap-2 pt-1 font-mono text-xs text-fg-soft tabular-nums">
           <LogTime value={entry.timestamp} />
-          <span>{serviceLabel(entry.service)}</span>
-          <Tag tone={LEVEL_TONES[level] ?? "neutral"}>{level}</Tag>
+          <span className="font-sans font-medium text-fg">{serviceLabel(entry.service)}</span>
+          <Tag tone={tone}>{level}</Tag>
         </span>
         <span
           data-message
-          className="min-w-0 flex-1 basis-full pt-1 font-mono text-xs whitespace-pre-wrap [overflow-wrap:anywhere] sm:basis-0"
+          className="min-w-0 flex-1 basis-full pt-1 font-mono text-xs whitespace-pre-wrap text-fg [overflow-wrap:anywhere] sm:basis-0"
         >
           {entry.message || "—"}
         </span>
@@ -709,19 +728,19 @@ const Row = memo(function Row({ entry, isOpen, onToggle, onDrill, onCopy }: RowP
         </span>
       </div>
       {isOpen && isExpandable && (
-        <div id={drawer} className="mt-1.5 mb-1 rounded-md bg-sunken p-2.5 text-xs">
+        <div id={drawer} className="mt-2 mb-1 rounded-lg border border-line bg-sunken p-3 text-xs">
           {(entry.host || entry.request_id) && (
-            <p className="mb-1.5 flex flex-wrap gap-x-4 gap-y-0.5 text-fg-soft [overflow-wrap:anywhere]">
+            <p className="mb-2 flex flex-wrap gap-x-4 gap-y-0.5 font-mono text-fg-soft [overflow-wrap:anywhere]">
               {entry.host && <span>{LOGS_WORDS.host(entry.host)}</span>}
               {entry.request_id && <span>{LOGS_WORDS.request(entry.request_id)}</span>}
             </p>
           )}
           {raw && (
-            <pre className="mb-1.5 font-mono text-xs whitespace-pre-wrap [overflow-wrap:anywhere]">
+            <pre className="mb-2 overflow-x-auto font-mono text-xs whitespace-pre-wrap [overflow-wrap:anywhere]">
               {JSON.stringify(raw, null, 2)}
             </pre>
           )}
-          <Button look="quiet" icon={Copy} onClick={() => void onCopy(JSON.stringify(entry, null, 2))}>
+          <Button look="secondary" icon={Copy} onClick={() => void onCopy(JSON.stringify(entry, null, 2))}>
             {LOGS_WORDS.copyJson}
           </Button>
         </div>

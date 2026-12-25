@@ -16,6 +16,7 @@
     "test:watch": "vitest --project unit",
     "test:dist": "vitest run --project built",
     "test:e2e": "playwright test",
+    "test:visual": "node scripts/visual-capture.mjs",
     "check:budget": "node scripts/check-budget.mjs",
     "check:boundaries": "node scripts/check-boundaries.mjs"
   },

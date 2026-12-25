@@ -42,7 +42,7 @@ export function useReportWindow(): WindowState {
 }
 
 const segment =
-  "min-h-7 rounded-sm px-2 text-xs font-medium whitespace-nowrap text-fg-soft hover:text-fg pointer-coarse:min-h-10 aria-pressed:bg-surface aria-pressed:text-fg aria-pressed:ring-1 aria-pressed:ring-edge";
+  "min-h-7 rounded-md px-2.5 text-xs font-medium whitespace-nowrap text-fg-soft transition-colors duration-150 hover:text-fg pointer-coarse:min-h-9 aria-pressed:bg-surface aria-pressed:font-semibold aria-pressed:text-fg aria-pressed:shadow-raise aria-pressed:ring-1 aria-pressed:ring-line";
 
 /** The old `admin.html`'s window buttons: 7, 30, 90 days, a year, or a custom range. */
 export function WindowPicker() {
@@ -51,7 +51,11 @@ export function WindowPicker() {
   const isCustom = isCustomWindow(reportWindow);
   return (
     <>
-      <div role="group" aria-label="Reporting window" className="flex flex-wrap gap-0.5 rounded-md bg-sunken p-0.5">
+      <div
+        role="group"
+        aria-label="Reporting window"
+        className="inline-flex max-w-full flex-wrap items-center gap-0.5 rounded-lg border border-line bg-sunken p-0.5"
+      >
         {PRESETS.map(({ days, label }) => (
           <button
             key={days}
@@ -113,7 +117,7 @@ function CustomRangeDialog({ initial, onApply, onReset, onClose }: CustomProps) 
     if (!why) onApply({ startDate, endDate });
   };
   const field =
-    "min-h-8 w-full rounded-md border border-edge bg-surface px-2.5 text-sm text-fg pointer-coarse:min-h-11";
+    "min-h-9 w-full rounded-md border border-edge bg-surface px-2.5 text-sm text-fg shadow-raise pointer-coarse:min-h-11";
   return (
     <Dialog title="Custom date range" onClose={onClose}>
       <form id={id} noValidate onSubmit={apply} className="grid gap-3 sm:grid-cols-2">
