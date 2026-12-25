@@ -441,8 +441,9 @@ def test_every_hunter_path_the_app_calls_is_listed():
 # `apps/admin/src/` calls the API through `request(path, { method, json })` and
 # `respond(path)` in `api/client.ts`, which hand the full path (`/admin/users?limit=50`) to
 # `shared/`'s `authenticatedFetch`. Only the session gate calls `authenticatedFetch` itself,
-# for `/auth/me`. The app replaces the live Admin page, so every path it asks for has to be one
-# the live page asks for, and served with the method it uses.
+# for `/auth/me`. The app replaced the old Admin page call for call, and is now the only caller
+# (the page was removed in spec 2026-12-24 step 4), so its paths are ADMIN_PATHS, no more and no
+# fewer, and each is served with the method the app uses.
 #
 # A tab may build its path before the call (Overview's `usePanel(…, path)`, Visitors'
 # `ipActivityPath()`), so the paths are read from every API path literal in the app, wherever
@@ -454,26 +455,33 @@ ADMIN_APP = REPO / "apps" / "admin" / "src"
 ADMIN_CLIENT = ADMIN_APP / "api" / "client.ts"
 ADMIN_GATE = ADMIN_APP / "app" / "session.tsx"
 
-# What step A calls: the gate, Overview's five panels and Visitors. Users, Inbox, Theme and
-# Logs come in steps B and C; add their paths here with them.
-ADMIN_APP_FLOOR = {
+# Every API path the Admin app calls, with ids as `{}` and the query dropped. Listed rather
+# than derived, like HUNTER_PATHS: a new call has to be added here on purpose, and a listed path
+# the app no longer asks for fails as surely as one nobody listed.
+ADMIN_PATHS = [
+    # The session gate.
     "/auth/me",
+    # Overview's five panels, and Visitors.
     "/admin/analytics/overview",
     "/admin/analytics/funnel",
     "/admin/analytics/locations",
     "/admin/analytics/llm",
     "/admin/analytics/errors",
     "/admin/analytics/ip-activity",
+    # Users.
     "/admin/users",
     "/admin/users/{}/permissions",
+    # Inbox.
     "/admin/contact",
     "/admin/contact/{}",
+    # Theme: the published theme, and the saved ones.
     "/theme",
     "/admin/theme",
     "/admin/theme/presets",
     "/admin/theme/presets/{}",
+    # Logs.
     "/admin/logs",
-}
+]
 
 # A string that opens on an API path: `/admin/<route>`, `/auth/…` or `/theme`. Not the page's
 # own addresses (`/admin/`, `/admin.html#users`, `/admin/${search}${hash}`).
@@ -533,31 +541,14 @@ def _admin_app_paths() -> dict[str, set[str]]:
     return found
 
 
-def _live_admin_paths() -> set[str]:
-    """Every `${API_BASE}/…` path of the live page (`js/admin*.js`), `/auth/me` and `/theme`
-    included, plus those built on a `const base = `${API_BASE}/…`` (the saved themes' ids)."""
-    found: set[str] = set()
-    for js in sorted((REPO / "frontend" / "js").glob("admin*.js")):
-        text = js.read_text(encoding="utf-8")
-        found |= {_normalise(m) for m in re.findall(r"`\$\{API_BASE\}(/[^`]*)`", text)}
-        for name, base in re.findall(r"const (\w+) = `\$\{API_BASE\}(/[^`]*)`", text):
-            found |= {_normalise(base + rest) for rest in re.findall(rf"`\$\{{{name}\}}(/[^`]*)`", text)}
-    return found
-
-
-def test_the_live_admin_page_is_read():
-    live = _live_admin_paths()
-    assert {"/auth/me", "/theme", "/admin/users/{}/permissions", "/admin/theme/presets/{}"} <= live
-    assert len(live) >= 15, f"only {len(live)} live admin paths; the API_BASE pattern probably changed"
-
-
 def test_the_scan_sees_every_call_of_the_admin_app():
     client = ADMIN_CLIENT.read_text(encoding="utf-8")
     assert "response = await authenticatedFetch(path, {" in client, "the client no longer sends the path as given"
     literal, variable = _admin_app_calls()
     paths = _admin_app_paths()
     assert ("GET", "/auth/me") in literal
-    assert ADMIN_APP_FLOOR <= set(paths), f"not seen: {sorted(ADMIN_APP_FLOOR - set(paths))}"
+    assert len(literal) >= 12, f"only {len(literal)} calls with a literal path; the call pattern probably changed"
+    assert len(paths) >= 16, f"only {len(paths)} API path literals; the path pattern probably changed"
     assert {path for _, path in literal} <= set(paths), "a call's path the literal scan missed"
 
     # A write must take its path literally, or its method could not be held to its path.
@@ -576,7 +567,7 @@ def test_the_scan_sees_every_call_of_the_admin_app():
 
 
 def test_every_call_of_the_admin_app_is_served_and_known(app):
-    operations, live = _operations(app), _live_admin_paths()
+    operations = _operations(app)
     literal, _ = _admin_app_calls()
     for (method, path), files in literal.items():
         full = f"{API_PREFIX}{path}"
@@ -584,9 +575,34 @@ def test_every_call_of_the_admin_app_is_served_and_known(app):
     called = {path for _, path in literal}
     for path, files in _admin_app_paths().items():
         full = f"{API_PREFIX}{path}"
-        assert path in live, f"{path} ({sorted(files)}) is not a call of the live Admin page"
+        assert path in ADMIN_PATHS, f"{path} ({sorted(files)}) is not listed in ADMIN_PATHS"
         if path not in called:  # built before a call, so a GET
             assert "get" in operations.get(full, set()), f"GET {full} ({sorted(files)}) is not served"
+
+
+def test_every_admin_path_the_app_calls_is_listed():
+    called = set(_admin_app_paths())
+    assert len(ADMIN_PATHS) == len(set(ADMIN_PATHS))
+    assert called == set(ADMIN_PATHS), (
+        f"unlisted: {sorted(called - set(ADMIN_PATHS))}; listed but not called: "
+        f"{sorted(set(ADMIN_PATHS) - called)}"
+    )
+
+
+@pytest.mark.parametrize("path", ADMIN_PATHS)
+def test_every_admin_path_is_served(app, path):
+    assert API_PREFIX + path in _backend_paths(app)
+
+
+def test_the_spa_calls_only_app_activitys_admin_paths():
+    """The old Admin page (`admin.html`, `js/admin*.js`) is gone (spec 2026-12-24, step 4): the
+    SPA's one Admin caller left is App activity's `admin-overview.js`, for its four aggregates
+    and the client error report. Every other `/admin` path is the app's, read above."""
+    spa = {path: files for path, files in _frontend_endpoints().items() if path.startswith("/admin")}
+    assert spa == {
+        f"/admin/analytics/{panel}": {"admin-overview.js"}
+        for panel in ("overview", "funnel", "locations", "llm", "errors")
+    }
 
 
 def _top_level_arguments(tail: str) -> list[str]:
@@ -613,7 +629,7 @@ def _top_level_arguments(tail: str) -> list[str]:
 
 def test_every_admin_app_call_writes_its_method_where_the_scan_reads_it():
     """The method is read from `method: "X"` in the call itself. An options object passed by
-    name would be read as a GET, so a write the live page never makes could pass."""
+    name would be read as a GET, so a write to a path served only as a GET could pass."""
     hidden = []
     for name, text in _admin_app_ts().items():
         if name == "api/client.ts":

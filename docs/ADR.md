@@ -691,7 +691,7 @@ ones. JS that animates alongside CSS reads the scale through
 
 ## ADR-026: Roles for the admin panel
 
-**Status**: Amended (superuser access narrowed to explicit permissions by ADR-037)
+**Status**: Amended (superuser access narrowed to explicit permissions by ADR-037). ADR-039 replaces its page: the panel is the React app `apps/admin/` at `/admin/`, and `frontend/admin.html`, `js/admin.js`, its tab modules and `admin.test.js` no longer exist (the address 301s to `/admin/`), so the header parity below no longer applies.
 
 ### Context
 One account could read the aggregate analytics: `require_owner` compared the
@@ -1200,7 +1200,7 @@ fit instead of a tick, and accepting that he answers for what it sends. The plan
 
 ## ADR-033: The site default theme lives in the database and reaches clients through a cached anonymous GET
 
-**Status**: Accepted
+**Status**: Accepted (the Theme tab is now the React Admin's, ADR-039; `admin.html` and `hunter.html` no longer exist, so the SPA is the one `loadSiteTheme` caller)
 
 ### Context
 The theme customiser (`theme-customizer.js`) lets each visitor pick a palette and

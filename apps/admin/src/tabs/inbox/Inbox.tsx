@@ -78,7 +78,7 @@ export default function Inbox() {
     queryKey: tabKey("inbox", isArchivedShown, offset),
     queryFn: ({ signal }) =>
       request<ContactMessageList>(inboxPath({ includeArchived: isArchivedShown, offset }), { signal }),
-    // The messages stay while the next page loads, as on the live page, so the control that
+    // The messages stay while the next page loads, as on the old page, so the control that
     // asked keeps the focus.
     placeholderData: keepPreviousData,
   });

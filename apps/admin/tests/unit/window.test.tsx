@@ -101,7 +101,7 @@ describe("the reporting window", () => {
     expect(custom).toHaveAttribute("aria-pressed", "true");
     expect(pressed()).toHaveLength(1);
 
-    // Reset is the live page's: back to 30 days.
+    // Reset is the old page's: back to 30 days.
     await person.click(custom);
     await person.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Reset" }));
     expect(pressed()).toEqual(["30 days"]);

@@ -961,9 +961,9 @@ and has no `/analytics/app` twin: stack traces
 and paths are owner diagnostics, so the App activity tab never fetches or draws
 them. Every field is whatever a page POSTed as an event, so the server caps each
 one (name 100, message 300, path 256, stack head 1000 characters) before
-grouping and returns at most 50 groups, and `admin-overview.js` renders all of
-it through `textContent` - a crafted report can put words on the admin page,
-never markup.
+grouping and returns at most 50 groups, and the Admin app's Overview
+(`apps/admin/src/tabs/overview/`) renders all of it as text - a crafted report can put
+words on the Admin page, never markup.
 
 `GET /admin/analytics/ip-activity` is more sensitive than those aggregates. It
 takes its own permission, **Visitor IP activity** (`visitor_ips`), so only that
@@ -988,7 +988,7 @@ only: the SPA's CSP and `connect-src` are untouched. Private, loopback,
 link-local, reserved and unparseable addresses are never sent. The response is
 untrusted: only entries for a requested address are stored, strings are
 stripped and capped at 128 characters, `country_code` is kept only as two
-letters, and the admin page renders the result as text. A failure is logged
+letters, and the Admin app's Visitors tab renders the result as text. A failure is logged
 without the addresses and leaves `location` `null`; it never changes the
 status code. `/privacy` names GeoJS among the recipients, and
 `IP_GEOLOCATION_ENABLED=false` stops every request while stored locations
@@ -1018,8 +1018,8 @@ so an ungated one fails CI.
 The contact inbox - `GET /admin/contact`, `PATCH` and `DELETE
 /admin/contact/{message_id}` - is also `require_admin`, deliberately under no
 permission: its rows are third parties' names, addresses and free text, and a
-superuser's permissions are for the areas above, not for strangers' messages. The Inbox tab (`admin-inbox.js`) renders every field through
-`textContent`, and its Reply link is a fixed `mailto:` scheme with the address
+superuser's permissions are for the areas above, not for strangers' messages. The Admin app's Inbox tab (`apps/admin/src/tabs/inbox/`) renders every field as
+text, and its Reply link is a fixed `mailto:` scheme with the address
 and subject percent-encoded, so stored input can neither inject markup nor
 change the link's scheme or add a header. Archiving, unarchiving and deleting
 each write an `audit_events` row in the same commit
@@ -1783,14 +1783,13 @@ exhaustive**: a fund missing from them passes. The page says so; an addition
 is a reviewed code change. A curated cash-like fund stays refused for a trend
 template whatever asset class the owner claims for it.
 
-**The page.** `/quant.html` carries `admin.html`'s CSP unchanged - `default-src
+**The page.** `/quant.html` carries the staff pages' CSP - `default-src
 'self'`, `script-src 'self'` with no inline hash (it has no inline script),
 `object-src 'none'`, `form-action 'none'`, `connect-src 'self'` plus the
 first-party API origins (the loopback pair is stripped from `dist/`) - and no
 third-party origin (ADR-016); `scripts/tests/build.test.js` checks the shipped
 copy. It is `noindex`, `no-referrer`, in neither the sitemap, `robots.txt` nor
-the service worker's precache, and linked only from the staff nav on `/admin`
-(`#nav-menu-quant`), the `/admin` account menu, and the
+the service worker's precache, and linked only from the Admin and Hunter apps' menus and the
 account menu on `/` (`#nav-quant-btn`), each rendered only
 for an account holding Quant (`permissions` from `/auth/me`). Those links are UI
 only, never the control: an account without it who types the URL meets the

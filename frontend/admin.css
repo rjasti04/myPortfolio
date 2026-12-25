@@ -1,24 +1,24 @@
-/* Admin page (/admin).
+/* The aggregate report's styles: the SPA's App activity tab (index.html).
  *
- * Linked only from admin.html, after styles.css, so none of this reaches the
- * render-blocking stylesheet every visitor downloads. The page reuses the
- * SPA's own primitives for everything a visitor would recognise - the header,
- * .section-title and .section-lede, .btn, the confirm dialog, toasts - and this
- * file adds only what the dashboard needs.
+ * Written for the old Admin page (/admin.html), which the React Admin at
+ * /admin/ replaced (.claude/specs/2026-12-24-integration.md R8). index.html
+ * links this file `disabled`, after styles.css, so none of it reaches the
+ * render-blocking stylesheet every visitor downloads; App activity switches it
+ * on the first time the tab opens. It reuses the SPA's own primitives - the
+ * header, .section-title, .btn, toasts - and adds only what the report needs.
+ * The old page's rules that App activity does not use left with it.
  *
  * Tokens only (ADR-024, docs/DESIGN.md). Every colour below is a token or a
  * color-mix of one, so both themes and any customised palette carry through.
  * Tints are mixed into `transparent` rather than a surface so they read the
  * same over the card in either theme. The few dimensions no ramp covers - the
- * chart's height, a bar's thickness - are named once on .admin-main, and on
- * .admin-embed: the SPA's App activity tab, which draws the Overview and
- * switches this file on the first time the tab opens, and the tab row that
- * carries its controls (index.html).
+ * chart's height, a bar's thickness - are named once on .admin-embed: the App
+ * activity tab, which draws the Overview, and the tab row that carries its
+ * controls (index.html).
  */
 
-/* --- Shell ---------------------------------------------------------------- */
+/* --- Shell ------------------------------------------------------------------ */
 
-.admin-main,
 .admin-embed {
   container: admin-surface / inline-size;
   /* The same stack the SPA's code blocks use, named once for the page. */
@@ -31,39 +31,13 @@
   --admin-compact-target: var(--min-touch-target);
 }
 
-.admin-main {
-  min-height: calc(100vh - var(--header-height));
-}
-
 @media (pointer: fine) {
-  .admin-main,
   .admin-embed {
     --admin-compact-target: calc(var(--min-touch-target) - var(--space-md));
   }
 }
 
-.admin-main:focus {
-  outline: none;
-}
-
-.admin-shell [hidden],
-.admin-main [hidden] {
-  display: none !important;
-}
-
-.admin-shell {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-xl);
-}
-
-/* --- Access states ---------------------------------------------------------- */
-
-.admin-state {
-  display: grid;
-  place-items: center;
-  min-height: 60vh;
-}
+/* --- Glass and stacking ----------------------------------------------------- */
 
 /* The glass on the page, blurred once: the two controls, whose 0.70 fill
    lets the blur show, and the floating tooltip. */
@@ -77,63 +51,9 @@
 /* The cards are content behind --card-bg's 0.92, so they take no blur (see
    the Liquid Glass note in styles.css :root) - only the stacking context it
    used to give them, which the chart tooltip inside is layered against. */
-.admin-state-card,
 .admin-card,
 .admin-kpi {
   isolation: isolate;
-}
-
-.admin-state-card {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--space-md);
-  width: min(440px, 100%);
-  padding: var(--space-2xl) var(--space-xl);
-  text-align: center;
-  background: var(--glass-sheen), var(--card-bg);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--glass-rim), var(--elev-2);
-}
-
-.admin-state-icon {
-  display: grid;
-  place-items: center;
-  width: 56px;
-  height: 56px;
-  font-size: var(--text-xl);
-  color: var(--accent-text);
-  background: var(--accent-soft);
-  border: 1px solid var(--accent-mild);
-  border-radius: var(--radius-full);
-}
-
-.admin-state-icon--error {
-  color: var(--color-error);
-  background: color-mix(in srgb, var(--color-error) 12%, transparent);
-  border-color: color-mix(in srgb, var(--color-error) 40%, transparent);
-}
-
-.admin-state-title {
-  margin: 0;
-  font-size: var(--text-2xl);
-  font-weight: var(--weight-bold);
-}
-
-.admin-state-text {
-  margin: 0;
-  color: var(--muted);
-  line-height: var(--leading-relaxed);
-}
-
-.admin-spinner {
-  width: 36px;
-  height: 36px;
-  border: 3px solid var(--accent-soft);
-  border-top-color: var(--accent-fill);
-  border-radius: var(--radius-full);
-  animation: admin-spin 0.9s linear infinite;
 }
 
 @keyframes admin-spin {
@@ -142,35 +62,8 @@
   }
 }
 
-/* --- Hero ------------------------------------------------------------------- */
+/* --- The reporting window --------------------------------------------------- */
 
-.admin-hero-text {
-  min-width: 0;
-}
-
-.admin-eyebrow {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-sm) var(--space-md);
-  margin: 0 0 var(--space-md);
-}
-
-.admin-eyebrow-who {
-  color: var(--muted);
-  font-size: var(--text-sm);
-  overflow-wrap: anywhere;
-}
-
-/* .section-title brings the gradient and the underline bar; with no lede,
-   the gap to the content is owned by .admin-shell. */
-.admin-title.section-title {
-  margin-bottom: 0;
-}
-
-/* --- Tabs and the reporting window ------------------------------------------ */
-
-.admin-tab,
 .admin-window-btn,
 .admin-refresh,
 .admin-btn {
@@ -182,60 +75,11 @@
 }
 
 /* Each of these hovers paints a fill, so each wears the rim. */
-.admin-tab:hover,
 .admin-window-btn:hover,
 .admin-refresh:hover {
   color: var(--text);
   background: var(--wash-raise);
   box-shadow: var(--glass-rim);
-}
-
-/* One row: the sections on the left, the filters that scope them on the
-   right. The hairline belongs to the tab strip, not the row, so when the
-   filters wrap to a line of their own the selected tab's underline still
-   sits on it. The strip is a scroll container, which clips its children to
-   the padding box: the underline rests on the hairline rather than over it. */
-.admin-nav {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: var(--space-sm) var(--space-lg);
-}
-
-.admin-tabs {
-  display: flex;
-  flex: 1 1 auto;
-  gap: var(--space-2xs);
-  overflow-x: auto;
-  scrollbar-width: none;
-  border-bottom: 1px solid var(--border);
-}
-
-.admin-tab {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-sm);
-  min-height: var(--min-touch-target);
-  padding: var(--space-sm) var(--space-lg);
-  color: var(--muted);
-  font: inherit;
-  font-weight: var(--weight-semibold);
-  white-space: nowrap;
-  background: transparent;
-  border: 0;
-  border-bottom: 3px solid transparent;
-  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
-  cursor: pointer;
-}
-
-.admin-tab[aria-selected="true"] {
-  color: var(--text);
-  border-bottom-color: var(--accent-fill);
-}
-
-.admin-tab[aria-selected="true"] .fas {
-  color: var(--accent-text);
 }
 
 .admin-controls {
@@ -256,13 +100,6 @@
   border: 1px solid var(--border);
   border-radius: var(--radius-full);
   box-shadow: var(--glass-rim);
-}
-
-/* Users has no reporting window. The picker is concealed rather than
-   removed (admin.js adds `inert` too), so the controls keep their place and
-   switching tabs does not shift the row. */
-.admin-window--concealed {
-  visibility: hidden;
 }
 
 .admin-window-btn {
@@ -580,7 +417,6 @@ body:not(.dark-theme) .admin-window-btn[aria-pressed="true"] {
 }
 
 .admin-panel:focus-visible,
-.admin-tab:focus-visible,
 .admin-window-btn:focus-visible,
 .admin-refresh:focus-visible,
 .admin-btn:focus-visible,
@@ -588,9 +424,6 @@ body:not(.dark-theme) .admin-window-btn[aria-pressed="true"] {
 .admin-search-input:focus-visible,
 .admin-combo-trigger:focus-visible,
 .admin-combo-item:focus-visible,
-.admin-theme-hex:focus-visible,
-.admin-theme-picker:focus-visible,
-.admin-caveats summary:focus-visible,
 .admin-error-stack summary:focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
@@ -667,22 +500,6 @@ body:not(.dark-theme) .admin-window-btn[aria-pressed="true"] {
 
 .admin-card--error {
   border-color: color-mix(in srgb, var(--color-error) 45%, transparent);
-}
-
-/* Tables run edge to edge: the card keeps its padding only on the head. */
-.admin-card--table {
-  padding: 0;
-  overflow: hidden;
-}
-
-.admin-card--table .admin-card-head {
-  margin: 0;
-  padding: var(--space-lg) var(--space-xl);
-  border-bottom: 1px solid var(--border);
-}
-
-.admin-card--table > .admin-card-body > .admin-empty {
-  padding: var(--space-xl);
 }
 
 .admin-subhead {
@@ -1338,173 +1155,9 @@ body:not(.dark-theme) .admin-window-btn[aria-pressed="true"] {
 
 /* --- Inbox ------------------------------------------------------------------ */
 
-/* Contact messages: one row per message, separated by hairlines inside the
-   card. Every line wraps, so a long address or a message with no spaces never
-   pushes the page sideways at 320px. */
-.admin-inbox-toolbar {
-  justify-content: flex-end;
-  margin-bottom: var(--space-lg);
-}
-
-.admin-inbox-archived[aria-pressed="true"] {
-  color: var(--accent-text);
-  border-color: var(--accent-mild);
-  background: var(--accent-soft);
-}
-
-.admin-inbox-list {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.admin-inbox-item {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-sm);
-  min-width: 0;
-  padding: var(--space-lg) 0;
-  border-top: 1px solid var(--border);
-}
-
-.admin-inbox-item:first-child {
-  padding-top: 0;
-  border-top: 0;
-}
-
-.admin-inbox-item:last-child {
-  padding-bottom: 0;
-}
-
-.admin-inbox-item.is-archived .admin-inbox-name {
-  color: var(--muted);
-}
-
-.admin-inbox-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--space-xs) var(--space-md);
-  min-width: 0;
-}
-
-.admin-inbox-sender {
-  display: flex;
-  flex: 1 1 16rem;
-  flex-direction: column;
-  gap: var(--space-3xs);
-  min-width: 0;
-}
-
-.admin-inbox-name {
-  margin: 0;
-  color: var(--text);
-  font-size: var(--text-sm);
-  font-weight: var(--weight-semibold);
-  line-height: var(--leading-snug);
-  overflow-wrap: anywhere;
-}
-
-.admin-inbox-email {
-  color: var(--muted);
-  font-size: var(--text-xs);
-  overflow-wrap: anywhere;
-}
-
-.admin-inbox-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-xs);
-  color: var(--muted);
-  font-size: var(--text-xs);
-}
-
-.admin-inbox-details {
-  min-width: 0;
-  font-size: var(--text-sm);
-}
-
-.admin-inbox-summary {
-  display: flex;
-  align-items: center;
-  gap: var(--space-xs);
-  min-width: 0;
-  min-height: var(--admin-compact-target);
-  color: var(--accent-text);
-  font-weight: var(--weight-semibold);
-  cursor: pointer;
-  list-style: none;
-}
-
-.admin-inbox-summary::-webkit-details-marker {
-  display: none;
-}
-
-.admin-inbox-summary .fas {
-  flex-shrink: 0;
-  font-size: var(--text-xs);
-  transition: transform var(--motion-fast) var(--ease-standard);
-}
-
-.admin-inbox-details[open] .admin-inbox-summary .fas {
-  transform: rotate(90deg);
-}
-
-.admin-inbox-summary:focus-visible {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: 2px;
-}
-
-.admin-inbox-summary-label {
-  flex-shrink: 0;
-}
-
-/* The first line of the message, while it is closed. */
-.admin-inbox-preview {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--muted);
-  font-weight: var(--weight-regular);
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.admin-inbox-details[open] .admin-inbox-preview {
-  display: none;
-}
-
-.admin-inbox-message {
-  max-width: 72ch;
-  margin: var(--space-2xs) 0 0;
-  padding: var(--space-md) var(--space-lg);
-  color: var(--text);
-  line-height: var(--leading-relaxed);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  background: var(--surface-soft);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-}
-
-.admin-inbox-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-xs);
-}
-
 /* The reply is a link wearing the button: no underline on it. */
 a.admin-btn {
   text-decoration: none;
-}
-
-.admin-card--inbox .admin-pager--compact {
-  margin-top: var(--space-lg);
-  border-top: 1px solid var(--border);
 }
 
 /* --- Messages --------------------------------------------------------------- */
@@ -1533,58 +1186,7 @@ a.admin-btn {
   margin-top: var(--space-md);
 }
 
-.admin-caveats {
-  padding: var(--space-sm) var(--space-lg);
-  color: var(--muted);
-  font-size: var(--text-sm);
-  background: var(--surface-soft);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-}
-
-.admin-caveats summary {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-sm);
-  min-height: var(--admin-compact-target);
-  color: var(--text);
-  font-weight: var(--weight-semibold);
-  cursor: pointer;
-}
-
-.admin-caveats summary .fas {
-  color: var(--secondary-text);
-}
-
-.admin-caveats ul {
-  margin: var(--space-xs) 0 var(--space-sm);
-  padding-left: var(--space-xl);
-  line-height: var(--leading-relaxed);
-}
-
-.admin-footnote {
-  margin: var(--space-lg) 0 0;
-  color: var(--muted);
-  font-size: var(--text-sm);
-}
-
-.admin-footnote .fas {
-  margin-right: var(--space-2xs);
-}
-
-.admin-footnote a {
-  color: var(--accent-text);
-  font-weight: var(--weight-semibold);
-}
-
 /* --- Controls --------------------------------------------------------------- */
-
-.admin-toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-md);
-}
 
 .admin-search {
   display: flex;
@@ -1734,24 +1336,6 @@ body:not(.dark-theme) .admin-btn--primary:hover:not(:disabled) {
   box-shadow: var(--glow-md);
 }
 
-.admin-btn--accent {
-  color: var(--accent-text);
-  border-color: var(--accent-mild);
-}
-
-.admin-btn--accent:hover:not(:disabled) {
-  background: var(--accent-soft);
-}
-
-.admin-btn--danger {
-  color: var(--color-error);
-  border-color: color-mix(in srgb, var(--color-error) 45%, transparent);
-}
-
-.admin-btn--danger:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--color-error) 10%, transparent);
-}
-
 .admin-btn--quiet {
   color: var(--muted);
   border-color: transparent;
@@ -1759,12 +1343,6 @@ body:not(.dark-theme) .admin-btn--primary:hover:not(:disabled) {
 
 .admin-btn--quiet:hover:not(:disabled) {
   color: var(--text);
-}
-
-.admin-btn--sm {
-  min-height: var(--admin-compact-target);
-  padding: 0 var(--space-md);
-  font-size: var(--text-xs);
 }
 
 .admin-btn--icon {
@@ -1831,127 +1409,12 @@ body:not(.dark-theme) .admin-btn--primary:hover:not(:disabled) {
   font-variant-numeric: tabular-nums;
 }
 
-.admin-stack {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-3xs);
-}
-
-.admin-table .is-num .admin-stack {
-  align-items: flex-end;
-}
-
 .admin-muted {
   color: var(--muted);
 }
 
-.admin-small {
-  font-size: var(--text-xs);
-}
-
-/* "since", "until" and "on" lines under a badge: one line, never three. */
-.admin-stack > .admin-small {
-  white-space: nowrap;
-}
-
 .admin-time {
   font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-/* The address, then its badges on the same line while they fit. */
-.admin-ip {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2xs) var(--space-sm);
-}
-
-.admin-ip-address {
-  font-family: var(--admin-mono);
-  font-weight: var(--weight-semibold);
-  overflow-wrap: anywhere;
-}
-
-.admin-ip-badges,
-.admin-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2xs);
-}
-
-.admin-share {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-}
-
-.admin-share-value {
-  font-weight: var(--weight-semibold);
-}
-
-.admin-share-ratio {
-  color: var(--muted);
-  font-size: var(--text-xs);
-}
-
-.admin-chip {
-  padding: 1px var(--space-sm);
-  color: var(--muted);
-  font-size: var(--text-xs);
-  white-space: nowrap;
-  background: var(--wash-raise);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-full);
-  box-shadow: var(--glass-rim);
-}
-
-.admin-account {
-  display: flex;
-  align-items: center;
-  gap: var(--space-md);
-  min-width: 230px;
-}
-
-.admin-avatar {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 36px;
-  height: 36px;
-  color: var(--on-accent);
-  font-weight: var(--weight-bold);
-  background: linear-gradient(135deg, var(--accent-fill), var(--secondary-fill));
-  border-radius: var(--radius-full);
-}
-
-.admin-account-name {
-  font-weight: var(--weight-semibold);
-  overflow-wrap: anywhere;
-}
-
-/* One line: a long address ends in an ellipsis and keeps the full text in
-   its title, instead of breaking mid-word across three lines. The cap is
-   what lets the auto-layout table column stop growing at all. */
-.admin-account .admin-stack {
-  min-width: 0;
-}
-
-.admin-account-email {
-  max-width: 30ch;
-  overflow: hidden;
-  color: var(--muted);
-  font-size: var(--text-xs);
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.admin-cell-action {
-  min-width: 150px;
-}
-
-.admin-nowrap {
   white-space: nowrap;
 }
 
@@ -2045,10 +1508,6 @@ body:not(.dark-theme) .admin-btn--primary:hover:not(:disabled) {
 
 /* --- Loading ---------------------------------------------------------------- */
 
-.admin-results {
-  min-width: 0;
-}
-
 .admin-skeleton {
   display: grid;
   gap: var(--space-md);
@@ -2077,54 +1536,7 @@ body:not(.dark-theme) .admin-btn--primary:hover:not(:disabled) {
   }
 }
 
-/* --- Theme tab -------------------------------------------------------------- */
-
-.admin-theme-intro {
-  margin: 0 0 var(--space-lg);
-  color: var(--muted);
-  font-size: var(--text-sm);
-}
-
-.admin-theme-form {
-  display: grid;
-  gap: var(--space-xl);
-}
-
-/* The fields and the preview: one column, preview after the colours, until
-   a desktop has room to keep the preview beside what it previews. */
-.admin-theme-editor,
-.admin-theme-fields {
-  display: grid;
-  align-content: start;
-  gap: var(--space-xl);
-  min-width: 0;
-}
-
-@media (width >= 1024px) {
-  .admin-theme-editor {
-    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
-    align-items: start;
-  }
-
-  .admin-theme-preview {
-    position: sticky;
-    top: calc(var(--header-height) + var(--space-lg));
-  }
-}
-
-.admin-theme-field {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-xs);
-  min-width: 0;
-}
-
-.admin-theme-label {
-  padding: 0;
-  color: var(--text);
-  font-size: var(--text-sm);
-  font-weight: var(--weight-semibold);
-}
+/* --- Combobox --------------------------------------------------------------- */
 
 /* The mode combobox: a pill trigger and an anchored listbox, over a hidden
    native <select> (design-system rule 2). */
@@ -2242,535 +1654,12 @@ body:not(.dark-theme) .admin-btn--primary:hover:not(:disabled) {
   visibility: visible;
 }
 
-.admin-theme-colors {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
-  gap: var(--space-lg);
-  min-width: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-
-.admin-theme-colors > legend {
-  margin-bottom: var(--space-sm);
-}
-
-.admin-theme-color-row {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-}
-
-.admin-theme-picker {
-  flex: none;
-  width: var(--min-touch-target);
-  height: var(--min-touch-target);
-  padding: var(--space-3xs);
-  background: var(--select-bg);
-  border: 1px solid var(--control-border);
-  border-radius: var(--radius-md);
-  box-shadow: var(--glass-rim);
-  cursor: pointer;
-}
-
-/* The preset name wears the hex field's look in the page's own face. Both
-   stay at --text-base on every pointer: the 16px floor iOS needs (FRM-1). */
-.admin-theme-hex,
-.admin-theme-name {
-  flex: 1 1 auto;
-  min-width: 0;
-  min-height: var(--min-touch-target);
-  padding: 0 var(--space-lg);
-  color: var(--text);
-  font-family: inherit;
-  font-size: var(--text-base);
-  background: var(--select-bg);
-  border: 1px solid var(--control-border);
-  border-radius: var(--radius-full);
-  box-shadow: var(--glass-rim);
-}
-
-.admin-theme-hex {
-  font-family: var(--admin-mono);
-}
-
-.admin-theme-hex[aria-invalid="true"],
-.admin-theme-name[aria-invalid="true"] {
-  border-color: var(--color-error);
-}
-
-/* Text, not colour alone, says what is wrong. */
-.admin-theme-error {
-  margin: 0;
-  color: var(--color-error);
-  font-size: var(--text-xs);
-}
-
-/* The derived palette is set on this element, so it paints as the page would. */
-.admin-theme-preview {
-  display: grid;
-  gap: var(--space-md);
-  padding: var(--space-lg);
-  background: var(--bg-gradient);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--glass-rim);
-}
-
-.admin-theme-preview-caption {
-  margin: 0;
-  color: var(--muted);
-  font-size: var(--text-xs);
-  font-weight: var(--weight-semibold);
-}
-
-.admin-theme-sample {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-md) var(--space-lg);
-}
-
-.admin-theme-sample-title {
-  color: var(--accent-text);
-  font-size: var(--text-lg);
-  font-weight: var(--weight-bold);
-}
-
-.admin-theme-sample-btn {
-  display: inline-flex;
-  align-items: center;
-  min-height: var(--min-touch-target);
-  padding: 0 var(--space-lg);
-  color: var(--on-accent);
-  font-size: var(--text-sm);
-  font-weight: var(--weight-semibold);
-  background: var(--accent-fill);
-  border-radius: var(--radius-full);
-}
-
-.admin-theme-sample-secondary {
-  color: var(--secondary-text);
-  font-weight: var(--weight-semibold);
-}
-
-.admin-theme-sample-data {
-  color: var(--data-text);
-  font-weight: var(--weight-semibold);
-}
-
-.admin-theme-swatches {
-  display: flex;
-  gap: var(--space-sm);
-}
-
-.admin-theme-swatch {
-  width: var(--space-xl);
-  height: var(--space-xl);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-full);
-}
-
-.admin-theme-actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: var(--space-sm);
-}
-
-/* "Save as theme": a second form under the editor's, so Enter in the name
-   field saves a preset and never publishes. */
-.admin-theme-saveas {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: var(--space-sm) var(--space-md);
-  margin-top: var(--space-xl);
-  padding-top: var(--space-xl);
-  border-top: 1px solid var(--border);
-}
-
-.admin-theme-saveas > .admin-theme-field {
-  flex: 1 1 240px;
-}
-
-.admin-theme-saveas > .admin-btn {
-  flex: none;
-}
-
-/* The saved-themes card: each preset a Tier A row (no backdrop-filter). */
-.admin-theme-presets {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr));
-  gap: var(--space-md);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.admin-theme-preset {
-  display: grid;
-  align-content: start;
-  gap: var(--space-sm);
-  min-width: 0;
-  padding: var(--space-md) var(--space-lg);
-  background: var(--glass-sheen), var(--card-bg);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  box-shadow: var(--glass-rim), var(--elev-1);
-  isolation: isolate;
-}
-
-.admin-theme-preset-head,
-.admin-theme-preset-info {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-  min-width: 0;
-}
-
-.admin-theme-preset-name {
-  flex: 0 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  color: var(--text);
-  font-weight: var(--weight-semibold);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.admin-theme-preset-head > .admin-badge {
-  flex: none;
-}
-
-.admin-theme-preset-info .admin-theme-swatches {
-  gap: var(--space-2xs);
-}
-
-.admin-theme-preset-info .admin-theme-swatch {
-  width: var(--space-lg);
-  height: var(--space-lg);
-}
-
-.admin-theme-preset-mode {
-  color: var(--muted);
-  font-size: var(--text-xs);
-  font-weight: var(--weight-semibold);
-}
-
-.admin-theme-preset-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-sm);
-}
-
-.admin-theme-preset-actions > .admin-btn {
-  flex: 1 1 0;
-}
-
 @media (prefers-reduced-motion: reduce) {
   .admin-combo-menu,
-  .admin-spinner,
   .admin-skeleton-line,
   .admin-refresh[aria-busy="true"] .fas,
   .admin-kpi--live .admin-kpi-icon::after {
     animation: none;
-  }
-}
-
-/* --- Users: access and the account panel ------------------------------------ */
-
-/* The table, and beside it the open account's panel (ADR-037). The panel is
-   a Tier A card above 1024px; at and below it a full-screen sheet whose scrim
-   owns the blur (Tier B), as the confirm dialog's does. */
-.admin-users-layout {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-xl);
-  align-items: start;
-}
-
-.admin-users-layout.has-drawer {
-  grid-template-columns: minmax(0, 1fr) minmax(320px, 380px);
-}
-
-/* The account cell is the panel's opener: the same avatar and two lines,
-   as a button the full width of the cell. */
-.admin-account-btn {
-  width: 100%;
-  min-height: var(--min-touch-target);
-  padding: var(--space-2xs) var(--space-xs);
-  margin: calc(var(--space-2xs) * -1) calc(var(--space-xs) * -1);
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  background: transparent;
-  border: 1px solid transparent;
-  border-radius: var(--radius-md);
-  cursor: pointer;
-}
-
-.admin-account-btn:hover {
-  background: var(--wash-raise);
-}
-
-.admin-account-btn[aria-expanded="true"] {
-  border-color: var(--accent-mild);
-  background: var(--accent-soft);
-}
-
-.admin-account-btn:focus-visible,
-.admin-drawer-title:focus-visible,
-.admin-switch-input:focus-visible {
-  outline: 3px solid var(--focus-ring);
-  outline-offset: 2px;
-}
-
-.admin-perm-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2xs);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.admin-perm-chip {
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  color: var(--secondary-text);
-  font-size: var(--text-xs);
-  background: color-mix(in srgb, var(--secondary-text) 12%, transparent);
-  border: 1px solid color-mix(in srgb, var(--secondary-text) 38%, transparent);
-  border-radius: var(--radius-full);
-  box-shadow: var(--glass-rim);
-}
-
-/* Full IP addresses: the one permission marked out, by colour and by the
-   description text, never by colour alone. */
-.admin-perm-chip--sensitive {
-  color: var(--color-warning);
-  background: color-mix(in srgb, var(--color-warning) 12%, transparent);
-  border-color: color-mix(in srgb, var(--color-warning) 40%, transparent);
-}
-
-.admin-drawer-host[hidden] {
-  display: none;
-}
-
-.admin-drawer-scrim {
-  display: none;
-}
-
-.admin-drawer {
-  position: sticky;
-  top: calc(var(--header-height) + var(--space-lg));
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-lg);
-  padding: var(--space-xl);
-  background: var(--glass-sheen), var(--card-bg);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  box-shadow: var(--glass-rim), var(--elev-1);
-  isolation: isolate;
-}
-
-.admin-drawer-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--space-md);
-}
-
-.admin-drawer-title {
-  margin: 0;
-  font-size: var(--text-lg);
-  font-weight: var(--weight-bold);
-  overflow-wrap: anywhere;
-}
-
-.admin-drawer-sub {
-  margin: 0;
-  color: var(--muted);
-  font-size: var(--text-sm);
-  overflow-wrap: anywhere;
-}
-
-.admin-drawer-close {
-  flex: none;
-  width: var(--min-touch-target);
-  min-height: var(--min-touch-target);
-}
-
-.admin-facts {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  gap: var(--space-xs) var(--space-lg);
-  margin: 0;
-  font-size: var(--text-sm);
-}
-
-.admin-facts dt {
-  color: var(--muted);
-}
-
-.admin-facts dd {
-  margin: 0;
-}
-
-.admin-access {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2xs);
-  min-width: 0;
-  margin: 0;
-  padding: var(--space-md) 0 0;
-  border: 0;
-  border-top: 1px solid var(--border);
-}
-
-.admin-access-legend {
-  float: left;
-  width: 100%;
-  margin-bottom: var(--space-xs);
-  color: var(--muted);
-  font-size: var(--text-xs);
-  font-weight: var(--weight-bold);
-  letter-spacing: var(--tracking-wide);
-  text-transform: uppercase;
-}
-
-.admin-access-note {
-  margin: 0 0 var(--space-xs);
-  color: var(--muted);
-  font-size: var(--text-sm);
-}
-
-/* A native checkbox with role="switch", drawn as a track and a knob. The
-   whole row is its label, so the target is the row, never under 44px. */
-.admin-switch {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-md);
-  min-height: var(--min-touch-target);
-  padding: var(--space-sm);
-  border-radius: var(--radius-md);
-  cursor: pointer;
-}
-
-.admin-switch:hover:has(.admin-switch-input:not(:disabled)) {
-  background: var(--wash-raise);
-}
-
-.admin-switch:has(.admin-switch-input:disabled) {
-  cursor: not-allowed;
-}
-
-.admin-switch-input {
-  position: relative;
-  flex: none;
-  width: 44px;
-  height: 26px;
-  margin: 0;
-  appearance: none;
-  background: var(--surface-soft);
-  border: 1px solid var(--control-border);
-  border-radius: var(--radius-full);
-  box-shadow: var(--glass-rim);
-  cursor: inherit;
-  transition: background-color var(--motion-fast) var(--ease-standard);
-}
-
-.admin-switch-input::before {
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 20px;
-  height: 20px;
-  content: "";
-  background: var(--muted);
-  border-radius: var(--radius-full);
-  transition: transform var(--motion-fast) var(--ease-standard);
-}
-
-.admin-switch-input:checked {
-  background: var(--accent-fill);
-  border-color: var(--accent-fill);
-}
-
-.admin-switch-input:checked::before {
-  background: var(--on-accent);
-  transform: translateX(18px);
-}
-
-.admin-switch-input:disabled {
-  opacity: 0.55;
-}
-
-.admin-switch-text {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3xs);
-  min-width: 0;
-}
-
-.admin-switch-name {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-xs);
-  font-weight: var(--weight-semibold);
-}
-
-.admin-switch-desc {
-  color: var(--muted);
-  font-size: var(--text-xs);
-  line-height: var(--leading-snug);
-}
-
-.admin-switch--sensitive .admin-switch-name .fas {
-  color: var(--color-warning);
-}
-
-.admin-drawer-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: var(--space-sm);
-}
-
-.admin-drawer-actions:empty {
-  display: none;
-}
-
-/* "Nothing on this page for your account": the pages the account does hold. */
-.admin-state-links {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: var(--space-sm);
-}
-
-@media (forced-colors: active) {
-  .admin-switch-input::before {
-    background: CanvasText;
-  }
-
-  .admin-switch-input:checked {
-    background: Highlight;
-  }
-
-  .admin-switch-input:checked::before {
-    background: HighlightText;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .admin-switch-input,
-  .admin-switch-input::before {
-    transition: none;
   }
 }
 
@@ -2807,41 +1696,6 @@ body:not(.dark-theme) .admin-btn--primary:hover:not(:disabled) {
   }
 }
 
-/* The sheet: the scrim takes the blur, the panel none ("no glass on glass").
-   z-index 1200 is the .layout scrim's existing layer, above the header. */
-@media (width <= 1024px) {
-  .admin-users-layout.has-drawer {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .admin-drawer-host {
-    position: fixed;
-    inset: 0;
-    z-index: 1200;
-    display: grid;
-    padding: var(--space-md);
-  }
-
-  .admin-drawer-scrim {
-    position: absolute;
-    inset: 0;
-    display: block;
-    background: hsl(0, 0%, 0%, 0.7);
-    backdrop-filter: blur(var(--blur-sm));
-    -webkit-backdrop-filter: blur(var(--blur-sm));
-  }
-
-  .admin-drawer {
-    position: relative;
-    top: auto;
-    width: 100%;
-    max-height: 100%;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    box-shadow: var(--glass-rim), var(--elev-4);
-  }
-}
-
 @media (width <= 860px) {
   .admin-grid--split,
   .admin-ai {
@@ -2857,49 +1711,12 @@ body:not(.dark-theme) .admin-btn--primary:hover:not(:disabled) {
 }
 
 @media (width <= 768px), (orientation: portrait) {
-  .admin-main,
   .admin-embed {
     --admin-trend-height: 140px;
   }
 
   .admin-grid--3 {
     grid-template-columns: minmax(0, 1fr);
-  }
-
-  /* Stacked: the sections, then the filters, each a full row. */
-  .admin-nav {
-    flex-direction: column;
-    align-items: stretch;
-    gap: var(--space-md);
-  }
-
-  .admin-tabs {
-    gap: 0;
-  }
-
-  .admin-tab {
-    flex: 1 1 0;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: var(--space-3xs);
-    min-width: 0;
-    min-height: var(--min-touch-target);
-    padding: var(--space-xs) var(--space-3xs);
-    font-size: var(--text-xs);
-    line-height: var(--leading-tight);
-    text-align: center;
-  }
-
-  .admin-tab .fas {
-    font-size: var(--text-sm);
-  }
-
-  .admin-tab > span {
-    display: block;
-    max-width: 100%;
-    overflow: hidden;
-    text-overflow: ellipsis;
   }
 
   .admin-controls {
@@ -2910,13 +1727,8 @@ body:not(.dark-theme) .admin-btn--primary:hover:not(:disabled) {
     padding-bottom: 0;
   }
 
-  /* Stacked, the controls own a row: a concealed window would leave a blank
-     band rather than hold a place. On Users the refresh moves to the users
-     toolbar too, so the empty row goes as well. */
-  .admin-window--concealed {
-    display: none;
-  }
-
+  /* Stacked, the controls own a row: with no refresh in them the row would
+     be a blank band, so it goes. */
   .admin-controls:not(:has(> .admin-refresh)) {
     display: none;
   }
@@ -2943,14 +1755,6 @@ body:not(.dark-theme) .admin-btn--primary:hover:not(:disabled) {
     padding: var(--space-lg);
   }
 
-  .admin-card--table {
-    padding: 0;
-  }
-
-  .admin-card--table .admin-card-head {
-    padding: var(--space-md) var(--space-lg);
-  }
-
   .admin-kpis {
     gap: var(--space-md);
   }
@@ -2965,24 +1769,6 @@ body:not(.dark-theme) .admin-btn--primary:hover:not(:disabled) {
 
   .admin-trend-stats {
     gap: var(--space-md) var(--space-xl);
-  }
-
-  .admin-toolbar > * {
-    flex: 1 1 100%;
-  }
-
-  #admin-panel-users .admin-toolbar > .admin-search,
-  .admin-toolbar:has(> .admin-refresh) > .admin-search {
-    flex: 1 1 auto;
-    min-width: 0;
-  }
-
-  .admin-toolbar > .admin-refresh {
-    flex: none;
-  }
-
-  .admin-toolbar > .admin-field {
-    flex: 1 1 140px;
   }
 
   .admin-select {
@@ -3019,12 +1805,6 @@ body:not(.dark-theme) .admin-btn--primary:hover:not(:disabled) {
     border-bottom: 1px solid var(--border);
   }
 
-  /* The one-line rule above is for a table column; a third of a phone
-     is narrower than "until Sep 30, 6:34 AM". */
-  .admin-table .admin-stack > .admin-small {
-    white-space: normal;
-  }
-
   .admin-table tbody tr:last-child {
     border-bottom: 0;
   }
@@ -3043,32 +1823,8 @@ body:not(.dark-theme) .admin-btn--primary:hover:not(:disabled) {
     font-size: var(--text-2xs);
   }
 
-  .admin-table .admin-cell-ip,
-  .admin-table .admin-cell-account,
-  .admin-table .admin-cell-action {
-    grid-column: 1 / -1;
-  }
-
-  .admin-table .admin-cell-ip::before,
-  .admin-table .admin-cell-account::before {
-    display: none;
-  }
-
   .admin-table .is-num {
     text-align: left;
-  }
-
-  .admin-share,
-  .admin-table .is-num .admin-stack {
-    align-items: flex-start;
-  }
-
-  .admin-account {
-    min-width: 0;
-  }
-
-  .admin-cell-action .admin-btn {
-    width: 100%;
   }
 
   .admin-pager {
@@ -3078,475 +1834,10 @@ body:not(.dark-theme) .admin-btn--primary:hover:not(:disabled) {
   .admin-pager--compact {
     padding: var(--space-sm) 0 0;
   }
-
-  /* Save first and full width, Randomize and Reset sharing the row below. */
-  .admin-theme-actions {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .admin-theme-actions > .admin-btn {
-    min-width: 0;
-    min-height: var(--min-touch-target);
-    padding: 0 var(--space-sm);
-    white-space: normal;
-  }
-
-  .admin-theme-actions > .admin-btn--primary {
-    grid-column: 1 / -1;
-    order: -1;
-  }
-
-  .admin-theme-saveas > .admin-btn {
-    flex: 1 1 100%;
-  }
-}
-
-/* The account panel's sheet goes edge to edge on a phone. */
-@media (width <= 640px) {
-  .admin-drawer-host {
-    padding: 0;
-  }
-
-  .admin-drawer {
-    padding: var(--space-lg);
-  }
-
-  .admin-drawer-actions > .admin-btn {
-    flex: 1 1 auto;
-  }
 }
 
 @media (width <= 480px) {
   .admin-window-btn {
     font-size: var(--text-xs);
-  }
-
-  /* Each filter on its own line, so a value never has to share one. */
-  .admin-toolbar > .admin-field {
-    flex-basis: 100%;
-  }
-}
-
-/* --- Logs tab --------------------------------------------------------------- */
-
-/* Every rule in this block starts with .admin-log or .log-level-. The first
-   version restyled .admin-chip and .admin-search-input page-wide, and with
-   them the Users search box and the Visitors device chips. The filters reuse
-   the reporting-window control (.admin-window), styled above. */
-
-.admin-log {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-md);
-  min-width: 0;
-}
-
-.admin-log-header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: var(--space-md);
-}
-
-.admin-log-title {
-  margin: 0;
-  color: var(--text);
-  font-size: var(--text-xl);
-  font-weight: var(--weight-bold);
-}
-
-.admin-log-subtitle {
-  margin: var(--space-3xs) 0 0;
-  color: var(--muted);
-  font-size: var(--text-sm);
-}
-
-/* One indicator, the dot. The state is aria-pressed; the label never changes. */
-.admin-log-live-dot {
-  position: relative;
-  flex: none;
-  width: 8px;
-  height: 8px;
-  background: var(--muted);
-  border-radius: var(--radius-full);
-}
-
-.admin-log-live[aria-pressed="true"] {
-  border-color: var(--color-success);
-}
-
-.admin-log-live[aria-pressed="true"] .admin-log-live-dot {
-  background: var(--color-success);
-}
-
-.admin-log-live[aria-pressed="true"] .admin-log-live-dot::after {
-  content: "";
-  position: absolute;
-  inset: -4px;
-  border: 2px solid color-mix(in srgb, var(--color-success) 55%, transparent);
-  border-radius: inherit;
-  animation: admin-pulse 2.4s var(--ease-enter) infinite;
-}
-
-.admin-log-toolbar {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--space-sm);
-  padding: var(--space-sm) var(--space-md);
-  background: var(--glass-sheen), var(--card-bg);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--glass-rim), var(--elev-1);
-}
-
-/* Six services do not fit a phone: scroll the group sideways, never clip it. */
-.admin-log-filter {
-  max-width: 100%;
-  overflow-x: auto;
-  scrollbar-width: thin;
-}
-
-.admin-log-search {
-  position: relative;
-  display: flex;
-  flex: 1 1 220px;
-  align-items: center;
-  min-width: 0;
-  margin-left: auto;
-}
-
-.admin-log-search-icon {
-  position: absolute;
-  left: var(--space-md);
-  color: var(--muted);
-  font-size: var(--text-xs);
-  pointer-events: none;
-}
-
-.admin-log-search-input {
-  width: 100%;
-  min-height: var(--admin-compact-target);
-  padding: 0 var(--space-md) 0 calc(var(--space-md) + var(--space-xl));
-  color: var(--text);
-  font: inherit;
-  font-size: var(--text-sm);
-  background: var(--surface-soft);
-  border: 1px solid var(--control-border);
-  border-radius: var(--radius-full);
-  box-shadow: var(--glass-rim);
-}
-
-.admin-log-search-input:focus-visible,
-.admin-log-rid-clear:focus-visible,
-.admin-log-health-btn:focus-visible,
-.admin-log-console:focus-visible {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: 2px;
-}
-
-.admin-log-rid {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-xs);
-  padding-left: var(--space-md);
-  color: var(--accent-text);
-  font-family: var(--admin-mono);
-  font-size: var(--text-xs);
-  background: var(--accent-soft);
-  border: 1px solid var(--accent-mild);
-  border-radius: var(--radius-full);
-  box-shadow: var(--glass-rim);
-}
-
-.admin-log-rid-clear {
-  display: inline-grid;
-  place-items: center;
-  width: var(--admin-compact-target);
-  height: var(--admin-compact-target);
-  color: inherit;
-  background: transparent;
-  border: 0;
-  border-radius: var(--radius-full);
-  cursor: pointer;
-}
-
-.admin-log-rid-clear:hover {
-  background: var(--wash-raise);
-}
-
-.admin-log-summary {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: var(--space-xs) var(--space-md);
-  padding: 0 var(--space-xs);
-  color: var(--muted);
-  font-size: var(--text-xs);
-}
-
-.admin-log-store,
-.admin-log-health {
-  display: inline-flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--space-xs);
-}
-
-/* Warning ink by default, error ink on the --error variants: one colour
-   token drives text, tint and edge, as --badge-ink does for badges. */
-.admin-log-health-btn,
-.admin-log-alert {
-  --log-ink: var(--color-warning);
-
-  color: var(--log-ink);
-  background: color-mix(in srgb, var(--log-ink) 10%, transparent);
-}
-
-.admin-log-health-btn--error,
-.admin-log-alert--error {
-  --log-ink: var(--color-error);
-}
-
-.admin-log-health-btn {
-  min-height: var(--admin-compact-target);
-  padding: 0 var(--space-sm);
-  font: inherit;
-  font-weight: var(--weight-semibold);
-  border: 1px solid color-mix(in srgb, var(--log-ink) 38%, transparent);
-  border-radius: var(--radius-full);
-  box-shadow: var(--glass-rim);
-  cursor: pointer;
-}
-
-/* The console scrolls on its own, so the filters stay in reach of a long
-   list instead of scrolling off the top of the page. */
-.admin-log-console {
-  max-height: min(70vh, 960px);
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  background: var(--glass-sheen), var(--card-bg);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--glass-rim), var(--elev-1);
-}
-
-.admin-log-console[aria-busy="true"] .admin-log-list {
-  opacity: 0.55;
-}
-
-.admin-log-pending {
-  position: sticky;
-  top: var(--space-xs);
-  margin: var(--space-xs) auto 0;
-  background: var(--glass-solid);
-}
-
-.admin-log-pending:not([hidden]) {
-  display: flex;
-}
-
-.admin-log-notice:empty {
-  display: none;
-}
-
-.admin-log-notice {
-  padding: var(--space-sm);
-}
-
-.admin-log-alert {
-  display: flex;
-  align-items: center;
-  gap: var(--space-xs);
-  margin: 0;
-  padding: var(--space-xs) var(--space-sm);
-  font-size: var(--text-sm);
-  border-radius: var(--radius-sm);
-}
-
-.admin-log-detail {
-  margin: var(--space-xs) 0 0;
-  color: var(--muted);
-  font-size: var(--text-sm);
-}
-
-.admin-log-list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.admin-log-empty-row,
-.admin-log-skeleton-row {
-  padding: var(--space-md);
-}
-
-/* Monospace on the rows, not the list: the empty and loading rows keep the
-   page's own face. */
-.admin-log-row {
-  font-family: var(--admin-mono);
-  font-size: var(--text-xs);
-  border-bottom: 1px solid var(--border);
-  border-left: 3px solid transparent;
-}
-
-.admin-log-row:last-child {
-  border-bottom: 0;
-}
-
-.admin-log-row:hover {
-  background: var(--wash-raise);
-}
-
-.admin-log-line {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-2xs) var(--space-md);
-  padding: var(--space-3xs) var(--space-xs) var(--space-3xs) var(--space-md);
-}
-
-.admin-log-meta {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: var(--space-sm);
-  min-height: var(--admin-compact-target);
-}
-
-.admin-log-time {
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-/* Fixed widths keep the message column straight down the list. */
-.admin-log-service {
-  min-width: 7ch;
-  color: var(--muted);
-  font-weight: var(--weight-semibold);
-}
-
-.admin-log-meta .admin-badge {
-  justify-content: center;
-  min-width: 9ch;
-}
-
-.admin-log-msg {
-  flex: 1 1 auto;
-  align-self: center;
-  min-width: 0;
-  padding-block: var(--space-2xs);
-  color: var(--text);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-.admin-log-actions {
-  display: inline-flex;
-  flex: none;
-  gap: var(--space-3xs);
-}
-
-.admin-log-drawer {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-xs);
-  margin: 0 var(--space-md) var(--space-sm);
-  padding: var(--space-sm) var(--space-md);
-  background: var(--surface-soft);
-  border: 1px dashed var(--border);
-  border-radius: var(--radius-sm);
-}
-
-.admin-log-facts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2xs) var(--space-lg);
-  margin: 0;
-  color: var(--muted);
-  overflow-wrap: anywhere;
-}
-
-.admin-log-json {
-  max-width: 100%;
-  margin: 0;
-  overflow-x: auto;
-  color: var(--text);
-  font-family: var(--admin-mono);
-  font-size: var(--text-xs);
-  white-space: pre;
-}
-
-.admin-log-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: var(--space-sm);
-  padding: 0 var(--space-xs);
-  color: var(--muted);
-  font-size: var(--text-xs);
-}
-
-/* The level stripe. Every row carries the 3px edge (transparent by default),
-   so no level sits out of line with the rest. */
-.log-level-debug .admin-log-msg {
-  color: var(--muted);
-}
-
-.log-level-warning {
-  border-left-color: var(--color-warning);
-}
-
-.log-level-error,
-.log-level-critical {
-  border-left-color: var(--color-error);
-}
-
-.log-level-critical {
-  background: color-mix(in srgb, var(--color-error) 6%, transparent);
-}
-
-@media (pointer: coarse) {
-  /* Below 16px, iOS zooms the whole page when the field takes focus (FRM-1). */
-  .admin-log-search-input {
-    font-size: var(--text-base);
-  }
-}
-
-@media (width <= 640px) {
-  /* A phone gives the message its own line under time, service and level,
-     instead of a 100px column beside them. */
-  .admin-log-line {
-    flex-wrap: wrap;
-  }
-
-  /* The meta wraps inside itself so a dated time never pushes the actions
-     onto a line of their own above the message. */
-  .admin-log-meta {
-    flex: 1 1 0;
-    flex-wrap: wrap;
-    min-width: 0;
-  }
-
-  .admin-log-msg {
-    flex-basis: 100%;
-    order: 2;
-    padding-block: 0 var(--space-xs);
-  }
-
-  .admin-log-search {
-    flex-basis: 100%;
-    margin-left: 0;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .admin-log-live[aria-pressed="true"] .admin-log-live-dot::after {
-    animation: none;
   }
 }

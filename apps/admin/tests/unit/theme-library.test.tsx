@@ -3,8 +3,8 @@
  * list from `GET /admin/theme/presets` with its count against the server's limit of 24, the
  * marker on the one equal to the published default, "Save as theme" (names of 1 to 40
  * characters, a duplicate replaced only after a question), Load without publishing, Delete
- * after a question, a theme whose colours fail the check not drawn, the failures in the live
- * sentences, and a refusal handed to the gate.
+ * after a question, a theme whose colours fail the check not drawn, the failures in the old
+ * page's sentences, and a refusal handed to the gate.
  */
 import { fireEvent, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
@@ -310,7 +310,7 @@ describe("Save as theme", () => {
     await waitFor(() => expect(sent.filter(({ route }) => route === LIST)).toHaveLength(2));
   });
 
-  it("says the live sentence when a save or a replace fails without a reason", async () => {
+  it("says the old page's sentence when a save or a replace fails without a reason", async () => {
     const { answers } = libraryServer(startingPresets(), { [POST]: status(500) });
     const { user, routes } = await library(answers);
     await user.type(nameField(), "Dusk");
@@ -422,7 +422,7 @@ describe("Delete", () => {
     expect(rows()).toHaveLength(3);
   });
 
-  it("says a failed delete in the live sentence, and keeps the row", async () => {
+  it("says a failed delete in the old page's sentence, and keeps the row", async () => {
     const { user } = await library(
       libraryServer(startingPresets(), { "DELETE /admin/theme/presets/p-2": status(500) }).answers,
     );

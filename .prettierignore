@@ -53,9 +53,6 @@ frontend/vendor/
 # Written by scripts/generate_resume.py; CI compares it byte for byte.
 frontend/js/search-index.js
 
-# Its header markup is held identical to index.html's, which is ignored above.
-frontend/admin.html
-
 # Captured pages, golden data, a generated catalog and installer state: data, not
 # code. Formatting it would be about a third of the diff for no benefit.
 tests/backend/

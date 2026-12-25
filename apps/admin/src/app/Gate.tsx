@@ -15,7 +15,7 @@ interface GateProps {
   onLogOut: () => void;
 }
 
-/** What the page is while it shows nothing of anybody's. The words are `admin.html`'s. */
+/** What the page is while it shows nothing of anybody's. The words are the old `admin.html`'s. */
 export function Gate({ state, user, onRetry, onLogOut }: GateProps) {
   const logOut = (
     <Button look="quiet" icon={LogOut} onClick={onLogOut}>

@@ -121,7 +121,7 @@ export default function Logs() {
         if (mine === generation.current && isMounted.current) setNotice(null);
       }
     },
-    // The rows stay, busy, while another set of filters loads, as on the live page.
+    // The rows stay, busy, while another set of filters loads, as on the old page.
     placeholderData: keepPreviousData,
     // Filters left behind are asked again when they come back, never shown from memory.
     gcTime: 0,
@@ -523,7 +523,7 @@ interface FilterGroupProps {
   onPick: (value: string) => void;
 }
 
-/** One choice of a few, as pressed buttons: the live page's filter row. */
+/** One choice of a few, as pressed buttons: the old page's filter row. */
 function FilterGroup({ label, options, value, name, firstRef, onPick }: FilterGroupProps) {
   return (
     <div role="group" aria-label={label} className="flex flex-wrap gap-0.5 rounded-md bg-sunken p-0.5">

@@ -45,7 +45,7 @@ function controlIn(root: HTMLElement | null, id: string, action: Action): HTMLEl
 interface Options {
   /** The editor's values for a write, or null, having marked the field, when a colour fails. */
   readDraft: () => SiteThemeBody | null;
-  /** The list is asked for once the editor has its record, as on the live page. */
+  /** The list is asked for once the editor has its record, as on the old page. */
   isEnabled: boolean;
 }
 

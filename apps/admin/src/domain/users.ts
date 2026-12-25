@@ -1,7 +1,7 @@
 /**
  * Users' rules without React, ported from `frontend/js/admin-users.js`: every registered
  * account, 50 a page, its filters, its columns, and the switch rules of the account panel
- * (ADR-037). The words are the live module's.
+ * (ADR-037). The words are the old module's.
  *
  * Admin only. The server enforces it (`require_admin`) and refuses, with a 409, to change the
  * configured admin or to grant anything to an account that is unverified, inactive or
@@ -92,7 +92,7 @@ export const NO_FILTERS: Filters = { search: "", role: "", status: "", permissio
 export const isFiltered = ({ search, role, status, permission }: Filters): boolean =>
   Boolean(search || role || status || permission);
 
-/** The route for one page, its query in the live module's order. */
+/** The route for one page, its query in the old module's order. */
 export function usersPath({ search, role, status, permission }: Filters, offset: number): string {
   const params = new URLSearchParams({ offset: String(offset), limit: String(PAGE_SIZE) });
   if (search) params.set("search", search);
@@ -221,7 +221,7 @@ export function savedText(label: SaveLabel, email: string): string {
   return `Access updated for ${email}.`;
 }
 
-/** The live module's sentence for a save that failed without a reason from the server. */
+/** The old module's sentence for a save that failed without a reason from the server. */
 export const SAVE_FAILED = "Could not update access. Try again.";
 
 /** The account as the server now has it, after a save. */

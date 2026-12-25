@@ -1,7 +1,6 @@
 /**
- * The Users tab's words, as `admin-users.js` has them. Held to it by
- * `tests/backend/unit/test_admin_app_labels_contract.py` (R9): change one here only
- * with its live twin.
+ * The Users tab's words, ported word for word from the old `admin-users.js`, and held by
+ * `tests/backend/unit/test_admin_app_labels_contract.py` (R9).
  */
 import { PERMISSIONS } from "../permissions";
 import { PERMISSION_INFO } from "./permissions";

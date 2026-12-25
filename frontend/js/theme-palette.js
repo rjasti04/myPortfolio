@@ -190,8 +190,9 @@ export function generateVariants(primaryHex, isDark) {
  * initialiser because the home page's shuffle needs it too and it closes over
  * nothing but the helpers above.
  *
- * Exported for the site default theme (site-theme.js, admin-theme.js), which
- * derives the admin's three raw colours exactly as a visitor's are derived.
+ * Exported for the site default theme (site-theme.js; the old admin page's
+ * Theme tab used it too, before the React Admin replaced it), which derives
+ * the admin's three raw colours exactly as a visitor's are derived.
  *
  * @returns {{version: number, raw: object, light: object, dark: object}}
  */

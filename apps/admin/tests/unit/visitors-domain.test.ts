@@ -20,7 +20,7 @@ import {
 const query = (path: string) => new URL(path, "https://rjasti.com/api/");
 
 describe("the Visitors route", () => {
-  it("asks for one page of a rolling window, in the live order", () => {
+  it("asks for one page of a rolling window, in the old page's order", () => {
     const path = ipActivityPath(30, { sort: "last_seen", offset: 0, q: "" });
     expect(path).toBe("/admin/analytics/ip-activity?sort=last_seen&offset=0&limit=25&days=30");
     expect(query(path).searchParams.has("q")).toBe(false);
@@ -53,7 +53,7 @@ describe("the Visitors route", () => {
 });
 
 describe("the Visitors words", () => {
-  it("has the live sorts and columns, in order", () => {
+  it("has the old page's sorts and columns, in order", () => {
     expect(SORTS).toEqual([
       ["last_seen", "Latest activity"],
       ["first_seen", "Newest addresses"],
@@ -74,7 +74,7 @@ describe("the Visitors words", () => {
     ]);
   });
 
-  it("has the five live caveats", () => {
+  it("has the old page's five caveats", () => {
     expect(CAVEATS_TITLE).toBe("How to read these figures");
     expect(CAVEATS).toHaveLength(5);
     expect(CAVEATS[0]).toMatch(/^One address is not one person/);

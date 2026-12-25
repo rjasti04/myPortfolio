@@ -219,4 +219,15 @@ describe("Activity tabs", () => {
     assert.deepEqual(["overview", "funnel", "llm"].map(days), ["30", "30", "30"]);
     assert.equal(days("locations"), "28", "the city report asks for whole weeks");
   });
+
+  // Moved from the old admin page's test (admin.test.js) when the page left
+  // frontend/ (.claude/specs/2026-12-24-integration.md R9): the owner-only
+  // aggregates never join the visitor Activity section, which reaches the
+  // Overview only through App activity's lazy import.
+  it("keeps the aggregate panel off the visitor Activity section", () => {
+    const index = new JSDOM(readFileSync(new URL("../index.html", import.meta.url), "utf8")).window.document;
+    const activityJs = readFileSync(new URL("../js/activity.js", import.meta.url), "utf8");
+    assert.equal(index.getElementById("act-owner"), null);
+    assert.doesNotMatch(activityJs, /owner-analytics|admin-overview/);
+  });
 });

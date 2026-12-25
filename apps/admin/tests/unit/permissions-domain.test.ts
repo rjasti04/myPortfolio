@@ -1,4 +1,4 @@
-/** The tab rules of `admin.js` and the words of `js/permissions.js`, ported with their cases. */
+/** The tab rules, ported from `admin.js` with their cases, and the words of `js/permissions.js`. */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { User } from "@shared/types/auth.ts";
@@ -19,7 +19,7 @@ import { PERMISSION_OPTIONS } from "@/domain/labels/users";
 const account = (role: User["role"], permissions: string[] = []) => ({ role, permissions });
 
 describe("who sees which tab", () => {
-  it("gives the admin every tab, in the live order, whatever is stored", () => {
+  it("gives the admin every tab, in the old page's order, whatever is stored", () => {
     expect(allowedTabs(account("admin"))).toEqual(["overview", "visitors", "users", "inbox", "theme", "logs"]);
     expect(firstTab(account("admin"))).toBe("overview");
   });
@@ -84,10 +84,15 @@ describe("the words", () => {
     ]);
   });
 
-  it("are the live tab names", () => {
-    const page = readFileSync(join(import.meta.dirname, "../../../../frontend/admin.html"), "utf8");
-    for (const [tab, label] of Object.entries(TAB_LABELS)) {
-      expect(page).toMatch(new RegExp(`id="admin-tab-${tab}"[\\s\\S]*?<span>${label}</span>`));
-    }
+  // The old page's tab buttons (`frontend/admin.html`), id for id and word for word.
+  it("are the old page's tab names", () => {
+    expect(Object.entries(TAB_LABELS)).toEqual([
+      ["overview", "Overview"],
+      ["visitors", "Visitors"],
+      ["users", "Users"],
+      ["inbox", "Inbox"],
+      ["theme", "Theme"],
+      ["logs", "Logs"],
+    ]);
   });
 });

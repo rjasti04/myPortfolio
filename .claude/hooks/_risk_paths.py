@@ -192,7 +192,6 @@ SECURITY_SENSITIVE = (
     # The SPA modules that sanitise, escape or check outside text before it reaches the page
     "frontend/js/activity-charts.js",
     "frontend/js/activity.js",
-    "frontend/js/admin-inbox.js",
     "frontend/js/admin-ui.js",
     "frontend/js/chat.js",
     "frontend/js/syntax-highlighter.js",

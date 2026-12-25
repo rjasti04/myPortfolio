@@ -10527,7 +10527,7 @@ body.shortcut-keys-off nav .nav-shortcut {
 /* ── Tabs ─────────────────────────────────────────────────────────────
    One row: Session activity and App activity on the left, App activity's
    window and refresh on the right, on a shared hairline the selected tab's
-   underline sits on. The admin page's .admin-nav and .admin-tab, restated
+   underline sits on. The old admin page's .admin-nav and .admin-tab, restated
    because admin.css only arrives once App activity is opened; the controls
    themselves are admin.css's. */
 .act-nav {
@@ -10591,7 +10591,7 @@ body.shortcut-keys-off nav .nav-shortcut {
   visibility: hidden;
 }
 
-/* Stacked, as on the admin page: the tabs, then the controls, each a full
+/* Stacked, as on the old admin page: the tabs, then the controls, each a full
    row - which on Session activity the controls give up. */
 @media (width <= 768px), (orientation: portrait) {
   .act-nav {

@@ -19,7 +19,7 @@ const OUT = new URL("../ui-review/", import.meta.url);
 const WIDTHS = [375, 768, 1024, 1440];
 
 const SPA_SECTIONS = ["home", "about", "resume", "hobbies", "apps", "activity", "contact", "ai"];
-const STANDALONE = ["arcade", "cron", "crypto", "diff", "json", "privacy", "admin", "quant", "ucl", "worldcup"];
+const STANDALONE = ["arcade", "cron", "crypto", "diff", "json", "privacy", "quant", "ucl", "worldcup"];
 const PAGES = [
   ...SPA_SECTIONS.map((s) => ({ name: `spa-${s}`, path: `/#${s}` })),
   ...STANDALONE.map((p) => ({ name: p, path: `/${p}.html` })),

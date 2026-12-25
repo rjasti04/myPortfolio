@@ -9,7 +9,7 @@ const box =
 interface SelectProps {
   label: string;
   value: string;
-  /** `[value, label]`, as the live modules list them. */
+  /** `[value, label]`, as the old page's modules listed them. */
   options: readonly (readonly [string, string])[];
   onChange: (value: string) => void;
   /** The label is read out but not shown: for a toolbar whose options say what they are. */

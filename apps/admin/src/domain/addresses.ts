@@ -1,7 +1,7 @@
 /**
- * Where each tab lives, and where the live page's addresses lead now (R12).
+ * Where each tab lives, and where the old page's addresses lead now (R12).
  *
- * The live page is one address with the tab in its fragment: `admin.html#users`, and
+ * The old page was one address with the tab in its fragment: `admin.html#users`, and
  * `#logs?service=httpd&level=ERROR` with Logs' filters after the name. Here each tab has a
  * path under `/admin/`, and Logs keeps its filters in the query.
  */
@@ -15,7 +15,7 @@ export function tabOf(pathname: string): Tab | null {
   return (TABS as readonly string[]).includes(name) ? (name as Tab) : null;
 }
 
-/** The live page's own file names, inside the app's folder or beside it. */
+/** The old page's own file names, inside the app's folder or beside it. */
 const PAGE_FILES = new Set(["/admin.html", "/index.html"]);
 
 /**
@@ -37,7 +37,7 @@ export function movedTo({ pathname, search, hash }: { pathname: string; search: 
 
 /**
  * The address to show when the page opens outside its folder: `/admin` and `/admin.html`
- * are the live page's and lead into the app, with what follows them. Null inside it.
+ * are the old page's and lead into the app, with what follows them. Null inside it.
  */
 export function intoApp({ pathname, search, hash }: { pathname: string; search: string; hash: string }): string | null {
   if (pathname === "/admin" || pathname === "/admin.html") return `/admin/${search}${hash}`;

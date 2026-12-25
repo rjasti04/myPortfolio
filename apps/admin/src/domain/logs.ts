@@ -95,7 +95,7 @@ const SERVICE_LABELS: Record<string, string> = Object.fromEntries(LOG_SERVICES.s
 
 /**
  * The filters an address's query names: `?service=httpd&level=ERROR&q=timeout&rid=…`, the
- * names the live page put after `#logs?`. A value that is not one of the choices, or a
+ * names the old page put after `#logs?`. A value that is not one of the choices, or a
  * request id that fails its check, is left out.
  */
 export function filtersFrom(search: string | URLSearchParams): LogFilters {
@@ -121,7 +121,7 @@ export function filtersQuery(filters: LogFilters): string {
   return query.toString();
 }
 
-/** The route's query, in the live module's order, with `before` or `after` last. */
+/** The route's query, in the old module's order, with `before` or `after` last. */
 export function logsQuery(filters: LogFilters, extra: Record<string, string> = {}): string {
   const search = new URLSearchParams();
   if (filters.service !== DEFAULT_FILTERS.service) search.set("service", filters.service);
@@ -283,7 +283,7 @@ export function emptyText(view: LogsView, filters: LogFilters): string | null {
 }
 
 /**
- * The live module's sentence for a request that failed: its own for a 429 and for a status,
+ * The old module's sentence for a request that failed: its own for a 429 and for a status,
  * the app's for no answer at all or a session that could not be renewed.
  */
 export function failureText(error: unknown): string {
@@ -294,7 +294,7 @@ export function failureText(error: unknown): string {
   return typeof message === "string" && message ? message : "The logs request failed.";
 }
 
-/** The live module's sentences, word for word. */
+/** The old module's sentences, word for word. */
 export const LOGS_WORDS = {
   title: "Service logs",
   subtitle: "Newest first, from the Valkey buffer Vector fills from journald and the httpd and Alembic logs.",

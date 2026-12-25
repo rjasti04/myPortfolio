@@ -81,7 +81,7 @@ export function parseSiteTheme(body: unknown): SiteTheme | null | undefined {
   };
 }
 
-/** `admin-theme-library.js`'s `parsePreset`: a saved theme, or null when any field is unusable. */
+/** Ported from `admin-theme-library.js`'s `parsePreset`: a saved theme, or null when any field is unusable. */
 export function parsePreset(item: unknown): Preset | null {
   if (!item || typeof item !== "object") return null;
   const { id, name, mode = null, primary, secondary, accent } = item as Record<string, unknown>;
@@ -289,13 +289,13 @@ export function inkFor(hex: string): "pale" | "deep" {
 
 // --- The tab's sentences ----------------------------------------------------------------------
 
-/** `admin-theme.js`'s sentences, word for word. */
+/** The old `admin-theme.js`'s sentences, word for word. */
 export const THEME_WORDS = {
   title: "Site default theme",
   intro:
     "Visitors who have not chosen their own colours or light/dark mode see these. A visitor's own choice always wins.",
   builtIn: "Built-in theme",
-  // The live sentence's example is the built-in primary, which is a colour, so it is read from
+  // The old sentence's example is the built-in primary, which is a colour, so it is read from
   // `src/styles/` rather than written here (R24).
   hexError: `Enter # and six hex digits, for example ${BUILT_IN_COLOURS.primary}.`,
   fixColour: "Fix the highlighted colour before saving.",
@@ -309,7 +309,7 @@ export const THEME_WORDS = {
   resetFailed: "Could not reset the theme. Try again.",
 } as const;
 
-/** `admin-theme-library.js`'s sentences, word for word. */
+/** The old `admin-theme-library.js`'s sentences, word for word. */
 export const LIBRARY_WORDS = {
   title: "Saved themes",
   empty: "No saved themes yet.",
@@ -328,7 +328,7 @@ export const LIBRARY_WORDS = {
   live: "Live",
 } as const;
 
-/** The live sentences built round a name, a date or the colours. */
+/** The old page's sentences built round a name, a date or the colours. */
 export const savedLabel = (saved: SiteTheme | null, when: string): string =>
   saved ? `Saved ${saved.updated_at ? when : ""}`.trim() : THEME_WORDS.builtIn;
 export const randomised = (next: Colours): string =>

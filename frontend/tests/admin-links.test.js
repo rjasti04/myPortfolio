@@ -1,12 +1,13 @@
-// R5 (.claude/specs/2026-12-24-integration.md): every link to Admin names
-// /admin/, the React app. The old page still ships until its removal PR, and
-// /admin and /admin.html only reach the app through the live rules (a 301 to
-// /admin, then Apache's slash), so a link left on either costs a redirect.
+// R5 and R8 (.claude/specs/2026-12-24-integration.md): every link to Admin
+// names /admin/, the React app. The old page is gone, and /admin and
+// /admin.html only reach the app through the live rules (a 301 to /admin,
+// then Apache's slash), so a link left on either costs a redirect and points
+// at a file that no longer ships.
 //
 // Scans the shipped sources that link to Admin: the SPA's modules and pages,
 // its manifest and service worker, the browser extension and the three apps.
-// Allowed: sw.js's bypass of the old addresses, and the Admin app's mapping of
-// them onto its tabs.
+// Allowed: sw.js's bypass line, which keeps the old addresses off the
+// portfolio's cache, and the Admin app's mapping of them onto its tabs.
 //
 // Not a link to Admin: the API's /api/admin/..., the Admin app's API paths
 // (/admin/users, a path under the API base), the SPA's own /admin.css and
@@ -39,10 +40,19 @@ const SOURCES = [
 ];
 
 const ALLOWED = new Set(["apps/admin/src/domain/addresses.ts"]);
-/** Files where only some lines may name the old addresses. */
-const ALLOWED_LINES = { "frontend/sw.js": /url\.pathname === "\/admin(\.html)?"/ };
+/** The one line elsewhere allowed the old addresses: sw.js lets /admin,
+ *  /admin/ and /admin.html through to the network. */
+const SW_BYPASS = 'url.pathname === "/admin.html") return;';
+const allowed = (path, line) => ALLOWED.has(path) || (path === "frontend/sw.js" && line.trim().endsWith(SW_BYPASS));
 
-const allowed = (path) => ALLOWED.has(path);
+/** Each line of `text` that names an old address and is not allowed to. */
+function offendersIn(path, text) {
+  const out = [];
+  text.split("\n").forEach((line, index) => {
+    if (isOldAddress(line) && !allowed(path, line)) out.push(`${path}:${index + 1}: ${line.trim()}`);
+  });
+  return out;
+}
 
 function files() {
   const out = [];
@@ -93,12 +103,21 @@ describe("links to Admin (R5)", () => {
       assert.ok(!isOldAddress(other), other);
   });
 
+  it("catches a planted link, in sw.js too, and lets only the bypass line through", () => {
+    const bypass = readFileSync(join(ROOT, "frontend/sw.js"), "utf8")
+      .split("\n")
+      .find((line) => line.trim().endsWith(SW_BYPASS));
+    assert.ok(bypass, "frontend/sw.js no longer bypasses /admin.html: update SW_BYPASS");
+    assert.deepEqual(offendersIn("frontend/sw.js", bypass), []);
+    assert.equal(offendersIn("frontend/js/auth-ui.js", `a.href = "/admin.html";\n${bypass}`).length, 2);
+    assert.equal(offendersIn("frontend/sw.js", 'fetch("/admin");').length, 1);
+    assert.deepEqual(offendersIn("apps/admin/src/domain/addresses.ts", 'const OLD = "/admin.html";'), []);
+  });
+
   it("names /admin/, never /admin or /admin.html, in every shipped source", () => {
     const scanned = files();
     for (const must of [
       "frontend/js/auth-ui.js",
-      "frontend/js/admin.js",
-      "frontend/admin.html",
       "frontend/manifest.json",
       "frontend/sw.js",
       "extension/hunter/intake.js",
@@ -109,16 +128,20 @@ describe("links to Admin (R5)", () => {
       assert.ok(scanned.includes(must), `${must} is not scanned`);
 
     const offenders = [];
-    for (const path of scanned) {
-      if (allowed(path)) continue;
-      const lineAllowed = ALLOWED_LINES[path];
-      readFileSync(join(ROOT, path), "utf8")
-        .split("\n")
-        .forEach((line, index) => {
-          if (lineAllowed?.test(line)) return;
-          if (isOldAddress(line)) offenders.push(`${path}:${index + 1}: ${line.trim()}`);
-        });
-    }
+    for (const path of scanned) offenders.push(...offendersIn(path, readFileSync(join(ROOT, path), "utf8")));
     assert.deepEqual(offenders, [], "link to /admin/ instead");
+  });
+});
+
+describe("the old Admin page (R8)", () => {
+  // The build copies every file under frontend/ but tests/ into dist/, so a
+  // page here would ship; scripts/tests/build.test.js checks dist/ itself.
+  it("ships no file named admin.html, and the build has no Admin entry", () => {
+    const pages = readdirSync(join(ROOT, "frontend"), { recursive: true, withFileTypes: true })
+      .filter((entry) => entry.isFile() && entry.name === "admin.html")
+      .map((entry) => relative(ROOT, join(entry.parentPath, entry.name)));
+    assert.deepEqual(pages, [], "the old Admin page is gone; /admin/ is the React app");
+    const build = readFileSync(join(ROOT, "scripts/build.mjs"), "utf8");
+    assert.doesNotMatch(build, /js\/admin\.js/, "scripts/build.mjs still builds the old page's entry");
   });
 });

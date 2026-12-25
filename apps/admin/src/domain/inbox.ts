@@ -37,7 +37,7 @@ export const REPLY_SUBJECT = "Re: your message on rjasti.com";
 export const replyHref = (email: unknown): string =>
   `mailto:${encodeURIComponent(String(email))}?subject=${encodeURIComponent(REPLY_SUBJECT)}`;
 
-/** The route for one page, its query in the live module's order. */
+/** The route for one page, its query in the old module's order. */
 export function inboxPath({ includeArchived, offset }: { includeArchived: boolean; offset: number }): string {
   const params = new URLSearchParams({
     include_archived: String(includeArchived),
@@ -70,7 +70,7 @@ export function lastFullOffset(list: ContactMessageList, offset: number): number
   return Math.floor((total - 1) / PAGE_SIZE) * PAGE_SIZE;
 }
 
-/** The live module's sentences, word for word: each toast's, and the panel's. */
+/** The old module's sentences, word for word: each toast's, and the panel's. */
 export const INBOX_WORDS = {
   title: (isArchivedShown: boolean) => (isArchivedShown ? "Contact messages, with archived" : "Contact messages"),
   empty: (isArchivedShown: boolean) => (isArchivedShown ? "No contact messages yet." : "No messages in the inbox."),

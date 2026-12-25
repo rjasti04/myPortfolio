@@ -352,9 +352,10 @@ Hunter (ADR-039), run from `apps/hunter/` and served at `/hunter/`.
 
 Admin (ADR-039), run from `apps/admin/` and served at `/admin/`.
 `admin-changes` skips it on a pull request that touches none of `apps/admin/`,
-`shared/`, `frontend/admin.html`, `frontend/js/permissions.js`, `frontend/js/admin-users.js`,
-`frontend/js/admin-logs.js`, `frontend/js/admin-theme.js`, `frontend/js/theme-palette.js`,
-`server/schemas/theme.py`, `server/models/site_theme.py` or `ci.yml`, as above. Both are required checks in
+`shared/`, `frontend/js/permissions.js`, `frontend/js/theme-palette.js`,
+`server/routes/admin_routes.py`, `server/routes/admin_log_routes.py`,
+`server/schemas/theme.py`, `server/models/site_theme.py` or `ci.yml`, as above: the files its
+tests read now that the old Admin page is gone. Both are required checks in
 `.github/pr-autopilot.json`.
 
 1. `npm ci --no-audit --no-fund`
@@ -688,7 +689,7 @@ health step only warns if it will not stay up:
 | `quant.worker_heartbeats` | One row per worker id, upserted every `QUANT_HEARTBEAT_SECONDS` (15) from its own thread, so it beats while a job runs: `beat_at`, `started_at`, `pid`, `code_version`, and `state` - `phase` (`running`, `idle`, or `stopped` after a stop that ran its course; a crash leaves the last running phase), `job_kind` and `jobs` (each running job's id, kind, weight, deployment, start, child pid, memory cap and peak MB). A stale `beat_at` means the worker is down |
 | `quant.data_snapshots` | One row per ingest; a `failed` newest row holds trading cycles ([Set up the Quant worker](#set-up-the-quant-worker), "Reading a snapshot") |
 | `client_error` events | Client-side exceptions, forwarded through the analytics pipeline into `user_activity_events` |
-| `/admin` → Logs tab | Configured admin only. The newest `LOGS_MAX_ENTRIES` journald and log-file lines from the Valkey buffer, filterable by service, level, text and request id, with a live tail (`GET /admin/logs`) |
+| `/admin/` → Logs tab (the Admin app) | Configured admin only. The newest `LOGS_MAX_ENTRIES` journald and log-file lines from the Valkey buffer, filterable by service, level, text and request id, with a live tail (`GET /admin/logs`) |
 
 **Pipeline health rules of thumb**
 

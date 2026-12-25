@@ -1,6 +1,6 @@
 /**
  * Wire types of the routes the admin page calls (spec section 2). Source: `server/schemas/`
- * and what the live modules read. Each tab adds its own here as it is built.
+ * and what the old page's modules read. Each tab adds its own here as it is built.
  */
 export type { Role, User } from "@shared/types/auth.ts";
 

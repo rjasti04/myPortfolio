@@ -373,6 +373,11 @@ const SKIP_DIRS = new Set(["tests"]);
    critical path moved 0.2 KiB and CRITICAL_BUDGETS_KIB is unchanged. CSS stays
    inside 378 (measured 377.6). */
 const BUDGETS_KIB = { js: 518, css: 378 };
+/* The old Admin page's entry and modules left this build (2026-12-24,
+   .claude/specs/2026-12-24-integration.md R8): the React Admin is built and
+   budgeted in apps/admin/. The raises above that name its tabs are history;
+   admin.css, admin-overview.js, admin-ui.js and date-range-picker.js stay
+   for the SPA's App activity tab, and BUDGETS_KIB is unchanged. */
 /* Hunter's own budget line (HUNTER_BUDGETS_KIB, last { js: 342, css: 60 })
    went with the old page (2026-12-24, .claude/specs/2026-12-24-integration.md
    R7): the React Hunter is built and budgeted in apps/hunter/. */
@@ -427,10 +432,11 @@ function hashedPath(rel, contents) {
  * meta tag changes: a CSP hash covers an inline script's body, so no pin
  * moves. staging-api stays - getApiBaseUrl() still routes a staging host there.
  *
- * Every shipped page whose policy names them, not index.html alone: admin.html
- * - the signed-in page that shows visitor emails and IP addresses - shipped
- * them until 20260928-S1. index.html must have them to strip, so a policy that
- * has changed shape fails the build instead of shipping unexamined.
+ * Every shipped page whose policy names them, not index.html alone: the old
+ * admin.html - the signed-in page that showed visitor emails and IP addresses,
+ * gone since the React Admin's cutover - shipped them until 20260928-S1.
+ * index.html must have them to strip, so a policy that has changed shape fails
+ * the build instead of shipping unexamined.
  */
 const LOOPBACK_ORIGINS = /\s+http:\/\/localhost:8000\s+http:\/\/127\.0\.0\.1:8000/;
 
@@ -509,7 +515,6 @@ async function main() {
     entryPoints: {
       main: join(SRC, "js/main.js"),
       "auth-ui": join(SRC, "js/auth-ui.js"),
-      admin: join(SRC, "js/admin.js"),
     },
     bundle: true,
     splitting: true,
@@ -532,7 +537,7 @@ async function main() {
     // Page entry points are rewritten in their HTML. Everything else with an
     // `entryPoint` here is a dynamic-import chunk, which the browser resolves
     // through the entry.
-    if (src === "js/main.js" || src === "js/auth-ui.js" || src === "js/admin.js") {
+    if (src === "js/main.js" || src === "js/auth-ui.js") {
       rewrites.set(src, relative(OUT, join(ROOT, outPath)).replace(/\\/g, "/"));
     }
   }

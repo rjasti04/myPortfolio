@@ -1,6 +1,6 @@
 /**
  * Visitors (R15), ported from `frontend/tests/admin-visitors.test.js`: one row per address,
- * the live sorts, columns and caveats, 25 a page, and nothing that links an address to an
+ * the old page's sorts, columns and caveats, 25 a page, and nothing that links an address to an
  * account.
  */
 import { within } from "@testing-library/react";
@@ -94,7 +94,7 @@ describe("Visitors", () => {
     );
   });
 
-  it("has the live columns and caveats, and nothing that names an account", async () => {
+  it("has the old page's columns and caveats, and nothing that names an account", async () => {
     const { sent } = await visitors(page([row()]));
     const table = await screen.findByRole("table");
     expect(

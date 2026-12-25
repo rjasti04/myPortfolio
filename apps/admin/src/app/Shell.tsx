@@ -193,7 +193,7 @@ function ThemeButton() {
   );
 }
 
-/** `admin.js`'s account menu: who is signed in, their other staff pages, the way out. */
+/** The old `admin.js`'s account menu: who is signed in, their other staff pages, the way out. */
 function AccountMenu() {
   const { user, logOut } = useSession();
   const name = user.username || user.email;

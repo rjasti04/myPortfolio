@@ -158,7 +158,7 @@ connect-src 'self' https://rjasti.com https://staging-api.rjasti.com
 
 That is the **source** page. `build.mjs` removes the two loopback origins from
 `dist/index.html`, the page production serves, and from every other shipped page
-whose policy names them - `dist/admin.html` too: they exist for serving
+whose policy names them: they exist for serving
 `frontend/` on a developer's machine, and a shipped page has no business talking
 to one. Only the meta tag changes, so no script hash moves.
 `https://staging-api.rjasti.com` stays, because `getApiBaseUrl()` still sends a
@@ -269,7 +269,7 @@ variants from one hex value, checks contrast, writes CSS custom properties onto
 called from `applyTheme` so a light/dark flip re-derives the right variant set.
 
 **The site default theme** (ADR-033) is the admin's palette and mode, set in
-the `/admin` Theme tab and served by the anonymous `GET /api/theme`
+the Admin app's Theme tab (`/admin/theme`) and served by the anonymous `GET /api/theme`
 (`Cache-Control: public, max-age=300`). Precedence, in every reader:
 
 1. the visitor's own choices - `theme` for the mode, `rj_theme_palette` for the
@@ -278,8 +278,7 @@ the `/admin` Theme tab and served by the anonymous `GET /api/theme`
 3. then the OS `prefers-color-scheme` and the shipped palette.
 
 `js/site-theme.js` `loadSiteTheme()` fetches the default after
-`DOMContentLoaded`, never before first paint (the SPA and `/admin`
-call it), validates each colour against `^#[0-9a-fA-F]{6}$` and the mode, derives
+`DOMContentLoaded`, never before first paint (the SPA calls it), validates each colour against `^#[0-9a-fA-F]{6}$` and the mode, derives
 both palettes with the customiser's `getDerivedPalette`, and caches
 `{mode, raw, palette, updated_at}` in `localStorage.rj_theme_default` (removed on
 `{"theme": null}`; a failure leaves it untouched). A changed cache repaints live
@@ -575,31 +574,21 @@ any of them to the web root.
 
 ---
 
-## `/admin`, `/hunter`, `/quant` and `/privacy`
+## `/admin/`, `/hunter/`, `/quant/` and `/privacy`
 
-Four standalone pages that wear the **SPA's** look rather than the Dev Tools
-chrome: each loads `styles.css` for its tokens, fonts, backdrop and header, and
-`theme-prepaint.js` then `theme-bootstrap.js` from the top of `<body>`, which
-sets the theme class, the saved palette and `js-enabled` before first paint.
-None has an inline script, so each carries its own CSP with
-`script-src 'self'` and no pinned hashes.
+`/privacy` is the one standalone page in `frontend/` that wears the **SPA's**
+look rather than the Dev Tools chrome: it loads `styles.css` for its tokens,
+fonts, backdrop and header, and `theme-prepaint.js` then `theme-bootstrap.js`
+from the top of `<body>`, which sets the theme class, the saved palette and
+`js-enabled` before first paint. It has no inline script, so it carries its own
+CSP with `script-src 'self'` and no pinned hashes. Admin, Hunter and Quant are
+separate React apps served beside the SPA.
 
-- **`/admin`** (`admin.html`, `admin.css`, the `js/admin*.js` entry) carries a
-  copy of the SPA header - its nav lists the staff pages instead of the
-  portfolio's sections (Dashboard, current; Hunter; Quant; View site), with
-  `.nav-menu-subtitle` set to `"Staff navigation"`. The Quant link
-  (`#nav-menu-quant`, `/quant`) ships `hidden` and `js/admin.js` reveals it
-  for the `admin` role alone (R84), and `js/admin.js`
-  renders the account menu - driven by the SPA's own theme, customiser
-  (including `#theme-preview-badge`, `#color-contrast-status`, and
-  `#theme-customizer-undo`) and `initHeaderControls()` modules.
-  `frontend/tests/admin.test.js` fails if the shared header controls drift from
-  `index.html`'s, so a header change is made in both.
-  Its styles live in `admin.css`, never in the render-blocking `styles.css`
-  (`scripts/tests/build.test.js` checks). `index.html` links `admin.css` too,
-  `disabled` - so it is not fetched - until the Activity section's App activity
-  tab, which draws the same Overview, switches it on. `noindex`, and absent
-  from the sitemap.
+- **`admin.css`** is no longer a page's stylesheet: `frontend/` ships no Admin
+  page. `index.html` links it `disabled` - so it is not fetched - until the
+  Activity section's App activity tab, which draws the Overview
+  (`js/admin-overview.js`), switches it on. Its styles live there, never in the
+  render-blocking `styles.css` (`scripts/tests/build.test.js` checks).
 - **`/hunter/`** is Hunter's React app (`apps/hunter/`, ADR-039), the
   job-application copilot for the admin and superusers granted Hunter (ADR-037). `.github/workflows/deploy.yml` builds it and
   stages `apps/hunter/dist/` (without `.vite/`) into `dist/hunter/`, with its own
@@ -608,31 +597,29 @@ None has an inline script, so each carries its own CSP with
   target and the browser extension name `/hunter/`. `frontend/` ships no Hunter
   page or asset; the old address `/hunter.html` 301s to `/hunter`
   (`frontend/.htaccess`), which Apache slashes to `/hunter/`.
-- **`/admin/`** is Admin's React app (`apps/admin/`, ADR-039), which replaces
-  `/admin` above at its cutover. `.github/workflows/deploy.yml` builds it and
+- **`/admin/`** is Admin's React app (`apps/admin/`, ADR-039), the admin's
+  and permitted superusers' dashboard. `.github/workflows/deploy.yml` builds it and
   stages `apps/admin/dist/` (without `.vite/`) into `dist/admin/`, with its own
   `.htaccess`, which sends `www.` to the apex before its fallback;
   `frontend/sw.js` bypasses `/admin`, `/admin/*` and `/admin.html` (not
   `/admin.css`, `/js/admin-*.js` or `/api/admin/`). Every link to Admin names
-  `/admin/`. `frontend/admin.html` still ships until the pull request that
-  removes it, and `/admin.html` 301s to `/admin`, which Apache slashes to
-  `/admin/`.
+  `/admin/`. `frontend/` ships no Admin page; the old address `/admin.html`
+  301s to `/admin` (`frontend/.htaccess`), which Apache slashes to `/admin/`.
 - **`/quant/`** (moved out of `frontend/` to standalone `quant/`, ADR-038;
   see [`QUANT_FRONTEND.md`](QUANT_FRONTEND.md) and
   [`QUANT_DESIGN.md`](QUANT_DESIGN.md)) is the admin's Quant research and
   paper-trading desk, with research-only access for superusers granted Quant
   (ADR-037). `frontend/` ships zero Quant assets, `frontend/sw.js` explicitly
   bypasses `/quant`, `/quant/*`, and `/quant.html`, and `.github/workflows/deploy.yml`
-  stages `quant/dist/` into `dist/quant/`. Links from the staff nav
-  (`#nav-menu-quant` on `/admin`) and account menus
-  (`#nav-quant-btn` on `/`) remain permission-gated and
+  stages `quant/dist/` into `dist/quant/`. Links from the account menu
+  (`#nav-quant-btn` on `/`) and the Admin and Hunter apps remain permission-gated and
   resolve cleanly via Apache's `.htaccess` canonical redirect (`/quant.html` →
   `/quant` → `/quant/`).
 - **`/privacy`** (`privacy.html`, `privacy.css`) is a static document with a
   minimal pill header, readable with scripts off. Every claim names the code it
   describes; `tests/backend/unit/test_privacy_note.py` fails if an event type or
   the session cookie goes unlisted. It is linked from the contact form, the
-  registration form, `/admin` and `sitemap.xml`.
+  registration form, the Admin app and `sitemap.xml`.
 
 Because `styles.css` hides `main > section` once `js-enabled` is set (the
 section router's rule), none of them puts a `<section>` directly in `<main>`.
@@ -735,7 +722,7 @@ pages *are* under a CSP (`script-src 'self'`), so they resolve the theme before
 first paint with a file instead, `js/app-shared/theme-prepaint.js`, loaded
 blocking ahead of their stylesheets - querying `(prefers-color-scheme: dark)`
 so an unset OS preference resolves to `"light"` just like the SPA (`APP-7`),
-instead of painting dark and flashing light at `DOMContentLoaded`. `/admin`
+instead of painting dark and flashing light at `DOMContentLoaded`. `/privacy`
 loads `theme-prepaint.js` ahead of `theme-bootstrap.js` as well.
 
 ---

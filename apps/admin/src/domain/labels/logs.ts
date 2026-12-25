@@ -1,7 +1,6 @@
 /**
- * The Logs tab's words, as `admin-logs.js` has them. Held to it by
- * `tests/backend/unit/test_admin_app_labels_contract.py` (R9): change one here only
- * with its live twin.
+ * The Logs tab's words, ported word for word from the old `admin-logs.js`, and held by
+ * `tests/backend/unit/test_admin_app_labels_contract.py` (R9).
  */
 import type { Tone } from "./shell";
 

@@ -634,12 +634,11 @@ jobs:
 
   # ─── 1e. ADMIN APP QUALITY GATE (ADR-039) ─────────────────────────────
   # Admin (`apps/admin/`), served at /admin/. It is checked when it, shared/
-  # or a live file its tests read changes: the page, whose security policy it has to
-  # match, the permission list, whose order it keeps, the Users and Logs modules,
-  # whose sentences it repeats, and Theme's module, palette, schema and model,
-  # whose rules it keeps. The rest is as in
-  # the Portfolio jobs above. Its labels and API calls are compared with the live
-  # page's and the server's in the backend job, which always runs.
+  # or a file its tests read changes: the permission list, whose order it keeps,
+  # the Users and Logs routes, whose limits it keeps, and Theme's palette, schema
+  # and model, whose rules it keeps. The rest is as in
+  # the Portfolio jobs above. Its labels and API calls are held to the server's in
+  # the backend job, which always runs.
   admin-changes:
     name: Detect Admin Changes
     runs-on: ubuntu-latest
@@ -662,8 +661,8 @@ jobs:
         run: |
           needed=true
           if [ "$EVENT" = pull_request ] && git rev-parse --verify --quiet HEAD^2 && git diff --quiet HEAD^1 HEAD -- \
-            apps/admin shared frontend/admin.html frontend/js/permissions.js frontend/js/admin-users.js \
-            frontend/js/admin-logs.js frontend/js/admin-theme.js frontend/js/theme-palette.js \
+            apps/admin shared frontend/js/permissions.js frontend/js/theme-palette.js \
+            server/routes/admin_routes.py server/routes/admin_log_routes.py \
             server/schemas/theme.py server/models/site_theme.py .github/workflows/ci.yml; then
             needed=false
           fi
@@ -707,7 +706,7 @@ jobs:
       - name: Build Admin Production Page
         run: npm run build
 
-      # The security policy against the live page's, and every file the page names.
+      # The security policy it is expected to have, and every file the page names.
       - name: Check the Built Page
         run: npm run test:dist
 

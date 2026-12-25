@@ -15,5 +15,5 @@ export const SENTENCES = {
   failed: "Something went wrong. Try again.",
 } as const;
 
-/** The live page's line for a panel that did not load (`admin-ui.js`, `failureCard`). */
+/** The old page's line for a panel that did not load (`admin-ui.js`, `failureCard`). */
 export const PANEL_FAILED = "Could not load this panel.";

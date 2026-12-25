@@ -139,7 +139,7 @@ export const account = (patch: Partial<AdminUser> = {}): AdminUser => ({
   ...patch,
 });
 
-/** The live test's five: the admin, a plain user, an unverified one, a deleted one, a superuser. */
+/** The old test's five: the admin, a plain user, an unverified one, a deleted one, a superuser. */
 export const accounts = (): AdminUser[] => [
   account({
     id: "44444444-4444-4444-8444-444444444440",
@@ -325,7 +325,7 @@ export const themePreset = (patch: Partial<ThemePreset> = {}): ThemePreset => ({
   ...patch,
 });
 
-/** The live test's three: Ocean, the published default's twin; Ember, dark; Moss, System. */
+/** The old test's three: Ocean, the published default's twin; Ember, dark; Moss, System. */
 export const themePresets = (): ThemePreset[] => [
   themePreset({
     id: "66666666-6666-4666-8666-666666666660",

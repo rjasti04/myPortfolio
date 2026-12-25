@@ -11,7 +11,7 @@ interface SwitchProps {
   disabledReason?: string;
   /** Cannot be changed, for a reason said once for its whole group (Users' access fieldset). */
   isDisabled?: boolean;
-  /** Its `name`, as the form the live page had would send it. */
+  /** Its `name`, as the form the old page had would send it. */
   name?: string;
 }
 

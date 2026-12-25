@@ -1,5 +1,5 @@
 /**
- * Old addresses (R12): the live page's `admin.html`, each `#tab`, and `#logs?…` with its
+ * Old addresses (R12): the old page's `admin.html`, each `#tab`, and `#logs?…` with its
  * filters, which move into the query. A tab the account may not open goes to the first it may.
  */
 import { describe, expect, it } from "vitest";
@@ -16,7 +16,7 @@ const TABS = [
   ["logs", "Logs", "/admin/logs"],
 ] as const;
 
-describe("the live page's addresses", () => {
+describe("the old page's addresses", () => {
   it.each(["/admin.html", "/admin", "/admin/admin.html", "/admin/index.html"])(
     "open Overview from %s",
     async (path) => {
@@ -47,7 +47,7 @@ describe("the live page's addresses", () => {
   it("lead a fragment that names no tab to the first one", async () => {
     await open("/admin.html#nothing", adminRoutes(), { isWholePath: true });
     expect(await heading("Overview")).toBeVisible();
-    // As on the live page, a fragment that is not a tab's is left alone.
+    // As on the old page, a fragment that is not a tab's is left alone.
     expect(window.location.pathname).toBe("/admin/");
   });
 
