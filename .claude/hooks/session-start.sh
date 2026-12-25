@@ -39,12 +39,12 @@ fi
 # Quant (ADR-038) has its own package.json and lock file. Tested on the language
 # server rather than on the folder: a cached container can hold packages from
 # before it was added, and `npm ci` replaces them.
-QUANT_LSP="$PROJECT_DIR/quant/node_modules/.bin/typescript-language-server"
+QUANT_LSP="$PROJECT_DIR/apps/quant/node_modules/.bin/typescript-language-server"
 if [ -x "$QUANT_LSP" ]; then
-    note "session-start: quant/node_modules present, skipping npm ci."
-elif [ -f quant/package-lock.json ]; then
+    note "session-start: apps/quant/node_modules present, skipping npm ci."
+elif [ -f apps/quant/package-lock.json ]; then
     note "session-start: installing Quant's npm dependencies..."
-    npm --prefix quant ci --no-audit --no-fund >&2 || note "session-start: Quant's npm ci failed; run it by hand before judging a Quant failure."
+    npm --prefix apps/quant ci --no-audit --no-fund >&2 || note "session-start: Quant's npm ci failed; run it by hand before judging a Quant failure."
 fi
 
 # The React Portfolio, the new Hunter and the new Admin page (ADR-039), the same way.

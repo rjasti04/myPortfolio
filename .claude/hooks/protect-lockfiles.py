@@ -50,7 +50,7 @@ except Exception as exc:  # noqa: BLE001
 
 LOCKFILES = (
     "package-lock.json",
-    "quant/package-lock.json",
+    "apps/quant/package-lock.json",
     "apps/portfolio/package-lock.json",
     "apps/hunter/package-lock.json",
     "apps/admin/package-lock.json",
