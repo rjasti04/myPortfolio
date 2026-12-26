@@ -455,7 +455,7 @@ export function MonthlyReturnsChart({ dates, nav }: { dates?: string[]; nav?: nu
           itemWidth: 10,
           textStyle: { color: palette.textMuted, fontFamily: palette.fontMono, fontSize: 10 },
           inRange: {
-            color: [palette.negative, palette.bgElevated, palette.positive],
+            color: [palette.heat[0], palette.bgElevated, palette.heat[4]],
           },
           formatter: (v: number) => `${v >= 0 ? "+" : ""}${v.toFixed(0)}%`,
         },
@@ -776,7 +776,7 @@ export function SensitivityHeatmapChart({ data, threshold }: { data: Sensitivity
           itemWidth: 10,
           textStyle: { color: palette.textMuted, fontFamily: palette.fontMono, fontSize: 10 },
           inRange: {
-            color: [palette.negative, palette.warning, palette.series[0], palette.positive],
+            color: [palette.heat[0], palette.heat[1], palette.heat[2], palette.heat[4]],
           },
         },
         series: [

@@ -26,7 +26,9 @@ import {
   LifecycleStepper,
   LoadingState,
   MetricCard,
+  PairedViewSwitch,
   ReadinessList,
+  ReturnToBanner,
   Select,
   SeverityBadge,
   StageBadge,
@@ -39,11 +41,12 @@ import {
   Tooltip,
   TooltipProvider,
   VerdictBadge,
+  WaypointRail,
   useToast,
 } from "@/components/ui";
 import { AppShell } from "@/layout/AppShell";
 import { CommandPalette } from "@/layout/CommandPalette";
-import { PreferencesProvider, QUANT_SIDEBAR_MODE_KEY, QUANT_THEME_KEY } from "@/lib/theme";
+import { PreferencesProvider, QUANT_THEME_KEY } from "@/lib/theme";
 import { AlertsPage } from "@/pages/AlertsPage";
 import { BacktestsPage } from "@/pages/BacktestsPage";
 import { ComparePage } from "@/pages/ComparePage";
@@ -654,9 +657,8 @@ describe("Quant WCAG 2.2 AA accessibility (vitest-axe, R8)", () => {
       alerts.unmount();
     });
 
-    it(`Collapsed sidebarAppShell and open CommandPalette combobox pass axe in ${theme} mode (R3, R7)`, async () => {
+    it(`Top Pipeline Masthead AppShell and open CommandPalette combobox pass axe in ${theme} mode`, async () => {
       window.localStorage.setItem(QUANT_THEME_KEY, theme);
-      window.localStorage.setItem(QUANT_SIDEBAR_MODE_KEY, "collapsed");
       window.localStorage.setItem("rj_access_token", makeJwt());
       const overview = makeOverview({ open_alerts: 2, open_p1_alerts: 1 });
 
@@ -679,9 +681,26 @@ describe("Quant WCAG 2.2 AA accessibility (vitest-axe, R8)", () => {
                 <AuthProvider>
                   <StepUpProvider>
                     <JobTrackerProvider>
-                      <MemoryRouter>
+                      <MemoryRouter initialEntries={["/risk?returnTo=%2Fdeployments%2Fdep-1%3Fstep%3Dlimits"]}>
                         <AppShell>
-                          <h1>Collapsed Shell A11y</h1>
+                          <h1>Chartroom Masthead A11y</h1>
+                          <ReturnToBanner contextHint="save account-wide limits below, then return" />
+                          <PairedViewSwitch
+                            ariaLabel="Sample paired views"
+                            items={[
+                              { to: "/backtests", label: "Runs & Queue", active: true, badge: 3 },
+                              { to: "/compare", label: "Compare Runs", active: false },
+                            ]}
+                          />
+                          <WaypointRail
+                            waypoints={[
+                              { id: "config", code: "DEF", label: "Define", state: "done" },
+                              { id: "prereg", code: "PRG", label: "Pre-reg", state: "done" },
+                              { id: "research", code: "TST", label: "Test", state: "current" },
+                              { id: "limits", code: "CAP", label: "Caps", state: "blocked" },
+                              { id: "lifecycle", code: "RUN", label: "Run", state: "pending" },
+                            ]}
+                          />
                         </AppShell>
                         <CommandPalette open onOpenChange={() => {}} />
                       </MemoryRouter>

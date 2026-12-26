@@ -1,5 +1,6 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
 import type { ColumnDef } from "@tanstack/react-table";
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -19,7 +20,9 @@ import {
   LifecycleStepper,
   LoadingState,
   MetricCard,
+  PairedViewSwitch,
   ReadinessList,
+  ReturnToBanner,
   Select,
   SeverityBadge,
   StageBadge,
@@ -32,10 +35,15 @@ import {
   Tooltip,
   TooltipProvider,
   VerdictBadge,
+  WaypointRail,
+  buildReturnHref,
+  derivePipelineFromSummary,
+  parseSafeReturnTo,
   useToast,
 } from "@/components/ui";
 import { buildCsv, fmtAge, fmtBps, fmtMoney, fmtPct, fmtSignedPct, humanize } from "@/lib/format";
 import { PreferencesProvider } from "@/lib/theme";
+import { makeDeploymentSummary } from "./fixtures";
 
 interface Row {
   id: string;
@@ -309,5 +317,62 @@ describe("Quant formatters & UI primitives (R8)", () => {
       </Drawer>,
     );
     expect(screen.getByRole("dialog", { name: "Risk drawer" })).toBeInTheDocument();
+  });
+
+  it("renders WaypointRail with non-color markers and derives plain-English next-step guidance", () => {
+    const draftGuidance = derivePipelineFromSummary(
+      makeDeploymentSummary({ stage: "draft", latest_verdict: null, allocated_capital: null }),
+    );
+    expect(draftGuidance.waypoints).toHaveLength(5);
+    expect(draftGuidance.recommendedStep).toBe("prereg");
+
+    const paperGuidance = derivePipelineFromSummary(makeDeploymentSummary({ stage: "paper" }));
+    expect(paperGuidance.waypoints.every((w) => w.state === "done")).toBe(true);
+
+    const { container } = render(<WaypointRail waypoints={draftGuidance.waypoints} />);
+    expect(screen.getByRole("img", { name: /Pipeline progress:/i })).toBeInTheDocument();
+    expect(container.querySelectorAll("svg").length).toBeGreaterThanOrEqual(5);
+  });
+
+  it("enforces strict allowlist on parseSafeReturnTo and renders ReturnToBanner & PairedViewSwitch cleanly", () => {
+    // Allowlisted deployment routes pass
+    expect(parseSafeReturnTo("/deployments/dep-123")).toBe("/deployments/dep-123");
+    expect(parseSafeReturnTo("/deployments/dep_123?step=limits")).toBe("/deployments/dep_123?step=limits");
+    expect(buildReturnHref("/risk", "/deployments/dep-123?step=limits", "Trend")).toBe(
+      "/risk?returnTo=%2Fdeployments%2Fdep-123%3Fstep%3Dlimits&from=Trend",
+    );
+    expect(buildReturnHref("/risk", "https://evil.example/phish")).toBe("/risk");
+
+    // External URLs, protocol-relative paths, unknown routes, and invalid steps are rejected
+    expect(parseSafeReturnTo("https://evil.example/phish")).toBeNull();
+    expect(parseSafeReturnTo("//evil.example/phish")).toBeNull();
+    expect(parseSafeReturnTo("javascript:alert(1)")).toBeNull();
+    expect(parseSafeReturnTo("/deployments/dep-123?step=evil")).toBeNull();
+    expect(parseSafeReturnTo("/risk")).toBeNull();
+    expect(parseSafeReturnTo(null)).toBeNull();
+
+    const blockedView = render(
+      <MemoryRouter initialEntries={["/risk?returnTo=https%3A%2F%2Fevil.example"]}>
+        <ReturnToBanner contextHint="save limits" />
+      </MemoryRouter>,
+    );
+    expect(screen.queryByRole("link", { name: /Return to deployment/i })).not.toBeInTheDocument();
+    blockedView.unmount();
+
+    render(
+      <MemoryRouter initialEntries={["/risk?returnTo=%2Fdeployments%2Fdep-123%3Fstep%3Dlimits"]}>
+        <ReturnToBanner contextHint="save limits" />
+        <PairedViewSwitch
+          ariaLabel="Backtest views"
+          items={[
+            { to: "/backtests", label: "Runs & Queue", active: true, badge: 4 },
+            { to: "/compare", label: "Compare Runs", active: false },
+          ]}
+        />
+      </MemoryRouter>,
+    );
+    const backLink = screen.getByRole("link", { name: /Return to deployment/i });
+    expect(backLink).toHaveAttribute("href", "/deployments/dep-123?step=limits");
+    expect(screen.getByRole("link", { name: /Runs & Queue/i })).toHaveAttribute("aria-current", "page");
   });
 });

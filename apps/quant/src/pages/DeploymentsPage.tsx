@@ -11,11 +11,13 @@ import {
   CardContent,
   CardHeader,
   DataTable,
+  derivePipelineFromSummary,
   ErrorState,
   HindsightBadge,
   LoadingState,
   StageBadge,
   VerdictBadge,
+  WaypointRail,
 } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { fmtDate, fmtMoney, humanize } from "@/lib/format";
@@ -72,20 +74,16 @@ export function DeploymentsPage() {
         accessorKey: "name",
         header: "Deployment",
         cell: ({ row }) => (
-          <div className="flex items-center gap-2">
-            <span className="font-medium text-[var(--q-text-primary)]">{row.original.name}</span>
-            {row.original.hindsight_selected && <HindsightBadge />}
+          <div className="min-w-[160px] space-y-0.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="font-medium text-[var(--q-text-primary)]">{row.original.name}</span>
+              {row.original.hindsight_selected && <HindsightBadge />}
+            </div>
+            <span className="q-num block text-[11px] text-[var(--q-text-muted)]">
+              {row.original.template_label} · {humanize(row.original.template)} · v{row.original.current_version}
+              {row.original.active_version ? ` (live v${row.original.active_version})` : ""}
+            </span>
           </div>
-        ),
-      },
-      {
-        accessorKey: "template_label",
-        header: "Template",
-        cell: ({ row }) => (
-          <span className="q-num text-xs text-[var(--q-text-secondary)]">
-            {row.original.template_label} · {humanize(row.original.template)} · v{row.original.current_version}
-            {row.original.active_version ? ` (live v${row.original.active_version})` : ""}
-          </span>
         ),
       },
       {
@@ -94,13 +92,29 @@ export function DeploymentsPage() {
         cell: ({ row }) => <StageBadge stage={row.original.stage} />,
       },
       {
+        id: "pipeline",
+        header: "Pipeline",
+        enableSorting: false,
+        cell: ({ row }) => {
+          const guidance = derivePipelineFromSummary(row.original);
+          return (
+            <div className="flex flex-col gap-1">
+              <WaypointRail waypoints={guidance.waypoints} compact />
+              <span className="max-w-[190px] truncate text-[11px] text-[var(--q-text-muted)]">
+                {guidance.nextAction}
+              </span>
+            </div>
+          );
+        },
+      },
+      {
         accessorKey: "latest_verdict",
         header: "Verdict",
         cell: ({ row }) => {
           const r = row.original;
           const vState = r.verdict_state ?? (r.stage === "draft" && !r.latest_verdict ? "none" : undefined);
           return (
-            <div className="flex flex-wrap items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-1">
               <VerdictBadge verdict={r.latest_verdict} verdictState={vState} verdictNote={r.verdict_note} />
               {r.activation_label && <VerdictBadge verdict={r.activation_label} prefix="Act" />}
             </div>
@@ -121,7 +135,7 @@ export function DeploymentsPage() {
       },
       {
         id: "open",
-        header: "Workspace",
+        header: "Launchpad",
         enableSorting: false,
         enableHiding: false,
         meta: { align: "end" },
@@ -155,11 +169,12 @@ export function DeploymentsPage() {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-xl font-semibold tracking-[-0.02em] text-[var(--q-text-primary)]">Deployments</h1>
+          <h1 className="q-display text-2xl font-bold text-[var(--q-text-primary)]">Deployments</h1>
           <p className="text-xs text-[var(--q-text-secondary)]">
-            All research, shadow, paper, paused, and stopped strategy deployments. Click any row to open its workspace.
+            Every strategy from initial research draft through shadow and simulated paper execution. Click any row to
+            resume its Launchpad.
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -195,10 +210,10 @@ export function DeploymentsPage() {
               aria-pressed={active}
               onClick={() => setStageFilter(f.value)}
               className={cn(
-                "inline-flex items-center gap-1.5 rounded-[var(--q-radius-full)] border px-3 py-1 text-xs font-medium transition-colors cursor-pointer",
+                "inline-flex items-center gap-1.5 rounded-[var(--q-radius-sm)] border px-3 py-1 text-xs font-medium transition-colors cursor-pointer",
                 active
-                  ? "border-[var(--q-accent)] bg-[var(--q-accent-soft)] text-[var(--q-accent)]"
-                  : "border-[var(--q-border-subtle)] bg-[var(--q-bg-surface)] text-[var(--q-text-secondary)] hover:border-[var(--q-border-strong)] hover:text-[var(--q-text-primary)]",
+                  ? "border-[var(--q-accent-border)] bg-[var(--q-accent-soft)] text-[var(--q-accent)]"
+                  : "border-[var(--q-border-default)] bg-[var(--q-bg-surface)] text-[var(--q-text-secondary)] hover:border-[var(--q-border-strong)] hover:text-[var(--q-text-primary)]",
               )}
             >
               <span>{f.label}</span>

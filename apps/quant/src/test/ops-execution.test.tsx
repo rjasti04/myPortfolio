@@ -242,7 +242,7 @@ describe("Quant PR 4 Paper Trading, Risk & Limits, Data & Instruments, and Alert
     expect(screen.queryByRole("button", { name: /Save account limits/i })).not.toBeInTheDocument();
     expect(screen.getByLabelText("Total capital cap ($)")).toBeDisabled();
 
-    await user.click(screen.getByRole("link", { name: /^Alerts/i }));
+    await user.click(screen.getByRole("button", { name: /open alerts/i }));
     expect(await screen.findByText(/Research access — read-only inbox/i)).toBeInTheDocument();
     expect(screen.getByText("Paper position drift detected")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Acknowledge/i })).not.toBeInTheDocument();

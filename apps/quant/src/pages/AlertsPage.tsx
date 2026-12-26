@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Bell, Check, CheckCircle2, Lock, RefreshCw } from "lucide-react";
+import { Bell, Check, CheckCircle2, Database, Lock, RefreshCw } from "lucide-react";
 import { quantSend } from "@/api/client";
 import { opsKeys, opsQueries } from "@/api/ops-queries";
 import { quantKeys, quantQueries } from "@/api/queries";
@@ -16,9 +16,11 @@ import {
   ErrorState,
   InlineAlert,
   LoadingState,
+  PairedViewSwitch,
   SeverityBadge,
   useToast,
 } from "@/components/ui";
+import { cn } from "@/lib/cn";
 import { fmtDate, humanize } from "@/lib/format";
 
 type AlertStateFilter = "open" | "all";
@@ -70,9 +72,16 @@ function AlertItemCard({
   };
 
   const hasDetail = alert.detail !== null && alert.detail !== undefined;
+  const railTone = alert.acknowledged_at
+    ? "border-l-[var(--q-border-strong)] opacity-80"
+    : alert.severity === "P1"
+      ? "border-l-[var(--q-negative)]"
+      : alert.severity === "P2"
+        ? "border-l-[var(--q-warning)]"
+        : "border-l-[var(--q-info)]";
 
   return (
-    <Card className={alert.acknowledged_at ? "opacity-80" : undefined}>
+    <Card className={cn("border-l-[3px]", railTone)}>
       <CardContent className="space-y-3 pt-4">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
@@ -253,21 +262,46 @@ export function AlertsPage() {
     <div className="space-y-5">
       {/* Header */}
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <div className="space-y-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-xl font-semibold tracking-[-0.02em] text-[var(--q-text-primary)]">Alerts</h1>
-            <Badge tone={openCount > 0 ? "warning" : "positive"} icon={<Bell className="h-3 w-3" />}>
-              {openCount} open
-            </Badge>
-            {isResearchOnly && (
-              <Badge tone="info" icon={<Lock className="h-3 w-3" />}>
-                Read-only (ADR-037)
+        <div className="space-y-2">
+          <PairedViewSwitch
+            ariaLabel="Operations views"
+            items={[
+              {
+                to: "/data",
+                label: "Data & Instruments",
+                icon: <Database className="h-3.5 w-3.5" />,
+                active: false,
+              },
+              {
+                to: "/alerts",
+                label: "Alerts",
+                icon: <Bell className="h-3.5 w-3.5" />,
+                active: true,
+                badge: openCount > 0 ? openCount : undefined,
+                badgeTone: alerts.some((a) => !a.acknowledged_at && a.severity === "P1")
+                  ? "negative"
+                  : openCount > 0
+                    ? "warning"
+                    : "default",
+              },
+            ]}
+          />
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="q-display text-2xl font-bold text-[var(--q-text-primary)]">Alerts</h1>
+              <Badge tone={openCount > 0 ? "warning" : "positive"} icon={<Bell className="h-3 w-3" />}>
+                {openCount} open
               </Badge>
-            )}
+              {isResearchOnly && (
+                <Badge tone="info" icon={<Lock className="h-3 w-3" />}>
+                  Read-only (ADR-037)
+                </Badge>
+              )}
+            </div>
+            <p className="text-xs text-[var(--q-text-secondary)]">
+              Operational P1–P3 alerts raised by the Quant worker and API alert watcher.
+            </p>
           </div>
-          <p className="text-xs text-[var(--q-text-secondary)]">
-            Operational P1–P3 alerts raised by the Quant worker and API alert watcher.
-          </p>
         </div>
 
         <Button

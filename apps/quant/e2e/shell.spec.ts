@@ -301,21 +301,11 @@ test("supports Command Palette search for backtest runs and tickers with zero er
   expect(thirdPartyRequests).toEqual([]);
 });
 
-test("adapts cleanly across desktop (1440px), laptop (1280px), tablet (768px), and mobile (390px) with zero CSP or third-party requests", async ({
+test("adapts cleanly across desktop (1440px), laptop (1280px), tablet (1024px & 768px), and mobile (390px) with zero CSP or third-party requests", async ({
   page,
 }) => {
   const { consoleErrors, thirdPartyRequests } = attachStrictMonitors(page);
 
-  // Desktop 1440px — static header brand + 3-mode sidebar (default Expand on hover)
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/quant/");
-  const headerBrand = page.locator("header").getByRole("link", { name: "Quant Research Desk home" });
-  await expect(headerBrand).toBeVisible();
-  await expect(page.getByRole("navigation", { name: "Quant navigation" })).toBeVisible();
-
-  // R3: Expanding the in-flow sidebar moves and resizes <main> without overlap.
-  const sidebar = page.locator("aside[data-sidebar-mode]");
-  const main = page.locator("#quant-main-content");
   const expectNoHorizontalOverflow = async () => {
     const { scrollWidth, clientWidth } = await page.evaluate(() => ({
       scrollWidth: document.documentElement.scrollWidth,
@@ -323,73 +313,54 @@ test("adapts cleanly across desktop (1440px), laptop (1280px), tablet (768px), a
     }));
     expect(scrollWidth).toBeLessThanOrEqual(clientWidth);
   };
-  const expectMainAfterSidebar = async () => {
-    const sidebarBox = await sidebar.boundingBox();
-    const mainBox = await main.boundingBox();
-    expect(sidebarBox).not.toBeNull();
-    expect(mainBox).not.toBeNull();
-    expect(mainBox!.x).toBeGreaterThanOrEqual(sidebarBox!.x + sidebarBox!.width - 1);
-    await expectNoHorizontalOverflow();
-  };
 
-  await expect.poll(async () => (await sidebar.boundingBox())?.width).toBe(56);
-  const mainBeforeHover = await main.boundingBox();
-  await page.getByRole("navigation", { name: "Quant navigation" }).hover();
-  await expect.poll(async () => (await sidebar.boundingBox())?.width).toBe(240);
-  await expectMainAfterSidebar();
-  expect((await main.boundingBox())?.x).toBeGreaterThan(mainBeforeHover!.x);
-
-  await page.locator("header").hover();
-  await expect.poll(async () => (await sidebar.boundingBox())?.width).toBe(56);
-  await expectMainAfterSidebar();
-  expect((await main.boundingBox())?.x).toBe(mainBeforeHover?.x);
-
-  // Tablet landscape 1024px — desktop sidebar still expands without covering content.
-  await page.setViewportSize({ width: 1024, height: 768 });
-  await expect.poll(async () => (await sidebar.boundingBox())?.width).toBe(56);
-  await page.getByRole("navigation", { name: "Quant navigation" }).hover();
-  await expect.poll(async () => (await sidebar.boundingBox())?.width).toBe(240);
-  await expectMainAfterSidebar();
-  await page.locator("header").hover();
-  await expect.poll(async () => (await sidebar.boundingBox())?.width).toBe(56);
-  await expectMainAfterSidebar();
-
-  // Laptop 1280px — switch between Expanded, Collapsed, and Expand on hover + verify reload persistence
-  await page.setViewportSize({ width: 1280, height: 800 });
+  // Desktop 1440px — full-width 2-Tier Top Pipeline Masthead with zero sidebar
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/quant/");
+  const headerBrand = page.locator("header").getByRole("link", { name: "Quant Research Desk home" });
+  await expect(headerBrand).toBeVisible();
+  await expect(page.locator("aside[data-sidebar-mode]")).toHaveCount(0);
   await expect(page.getByRole("navigation", { name: "Quant navigation" })).toBeVisible();
-  await page.getByRole("button", { name: "Sidebar control" }).click();
-  await page.getByRole("menuitemradio", { name: "Expanded" }).click();
-  await expect.poll(async () => (await sidebar.boundingBox())?.width).toBe(240);
-  await expectMainAfterSidebar();
-  await expect(headerBrand).toBeVisible();
+  await expect(page.locator("header").getByRole("button", { name: /New strategy/i })).toBeVisible();
+  await expectNoHorizontalOverflow();
 
-  await page.getByRole("button", { name: "Sidebar control" }).click();
-  await page.getByRole("menuitemradio", { name: "Collapsed" }).click();
-  await expect.poll(async () => (await sidebar.boundingBox())?.width).toBe(56);
-  await expectMainAfterSidebar();
+  // Laptop 1280px — pipeline navigation stays visible with zero overflow
+  await page.setViewportSize({ width: 1280, height: 800 });
   await expect(headerBrand).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Quant navigation" })).toBeVisible();
+  await expectNoHorizontalOverflow();
 
-  await page.reload();
+  // Tablet landscape 1024px — desktop pipeline masthead stays readable without overflow
+  await page.setViewportSize({ width: 1024, height: 768 });
   await expect(headerBrand).toBeVisible();
-  const storedMode = await page.evaluate(() => window.localStorage.getItem("quant_sidebar_mode"));
-  expect(storedMode).toBe("collapsed");
+  await expect(page.getByRole("navigation", { name: "Quant navigation" })).toBeVisible();
+  await expectNoHorizontalOverflow();
 
-  // Tablet portrait 768px — mobile drawer trigger shown, sidebar hidden until opened.
+  // Tablet portrait 768px — mobile drawer trigger shown, desktop nav collapsed into drawer
   await page.setViewportSize({ width: 768, height: 1024 });
   await expect(page.getByRole("button", { name: "Open navigation menu" })).toBeVisible();
   await expectNoHorizontalOverflow();
   await page.getByRole("button", { name: "Open navigation menu" }).click();
-  await expect(page.getByRole("dialog", { name: "Quant" })).toBeVisible();
+  const tabletDrawer = page.getByRole("dialog", { name: "Quant" });
+  await expect(tabletDrawer).toBeVisible();
   await expectNoHorizontalOverflow();
-  await page.getByRole("link", { name: "Deployments" }).click();
+  await tabletDrawer.getByRole("link", { name: /Strategies/i }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Deployments" })).toBeVisible();
 
-  // Mobile 390px — mobile drawer navigates to Alerts
+  // Mobile 390px — mobile drawer navigates to Data & Alerts, paired view opens Alerts
   await page.setViewportSize({ width: 390, height: 844 });
+  await expectNoHorizontalOverflow();
   await page.getByRole("button", { name: "Open navigation menu" }).click();
-  await expect(page.getByRole("dialog", { name: "Quant" })).toBeVisible();
-  await page.getByRole("link", { name: "Alerts" }).click();
+  const mobileDrawer = page.getByRole("dialog", { name: "Quant" });
+  await expect(mobileDrawer).toBeVisible();
+  await mobileDrawer.getByRole("link", { name: /Data & Alerts/i }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Data & Instruments" })).toBeVisible();
+  await page
+    .getByRole("navigation", { name: "Operations views" })
+    .getByRole("link", { name: /Alerts/i })
+    .click();
   await expect(page.getByRole("heading", { level: 1, name: "Alerts" })).toBeVisible();
+  await expectNoHorizontalOverflow();
 
   expect(consoleErrors).toEqual([]);
   expect(thirdPartyRequests).toEqual([]);

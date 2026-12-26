@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronLeft, ChevronRight, Pencil, Plus, RotateCcw, Sparkles } from "lucide-react";
+import { ArrowRight, ChevronLeft, ChevronRight, Pencil, Plus, RotateCcw, Sparkles } from "lucide-react";
 import { quantSend } from "@/api/client";
 import { issueSentence } from "@/api/messages";
 import { quantKeys, quantQueries } from "@/api/queries";
@@ -43,12 +43,32 @@ import { fmtNum, humanize } from "@/lib/format";
 import { QUANT_GLOSSARY } from "@/lib/glossary";
 import { buildInitialParamValues, collectChangedParams, validateNumberString } from "@/lib/params-schema";
 
-type WizardStepId = "template" | "params" | "universe" | "review";
-const WIZARD_STEPS: ReadonlyArray<{ id: WizardStepId; label: string }> = [
-  { id: "template", label: "1. Template" },
-  { id: "params", label: "2. Parameters" },
-  { id: "universe", label: "3. Universe" },
-  { id: "review", label: "4. Review & Create" },
+type WizardStepId = "template" | "universe" | "params" | "review";
+const WIZARD_STEPS: ReadonlyArray<{ id: WizardStepId; label: string; guide: string }> = [
+  {
+    id: "template",
+    label: "1. Strategy",
+    guide:
+      "Pick the trading logic family first. Each template encodes a specific economic edge and rebalance schedule.",
+  },
+  {
+    id: "universe",
+    label: "2. Universe",
+    guide:
+      "Choose which assets this strategy trades before naming or tuning it. Presets avoid hindsight selection bias.",
+  },
+  {
+    id: "params",
+    label: "3. Name & Parameters",
+    guide:
+      "Give this strategy a clear name, declare any offline trials, and keep defaults unless you have a reason to tune.",
+  },
+  {
+    id: "review",
+    label: "4. Review & Create",
+    guide:
+      "Creates Draft v1 safely with zero orders. Next, the Launchpad guides you through pre-registration, backtesting, limits, and launch.",
+  },
 ];
 
 const RECOMMENDED_PAIRINGS: ReadonlyArray<{
@@ -82,6 +102,13 @@ const RECOMMENDED_PAIRINGS: ReadonlyArray<{
     preset: "us_stocks_rule",
   },
 ];
+
+const LAUNCHPAD_PREVIEW_STEPS = [
+  { step: "1. Pre-register", note: "Lock hypothesis & max drawdown gate (required before backtest)" },
+  { step: "2. Backtest", note: "Run simulation + sensitivity grid for verdict (optional 1× holdout)" },
+  { step: "3. Limits", note: "Set simulated paper dollar caps & stops (optional for shadow)" },
+  { step: "4. Launch", note: "Dry-run in shadow or activate on Alpaca paper (Step-Up)" },
+] as const;
 
 export function NewDeploymentPage() {
   const idPrefix = useId();
@@ -124,7 +151,7 @@ export function NewDeploymentPage() {
     [catalog?.templates, templateKey],
   );
 
-  // Preview config_hash and existing duplicates upon entering Step 4 Review (R10).
+  // Preview config_hash and existing duplicates upon entering Step 4 Review.
   useEffect(() => {
     if (stepIdx !== 3 || !selectedTemplate || !resolvedUniverse || !name.trim()) {
       setPreview(null);
@@ -227,14 +254,20 @@ export function NewDeploymentPage() {
     }
   };
 
+  // Computed AFTER Step 2 Universe is chosen so suggested name always matches the selected universe.
   const suggestedName = selectedTemplate
     ? (() => {
-        const presetLabel =
-          universeDraft?.mode === "preset" && universeDraft.presetKey
-            ? presets.find((p) => p.key === universeDraft.presetKey)?.name
-            : null;
-        const raw = presetLabel
-          ? `${selectedTemplate.label} ${selectedTemplate.name} — ${presetLabel}`
+        const presetKey =
+          resolvedUniverse?.kind === "preset" || resolvedUniverse?.kind === "derived"
+            ? resolvedUniverse.preset
+            : universeDraft?.mode === "preset" || universeDraft?.mode === "derived"
+              ? universeDraft.presetKey
+              : null;
+        const presetLabel = presetKey ? presets.find((p) => p.key === presetKey)?.name : null;
+        const customTag = resolvedUniverse?.kind === "custom" ? `Custom (${resolvedUniverse.tickers.length})` : null;
+        const suffix = presetLabel ?? customTag;
+        const raw = suffix
+          ? `${selectedTemplate.label} ${selectedTemplate.name} — ${suffix}`
           : `${selectedTemplate.label} ${selectedTemplate.name}`;
         return raw.slice(0, 80);
       })()
@@ -250,6 +283,21 @@ export function NewDeploymentPage() {
     }
     setStepError(null);
     setStepIdx(1);
+  };
+
+  const handleNextFromUniverse = async () => {
+    if (!selectedTemplate || !universeDraft) return;
+    setStepError(null);
+    setSubmitting(true);
+    const resolved = await resolveUniverseInput(selectedTemplate, universeDraft);
+    setSubmitting(false);
+    setUniverseDraft(resolved.draft);
+    if (!resolved.ok) {
+      setStepError(resolved.error);
+      return;
+    }
+    setResolvedUniverse(resolved.universe);
+    setStepIdx(2);
   };
 
   const handleNextFromParams = () => {
@@ -286,21 +334,6 @@ export function NewDeploymentPage() {
     }
 
     setChangedParams(changed);
-    setStepIdx(2);
-  };
-
-  const handleNextFromUniverse = async () => {
-    if (!selectedTemplate || !universeDraft) return;
-    setStepError(null);
-    setSubmitting(true);
-    const resolved = await resolveUniverseInput(selectedTemplate, universeDraft);
-    setSubmitting(false);
-    setUniverseDraft(resolved.draft);
-    if (!resolved.ok) {
-      setStepError(resolved.error);
-      return;
-    }
-    setResolvedUniverse(resolved.universe);
     setStepIdx(3);
   };
 
@@ -348,7 +381,6 @@ export function NewDeploymentPage() {
       tone: created.warnings.length > 0 ? "warning" : "positive",
     });
 
-    // Route straight to Pre-Registration next in the research-first workflow (R9).
     navigate(`/deployments/${encodeURIComponent(created.id)}?step=prereg`);
   };
 
@@ -369,12 +401,11 @@ export function NewDeploymentPage() {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-xl font-semibold tracking-[-0.02em] text-[var(--q-text-primary)]">New Deployment</h1>
+          <h1 className="q-display text-2xl font-bold text-[var(--q-text-primary)]">New Deployment</h1>
           <p className="text-xs text-[var(--q-text-secondary)]">
-            Configure template, parameters, and universe, then pre-register, backtest, and set paper limits inside the
-            Deployment Workspace.
+            Pick a strategy and universe, name and tune parameters, and save Draft v1 to continue in the Launchpad.
           </p>
         </div>
         <Button
@@ -401,16 +432,16 @@ export function NewDeploymentPage() {
       <Card>
         <CardHeader
           title={`Step ${stepIdx + 1} of ${WIZARD_STEPS.length}: ${currentStep.label.replace(/^\d+\.\s*/, "")}`}
+          description={currentStep.guide}
         />
         <CardContent className="space-y-5">
-          {/* Step 1: Template */}
+          {/* Step 1: Strategy Template */}
           {stepIdx === 0 && (
             <div className="space-y-4">
-              {/* Recommended Starter Setups Strip (R10) */}
               {catalog.templates.length >= 2 && presets.length > 0 && (
                 <div className="space-y-2 rounded-[var(--q-radius-md)] border border-[var(--q-border-subtle)] bg-[var(--q-bg-inset)] p-3.5">
                   <p className="flex items-center gap-1.5 text-xs font-semibold text-[var(--q-text-primary)]">
-                    <Sparkles className="h-3.5 w-3.5 text-[var(--q-accent)]" aria-hidden="true" />
+                    <Sparkles className="h-3.5 w-3.5 text-[var(--q-warning)]" aria-hidden="true" />
                     Recommended starter pairings
                   </p>
                   <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
@@ -428,7 +459,7 @@ export function NewDeploymentPage() {
                             className={cn(
                               "rounded-[var(--q-radius-sm)] border p-2.5 text-left text-xs transition-colors cursor-pointer",
                               active
-                                ? "border-[var(--q-accent)] bg-[var(--q-accent-soft)]"
+                                ? "border-[var(--q-accent-signal)] bg-[var(--q-accent-soft)]"
                                 : "border-[var(--q-border-subtle)] bg-[var(--q-bg-surface)] hover:border-[var(--q-border-strong)]",
                             )}
                           >
@@ -443,7 +474,7 @@ export function NewDeploymentPage() {
               )}
 
               <fieldset className="space-y-3">
-                <legend className="text-xs font-semibold uppercase tracking-[0.05em] text-[var(--q-text-muted)]">
+                <legend className="text-xs font-semibold uppercase tracking-[0.06em] text-[var(--q-text-muted)]">
                   Choose a strategy template
                 </legend>
                 <div className="grid gap-3 lg:grid-cols-2">
@@ -460,7 +491,7 @@ export function NewDeploymentPage() {
                         className={cn(
                           "flex cursor-pointer items-start gap-3 rounded-[var(--q-radius-md)] border p-4 transition-colors",
                           selected
-                            ? "border-[var(--q-accent)] bg-[var(--q-accent-soft)]"
+                            ? "border-[var(--q-accent-signal)] bg-[var(--q-accent-soft)]"
                             : "border-[var(--q-border-subtle)] bg-[var(--q-bg-inset)] hover:border-[var(--q-border-strong)]",
                         )}
                       >
@@ -478,7 +509,7 @@ export function NewDeploymentPage() {
                         />
                         <div className="min-w-0 flex-1 space-y-2">
                           <div className="flex flex-wrap items-center gap-2">
-                            <span className="text-sm font-semibold text-[var(--q-text-primary)]">
+                            <span className="q-display text-sm font-semibold text-[var(--q-text-primary)]">
                               {tpl.label} · {tpl.name}
                             </span>
                             <Badge tone="neutral">{humanize(tpl.family)}</Badge>
@@ -523,8 +554,19 @@ export function NewDeploymentPage() {
             </div>
           )}
 
-          {/* Step 2: Parameters */}
-          {stepIdx === 1 && selectedTemplate && (
+          {/* Step 2: Universe */}
+          {stepIdx === 1 && selectedTemplate && universeDraft && (
+            <UniversePicker
+              template={selectedTemplate}
+              presets={presets}
+              assetClasses={catalog.asset_classes}
+              draft={universeDraft}
+              onChange={setUniverseDraft}
+            />
+          )}
+
+          {/* Step 3: Name & Parameters */}
+          {stepIdx === 2 && selectedTemplate && (
             <div className="space-y-5">
               <div className="grid gap-4 sm:grid-cols-2">
                 <div className="space-y-1">
@@ -611,17 +653,6 @@ export function NewDeploymentPage() {
             </div>
           )}
 
-          {/* Step 3: Universe */}
-          {stepIdx === 2 && selectedTemplate && universeDraft && (
-            <UniversePicker
-              template={selectedTemplate}
-              presets={presets}
-              assetClasses={catalog.asset_classes}
-              draft={universeDraft}
-              onChange={setUniverseDraft}
-            />
-          )}
-
           {/* Step 4: Review & Create */}
           {stepIdx === 3 && selectedTemplate && resolvedUniverse && (
             <div className="space-y-4">
@@ -647,22 +678,8 @@ export function NewDeploymentPage() {
                 </InlineAlert>
               )}
 
-              <div className="rounded-[var(--q-radius-md)] border border-[var(--q-border-subtle)] bg-[var(--q-bg-inset)] p-4">
+              <div className="rounded-[var(--q-radius-md)] border border-[var(--q-border-default)] bg-[var(--q-bg-inset)] p-4">
                 <dl className="grid gap-3.5 text-xs sm:grid-cols-2">
-                  <div>
-                    <div className="flex items-center justify-between gap-2">
-                      <dt className="text-[var(--q-text-muted)]">Name</dt>
-                      <button
-                        type="button"
-                        onClick={() => setStepIdx(1)}
-                        className="inline-flex items-center gap-1 text-[11px] text-[var(--q-accent)] hover:underline cursor-pointer"
-                      >
-                        <Pencil className="h-2.5 w-2.5" aria-hidden="true" />
-                        <span>Edit</span>
-                      </button>
-                    </div>
-                    <dd className="mt-0.5 text-sm font-semibold text-[var(--q-text-primary)]">{name.trim()}</dd>
-                  </div>
                   <div>
                     <div className="flex items-center justify-between gap-2">
                       <dt className="text-[var(--q-text-muted)]">Template</dt>
@@ -678,6 +695,20 @@ export function NewDeploymentPage() {
                     <dd className="mt-0.5 text-sm font-medium text-[var(--q-text-primary)]">
                       {selectedTemplate.label} · {selectedTemplate.name}
                     </dd>
+                  </div>
+                  <div>
+                    <div className="flex items-center justify-between gap-2">
+                      <dt className="text-[var(--q-text-muted)]">Name</dt>
+                      <button
+                        type="button"
+                        onClick={() => setStepIdx(2)}
+                        className="inline-flex items-center gap-1 text-[11px] text-[var(--q-accent)] hover:underline cursor-pointer"
+                      >
+                        <Pencil className="h-2.5 w-2.5" aria-hidden="true" />
+                        <span>Edit</span>
+                      </button>
+                    </div>
+                    <dd className="mt-0.5 text-sm font-semibold text-[var(--q-text-primary)]">{name.trim()}</dd>
                   </div>
                   <div>
                     <dt className="text-[var(--q-text-muted)]">Changed parameters</dt>
@@ -701,7 +732,7 @@ export function NewDeploymentPage() {
                       <dt className="text-[var(--q-text-muted)]">Universe</dt>
                       <button
                         type="button"
-                        onClick={() => setStepIdx(2)}
+                        onClick={() => setStepIdx(1)}
                         className="inline-flex items-center gap-1 text-[11px] text-[var(--q-accent)] hover:underline cursor-pointer"
                       >
                         <Pencil className="h-2.5 w-2.5" aria-hidden="true" />
@@ -721,6 +752,28 @@ export function NewDeploymentPage() {
                   </div>
                 )}
               </div>
+
+              {/* Plain-English What Happens Next Launchpad Roadmap */}
+              <div className="rounded-[var(--q-radius-md)] border border-[var(--q-accent-border)] bg-[var(--q-accent-soft)] p-4">
+                <p className="flex items-center gap-1.5 text-xs font-semibold text-[var(--q-text-primary)]">
+                  <ArrowRight className="h-3.5 w-3.5 text-[var(--q-accent)]" aria-hidden="true" />
+                  What happens next after saving Draft v1
+                </p>
+                <p className="mt-0.5 text-xs text-[var(--q-text-secondary)]">
+                  Creating a deployment places no orders. You will land in its Launchpad to finish four clear gates:
+                </p>
+                <ol className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                  {LAUNCHPAD_PREVIEW_STEPS.map((item) => (
+                    <li
+                      key={item.step}
+                      className="rounded-[var(--q-radius-sm)] border border-[var(--q-border-subtle)] bg-[var(--q-bg-surface)] p-2.5 text-xs"
+                    >
+                      <p className="q-display font-semibold text-[var(--q-text-primary)]">{item.step}</p>
+                      <p className="mt-0.5 text-[11px] text-[var(--q-text-secondary)]">{item.note}</p>
+                    </li>
+                  ))}
+                </ol>
+              </div>
             </div>
           )}
 
@@ -736,7 +789,7 @@ export function NewDeploymentPage() {
             </InlineAlert>
           )}
 
-          {/* Step navigation footer */}
+          {/* Step Navigation Footer */}
           <div className="flex items-center justify-between border-t border-[var(--q-border-subtle)] pt-4">
             <Button
               variant="outline"
@@ -752,18 +805,18 @@ export function NewDeploymentPage() {
 
             {stepIdx === 0 && (
               <Button variant="primary" onClick={handleNextFromTemplate}>
-                <span>Next: Parameters</span>
-                <ChevronRight className="h-4 w-4" aria-hidden="true" />
-              </Button>
-            )}
-            {stepIdx === 1 && (
-              <Button variant="primary" onClick={handleNextFromParams}>
                 <span>Next: Universe</span>
                 <ChevronRight className="h-4 w-4" aria-hidden="true" />
               </Button>
             )}
-            {stepIdx === 2 && (
+            {stepIdx === 1 && (
               <Button variant="primary" loading={submitting} onClick={() => void handleNextFromUniverse()}>
+                <span>Next: Name &amp; Parameters</span>
+                <ChevronRight className="h-4 w-4" aria-hidden="true" />
+              </Button>
+            )}
+            {stepIdx === 2 && (
+              <Button variant="primary" onClick={handleNextFromParams}>
                 <span>Next: Review</span>
                 <ChevronRight className="h-4 w-4" aria-hidden="true" />
               </Button>
@@ -786,7 +839,7 @@ export function NewDeploymentPage() {
         open={resetConfirmOpen}
         onOpenChange={setResetConfirmOpen}
         title="Discard draft and start over?"
-        body="All template, parameter, and universe selections in this wizard will be cleared."
+        body="All template, universe, and parameter selections in this wizard will be cleared."
         confirmLabel="Start over"
         destructive
         onConfirm={resetWizardNow}

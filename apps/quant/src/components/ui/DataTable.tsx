@@ -214,10 +214,10 @@ export function DataTable<TData>({
       ) : rows.length === 0 ? (
         <EmptyState title={emptyTitle} description={emptyDescription} />
       ) : (
-        <div className="overflow-x-auto rounded-[var(--q-radius-md)] border border-[var(--q-border-subtle)] bg-[var(--q-bg-surface)]">
+        <div className="overflow-x-auto rounded-[var(--q-radius-md)] border border-[var(--q-border-default)] bg-[var(--q-bg-surface)]">
           <table className="w-full border-collapse text-left">
             <caption className="sr-only">{caption}</caption>
-            <thead className="sticky top-0 z-[var(--q-z-sticky)] bg-[var(--q-bg-elevated)]">
+            <thead className="sticky top-0 z-[var(--q-z-sticky)] bg-[var(--q-bg-inset)]">
               {table.getHeaderGroups().map((group) => (
                 <tr key={group.id} className="border-b border-[var(--q-border-default)]">
                   {group.headers.map((header) => {

@@ -48,6 +48,7 @@ export interface ChartPalette {
   positive: string;
   negative: string;
   warning: string;
+  heat: [string, string, string, string, string];
   series: [string, string, string, string, string, string];
   fontSans: string;
   fontMono: string;
@@ -67,25 +68,32 @@ export function readChartPalette(theme: QuantTheme): ChartPalette {
   const isLight = theme === "light";
 
   return {
-    bgSurface: readToken(style, "--q-bg-surface", isLight ? "#FFFFFF" : "#0F1624"),
-    bgElevated: readToken(style, "--q-bg-elevated", isLight ? "#F1F5F9" : "#161F32"),
-    borderSubtle: readToken(style, "--q-border-subtle", isLight ? "#E2E8F0" : "#1E293B"),
-    borderDefault: readToken(style, "--q-border-default", isLight ? "#CBD5E1" : "#2B3952"),
-    textPrimary: readToken(style, "--q-text-primary", isLight ? "#0F172A" : "#E8EEF8"),
-    textSecondary: readToken(style, "--q-text-secondary", isLight ? "#475569" : "#94A3B8"),
-    textMuted: readToken(style, "--q-text-muted", isLight ? "#64748B" : "#6B7B93"),
-    positive: readToken(style, "--q-positive", isLight ? "#047857" : "#10B981"),
-    negative: readToken(style, "--q-negative", isLight ? "#B91C1C" : "#EF4444"),
-    warning: readToken(style, "--q-warning", isLight ? "#B45309" : "#F59E0B"),
-    series: [
-      readToken(style, "--q-chart-1", isLight ? "#0284C7" : "#38BDF8"),
-      readToken(style, "--q-chart-2", isLight ? "#7C3AED" : "#A78BFA"),
-      readToken(style, "--q-chart-3", isLight ? "#059669" : "#34D399"),
-      readToken(style, "--q-chart-4", isLight ? "#D97706" : "#FBBF24"),
-      readToken(style, "--q-chart-5", isLight ? "#DC2626" : "#F87171"),
-      readToken(style, "--q-chart-6", isLight ? "#0D9488" : "#2DD4BF"),
+    bgSurface: readToken(style, "--q-bg-surface", isLight ? "#FFFFFF" : "#162033"),
+    bgElevated: readToken(style, "--q-bg-elevated", isLight ? "#FFFFFF" : "#1C2940"),
+    borderSubtle: readToken(style, "--q-border-subtle", isLight ? "#D6E0EC" : "#1E2D45"),
+    borderDefault: readToken(style, "--q-border-default", isLight ? "#BCCAD9" : "#25344E"),
+    textPrimary: readToken(style, "--q-text-primary", isLight ? "#0C1424" : "#F8FAFC"),
+    textSecondary: readToken(style, "--q-text-secondary", isLight ? "#25344E" : "#B6C4D6"),
+    textMuted: readToken(style, "--q-text-muted", isLight ? "#4A5C78" : "#99A9BD"),
+    positive: readToken(style, "--q-positive", isLight ? "#066644" : "#22D38E"),
+    negative: readToken(style, "--q-negative", isLight ? "#AD3200" : "#FF6D2E"),
+    warning: readToken(style, "--q-warning", isLight ? "#784F00" : "#F5C542"),
+    heat: [
+      readToken(style, "--q-heat-0", isLight ? "#FDD9C6" : "#5B210B"),
+      readToken(style, "--q-heat-1", isLight ? "#F9ECC5" : "#4A3A10"),
+      readToken(style, "--q-heat-2", isLight ? "#D4E5FA" : "#1A3359"),
+      readToken(style, "--q-heat-3", isLight ? "#CCEEDF" : "#124234"),
+      readToken(style, "--q-heat-4", isLight ? "#A7E3C7" : "#0D5A43"),
     ],
-    fontSans: readToken(style, "--q-font-sans", "Inter Variable, system-ui, sans-serif"),
+    series: [
+      readToken(style, "--q-chart-1", isLight ? "#0B54B3" : "#1D8CF8"),
+      readToken(style, "--q-chart-2", isLight ? "#784F00" : "#F5C542"),
+      readToken(style, "--q-chart-3", isLight ? "#066644" : "#22D38E"),
+      readToken(style, "--q-chart-4", isLight ? "#AD3200" : "#FF6D2E"),
+      readToken(style, "--q-chart-5", isLight ? "#5B2EC2" : "#B69BFF"),
+      readToken(style, "--q-chart-6", isLight ? "#0E7490" : "#38BDF8"),
+    ],
+    fontSans: readToken(style, "--q-font-sans", "IBM Plex Sans Variable, system-ui, sans-serif"),
     fontMono: readToken(style, "--q-font-mono", "JetBrains Mono Variable, monospace"),
   };
 }

@@ -28,38 +28,56 @@ import {
   CardContent,
   CardHeader,
   ConfirmDialog,
+  derivePipelineFromSummary,
   EmptyState,
   ErrorState,
   HindsightBadge,
   InlineAlert,
   LoadingState,
   MetricCard,
+  ReturnToBanner,
   StageBadge,
   VerdictBadge,
+  WaypointRail,
   useToast,
 } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { fmtAge, fmtDate, fmtMoney, humanize } from "@/lib/format";
 
-function DeploymentOverviewCard({ summary, onOpen }: { summary: DeploymentSummary; onOpen: (id: string) => void }) {
+const NEXT_TONE_CLASS = {
+  positive: "text-[var(--q-positive)]",
+  accent: "text-[var(--q-accent)]",
+  warning: "text-[var(--q-warning)]",
+  negative: "text-[var(--q-negative)]",
+  neutral: "text-[var(--q-text-muted)]",
+} as const;
+
+function PipelineStrategyCard({ summary, onOpen }: { summary: DeploymentSummary; onOpen: (id: string) => void }) {
   const effectiveVerdictState =
     summary.verdict_state ?? (summary.stage === "draft" && !summary.latest_verdict ? "none" : undefined);
+  const guidance = derivePipelineFromSummary(summary);
 
   return (
-    <article className="flex flex-col justify-between gap-3 rounded-[var(--q-radius-md)] border border-[var(--q-border-subtle)] bg-[var(--q-bg-inset)] p-3.5 transition-colors hover:border-[var(--q-border-strong)]">
-      <div className="space-y-2.5">
+    <article className="flex min-w-0 flex-col justify-between gap-3 rounded-[var(--q-radius-md)] border border-[var(--q-border-default)] bg-[var(--q-bg-surface)] p-3.5 transition-colors hover:border-[var(--q-accent-border)]">
+      <div className="min-w-0 space-y-2.5">
         <div className="flex items-start justify-between gap-2">
-          <button
-            type="button"
-            onClick={() => onOpen(summary.id)}
-            className="min-w-0 truncate text-left text-sm font-semibold text-[var(--q-text-primary)] hover:text-[var(--q-accent)] cursor-pointer"
-          >
-            {summary.name}
-          </button>
+          <div className="min-w-0 flex-1">
+            <button
+              type="button"
+              onClick={() => onOpen(summary.id)}
+              className="q-display block max-w-full truncate text-left text-sm font-semibold text-[var(--q-text-primary)] hover:text-[var(--q-accent)] cursor-pointer"
+            >
+              {summary.name}
+            </button>
+            <p className="q-num mt-0.5 truncate text-[11px] text-[var(--q-text-muted)]">
+              {summary.template_label} · {humanize(summary.template)} · v{summary.current_version}
+              {summary.active_version ? ` (live v${summary.active_version})` : ""}
+            </p>
+          </div>
           <StageBadge stage={summary.stage} />
         </div>
 
-        <div className="flex flex-wrap gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
           <VerdictBadge
             verdict={summary.latest_verdict}
             verdictState={effectiveVerdictState}
@@ -70,40 +88,74 @@ function DeploymentOverviewCard({ summary, onOpen }: { summary: DeploymentSummar
           {summary.hindsight_selected && <HindsightBadge />}
         </div>
 
-        <dl className="grid grid-cols-2 gap-x-3 gap-y-1.5 border-t border-[var(--q-border-subtle)] pt-2.5 text-xs">
-          <div>
-            <dt className="text-[var(--q-text-muted)]">Template</dt>
-            <dd className="q-num truncate font-medium text-[var(--q-text-primary)]">
-              {summary.template_label} · {humanize(summary.template)}
-            </dd>
-          </div>
-          <div>
-            <dt className="text-[var(--q-text-muted)]">Mode</dt>
-            <dd className="font-medium text-[var(--q-text-primary)]">{humanize(summary.mode)}</dd>
-          </div>
-          <div>
-            <dt className="text-[var(--q-text-muted)]">Version</dt>
-            <dd className="q-num font-medium text-[var(--q-text-primary)]">
-              v{summary.current_version}
-              {summary.active_version ? ` (running v${summary.active_version})` : " (idle)"}
-            </dd>
-          </div>
-          <div>
-            <dt className="text-[var(--q-text-muted)]">Allocated capital</dt>
-            <dd className="q-num font-medium text-[var(--q-text-primary)]">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--q-radius-sm)] border border-[var(--q-border-subtle)] bg-[var(--q-bg-inset)] px-2.5 py-2">
+          <WaypointRail waypoints={guidance.waypoints} />
+          <div className="text-right">
+            <p className="text-[10px] uppercase tracking-[0.05em] text-[var(--q-text-muted)]">Allocated</p>
+            <p className="q-num text-xs font-semibold text-[var(--q-text-primary)]">
               {summary.allocated_capital !== null ? fmtMoney(summary.allocated_capital) : "Not set"}
-            </dd>
+            </p>
           </div>
-        </dl>
+        </div>
       </div>
 
-      <div className="flex justify-end border-t border-[var(--q-border-subtle)] pt-2.5">
+      <div className="flex min-w-0 items-center justify-between gap-2 border-t border-[var(--q-border-subtle)] pt-2.5 text-xs">
+        <span className={cn("min-w-0 flex-1 truncate font-medium", NEXT_TONE_CLASS[guidance.tone])}>
+          Next: {guidance.nextAction}
+        </span>
         <Button variant="outline" size="sm" aria-label={`Open ${summary.name}`} onClick={() => onOpen(summary.id)}>
-          <span>Open workspace</span>
+          <span>Open</span>
           <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
         </Button>
       </div>
     </article>
+  );
+}
+
+function PipelineColumn({
+  title,
+  subtitle,
+  dotClass,
+  items,
+  emptyLabel,
+  onOpen,
+}: {
+  title: string;
+  subtitle: string;
+  dotClass: string;
+  items: DeploymentSummary[];
+  emptyLabel: string;
+  onOpen: (id: string) => void;
+}) {
+  return (
+    <section className="flex min-w-0 flex-col gap-3 rounded-[var(--q-radius-lg)] border border-[var(--q-border-subtle)] bg-[var(--q-bg-inset)] p-3.5">
+      <div className="flex items-center justify-between gap-2 border-b border-[var(--q-border-subtle)] pb-2.5">
+        <div className="flex min-w-0 items-center gap-2">
+          <span aria-hidden="true" className={cn("h-2 w-2 shrink-0 rounded-full", dotClass)} />
+          <div className="min-w-0">
+            <h3 className="q-display truncate text-xs font-semibold uppercase tracking-[0.06em] text-[var(--q-text-primary)]">
+              {title}
+            </h3>
+            <p className="truncate text-[11px] text-[var(--q-text-muted)]">{subtitle}</p>
+          </div>
+        </div>
+        <span className="q-num shrink-0 rounded-[var(--q-radius-xs)] border border-[var(--q-border-default)] bg-[var(--q-bg-surface)] px-2 py-0.5 text-[11px] font-semibold text-[var(--q-text-secondary)]">
+          {items.length}
+        </span>
+      </div>
+
+      {items.length === 0 ? (
+        <p className="rounded-[var(--q-radius-sm)] border border-dashed border-[var(--q-border-default)] px-3 py-6 text-center text-xs text-[var(--q-text-muted)]">
+          {emptyLabel}
+        </p>
+      ) : (
+        <div className="min-w-0 space-y-2.5">
+          {items.map((summary) => (
+            <PipelineStrategyCard key={summary.id} summary={summary} onOpen={onOpen} />
+          ))}
+        </div>
+      )}
+    </section>
   );
 }
 
@@ -143,6 +195,24 @@ export function OverviewPage() {
   const heartbeat = data.heartbeat;
   const snapshot = data.latest_snapshot;
   const deploymentNames = new Map(data.deployments.map((d) => [d.id, d.name]));
+
+  const capitalPct =
+    limits && limits.total_capital_cap > 0
+      ? Math.min(100, (data.allocated_total / limits.total_capital_cap) * 100)
+      : null;
+  const tradedPct =
+    limits && limits.max_daily_notional > 0
+      ? Math.min(100, (data.traded_today / limits.max_daily_notional) * 100)
+      : null;
+  const activePct =
+    limits && limits.max_active_deployments > 0
+      ? Math.min(100, (data.active_deployments / limits.max_active_deployments) * 100)
+      : null;
+
+  const activePaper = data.deployments.filter((d) => d.stage === "paper" || d.stage === "paused");
+  const shadowValidated = data.deployments.filter((d) => d.stage === "shadow" || d.stage === "backtested");
+  const inResearch = data.deployments.filter((d) => d.stage === "draft");
+  const stoppedDeps = data.deployments.filter((d) => d.stage === "stopped");
 
   const engageKillSwitch = async () => {
     setKillBusy(true);
@@ -186,12 +256,14 @@ export function OverviewPage() {
 
   return (
     <div className="space-y-5">
-      {/* Page header */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <ReturnToBanner contextHint="release the kill switch below, then return to activate" />
+
+      {/* Page Header */}
+      <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-xl font-semibold tracking-[-0.02em] text-[var(--q-text-primary)]">Desk Overview</h1>
+          <h1 className="q-display text-2xl font-bold text-[var(--q-text-primary)]">Desk Overview</h1>
           <p className="text-xs text-[var(--q-text-secondary)]">
-            Kill switch controls, worker and snapshot health, account limits, and active deployments.
+            Paper desk pulse, kill switch interlock, data snapshot telemetry, and live strategy pipeline.
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -215,11 +287,64 @@ export function OverviewPage() {
         </div>
       </div>
 
-      {/* Top Operations Strip: Kill Switch + System Health */}
-      <div className="grid gap-4 lg:grid-cols-2">
+      {/* 5 Clickable KPI Drill-Down Tiles */}
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+        <MetricCard
+          label="Paper equity"
+          value={fmtMoney(data.equity)}
+          hint={data.equity_date ? `as of ${data.equity_date}` : "No paper ledger yet"}
+          icon={<LineChart className="h-4 w-4" />}
+          onClick={() => navigate("/paper")}
+          actionLabel="Open paper account equity"
+        />
+        <MetricCard
+          label="Capital allocated"
+          value={fmtMoney(data.allocated_total)}
+          hint={limits ? `of ${fmtMoney(limits.total_capital_cap)} cap` : "No capital cap set"}
+          progressPct={capitalPct}
+          icon={<Scale className="h-4 w-4" />}
+          onClick={() => navigate("/risk")}
+          actionLabel="Open capital limits on Risk & Limits"
+        />
+        <MetricCard
+          label="Traded today"
+          value={fmtMoney(data.traded_today)}
+          hint={limits ? `daily cap ${fmtMoney(limits.max_daily_notional)}` : "No daily cap set"}
+          progressPct={tradedPct}
+          icon={<Send className="h-4 w-4" />}
+          onClick={() => navigate("/paper")}
+          actionLabel="Open paper trading ledger"
+        />
+        <MetricCard
+          label="Active deployments"
+          value={
+            limits ? `${data.active_deployments} / ${limits.max_active_deployments}` : String(data.active_deployments)
+          }
+          hint={limits ? `of max ${limits.max_active_deployments}` : "No maximum set"}
+          progressPct={activePct}
+          icon={<Layers className="h-4 w-4" />}
+          onClick={() => navigate("/deployments?stage=paper")}
+          actionLabel="Open active paper deployments"
+        />
+        <MetricCard
+          label="Open alerts"
+          value={String(data.open_alerts)}
+          hint={`${data.open_p1_alerts} P1`}
+          tone={data.open_p1_alerts > 0 ? "negative" : data.open_alerts > 0 ? "warning" : "default"}
+          icon={<AlertTriangle className="h-4 w-4" />}
+          onClick={() => navigate("/alerts")}
+          actionLabel="Open alerts inbox"
+        />
+      </div>
+
+      {/* Horizontal Operations Strip: Kill Switch Interlock + System & Data Health */}
+      <div className="grid gap-4 lg:grid-cols-12">
         <Card
           className={cn(
-            controls.kill_switch_engaged && "border-[var(--q-negative-border)] bg-[var(--q-negative-soft)]",
+            "lg:col-span-7",
+            controls.kill_switch_engaged
+              ? "border-[var(--q-negative-border)] bg-[var(--q-negative-soft)]"
+              : "border-[var(--q-border-default)]",
           )}
         >
           <CardHeader
@@ -229,9 +354,9 @@ export function OverviewPage() {
                 ? "Read-only in research mode (ADR-037)."
                 : controls.kill_switch_engaged
                   ? "Releasing requires Step-Up re-authentication."
-                  : "Halts every deployment from placing new paper orders."
+                  : "Halts every deployment from placing new simulated paper orders."
             }
-            icon={<OctagonAlert className="h-4 w-4" />}
+            icon={<OctagonAlert className="h-4 w-4 text-[var(--q-negative)]" />}
             meta={
               controls.kill_switch_engaged ? (
                 <Badge tone="negative" icon={<OctagonAlert className="h-3 w-3" />}>
@@ -302,7 +427,7 @@ export function OverviewPage() {
                       value={reason}
                       onChange={(e) => setReason(e.target.value)}
                       placeholder="e.g. Unusual volatility or data check"
-                      className="h-8 w-full rounded-[var(--q-radius-sm)] border border-[var(--q-border-default)] bg-[var(--q-bg-inset)] px-2.5 text-xs text-[var(--q-text-primary)]"
+                      className="h-8 w-full rounded-[var(--q-radius-sm)] border border-[var(--q-border-default)] bg-[var(--q-bg-inset)] px-2.5 text-xs text-[var(--q-text-primary)] placeholder:text-[var(--q-text-muted)]"
                     />
                   </div>
                   <Button
@@ -321,10 +446,10 @@ export function OverviewPage() {
           </CardContent>
         </Card>
 
-        <Card>
+        <Card className="lg:col-span-5">
           <CardHeader
             title="System status &amp; market data"
-            description="Paper-trading flag, worker heartbeat, and latest Sharadar snapshot."
+            description="Paper-trading flag, worker heartbeat, and Sharadar snapshot."
             icon={<Activity className="h-4 w-4" />}
             meta={
               <Badge tone={data.paper_trading_enabled ? "positive" : "warning"}>
@@ -336,9 +461,9 @@ export function OverviewPage() {
             <button
               type="button"
               onClick={() => navigate("/data")}
-              className="rounded-[var(--q-radius-sm)] border border-[var(--q-border-subtle)] bg-[var(--q-bg-inset)] p-3 text-left transition-colors hover:border-[var(--q-border-strong)] cursor-pointer"
+              className="rounded-[var(--q-radius-sm)] border border-[var(--q-border-subtle)] bg-[var(--q-bg-inset)] p-3 text-left transition-colors hover:border-[var(--q-accent-border)] cursor-pointer"
             >
-              <p className="flex items-center justify-between gap-1.5 text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--q-text-muted)]">
+              <p className="flex items-center justify-between gap-1.5 text-[11px] font-semibold uppercase tracking-[0.05em] text-[var(--q-text-muted)]">
                 <span className="flex items-center gap-1.5">
                   <Activity className="h-3.5 w-3.5" aria-hidden="true" />
                   Worker heartbeat
@@ -350,7 +475,7 @@ export function OverviewPage() {
                   <p className="q-num text-sm font-semibold text-[var(--q-text-primary)]">
                     {fmtAge(heartbeat.age_seconds)}
                   </p>
-                  <p className="q-num text-[11px] text-[var(--q-text-secondary)]">
+                  <p className="q-num truncate text-[11px] text-[var(--q-text-secondary)]">
                     {heartbeat.worker_id}
                     {heartbeat.code_version ? ` · ${heartbeat.code_version.slice(0, 8)}` : ""}
                   </p>
@@ -363,12 +488,12 @@ export function OverviewPage() {
             <button
               type="button"
               onClick={() => navigate("/data")}
-              className="rounded-[var(--q-radius-sm)] border border-[var(--q-border-subtle)] bg-[var(--q-bg-inset)] p-3 text-left transition-colors hover:border-[var(--q-border-strong)] cursor-pointer"
+              className="rounded-[var(--q-radius-sm)] border border-[var(--q-border-subtle)] bg-[var(--q-bg-inset)] p-3 text-left transition-colors hover:border-[var(--q-accent-border)] cursor-pointer"
             >
-              <p className="flex items-center justify-between gap-1.5 text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--q-text-muted)]">
+              <p className="flex items-center justify-between gap-1.5 text-[11px] font-semibold uppercase tracking-[0.05em] text-[var(--q-text-muted)]">
                 <span className="flex items-center gap-1.5">
                   <Database className="h-3.5 w-3.5" aria-hidden="true" />
-                  Latest data snapshot
+                  Latest snapshot
                 </span>
                 <ArrowRight className="h-3 w-3" aria-hidden="true" />
               </p>
@@ -394,55 +519,11 @@ export function OverviewPage() {
         </Card>
       </div>
 
-      {/* 5 Clickable KPI Drill-Down Tiles (R16) */}
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-        <MetricCard
-          label="Capital allocated"
-          value={fmtMoney(data.allocated_total)}
-          hint={limits ? `of ${fmtMoney(limits.total_capital_cap)} cap` : "No capital cap set"}
-          icon={<Scale className="h-4 w-4" />}
-          onClick={() => navigate("/risk")}
-          actionLabel="Open capital limits on Risk & Limits"
-        />
-        <MetricCard
-          label="Active deployments"
-          value={String(data.active_deployments)}
-          hint={limits ? `of max ${limits.max_active_deployments}` : "No maximum set"}
-          icon={<Layers className="h-4 w-4" />}
-          onClick={() => navigate("/deployments?stage=paper")}
-          actionLabel="Open active paper deployments"
-        />
-        <MetricCard
-          label="Traded today"
-          value={fmtMoney(data.traded_today)}
-          hint={limits ? `daily cap ${fmtMoney(limits.max_daily_notional)}` : "No daily cap set"}
-          icon={<Send className="h-4 w-4" />}
-          onClick={() => navigate("/paper")}
-          actionLabel="Open paper trading ledger"
-        />
-        <MetricCard
-          label="Paper equity"
-          value={fmtMoney(data.equity)}
-          hint={data.equity_date ? `as of ${data.equity_date}` : "No paper ledger yet"}
-          icon={<LineChart className="h-4 w-4" />}
-          onClick={() => navigate("/paper")}
-          actionLabel="Open paper account equity"
-        />
-        <MetricCard
-          label="Open alerts"
-          value={String(data.open_alerts)}
-          hint={`${data.open_p1_alerts} P1`}
-          tone={data.open_p1_alerts > 0 ? "negative" : "default"}
-          icon={<AlertTriangle className="h-4 w-4" />}
-          onClick={() => navigate("/alerts")}
-          actionLabel="Open alerts inbox"
-        />
-      </div>
-
-      {/* Deployments Grid */}
+      {/* Strategy Pipeline Board (3 Stage Columns) */}
       <Card>
         <CardHeader
-          title="Deployments"
+          title="Strategy Pipeline"
+          description="Strategies grouped by maturity from draft research to simulated paper execution, with 5-point waypoint tracks."
           meta={data.deployments.length}
           icon={<Layers className="h-4 w-4" />}
           actions={
@@ -451,7 +532,7 @@ export function OverviewPage() {
             </Button>
           }
         />
-        <CardContent>
+        <CardContent className="space-y-4">
           {data.deployments.length === 0 ? (
             <EmptyState
               title="No deployments yet"
@@ -468,15 +549,51 @@ export function OverviewPage() {
               }
             />
           ) : (
-            <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-              {data.deployments.map((summary) => (
-                <DeploymentOverviewCard
-                  key={summary.id}
-                  summary={summary}
+            <>
+              <div className="grid gap-4 lg:grid-cols-3">
+                <PipelineColumn
+                  title="Active on Paper"
+                  subtitle="Running or paused paper books"
+                  dotClass="bg-[var(--q-positive)]"
+                  items={activePaper}
+                  emptyLabel="No active or paused paper strategies yet."
                   onOpen={(id) => navigate(`/deployments/${encodeURIComponent(id)}`)}
                 />
-              ))}
-            </div>
+                <PipelineColumn
+                  title="Shadow & Validated"
+                  subtitle="Dry-running or backtested candidates"
+                  dotClass="bg-[var(--q-accent-signal)]"
+                  items={shadowValidated}
+                  emptyLabel="No shadow or backtested candidates waiting."
+                  onOpen={(id) => navigate(`/deployments/${encodeURIComponent(id)}`)}
+                />
+                <PipelineColumn
+                  title="Building in Research"
+                  subtitle="Drafts awaiting pre-registration"
+                  dotClass="bg-[var(--q-warning)]"
+                  items={inResearch}
+                  emptyLabel="No drafts in research — start a new strategy anytime."
+                  onOpen={(id) => navigate(`/deployments/${encodeURIComponent(id)}`)}
+                />
+              </div>
+
+              {stoppedDeps.length > 0 && (
+                <details className="rounded-[var(--q-radius-md)] border border-[var(--q-border-subtle)] bg-[var(--q-bg-inset)] p-3 text-xs">
+                  <summary className="cursor-pointer font-medium text-[var(--q-text-secondary)]">
+                    Archived / Stopped strategies ({stoppedDeps.length})
+                  </summary>
+                  <div className="mt-3 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+                    {stoppedDeps.map((summary) => (
+                      <PipelineStrategyCard
+                        key={summary.id}
+                        summary={summary}
+                        onOpen={(id) => navigate(`/deployments/${encodeURIComponent(id)}`)}
+                      />
+                    ))}
+                  </div>
+                </details>
+              )}
+            </>
           )}
         </CardContent>
       </Card>
@@ -506,7 +623,7 @@ export function OverviewPage() {
                 return (
                   <li
                     key={event.id}
-                    className="flex flex-wrap items-center justify-between gap-2 py-2.5 first:pt-0 last:pb-0 text-xs"
+                    className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs first:pt-0 last:pb-0"
                   >
                     <div className="min-w-0">
                       <p className="font-medium text-[var(--q-text-primary)]">

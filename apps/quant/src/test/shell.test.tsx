@@ -3,7 +3,6 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "@/App";
 import { AUTH_TOKEN_KEY } from "@/api/auth";
-import { QUANT_SIDEBAR_MODE_KEY } from "@/lib/theme";
 import {
   jsonResponse,
   makeAdminUser,
@@ -136,8 +135,7 @@ describe("Quant AppShell, Command Palette & XSS inertness (R5, R12)", () => {
     expect(screen.getByRole("menuitem", { name: /Back to portfolio/i })).toHaveAttribute("href", "/");
   });
 
-  it("keeps full-width header brand & alert pill static across Expanded, Collapsed, and Expand-on-hover sidebar modes (R2, R3)", async () => {
-    const user = userEvent.setup();
+  it("renders the 2-Tier Top Pipeline Masthead with stage links, + New strategy CTA, and alert pill without a desktop sidebar", async () => {
     const overview = makeOverview({ open_alerts: 3, open_p1_alerts: 1 });
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const url = String(input);
@@ -151,19 +149,19 @@ describe("Quant AppShell, Command Palette & XSS inertness (R5, R12)", () => {
 
     const header = container.querySelector("header")!;
     expect(header).not.toBeNull();
+    expect(container.querySelector("aside[data-sidebar-mode]")).toBeNull();
     expect(within(header).getByRole("link", { name: "Quant Research Desk home" })).toBeInTheDocument();
     expect(within(header).getByRole("button", { name: /3 open alerts/i })).toBeInTheDocument();
+    expect(within(header).getByRole("button", { name: /New strategy/i })).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Sidebar control" }));
-    await user.click(await screen.findByRole("menuitemradio", { name: "Expanded" }));
-    expect(window.localStorage.getItem(QUANT_SIDEBAR_MODE_KEY)).toBe("expanded");
-    expect(within(header).getByRole("link", { name: "Quant Research Desk home" })).toBeInTheDocument();
-
-    await user.click(screen.getByRole("button", { name: "Sidebar control" }));
-    await user.click(await screen.findByRole("menuitemradio", { name: "Collapsed" }));
-    expect(window.localStorage.getItem(QUANT_SIDEBAR_MODE_KEY)).toBe("collapsed");
-    expect(within(header).getByRole("link", { name: "Quant Research Desk home" })).toBeInTheDocument();
-    expect(within(header).getByRole("button", { name: /3 open alerts/i })).toBeInTheDocument();
+    const nav = within(header).getByRole("navigation", { name: "Quant navigation" });
+    expect(within(nav).getByRole("link", { name: "Overview" })).toHaveAttribute("href", "/");
+    expect(within(nav).getByRole("link", { name: "Strategies" })).toHaveAttribute("href", "/deployments");
+    expect(within(nav).getByRole("link", { name: "Backtests & Compare" })).toHaveAttribute("href", "/backtests");
+    expect(within(nav).getByRole("link", { name: "Validation" })).toHaveAttribute("href", "/validation");
+    expect(within(nav).getByRole("link", { name: "Paper" })).toHaveAttribute("href", "/paper");
+    expect(within(nav).getByRole("link", { name: "Risk & Limits" })).toHaveAttribute("href", "/risk");
+    expect(within(nav).getByRole("link", { name: /Data & Alerts/i })).toHaveAttribute("href", "/data");
   });
 
   it("hydrates running jobs from heartbeat.running, routes settled holdout jobs to ?step=research, fires completion toast, and closes Jobs popover (R8)", async () => {
