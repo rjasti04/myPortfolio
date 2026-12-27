@@ -19,12 +19,14 @@ import {
   HindsightBadge,
   InlineAlert,
   LoadingState,
+  PairedViewSwitch,
   Select,
   StageBadge,
   VerdictBadge,
   useToast,
 } from "@/components/ui";
 import { isFiniteNumber } from "@/lib/analytics";
+import { cn } from "@/lib/cn";
 import { fmtDate, fmtNum, humanize } from "@/lib/format";
 
 type BacktestMode = "single" | "walk_forward" | "combined";
@@ -277,12 +279,32 @@ export function BacktestsPage() {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-semibold tracking-[-0.02em] text-[var(--q-text-primary)]">Backtests</h1>
-          <p className="text-xs text-[var(--q-text-secondary)]">
-            Queue Single, Walk-Forward, or Combined runs into the worker and inspect run history.
-          </p>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div className="space-y-2">
+          <PairedViewSwitch
+            ariaLabel="Backtest views"
+            items={[
+              {
+                to: "/backtests",
+                label: "Runs & Queue",
+                icon: <FlaskConical className="h-3.5 w-3.5" />,
+                active: true,
+                badge: runs.length,
+              },
+              {
+                to: "/compare",
+                label: "Compare Runs",
+                icon: <GitCompare className="h-3.5 w-3.5" />,
+                active: false,
+              },
+            ]}
+          />
+          <div>
+            <h1 className="q-display text-2xl font-bold text-[var(--q-text-primary)]">Backtests</h1>
+            <p className="text-xs text-[var(--q-text-secondary)]">
+              Queue Single, Walk-Forward, or Combined runs into the worker and inspect run history.
+            </p>
+          </div>
         </div>
         <div className="flex items-center gap-2">
           <Button
@@ -330,7 +352,12 @@ export function BacktestsPage() {
                     return (
                       <div
                         key={dep.id}
-                        className="flex items-center justify-between gap-2 rounded-[var(--q-radius-sm)] border border-[var(--q-border-subtle)] bg-[var(--q-bg-inset)] px-3 py-2 text-xs hover:border-[var(--q-border-strong)]"
+                        className={cn(
+                          "flex items-center justify-between gap-2 rounded-[var(--q-radius-sm)] border px-3 py-2 text-xs transition-colors",
+                          checked
+                            ? "border-[var(--q-accent-border)] bg-[var(--q-accent-soft)]"
+                            : "border-[var(--q-border-subtle)] bg-[var(--q-bg-inset)] hover:border-[var(--q-border-strong)]",
+                        )}
                       >
                         <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2">
                           <input

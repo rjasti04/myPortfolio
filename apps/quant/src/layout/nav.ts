@@ -13,43 +13,43 @@ import {
   ShieldAlert,
 } from "lucide-react";
 
+export type NavGroup = "Desk" | "Research" | "Execution" | "Ops";
+
 export interface NavItem {
   to: string;
   label: string;
-  group: "Desk" | "Research" | "Execution" | "Operations";
+  group: NavGroup;
   icon: ComponentType<{ className?: string }>;
   keywords: string[];
   badgeKey?: "alerts";
+  /** Extra pathname prefixes that keep this masthead item active. */
+  matchPrefixes?: readonly string[];
 }
 
+/** 7 primary stage-ordered masthead destinations (Research -> Validate -> Deploy -> Monitor). */
 export const NAV_ITEMS: readonly NavItem[] = [
   {
     to: "/",
     label: "Overview",
     group: "Desk",
     icon: LayoutDashboard,
-    keywords: ["home", "dashboard", "kill switch", "kpi", "summary"],
+    keywords: ["home", "dashboard", "kill switch", "kpi", "summary", "pipeline"],
   },
   {
     to: "/deployments",
-    label: "Deployments",
-    group: "Desk",
+    label: "Strategies",
+    group: "Research",
     icon: Layers,
-    keywords: ["strategies", "versions", "lifecycle", "shadow", "paper"],
-  },
-  {
-    to: "/new",
-    label: "New deployment",
-    group: "Desk",
-    icon: PlusCircle,
-    keywords: ["wizard", "create", "template", "catalog"],
+    keywords: ["deployments", "strategies", "versions", "lifecycle", "launchpad", "shadow", "paper"],
+    matchPrefixes: ["/deployments"],
   },
   {
     to: "/backtests",
-    label: "Backtests",
+    label: "Backtests & Compare",
     group: "Research",
     icon: BarChart3,
-    keywords: ["runs", "queue", "walk-forward", "combined"],
+    keywords: ["runs", "queue", "walk-forward", "combined", "compare", "overlay", "diff"],
+    matchPrefixes: ["/backtests", "/compare"],
   },
   {
     to: "/validation",
@@ -57,6 +57,46 @@ export const NAV_ITEMS: readonly NavItem[] = [
     group: "Research",
     icon: CheckCircle2,
     keywords: ["report", "tearsheet", "sensitivity", "heatmap", "diagnostics", "holdout"],
+    matchPrefixes: ["/validation"],
+  },
+  {
+    to: "/paper",
+    label: "Paper",
+    group: "Execution",
+    icon: Send,
+    keywords: ["paper trading", "nav", "positions", "exposure", "orders", "fills", "alpaca"],
+    matchPrefixes: ["/paper"],
+  },
+  {
+    to: "/risk",
+    label: "Risk & Limits",
+    group: "Execution",
+    icon: ShieldAlert,
+    keywords: ["caps", "portfolio limits", "c2", "budgets", "risk events"],
+    matchPrefixes: ["/risk"],
+  },
+  {
+    to: "/data",
+    label: "Data & Alerts",
+    group: "Ops",
+    icon: Database,
+    keywords: ["snapshots", "heartbeat", "worker", "tickers", "sharadar", "alerts", "p1", "p2", "p3", "incidents"],
+    badgeKey: "alerts",
+    matchPrefixes: ["/data", "/alerts"],
+  },
+];
+
+export const NAV_GROUPS: readonly NavGroup[] = ["Desk", "Research", "Execution", "Ops"];
+
+/** Full direct-route list for Cmd+K Quick Jump and mobile drawer deep links. */
+export const COMMAND_NAV_ITEMS: readonly NavItem[] = [
+  ...NAV_ITEMS,
+  {
+    to: "/new",
+    label: "New strategy",
+    group: "Research",
+    icon: PlusCircle,
+    keywords: ["wizard", "create", "new deployment", "template", "catalog"],
   },
   {
     to: "/compare",
@@ -66,36 +106,21 @@ export const NAV_ITEMS: readonly NavItem[] = [
     keywords: ["overlay", "diff", "benchmark", "strategies"],
   },
   {
-    to: "/paper",
-    label: "Paper trading",
-    group: "Execution",
-    icon: Send,
-    keywords: ["nav", "positions", "exposure", "orders", "fills", "alpaca"],
-  },
-  {
-    to: "/risk",
-    label: "Risk & limits",
-    group: "Execution",
-    icon: ShieldAlert,
-    keywords: ["caps", "portfolio limits", "c2", "budgets", "risk events"],
-  },
-  {
-    to: "/data",
-    label: "Data & instruments",
-    group: "Operations",
-    icon: Database,
-    keywords: ["snapshots", "heartbeat", "worker", "tickers", "sharadar"],
-  },
-  {
     to: "/alerts",
     label: "Alerts",
-    group: "Operations",
+    group: "Ops",
     icon: AlertTriangle,
     keywords: ["p1", "p2", "p3", "incidents", "acknowledge"],
     badgeKey: "alerts",
   },
 ];
 
-export const NAV_GROUPS: readonly NavItem["group"][] = ["Desk", "Research", "Execution", "Operations"];
+export function isNavItemActive(item: NavItem, pathname: string): boolean {
+  if (item.to === "/") {
+    return pathname === "/" || pathname === "";
+  }
+  const prefixes = item.matchPrefixes ?? [item.to];
+  return prefixes.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
+}
 
 export { Activity };

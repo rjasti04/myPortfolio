@@ -19,9 +19,9 @@ export function TabsTrigger({ className, ...props }: React.ComponentPropsWithout
   return (
     <RadixTabs.Trigger
       className={cn(
-        "inline-flex items-center gap-1.5 whitespace-nowrap border-b-2 border-transparent px-3 py-2 text-xs font-medium text-[var(--q-text-secondary)] transition-colors cursor-pointer",
+        "inline-flex items-center gap-1.5 whitespace-nowrap border-b-2 border-transparent px-3 py-2.5 text-xs font-medium text-[var(--q-text-secondary)] transition-colors cursor-pointer",
         "hover:text-[var(--q-text-primary)]",
-        "data-[state=active]:border-[var(--q-accent)] data-[state=active]:text-[var(--q-text-primary)]",
+        "data-[state=active]:border-[var(--q-accent-signal)] data-[state=active]:font-semibold data-[state=active]:text-[var(--q-text-primary)]",
         className,
       )}
       {...props}

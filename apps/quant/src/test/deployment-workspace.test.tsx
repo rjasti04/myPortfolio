@@ -670,4 +670,94 @@ describe("Quant Deployments Table & Workspace Lifecycle Rail (R15)", () => {
     });
     expect(await screen.findByText(/Activated with rejected-verdict override/i)).toBeInTheDocument();
   });
+
+  it("auto-resumes on the next incomplete Launchpad stage when ?step= is omitted", async () => {
+    window.localStorage.setItem(AUTH_TOKEN_KEY, makeJwt("admin-1"));
+    const dep = makeDeploymentOut({
+      id: "dep-auto-resume",
+      name: "Auto Resume Trend",
+      stage: "backtested",
+      status: "backtested",
+      limits: null,
+      readiness: { shadow: [], activate: ["limits_missing"] },
+    });
+    window.history.replaceState({}, "", `/deployments/${dep.id}`);
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.endsWith("/auth/me")) return jsonResponse(makeAdminUser());
+      if (url.endsWith("/quant/overview")) return jsonResponse(makeOverview());
+      if (url.endsWith(`/quant/deployments/${dep.id}`)) return jsonResponse(dep);
+      if (url.endsWith("/quant/catalog")) return jsonResponse(makeCatalog());
+      if (url.endsWith("/quant/presets")) return jsonResponse(makePresets());
+      if (url.endsWith("/quant/limits")) return jsonResponse(makeGlobalLimits());
+      return jsonResponse({}, 404);
+    });
+
+    render(<App basename="/" />);
+    expect(await screen.findByRole("heading", { level: 1, name: "Auto Resume Trend" })).toBeInTheDocument();
+    // Pre-reg and backtest are complete, limits are missing -> auto-lands on Limits & Risk
+    expect(await screen.findByLabelText("Allocated capital ($)")).toBeInTheDocument();
+  });
+
+  it("preserves unsaved Risk Threshold edits when saving Dollar Limits independently", async () => {
+    const user = userEvent.setup();
+    openDraft("limits");
+
+    const allocInput = await screen.findByLabelText("Allocated capital ($)");
+    await user.type(allocInput, "25000");
+    await user.type(screen.getByLabelText("Max per order ($)"), "5000");
+    await user.type(screen.getByLabelText("Max traded per day ($)"), "10000");
+    await user.type(screen.getByLabelText("Max per position ($)"), "10000");
+
+    // Edit Risk Thresholds before saving Dollar Limits
+    const stopLossInput = screen.getByLabelText(/Fraction of entry price/i);
+    await user.clear(stopLossInput);
+    await user.type(stopLossInput, "0.12");
+
+    await user.click(screen.getByRole("button", { name: "Save dollar limits" }));
+    await confirmStepUp(user, "123456");
+    expect(await screen.findByText("Dollar limits saved")).toBeInTheDocument();
+
+    // Unsaved risk threshold edit AND dirty-navigation guard must survive the independent limits save
+    expect(screen.getByLabelText(/Fraction of entry price/i)).toHaveValue("0.12");
+    await user.click(screen.getByRole("button", { name: /Lifecycle & Activation/i }));
+    expect(await screen.findByRole("dialog", { name: /Discard unsaved edits/i })).toBeInTheDocument();
+  });
+
+  it("splits Account-wide blockers with safe ?returnTo= round-trip to Risk & Limits", async () => {
+    const user = userEvent.setup();
+    window.localStorage.setItem(AUTH_TOKEN_KEY, makeJwt("admin-1"));
+    const dep = makeDeploymentOut({
+      id: "dep-global-blocked",
+      name: "Global Blocked Strategy",
+      stage: "backtested",
+      status: "backtested",
+      readiness: { shadow: [], activate: ["global_limits_missing"] },
+    });
+    window.history.replaceState({}, "", `/deployments/${dep.id}?step=lifecycle`);
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.endsWith("/auth/me")) return jsonResponse(makeAdminUser());
+      if (url.endsWith("/quant/overview")) return jsonResponse(makeOverview({ global_limits: null }));
+      if (url.endsWith(`/quant/deployments/${dep.id}`)) return jsonResponse(dep);
+      if (url.endsWith("/quant/catalog")) return jsonResponse(makeCatalog());
+      if (url.endsWith("/quant/presets")) return jsonResponse(makePresets());
+      if (url.endsWith("/quant/limits")) {
+        return jsonResponse({ limits: null, allocated_total: 0, active_deployments: 0 });
+      }
+      if (url.endsWith("/quant/portfolio-limits")) return jsonResponse({ limits: [] });
+      if (url.endsWith("/quant/budgets")) return jsonResponse({ budgets: [], account_vol_target: 0.1 });
+      if (url.includes("/quant/risk-events")) return jsonResponse({ events: [] });
+      return jsonResponse({}, 404);
+    });
+
+    render(<App basename="/" />);
+    expect(await screen.findByText("Account-wide")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Risk & Limits/i }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Risk & Limits" })).toBeInTheDocument();
+    const backLink = screen.getByRole("link", { name: /Return to Global Blocked Strategy/i });
+    expect(backLink).toHaveAttribute("href", "/deployments/dep-global-blocked?step=lifecycle");
+  });
 });

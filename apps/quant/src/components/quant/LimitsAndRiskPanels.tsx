@@ -1,6 +1,7 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { Check, Shield, Sliders, Wand2 } from "lucide-react";
+import { ArrowRight, Check, Shield, Sliders, Wand2 } from "lucide-react";
 import { quantSend } from "@/api/client";
 import { quantKeys, quantQueries } from "@/api/queries";
 import type { BudgetsOut, DeploymentOut, DollarLimitsIn, RiskThresholdsIn } from "@/api/types";
@@ -9,6 +10,7 @@ import { useStepUp } from "@/auth/StepUpContext";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent, CardHeader } from "@/components/ui/Card";
+import { buildReturnHref } from "@/components/ui/ReturnToBanner";
 import { Select } from "@/components/ui/Select";
 import { InlineAlert } from "@/components/ui/States";
 import { Switch } from "@/components/ui/Switch";
@@ -44,7 +46,7 @@ export function LimitsAndRiskPanels({
     enabled: !isResearchOnly,
   });
 
-  // --- Dollar limits + risk budget state ---
+  // --- Dollar limits + risk budget state (synced independently from risk thresholds) ---
   const [allocatedText, setAllocatedText] = useState(
     deployment.limits ? String(deployment.limits.allocated_capital) : "",
   );
@@ -64,7 +66,7 @@ export function LimitsAndRiskPanels({
   const [limitsError, setLimitsError] = useState<string | null>(null);
   const [savingLimits, setSavingLimits] = useState(false);
 
-  // --- Risk thresholds state ---
+  // --- Risk thresholds state (synced independently so saving dollar limits never wipes risk edits) ---
   const r = deployment.risk;
   const [stopLossOn, setStopLossOn] = useState(r.stop_loss_pct !== null);
   const [stopLossText, setStopLossText] = useState(r.stop_loss_pct !== null ? String(r.stop_loss_pct) : "");
@@ -87,6 +89,46 @@ export function LimitsAndRiskPanels({
   const [activeBreakdown, setActiveBreakdown] = useState(r.active_breakdown);
   const [riskError, setRiskError] = useState<string | null>(null);
   const [savingRisk, setSavingRisk] = useState(false);
+
+  const limitsSyncKey = JSON.stringify([deployment.id, deployment.limits, deployment.budget]);
+  const prevLimitsSyncKeyRef = useRef(limitsSyncKey);
+  useEffect(() => {
+    if (prevLimitsSyncKeyRef.current === limitsSyncKey) return;
+    prevLimitsSyncKeyRef.current = limitsSyncKey;
+    setAllocatedText(deployment.limits ? String(deployment.limits.allocated_capital) : "");
+    setMaxOrderText(deployment.limits ? String(deployment.limits.max_order_notional) : "");
+    setMaxDailyText(deployment.limits ? String(deployment.limits.max_daily_notional) : "");
+    setMaxPosText(deployment.limits ? String(deployment.limits.max_position_notional) : "");
+    setBudgetVolText(
+      !deployment.budget.is_default && deployment.budget.budget_vol !== null
+        ? String(deployment.budget.budget_vol)
+        : "",
+    );
+    setClusterOverride(deployment.budget.cluster_override ?? "");
+  }, [deployment.budget, deployment.limits, limitsSyncKey]);
+
+  const riskSyncKey = JSON.stringify([deployment.id, deployment.risk]);
+  const prevRiskSyncKeyRef = useRef(riskSyncKey);
+  useEffect(() => {
+    if (prevRiskSyncKeyRef.current === riskSyncKey) return;
+    prevRiskSyncKeyRef.current = riskSyncKey;
+    const nextRisk = deployment.risk;
+    setStopLossOn(nextRisk.stop_loss_pct !== null);
+    setStopLossText(nextRisk.stop_loss_pct !== null ? String(nextRisk.stop_loss_pct) : "");
+    setTrailingKind(nextRisk.trailing_stop_kind ?? "off");
+    setTrailingValText(nextRisk.trailing_stop_value !== null ? String(nextRisk.trailing_stop_value) : "");
+    setReentryText(String(nextRisk.reentry_cooldown_sessions));
+    setLosingText(String(nextRisk.losing_stop_cooldown_sessions));
+    setStopCheck(nextRisk.stop_check);
+    setDailyLossOn(nextRisk.daily_loss_pct !== null);
+    setDailyLossText(nextRisk.daily_loss_pct !== null ? String(nextRisk.daily_loss_pct) : "");
+    setBreakdownOn(nextRisk.breakdown_multiple !== null);
+    setBreakdownText(nextRisk.breakdown_multiple !== null ? String(nextRisk.breakdown_multiple) : "");
+    setVolBreachOn(nextRisk.vol_breach_multiple !== null);
+    setVolBreachText(nextRisk.vol_breach_multiple !== null ? String(nextRisk.vol_breach_multiple) : "");
+    setDrawdownLadder(nextRisk.drawdown_ladder);
+    setActiveBreakdown(nextRisk.active_breakdown);
+  }, [deployment.risk, riskSyncKey]);
 
   const initAllocated = deployment.limits ? String(deployment.limits.allocated_capital) : "";
   const initMaxOrder = deployment.limits ? String(deployment.limits.max_order_notional) : "";
@@ -121,7 +163,7 @@ export function LimitsAndRiskPanels({
 
   useEffect(() => {
     onDirtyChange?.(isDirty);
-  }, [isDirty, onDirtyChange]);
+  }, [isDirty, onDirtyChange, limitsSyncKey, riskSyncKey]);
 
   if (isResearchOnly) {
     return (
@@ -484,8 +526,15 @@ export function LimitsAndRiskPanels({
               </span>
             </div>
           ) : globalLimitsQuery.isSuccess ? (
-            <InlineAlert tone="warning">
-              Account-wide limits are not configured yet. Set them on Risk &amp; Limits before activating on paper.
+            <InlineAlert tone="warning" title="Account-wide limits not set yet">
+              Set your account-wide capital and order caps first before activating this strategy on simulated paper.{" "}
+              <Link
+                to={buildReturnHref("/risk", `/deployments/${deployment.id}?step=limits`, deployment.name)}
+                className="inline-flex items-center gap-0.5 font-medium text-[var(--q-accent)] underline"
+              >
+                <span>Open Risk &amp; Limits</span>
+                <ArrowRight className="h-3 w-3" aria-hidden="true" />
+              </Link>
             </InlineAlert>
           ) : null}
 

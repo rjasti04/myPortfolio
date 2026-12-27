@@ -94,14 +94,11 @@ export function ChartCard({
   };
 
   return (
-    <figure className="rounded-[var(--q-radius-lg)] border border-[var(--q-border-subtle)] bg-[var(--q-bg-surface)] shadow-[var(--q-shadow-sm)]">
+    <figure className="overflow-hidden rounded-[var(--q-radius-lg)] border border-[var(--q-border-default)] bg-[var(--q-bg-surface)] shadow-[var(--q-shadow-sm)]">
       <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[var(--q-border-subtle)] px-4 py-3">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <figcaption
-              id={captionId}
-              className="text-sm font-semibold tracking-[-0.01em] text-[var(--q-text-primary)]"
-            >
+            <figcaption id={captionId} className="q-display text-sm font-semibold text-[var(--q-text-primary)]">
               {title}
             </figcaption>
             {meta}

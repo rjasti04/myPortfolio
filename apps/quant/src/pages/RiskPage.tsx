@@ -28,6 +28,7 @@ import {
   ErrorState,
   InlineAlert,
   LoadingState,
+  ReturnToBanner,
   StageBadge,
   Tabs,
   TabsContent,
@@ -155,12 +156,19 @@ function GlobalLimitsPanel({
               {row ? ` / ${fmtMoney(row.total_capital_cap)}` : ""}
             </p>
             {allocShare !== null && (
-              <progress
+              <div
+                role="progressbar"
                 aria-label="Capital allocation utilization"
-                value={allocShare}
-                max={1}
-                className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full accent-[var(--q-accent-fill)]"
-              />
+                aria-valuenow={Math.round(allocShare * 100)}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-[var(--q-bg-subtle)]"
+              >
+                <div
+                  className="h-full rounded-full bg-[var(--q-accent-signal)] transition-all"
+                  style={{ width: `${Math.max(2, Math.round(allocShare * 100))}%` }}
+                />
+              </div>
             )}
           </div>
           <div>
@@ -975,11 +983,13 @@ export function RiskPage() {
 
   return (
     <div className="space-y-5">
+      <ReturnToBanner contextHint="save account-wide limits below, then return to your deployment" />
+
       {/* Header */}
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="space-y-1">
           <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-xl font-semibold tracking-[-0.02em] text-[var(--q-text-primary)]">Risk &amp; Limits</h1>
+            <h1 className="q-display text-2xl font-bold text-[var(--q-text-primary)]">Risk &amp; Limits</h1>
             {isResearchOnly && (
               <Badge tone="info" icon={<Lock className="h-3 w-3" />}>
                 Read-only (ADR-037)

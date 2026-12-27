@@ -43,7 +43,7 @@ export function Badge({ tone = "neutral", icon, title, children, className }: Ba
     <span
       title={title}
       className={cn(
-        "inline-flex items-center gap-1.5 rounded-[var(--q-radius-full)] border px-2 py-0.5 text-xs font-medium leading-tight whitespace-nowrap",
+        "inline-flex items-center gap-1.5 rounded-[var(--q-radius-xs)] border px-2 py-0.5 text-[11px] font-semibold leading-tight whitespace-nowrap tracking-[0.01em]",
         TONE_CLASSES[tone],
         className,
       )}

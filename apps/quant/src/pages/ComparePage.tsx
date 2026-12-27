@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useQueries, useQuery } from "@tanstack/react-query";
-import { ArrowDownRight, ArrowUpRight, Download, GitCompare, Search, X } from "lucide-react";
+import { ArrowDownRight, ArrowUpRight, Download, FlaskConical, GitCompare, Search, X } from "lucide-react";
 import { quantKeys, quantQueries } from "@/api/queries";
 import type { BacktestOut } from "@/api/types";
 import { MultiRunOverlayChart } from "@/components/charts/QuantCharts";
@@ -16,6 +16,7 @@ import {
   HindsightBadge,
   InlineAlert,
   LoadingState,
+  PairedViewSwitch,
   VerdictBadge,
 } from "@/components/ui";
 import {
@@ -341,13 +342,33 @@ export function ComparePage() {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-semibold tracking-[-0.02em] text-[var(--q-text-primary)]">Compare Runs</h1>
-          <p className="text-xs text-[var(--q-text-secondary)]">
-            Overlay normalized equity curves and diff headline metrics &amp; diagnostics across 2 to 4 succeeded
-            backtests.
-          </p>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div className="space-y-2">
+          <PairedViewSwitch
+            ariaLabel="Backtest views"
+            items={[
+              {
+                to: "/backtests",
+                label: "Runs & Queue",
+                icon: <FlaskConical className="h-3.5 w-3.5" />,
+                active: false,
+              },
+              {
+                to: "/compare",
+                label: "Compare Runs",
+                icon: <GitCompare className="h-3.5 w-3.5" />,
+                active: true,
+                badge: selectedIds.length > 0 ? `${selectedIds.length}/4` : undefined,
+              },
+            ]}
+          />
+          <div>
+            <h1 className="q-display text-2xl font-bold text-[var(--q-text-primary)]">Compare Runs</h1>
+            <p className="text-xs text-[var(--q-text-secondary)]">
+              Overlay normalized equity curves and diff headline metrics &amp; diagnostics across 2 to 4 succeeded
+              backtests.
+            </p>
+          </div>
         </div>
         {loadedRuns.length >= 2 && (
           <Button
@@ -437,9 +458,9 @@ export function ComparePage() {
                     aria-pressed={sameDeploymentOnly}
                     onClick={() => setSameDeploymentOnly((v) => !v)}
                     className={cn(
-                      "rounded-[var(--q-radius-full)] border px-3 py-1 text-xs font-medium transition-colors cursor-pointer",
+                      "rounded-[var(--q-radius-sm)] border px-3 py-1 text-xs font-medium transition-colors cursor-pointer",
                       sameDeploymentOnly
-                        ? "border-[var(--q-accent)] bg-[var(--q-accent-soft)] text-[var(--q-accent)]"
+                        ? "border-[var(--q-accent-border)] bg-[var(--q-accent-soft)] text-[var(--q-accent)]"
                         : "border-[var(--q-border-default)] bg-[var(--q-bg-inset)] text-[var(--q-text-secondary)] hover:text-[var(--q-text-primary)]",
                     )}
                   >
@@ -455,7 +476,12 @@ export function ComparePage() {
                   return (
                     <label
                       key={run.id}
-                      className="flex cursor-pointer items-center justify-between gap-2 rounded-[var(--q-radius-sm)] border border-[var(--q-border-subtle)] bg-[var(--q-bg-inset)] px-3 py-2 text-xs hover:border-[var(--q-border-strong)]"
+                      className={cn(
+                        "flex cursor-pointer items-center justify-between gap-2 rounded-[var(--q-radius-sm)] border px-3 py-2 text-xs transition-colors",
+                        checked
+                          ? "border-[var(--q-accent-border)] bg-[var(--q-accent-soft)]"
+                          : "border-[var(--q-border-subtle)] bg-[var(--q-bg-inset)] hover:border-[var(--q-border-strong)]",
+                      )}
                     >
                       <span className="flex min-w-0 items-center gap-2">
                         <input

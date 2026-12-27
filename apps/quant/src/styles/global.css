@@ -1,9 +1,11 @@
 @import "tailwindcss";
-@import "@fontsource-variable/inter";
+@import "@fontsource-variable/space-grotesk";
+@import "@fontsource-variable/ibm-plex-sans";
 @import "@fontsource-variable/jetbrains-mono";
 @import "./tokens.css";
 
 @theme {
+  --font-display: var(--q-font-display);
   --font-sans: var(--q-font-sans);
   --font-mono: var(--q-font-mono);
 }
@@ -29,6 +31,12 @@ body {
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+}
+
+/* Display typography for page headings, brand lockup, and KPI figures */
+.q-display {
+  font-family: var(--q-font-display);
+  letter-spacing: -0.02em;
 }
 
 /* Tabular numerals for every financial metric, price, percentage, quantity, date, and hash. */

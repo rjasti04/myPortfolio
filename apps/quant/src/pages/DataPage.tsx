@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ColumnDef } from "@tanstack/react-table";
-import { CheckCircle2, Database, RefreshCw, Search, Server, Table2, XCircle } from "lucide-react";
+import { Bell, CheckCircle2, Database, RefreshCw, Search, Server, Table2, XCircle } from "lucide-react";
 import { issueSentence } from "@/api/messages";
 import { opsKeys, opsQueries } from "@/api/ops-queries";
 import { quantKeys, quantQueries } from "@/api/queries";
-import type { SnapshotOut, TemplateKey, TickerOut } from "@/api/types";
+import type { OverviewOut, SnapshotOut, TemplateKey, TickerOut } from "@/api/types";
 import {
   Badge,
   Button,
@@ -18,6 +18,7 @@ import {
   ErrorState,
   InlineAlert,
   LoadingState,
+  PairedViewSwitch,
   Select,
 } from "@/components/ui";
 import { HEARTBEAT_STALE_SECONDS } from "@/layout/AppShell";
@@ -91,8 +92,12 @@ function SnapshotStatusBadge({ status }: { status: SnapshotOut["status"] }) {
 }
 
 export function DataPage() {
+  const queryClient = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
   const urlQuery = (searchParams.get("q") ?? "").trim().slice(0, 16);
+  const cachedOverview = queryClient.getQueryData<OverviewOut>(quantKeys.overview());
+  const cachedOpenAlerts = cachedOverview?.open_alerts ?? 0;
+  const cachedOpenP1 = cachedOverview?.open_p1_alerts ?? 0;
 
   const [inputQuery, setInputQuery] = useState(urlQuery);
   const [debouncedQuery, setDebouncedQuery] = useState(urlQuery);
@@ -341,14 +346,33 @@ export function DataPage() {
     <div className="space-y-5">
       {/* Header */}
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <div className="space-y-1">
-          <h1 className="text-xl font-semibold tracking-[-0.02em] text-[var(--q-text-primary)]">
-            Data &amp; Instruments
-          </h1>
-          <p className="text-xs text-[var(--q-text-secondary)]">
-            Sharadar point-in-time Parquet lake snapshots, Quant worker heartbeat telemetry, and live instrument
-            reference search.
-          </p>
+        <div className="space-y-2">
+          <PairedViewSwitch
+            ariaLabel="Operations views"
+            items={[
+              {
+                to: "/data",
+                label: "Data & Instruments",
+                icon: <Database className="h-3.5 w-3.5" />,
+                active: true,
+              },
+              {
+                to: "/alerts",
+                label: "Alerts",
+                icon: <Bell className="h-3.5 w-3.5" />,
+                active: false,
+                badge: cachedOpenAlerts > 0 ? cachedOpenAlerts : undefined,
+                badgeTone: cachedOpenP1 > 0 ? "negative" : cachedOpenAlerts > 0 ? "warning" : "default",
+              },
+            ]}
+          />
+          <div className="space-y-0.5">
+            <h1 className="q-display text-2xl font-bold text-[var(--q-text-primary)]">Data &amp; Instruments</h1>
+            <p className="text-xs text-[var(--q-text-secondary)]">
+              Sharadar point-in-time Parquet lake snapshots, Quant worker heartbeat telemetry, and live instrument
+              reference search.
+            </p>
+          </div>
         </div>
 
         <Button

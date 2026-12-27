@@ -93,13 +93,26 @@ describe("Quant 4-Step Creation Wizard (R16)", () => {
 
     // Step 1: Select T1 template; unreached future wizard steps must be disabled (R10)
     expect(await screen.findByRole("heading", { level: 1, name: "New Deployment" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /2\. Parameters/i })).toBeDisabled();
-    expect(screen.getByRole("button", { name: /3\. Universe/i })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /2\. Universe/i })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /3\. Name & Parameters/i })).toBeDisabled();
     expect(screen.getByRole("button", { name: /4\. Review & Create/i })).toBeDisabled();
     await user.click(screen.getByRole("radio", { name: /T1 · Multi-Asset Time-Series Trend/i }));
-    await user.click(screen.getByRole("button", { name: /Next: Parameters/i }));
+    await user.click(screen.getByRole("button", { name: /Next: Universe/i }));
 
-    // Step 2: Set Name, offline trials, tweak lookback_days and toggle optional rule X1
+    // Step 2: Custom ticker list + Search + Add + Validate
+    await user.click(screen.getByRole("radio", { name: /Custom ticker list/i }));
+    await user.type(screen.getByLabelText("Find an instrument"), "SPY");
+    await user.click(screen.getByRole("button", { name: "Search" }));
+    await user.click(await screen.findByRole("button", { name: "Add SPY" }));
+
+    const tickersBox = screen.getByLabelText(/^Tickers \(/i);
+    await user.type(tickersBox, " TLT GLD");
+    await user.click(screen.getByRole("button", { name: "Validate list" }));
+    expect(await screen.findByText(/3 tickers validated and ready/i)).toBeInTheDocument();
+    expect(screen.getByText(/Confirm assumed asset classes/i)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Next: Name & Parameters/i }));
+
+    // Step 3: Set Name, offline trials, tweak lookback_days and toggle optional rule X1
     await user.type(screen.getByLabelText("Deployment name"), "Custom Trend Basket");
     const trialsInput = screen.getByLabelText("Offline trials");
     await user.clear(trialsInput);
@@ -111,20 +124,6 @@ describe("Quant 4-Step Creation Wizard (R16)", () => {
     expect(screen.getByText(/Changed \(default 126\)/i)).toBeInTheDocument();
 
     await user.click(screen.getByRole("switch", { name: /X1 · Crash guard/i }));
-    await user.click(screen.getByRole("button", { name: /Next: Universe/i }));
-
-    // Step 3: Custom ticker list + Search + Add + Validate
-    await user.click(screen.getByRole("radio", { name: /Custom ticker list/i }));
-    await user.type(screen.getByLabelText("Find an instrument"), "SPY");
-    await user.click(screen.getByRole("button", { name: "Search" }));
-    await user.click(await screen.findByRole("button", { name: "Add SPY" }));
-
-    const tickersBox = screen.getByLabelText(/^Tickers \(/i);
-    await user.type(tickersBox, " TLT GLD");
-    await user.click(screen.getByRole("button", { name: "Validate list" }));
-    expect(await screen.findByText(/3 tickers validated and ready/i)).toBeInTheDocument();
-    expect(screen.getByText(/Confirm assumed asset classes/i)).toBeInTheDocument();
-
     await user.click(screen.getByRole("button", { name: /Next: Review/i }));
 
     // Step 4: Review & Create -> redirects to Deployment Workspace
@@ -164,9 +163,6 @@ describe("Quant 4-Step Creation Wizard (R16)", () => {
 
     expect(await screen.findByRole("heading", { level: 1, name: "New Deployment" })).toBeInTheDocument();
     await user.click(screen.getByRole("radio", { name: /F1 · Cross-Sectional Multi-Factor/i }));
-    await user.click(screen.getByRole("button", { name: /Next: Parameters/i }));
-
-    await user.type(screen.getByLabelText("Deployment name"), "US Liquid Factor");
     await user.click(screen.getByRole("button", { name: /Next: Universe/i }));
 
     expect(screen.getByRole("radio", { name: /Custom ticker list/i })).toBeDisabled();
@@ -285,15 +281,8 @@ describe("Quant 4-Step Creation Wizard (R16)", () => {
     expect(await screen.findByRole("dialog", { name: /Discard draft and start over\?/i })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Cancel" }));
 
-    // Step 2: Use suggested name
-    await user.click(screen.getByRole("button", { name: /Next: Parameters/i }));
-    await user.click(screen.getByRole("button", { name: "Use suggested name" }));
-    expect(screen.getByLabelText("Deployment name")).toHaveValue(
-      "T1 Multi-Asset Time-Series Trend — Core 5-Asset ETF Basket",
-    );
+    // Step 2: /universe/check surfaces preset refusal, broker-check action, and derived fallback
     await user.click(screen.getByRole("button", { name: /Next: Universe/i }));
-
-    // Step 3: /universe/check surfaces preset refusal, broker-check action, and derived fallback
     expect(await screen.findByText("Preset eligibility check")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Check at the broker" }));
     expect(brokerCalls).toBe(1);
@@ -301,6 +290,13 @@ describe("Quant 4-Step Creation Wizard (R16)", () => {
 
     await user.click(screen.getByRole("button", { name: /Use this preset without refused tickers/i }));
     expect(screen.getByText(/Derived \(1 dropped\)/i)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Next: Name & Parameters/i }));
+
+    // Step 3: Use suggested name — reflects the preset chosen in Step 2
+    await user.click(screen.getByRole("button", { name: "Use suggested name" }));
+    expect(screen.getByLabelText("Deployment name")).toHaveValue(
+      "T1 Multi-Asset Time-Series Trend — Core 5-Asset ETF Basket",
+    );
     await user.click(screen.getByRole("button", { name: /Next: Review/i }));
 
     // Step 4: /deployments/preview duplicate configuration warning

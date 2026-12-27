@@ -324,9 +324,9 @@ export function PaperPage() {
     <div className="space-y-5">
       {/* Header */}
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <div className="space-y-1">
+        <div className="space-y-1.5">
           <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-xl font-semibold tracking-[-0.02em] text-[var(--q-text-primary)]">Paper Trading</h1>
+            <h1 className="q-display text-2xl font-bold text-[var(--q-text-primary)]">Paper Trading</h1>
             <Badge tone="warning" icon={<ShieldAlert className="h-3 w-3" />}>
               Simulated Paper Ledger Only
             </Badge>
@@ -365,6 +365,7 @@ export function PaperPage() {
           label="Paper Equity"
           value={latestPoint ? fmtMoney(latestPoint.equity) : "—"}
           hint={latestPoint ? `Session ${latestPoint.session_date}` : "No ledger recorded"}
+          icon={<Activity className="h-4 w-4" />}
         />
         <MetricCard
           label="Paper Cash"
@@ -374,6 +375,7 @@ export function PaperPage() {
               ? `${fmtPct(latestPoint.cash / latestPoint.equity, 1)} of equity`
               : undefined
           }
+          icon={<Briefcase className="h-4 w-4" />}
         />
         <MetricCard
           label="Gross Exposure"
@@ -383,6 +385,7 @@ export function PaperPage() {
               ? `${fmtNum(latestPoint.gross_exposure / latestPoint.equity, 2)}× equity`
               : undefined
           }
+          icon={<ArrowDownUp className="h-4 w-4" />}
         />
         <MetricCard
           label="Account Drawdown"
@@ -392,6 +395,7 @@ export function PaperPage() {
               ? `Day ${fmtSignedPct(latestPoint.daily_return, 2)}`
               : undefined
           }
+          icon={<ShieldAlert className="h-4 w-4" />}
           tone={
             latestPoint && isFiniteNumber(latestPoint.drawdown) && Math.abs(latestPoint.drawdown) >= 0.05
               ? "warning"
@@ -402,6 +406,7 @@ export function PaperPage() {
           label="Netted Positions"
           value={fmtNum(byTicker.length, 0)}
           hint={`${orders.length} orders · ${fills.length} fills`}
+          icon={<Layers className="h-4 w-4" />}
         />
       </div>
 

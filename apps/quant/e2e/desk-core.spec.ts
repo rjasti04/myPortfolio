@@ -372,11 +372,11 @@ test("completes Overview Kill Switch engage + Step-Up release and 4-step Wizard 
   await page.getByRole("button", { name: "New deployment" }).first().click();
   await expect(page.getByRole("heading", { level: 1, name: "New Deployment" })).toBeVisible();
   await page.getByRole("radio", { name: /T1 · Multi-Asset Time-Series Trend/i }).click();
-  await page.getByRole("button", { name: /Next: Parameters/i }).click();
+  await page.getByRole("button", { name: /Next: Universe/i }).click();
+  await page.getByRole("button", { name: /Next: Name & Parameters/i }).click();
 
   await page.getByLabel("Deployment name").fill("Multi-Asset Trend E2E");
   await page.getByLabel("Lookback sessions").fill("90");
-  await page.getByRole("button", { name: /Next: Universe/i }).click();
   await page.getByRole("button", { name: /Next: Review/i }).click();
   await page.getByRole("button", { name: "Create deployment" }).click();
 

@@ -19,7 +19,7 @@ import {
 import { quantSend } from "@/api/client";
 import { useJobTracker } from "@/api/JobTrackerContext";
 import { quantKeys, quantQueries } from "@/api/queries";
-import type { BacktestOut, JobOut } from "@/api/types";
+import type { JobOut } from "@/api/types";
 import {
   DrawdownChart,
   EquityCurveChart,
@@ -58,7 +58,9 @@ import {
   extractSensitivityPlateau,
   formatMetricValue,
   getDiagValue,
+  getValidationPollInterval,
   HEADLINE_METRICS,
+  isBacktestUnsettled,
   isFiniteNumber,
   type MetricFormatKind,
 } from "@/lib/analytics";
@@ -67,29 +69,14 @@ import { fmtDate, fmtNum, fmtPct, humanize } from "@/lib/format";
 import { lookupGlossary, QUANT_GLOSSARY } from "@/lib/glossary";
 import { HoldoutProvenanceNotices } from "./DeploymentWorkspacePage";
 
+export { getValidationPollInterval };
+
 type TearsheetTab = "summary" | "curves" | "sensitivity" | "diagnostics" | "prereg";
 const VALID_TABS: ReadonlySet<TearsheetTab> = new Set(["summary", "curves", "sensitivity", "diagnostics", "prereg"]);
 
 const B2_FIELD_MAP = new Map<string, { label: string; format: MetricFormatKind }>(
   B2_SECTIONS.flatMap((sec) => sec.fields.map((f) => [f.path, { label: f.label, format: f.format }])),
 );
-
-export function getValidationPollInterval(
-  status: string,
-  error: unknown,
-  run: BacktestOut | undefined,
-): number | false {
-  if (status === "error" || error) return false;
-  return isUnsettledRun(run) ? 3000 : false;
-}
-
-function isUnsettledRun(run: BacktestOut | undefined): boolean {
-  if (!run) return false;
-  if (run.status === "running") return true;
-  return (
-    run.status === "succeeded" && (run.sensitivity_status === "pending" || run.sensitivity_status === "in_progress")
-  );
-}
 
 function GateResultBadge({ passed, applicable }: { passed?: boolean | null; applicable?: boolean }) {
   if (applicable === false) {
@@ -195,7 +182,7 @@ export function ValidationPage() {
   // Invalidate list & deployment queries once the currently viewed polled run settles.
   const unsettledRunIdRef = useRef<string | null>(null);
   useEffect(() => {
-    const currentlyUnsettled = isUnsettledRun(detailQuery.data);
+    const currentlyUnsettled = isBacktestUnsettled(detailQuery.data);
     if (activeRunId && unsettledRunIdRef.current === activeRunId && !currentlyUnsettled && detailQuery.data) {
       void queryClient.invalidateQueries({ queryKey: quantKeys.backtests(50) });
       void queryClient.invalidateQueries({ queryKey: quantKeys.deployments() });
@@ -243,9 +230,7 @@ export function ValidationPage() {
   if (!activeRunId) {
     return (
       <div className="space-y-4">
-        <h1 className="text-xl font-semibold tracking-[-0.02em] text-[var(--q-text-primary)]">
-          Validation &amp; Analytics
-        </h1>
+        <h1 className="q-display text-2xl font-bold text-[var(--q-text-primary)]">Validation &amp; Analytics</h1>
         <EmptyState
           title="No backtest runs yet"
           description="Queue a backtest from the Backtests screen or any pre-registered Deployment Workspace."
@@ -367,7 +352,7 @@ export function ValidationPage() {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-0 space-y-1.5">
           <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-xl font-semibold tracking-[-0.02em] text-[var(--q-text-primary)]">
+            <h1 className="q-display text-2xl font-bold text-[var(--q-text-primary)]">
               {run.deployment_name} · v{run.version}
             </h1>
             <VerdictBadge

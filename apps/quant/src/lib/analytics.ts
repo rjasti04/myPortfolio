@@ -15,6 +15,25 @@ export function isFiniteNumber(v: unknown): v is number {
   return typeof v === "number" && Number.isFinite(v);
 }
 
+export function isBacktestUnsettled(
+  run: Pick<BacktestOut, "status" | "sensitivity_status"> | null | undefined,
+): boolean {
+  if (!run) return false;
+  if (run.status === "running") return true;
+  return (
+    run.status === "succeeded" && (run.sensitivity_status === "pending" || run.sensitivity_status === "in_progress")
+  );
+}
+
+export function getValidationPollInterval(
+  status: string,
+  error: unknown,
+  run: Pick<BacktestOut, "status" | "sensitivity_status"> | null | undefined,
+): number | false {
+  if (status === "error" || error) return false;
+  return isBacktestUnsettled(run) ? 3000 : false;
+}
+
 export function formatMetricValue(value: unknown, kind: MetricFormatKind): string {
   if (value === null || value === undefined) return "—";
   if (kind === "text") return String(value);

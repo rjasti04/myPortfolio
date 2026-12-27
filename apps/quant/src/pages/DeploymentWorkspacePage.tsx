@@ -1,10 +1,14 @@
-import { useEffect, useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
   ArrowLeft,
+  ArrowRight,
   CheckCircle2,
+  Circle,
+  CircleDot,
+  Compass,
   Eye,
   FileCode2,
   FlaskConical,
@@ -54,26 +58,36 @@ import {
 } from "@/components/quant/UniversePicker";
 import {
   Badge,
+  buildReturnHref,
   Button,
   Card,
   CardContent,
   CardHeader,
   ConfirmDialog,
+  derivePipelineFromDeployment,
   EmptyState,
   ErrorState,
   GlossaryHint,
   HindsightBadge,
   InlineAlert,
-  LifecycleStepper,
   LoadingState,
   ReadinessList,
   StageBadge,
   VerdictBadge,
+  WaypointRail,
   useToast,
-  type LifecycleStep,
+  type LaunchpadStepId,
   type ReadinessActionItem,
+  type WaypointState,
 } from "@/components/ui";
-import { extractHoldoutSummaryMetrics, formatMetricValue, HEADLINE_METRICS } from "@/lib/analytics";
+import {
+  extractHoldoutSummaryMetrics,
+  formatMetricValue,
+  getValidationPollInterval,
+  HEADLINE_METRICS,
+  isBacktestUnsettled,
+} from "@/lib/analytics";
+import { cn } from "@/lib/cn";
 import { fmtDate, fmtNum, fmtPct, humanize } from "@/lib/format";
 import { QUANT_GLOSSARY } from "@/lib/glossary";
 import {
@@ -83,8 +97,15 @@ import {
   validateNumberString,
 } from "@/lib/params-schema";
 
-type WorkspaceStepId = "config" | "prereg" | "research" | "limits" | "lifecycle";
+type WorkspaceStepId = LaunchpadStepId;
 const VALID_STEPS: ReadonlySet<WorkspaceStepId> = new Set(["config", "prereg", "research", "limits", "lifecycle"]);
+
+const ACCOUNT_WIDE_CODES: ReadonlySet<ReadinessCode> = new Set([
+  "global_limits_missing",
+  "max_active_deployments",
+  "kill_switch_engaged",
+  "paper_trading_disabled",
+]);
 
 function extractAssetClassOverrides(universe: Record<string, unknown>): Record<string, AssetClass> {
   const raw = universe.asset_classes;
@@ -637,6 +658,28 @@ function ConfigEditorPanel({
   );
 }
 
+interface LaunchpadStageMeta {
+  id: WorkspaceStepId;
+  code: "DEF" | "PRG" | "TST" | "CAP" | "RUN";
+  label: string;
+  requirement: string;
+  shortDesc: string;
+  whatItMeans: string;
+  whatNext: string;
+  state: WaypointState;
+  detail?: string;
+}
+
+function LaunchpadStageIcon({ state }: { state: WaypointState }) {
+  if (state === "done")
+    return <CheckCircle2 className="h-4 w-4 shrink-0 text-[var(--q-positive)]" aria-hidden="true" />;
+  if (state === "current") return <CircleDot className="h-4 w-4 shrink-0 text-[var(--q-warning)]" aria-hidden="true" />;
+  if (state === "blocked") {
+    return <AlertTriangle className="h-4 w-4 shrink-0 text-[var(--q-negative)]" aria-hidden="true" />;
+  }
+  return <Circle className="h-4 w-4 shrink-0 text-[var(--q-text-muted)]" aria-hidden="true" />;
+}
+
 export function DeploymentWorkspacePage() {
   const { id } = useParams<{ id: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -650,7 +693,7 @@ export function DeploymentWorkspacePage() {
   const overrideReasonId = useId();
 
   const rawStep = searchParams.get("step") as WorkspaceStepId | null;
-  const activeStep: WorkspaceStepId = rawStep && VALID_STEPS.has(rawStep) ? rawStep : "config";
+  const explicitStep: WorkspaceStepId | null = rawStep && VALID_STEPS.has(rawStep) ? rawStep : null;
 
   const setActiveStep = (next: WorkspaceStepId) => {
     setSearchParams({ step: next }, { replace: true });
@@ -671,15 +714,6 @@ export function DeploymentWorkspacePage() {
     confirmLabel: string;
     destructive: boolean;
   } | null>(null);
-
-  const requestStepChange = (next: WorkspaceStepId) => {
-    if (next === activeStep) return;
-    if ((activeStep === "config" && configDirty) || (activeStep === "limits" && limitsDirty)) {
-      setPendingStep(next);
-      return;
-    }
-    setActiveStep(next);
-  };
 
   // Reset transient workspace inputs/drafts whenever navigating between distinct deployments.
   useEffect(() => {
@@ -712,9 +746,40 @@ export function DeploymentWorkspacePage() {
     staleTime: 5 * 60_000,
   });
 
+  // Live poll unsettled backtest/sensitivity grid directly inside Launchpad so verdicts never stall on Pending.
+  const latestBtSummary = depQuery.data?.latest_backtest;
+  const shouldPollLatestBt = isBacktestUnsettled(latestBtSummary);
+
+  const liveRunQuery = useQuery({
+    queryKey: quantKeys.backtest(latestBtSummary?.id ?? ""),
+    queryFn: () => quantQueries.backtest(latestBtSummary!.id),
+    enabled: shouldPollLatestBt,
+    refetchInterval: (q) => getValidationPollInterval(q.state.status, q.state.error, q.state.data),
+  });
+
+  const invalidatedRunIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    invalidatedRunIdRef.current = null;
+  }, [latestBtSummary?.id]);
+
+  useEffect(() => {
+    if (
+      shouldPollLatestBt &&
+      id &&
+      latestBtSummary?.id &&
+      liveRunQuery.data?.id === latestBtSummary.id &&
+      !isBacktestUnsettled(liveRunQuery.data) &&
+      invalidatedRunIdRef.current !== latestBtSummary.id
+    ) {
+      invalidatedRunIdRef.current = latestBtSummary.id;
+      void queryClient.invalidateQueries({ queryKey: quantKeys.deployment(id) });
+      void queryClient.invalidateQueries({ queryKey: quantKeys.deployments() });
+      void queryClient.invalidateQueries({ queryKey: quantKeys.overview() });
+    }
+  }, [id, latestBtSummary?.id, liveRunQuery.data, queryClient, shouldPollLatestBt]);
+
   const handleDeploymentUpdated = (updated: DeploymentOut) => {
     setConfigDirty(false);
-    setLimitsDirty(false);
     if (updated.current_version.preregistration) {
       setPreregDraft(null);
     }
@@ -759,12 +824,25 @@ export function DeploymentWorkspacePage() {
     dep.latest_backtest.deployment_version_id === dep.current_version.id,
   );
   const canRunHoldout = !isStopped && !dep.holdout && hasCurrentBacktest;
-
   const preregDirty = !hasPrereg && catalog ? isPreregDraftDirty(preregDraft, catalog.preregistration) : false;
 
   const activeDeploymentJobs = jobs.filter(
     (j) => j.deploymentId === dep.id && (j.status === "queued" || j.status === "running"),
   );
+
+  const guidance = derivePipelineFromDeployment(dep, { isResearchOnly });
+  const activeStep: WorkspaceStepId = explicitStep ?? guidance.recommendedStep;
+
+  const requestStepChange = (next: WorkspaceStepId) => {
+    if (next === activeStep) return;
+    if ((activeStep === "config" && configDirty) || (activeStep === "limits" && limitsDirty)) {
+      setPendingStep(next);
+      return;
+    }
+    setActiveStep(next);
+  };
+
+  const returnPath = `/deployments/${dep.id}?step=${activeStep}`;
 
   const mapReadinessItem = (code: ReadinessCode): ReadinessActionItem => {
     const message = READINESS_MESSAGES[code] || humanize(code);
@@ -798,65 +876,112 @@ export function DeploymentWorkspacePage() {
           key: code,
           message,
           actionLabel: "Risk & Limits",
-          onAction: () => navigate("/risk"),
+          onAction: () => navigate(buildReturnHref("/risk", returnPath, dep.name)),
         };
       case "kill_switch_engaged":
         return {
           key: code,
           message,
           actionLabel: "Overview",
-          onAction: () => navigate("/"),
+          onAction: () => navigate(buildReturnHref("/", returnPath, dep.name)),
         };
       default:
         return { key: code, message };
     }
   };
 
-  const shadowItems = dep.readiness.shadow.map(mapReadinessItem);
-  const activateItems = dep.readiness.activate.map(mapReadinessItem);
+  const shadowCodes = dep.readiness.shadow;
+  const activateCodes = dep.readiness.activate;
+  const shadowItems = shadowCodes.map(mapReadinessItem);
+  const activateItems = activateCodes.map(mapReadinessItem);
   const shadowBlockers = shadowItems.map((i) => i.message);
   const activateBlockers = activateItems.map((i) => i.message);
 
-  // Guided Research-First Lifecycle Rail (R9):
-  // Configuration -> Pre-Registration -> Backtest & Holdout -> Limits & Risk -> Lifecycle & Activation
-  const railSteps: LifecycleStep[] = [
+  const strategyActivateItems = activateCodes.filter((c) => !ACCOUNT_WIDE_CODES.has(c)).map(mapReadinessItem);
+  const accountActivateItems = activateCodes.filter((c) => ACCOUNT_WIDE_CODES.has(c)).map(mapReadinessItem);
+
+  const isRunningCurrentPaper = dep.stage === "paper" && dep.active_version === dep.current_version.version;
+  const isRunningCurrentShadow = dep.stage === "shadow" && dep.active_version === dep.current_version.version;
+
+  const wpById = new Map(guidance.waypoints.map((w) => [w.id, w.state]));
+
+  const stages: LaunchpadStageMeta[] = [
     {
       id: "config",
+      code: "DEF",
       label: `Configuration (v${dep.current_version.version})`,
-      status: activeStep === "config" ? "current" : "done",
+      requirement: "Required",
+      shortDesc: "Template, parameters & universe",
+      whatItMeans:
+        "Defines what this strategy trades and its parameters. Renaming updates in place; changing parameters or universe mints a new immutable version and resets pre-registration.",
+      whatNext: hasPrereg
+        ? `v${dep.current_version.version} is configured and pre-registered. Review backtest results or tune parameters to mint v${dep.current_version.version + 1}.`
+        : `Once v${dep.current_version.version} looks right, continue to Pre-Registration to lock your hypothesis.`,
+      state: wpById.get("config") ?? "done",
       detail: configDirty ? "Unsaved" : undefined,
     },
     {
       id: "prereg",
+      code: "PRG",
       label: "Pre-Registration",
-      status: activeStep === "prereg" ? "current" : hasPrereg ? "done" : "pending",
+      requirement: "Required before backtest",
+      shortDesc: "Write-once hypothesis & drawdown gate",
+      whatItMeans:
+        "Commits your hypothesis, tracked diagnostic metrics, and max drawdown limit before running a backtest so you cannot move the goalposts after seeing results. Write-once per version.",
+      whatNext: hasPrereg
+        ? `Pre-registration is locked for v${dep.current_version.version}. Continue to Backtest & Holdout.`
+        : "Locking pre-registration immediately unlocks backtesting for this version.",
+      state: wpById.get("prereg") ?? "pending",
       detail: preregDirty ? "Draft" : undefined,
     },
     {
       id: "research",
+      code: "TST",
       label: "Backtest & Holdout",
-      status: activeStep === "research" ? "current" : hasCurrentBacktest ? "done" : !hasPrereg ? "blocked" : "pending",
-      detail: activeDeploymentJobs.length > 0 ? "Running" : undefined,
+      requirement: "Required · Holdout optional",
+      shortDesc: "Simulation, sensitivity grid & 1× holdout",
+      whatItMeans:
+        "Runs a point-in-time single backtest plus a parameter sensitivity grid to earn a validation verdict. Optional: spend the irreversible one-time holdout on unseen out-of-sample data.",
+      whatNext: hasCurrentBacktest
+        ? isResearchOnly
+          ? "Backtest completed. Open the full Validation tearsheet or proceed to start in Shadow."
+          : "Inspect the full Validation tearsheet, optionally run the one-time holdout, or continue to Limits & Risk."
+        : "Queue a single backtest below to run validation gates and generate a verdict.",
+      state: wpById.get("research") ?? "pending",
+      detail: activeDeploymentJobs.length > 0 || shouldPollLatestBt ? "Running" : undefined,
     },
     {
       id: "limits",
+      code: "CAP",
       label: "Limits & Risk",
-      status: activeStep === "limits" ? "current" : dep.limits ? "done" : "pending",
+      requirement: isResearchOnly ? "Owner-managed" : "Required for paper",
+      shortDesc: "Dollar caps, stop-losses & vol budget",
+      whatItMeans:
+        "Sets how much simulated paper capital this strategy may allocate and its per-order, daily, and position caps. Required before activating on paper; optional if you only run in Shadow.",
+      whatNext: isResearchOnly
+        ? "Dollar limits and risk thresholds are read-only in research mode (ADR-037)."
+        : dep.limits
+          ? "Dollar limits are saved. Continue to Lifecycle & Activation to launch in Shadow or Paper."
+          : "Save dollar limits above $0 (and ensure account-wide limits exist on Risk & Limits) to unlock Paper activation.",
+      state: wpById.get("limits") ?? "pending",
       detail: limitsDirty ? "Unsaved" : undefined,
     },
     {
       id: "lifecycle",
+      code: "RUN",
       label: "Lifecycle & Activation",
-      status:
-        activeStep === "lifecycle"
-          ? "current"
-          : isStopped
-            ? "blocked"
-            : dep.stage === "paper" || dep.stage === "shadow"
-              ? "done"
-              : "pending",
+      requirement: "Shadow or Paper",
+      shortDesc: "Shadow dry-run, paper ramp & controls",
+      whatItMeans:
+        "Shadow tracks live signals with zero broker orders. Paper submits simulated Alpaca paper orders starting at a 25% sizing ramp and requires Step-Up re-authentication.",
+      whatNext: isRunningCurrentPaper
+        ? `v${dep.current_version.version} is active on simulated paper. Use Pause or Stop controls below if intervention is needed.`
+        : "Start in Shadow anytime after a succeeded backtest, or Activate on paper once all blockers clear.",
+      state: wpById.get("lifecycle") ?? "pending",
     },
   ];
+
+  const activeStageMeta = stages.find((s) => s.id === activeStep) ?? stages[0]!;
 
   const queueSingleBacktest = async () => {
     setActionBusy("backtest");
@@ -1004,11 +1129,12 @@ export function DeploymentWorkspacePage() {
   const backtestEntries = formatHeadlineEntries(dep.latest_backtest?.metrics);
   const holdoutSummary = extractHoldoutSummaryMetrics(dep.holdout?.metrics);
   const holdoutEntries = formatHeadlineEntries(holdoutSummary);
+  const sensProgress = liveRunQuery.data?.sensitivity as { done?: number; total?: number } | null | undefined;
 
   return (
     <div className="space-y-5">
-      {/* Breadcrumb & Header */}
-      <div className="space-y-2">
+      {/* Breadcrumb & Launchpad Header */}
+      <div className="space-y-3">
         <Link
           to="/deployments"
           className="inline-flex items-center gap-1.5 text-xs text-[var(--q-accent)] hover:underline"
@@ -1017,10 +1143,10 @@ export function DeploymentWorkspacePage() {
           All deployments
         </Link>
 
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="space-y-1.5">
+        <div className="flex flex-wrap items-start justify-between gap-4 rounded-[var(--q-radius-lg)] border border-[var(--q-border-default)] bg-[var(--q-bg-surface)] p-4">
+          <div className="min-w-0 flex-1 space-y-2">
             <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-xl font-semibold tracking-[-0.02em] text-[var(--q-text-primary)]">{dep.name}</h1>
+              <h1 className="q-display text-2xl font-bold text-[var(--q-text-primary)]">{dep.name}</h1>
               <StageBadge stage={dep.stage} />
               {dep.activation_label && <VerdictBadge verdict={dep.activation_label} prefix="At activation" />}
               {dep.current_version.hindsight_selected && <HindsightBadge />}
@@ -1036,15 +1162,20 @@ export function DeploymentWorkspacePage() {
             </div>
           </div>
 
-          <Button
-            variant="outline"
-            size="sm"
-            leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
-            loading={depQuery.isFetching}
-            onClick={() => void depQuery.refetch()}
-          >
-            Refresh
-          </Button>
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="rounded-[var(--q-radius-sm)] border border-[var(--q-border-subtle)] bg-[var(--q-bg-inset)] px-3 py-2">
+              <WaypointRail waypoints={guidance.waypoints} />
+            </div>
+            <Button
+              variant="outline"
+              size="sm"
+              leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
+              loading={depQuery.isFetching}
+              onClick={() => void depQuery.refetch()}
+            >
+              Refresh
+            </Button>
+          </div>
         </div>
 
         {dep.activation_reason && (
@@ -1067,487 +1198,735 @@ export function DeploymentWorkspacePage() {
         )}
       </div>
 
-      {/* Persistent Guided Research Lifecycle Rail */}
-      <LifecycleStepper steps={railSteps} onSelect={(stepId) => requestStepChange(stepId as WorkspaceStepId)} />
-
-      {/* Persistent Actionable Readiness Summary (R9) */}
-      {!isStopped && (
-        <div className="grid gap-3 rounded-[var(--q-radius-md)] border border-[var(--q-border-subtle)] bg-[var(--q-bg-surface)] p-3.5 md:grid-cols-2">
-          <ReadinessList
-            id="ws-ready-shadow"
-            label="To start in shadow"
-            blockers={shadowBlockers}
-            items={shadowItems}
-          />
-          <ReadinessList
-            id="ws-ready-activate"
-            label="To activate on paper"
-            blockers={activateBlockers}
-            items={activateItems}
-          />
-        </div>
-      )}
-
-      {/* Active Workspace Step */}
-      {activeStep === "config" && template && catalog && (
-        <ConfigEditorPanel
-          key={dep.id}
-          deployment={dep}
-          template={template}
-          presets={presets}
-          assetClasses={catalog.asset_classes}
-          onUpdated={handleDeploymentUpdated}
-          onDirtyChange={setConfigDirty}
-        />
-      )}
-
-      {activeStep === "prereg" && catalog && (
-        <PreregistrationView
-          key={dep.current_version.id}
-          deployment={dep}
-          rules={catalog.preregistration}
-          disabled={isStopped}
-          draft={preregDraft ?? buildInitialPreregDraft(catalog.preregistration)}
-          onDraftChange={setPreregDraft}
-          onUpdated={handleDeploymentUpdated}
-        />
-      )}
-
-      {activeStep === "research" && (
-        <div className="space-y-4">
-          <HoldoutProvenanceNotices familyHoldout={dep.family_holdout} sourceHoldout={dep.source_holdout} />
-
-          {activeDeploymentJobs.length > 0 && (
-            <div
-              role="status"
-              aria-live="polite"
-              className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--q-radius-md)] border border-[var(--q-info-border)] bg-[var(--q-info-soft)] px-4 py-3 text-xs text-[var(--q-text-primary)]"
-            >
-              <span className="inline-flex items-center gap-2 font-medium">
-                <Loader2 className="h-4 w-4 animate-spin text-[var(--q-info)]" aria-hidden="true" />
-                {activeDeploymentJobs
-                  .map(
-                    (j) =>
-                      `${j.label} (${humanize(j.status)}${typeof j.progress === "number" ? ` · ${Math.round(j.progress * 100)}%` : ""})`,
-                  )
-                  .join(" · ")}
+      {/* Split Launchpad Dossier: Left Checklist & Contextual Blockers | Right Active Step */}
+      <div className="grid items-start gap-5 lg:grid-cols-[310px_minmax(0,1fr)]">
+        {/* Left Launchpad Column */}
+        <aside className="space-y-4 lg:sticky lg:top-28">
+          <div className="rounded-[var(--q-radius-lg)] border border-[var(--q-border-default)] bg-[var(--q-bg-surface)] p-3">
+            <div className="mb-2.5 flex items-center justify-between border-b border-[var(--q-border-subtle)] pb-2">
+              <span className="q-display flex items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.06em] text-[var(--q-text-primary)]">
+                <Compass className="h-3.5 w-3.5 text-[var(--q-accent)]" aria-hidden="true" />
+                Launchpad checklist
               </span>
-              <span className="text-[11px] text-[var(--q-text-secondary)]">Auto-refreshing upon completion</span>
+              <span className="q-num text-[11px] text-[var(--q-text-muted)]">v{dep.current_version.version}</span>
+            </div>
+
+            <nav aria-label="Research lifecycle">
+              <ol className="space-y-1.5">
+                {stages.map((stage, idx) => {
+                  const isCurrent = stage.id === activeStep;
+                  return (
+                    <li key={stage.id}>
+                      <button
+                        type="button"
+                        onClick={() => requestStepChange(stage.id)}
+                        aria-current={isCurrent ? "step" : undefined}
+                        className={cn(
+                          "flex w-full items-start gap-2.5 rounded-[var(--q-radius-sm)] border px-2.5 py-2 text-left transition-colors cursor-pointer",
+                          isCurrent
+                            ? "border-[var(--q-accent-signal)] bg-[var(--q-accent-soft)]"
+                            : "border-transparent bg-transparent hover:border-[var(--q-border-default)] hover:bg-[var(--q-bg-inset)]",
+                        )}
+                      >
+                        <span className="mt-0.5">
+                          <LaunchpadStageIcon state={stage.state} />
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center justify-between gap-1">
+                            <span className="text-xs font-semibold text-[var(--q-text-primary)]">{stage.label}</span>
+                            {stage.detail && (
+                              <span className="q-num rounded bg-[var(--q-warning-soft)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--q-warning)]">
+                                {stage.detail}
+                              </span>
+                            )}
+                          </div>
+                          <p className="mt-0.5 text-[11px] text-[var(--q-text-muted)]">
+                            <span className="q-num font-medium">{idx + 1}.</span> {stage.shortDesc}
+                          </p>
+                          <span className="mt-1 inline-block text-[10px] font-medium uppercase tracking-[0.04em] text-[var(--q-text-muted)]">
+                            {stage.requirement}
+                          </span>
+                        </div>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ol>
+            </nav>
+          </div>
+
+          {/* Contextual Readiness & Next-Step Panel */}
+          {!isStopped && (
+            <div className="space-y-3 rounded-[var(--q-radius-lg)] border border-[var(--q-border-default)] bg-[var(--q-bg-surface)] p-3.5">
+              <div className="rounded-[var(--q-radius-sm)] border border-[var(--q-border-subtle)] bg-[var(--q-bg-inset)] p-2.5 text-xs">
+                <p className="text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--q-warning)]">
+                  Next step
+                </p>
+                <p className="mt-0.5 font-medium text-[var(--q-text-primary)]">{guidance.nextAction}</p>
+              </div>
+
+              {isResearchOnly ? (
+                <div className="space-y-2.5">
+                  <ReadinessList
+                    id="ws-ready-shadow"
+                    label="To start in shadow"
+                    blockers={shadowBlockers}
+                    items={shadowItems}
+                  />
+                  <p className="border-t border-[var(--q-border-subtle)] pt-2 text-[11px] text-[var(--q-text-muted)]">
+                    Paper capital caps and activation belong to the site owner (ADR-037).
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  <ReadinessList
+                    id="ws-ready-shadow"
+                    label="To start in shadow (optional dry-run)"
+                    blockers={shadowBlockers}
+                    items={shadowItems}
+                  />
+                  <div className="border-t border-[var(--q-border-subtle)] pt-3">
+                    {isRunningCurrentPaper ? (
+                      <div className="flex items-center gap-1.5 text-xs font-medium text-[var(--q-positive)]">
+                        <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Active on paper (v{dep.current_version.version})</span>
+                      </div>
+                    ) : activateItems.length === 0 ? (
+                      <ReadinessList id="ws-ready-activate" label="To activate on paper" blockers={[]} items={[]} />
+                    ) : (
+                      <div id="ws-ready-activate" className="space-y-2.5">
+                        <p className="text-xs font-medium text-[var(--q-text-secondary)]">To activate on paper</p>
+                        {strategyActivateItems.length > 0 && (
+                          <div className="space-y-1">
+                            <p className="text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--q-text-muted)]">
+                              On this strategy
+                            </p>
+                            <ReadinessList
+                              label=""
+                              blockers={strategyActivateItems.map((i) => i.message)}
+                              items={strategyActivateItems}
+                            />
+                          </div>
+                        )}
+                        {accountActivateItems.length > 0 && (
+                          <div className="space-y-1">
+                            <p className="text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--q-text-muted)]">
+                              Account-wide
+                            </p>
+                            <ReadinessList
+                              label=""
+                              blockers={accountActivateItems.map((i) => i.message)}
+                              items={accountActivateItems}
+                            />
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </aside>
+
+        {/* Right Active Stage Pane */}
+        <div className="min-w-0 space-y-4">
+          {/* Plain-English Stage Guide */}
+          <div className="rounded-[var(--q-radius-md)] border border-[var(--q-border-default)] bg-[var(--q-bg-surface)] px-4 py-3 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="q-display text-sm font-semibold text-[var(--q-text-primary)]">{activeStageMeta.label}</p>
+              <Badge tone="neutral">{activeStageMeta.requirement}</Badge>
+            </div>
+            <p className="mt-1 text-[var(--q-text-secondary)]">{activeStageMeta.whatItMeans}</p>
+            <p className="mt-1 text-[11px] text-[var(--q-accent)]">{activeStageMeta.whatNext}</p>
+          </div>
+
+          {activeStep === "config" && template && catalog && (
+            <div className="space-y-4">
+              <ConfigEditorPanel
+                key={dep.id}
+                deployment={dep}
+                template={template}
+                presets={presets}
+                assetClasses={catalog.asset_classes}
+                onUpdated={handleDeploymentUpdated}
+                onDirtyChange={setConfigDirty}
+              />
+              {!isStopped && (
+                <div className="flex justify-end">
+                  <Button variant="outline" size="sm" onClick={() => requestStepChange("prereg")}>
+                    <span>Next step: Lock hypothesis</span>
+                    <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                  </Button>
+                </div>
+              )}
             </div>
           )}
 
-          <Card>
-            <CardHeader
-              title="Backtest &amp; validation"
-              description="Run a single backtest of the current pre-registered version and inspect its validation report."
-              icon={<FlaskConical className="h-4 w-4" />}
-              actions={
-                !isStopped && (
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    leftIcon={<Play className="h-3.5 w-3.5" />}
-                    disabled={!hasPrereg}
-                    loading={actionBusy === "backtest"}
-                    onClick={() => void queueSingleBacktest()}
-                  >
-                    {dep.latest_backtest ? "Run backtest again" : "Run backtest"}
+          {activeStep === "prereg" && catalog && (
+            <div className="space-y-4">
+              <PreregistrationView
+                key={dep.current_version.id}
+                deployment={dep}
+                rules={catalog.preregistration}
+                disabled={isStopped}
+                draft={preregDraft ?? buildInitialPreregDraft(catalog.preregistration)}
+                onDraftChange={setPreregDraft}
+                onUpdated={handleDeploymentUpdated}
+              />
+              {hasPrereg && !isStopped && (
+                <div className="flex justify-end">
+                  <Button variant="primary" size="sm" onClick={() => requestStepChange("research")}>
+                    <span>Next step: Run backtest</span>
+                    <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
                   </Button>
-                )
-              }
-            />
-            <CardContent className="space-y-3">
-              {!hasPrereg && !isStopped && (
-                <InlineAlert tone="warning" title="Pre-registration required first">
-                  Pre-register v{dep.current_version.version} before queuing a backtest.{" "}
-                  <button
-                    type="button"
-                    onClick={() => setActiveStep("prereg")}
-                    className="font-medium text-[var(--q-accent)] underline cursor-pointer"
-                  >
-                    Open Pre-Registration →
-                  </button>
-                </InlineAlert>
+                </div>
               )}
+            </div>
+          )}
 
-              {dep.latest_backtest ? (
-                <div className="space-y-3">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <VerdictBadge
-                      verdict={dep.latest_backtest.verdict}
-                      verdictState={dep.latest_backtest.verdict_state}
-                      verdictNote={dep.latest_backtest.verdict_note}
-                      prefix="Verdict"
-                    />
-                    <Badge tone={dep.latest_backtest.sensitivity_status === "failed" ? "negative" : "neutral"}>
-                      Sensitivity: {humanize(dep.latest_backtest.sensitivity_status)}
-                    </Badge>
-                    <Badge tone="neutral">Status: {humanize(dep.latest_backtest.status)}</Badge>
-                    {dep.latest_backtest.snapshot_session_date && (
-                      <span className="q-num text-xs text-[var(--q-text-muted)]">
-                        Snapshot {dep.latest_backtest.snapshot_session_date}
-                      </span>
+          {activeStep === "research" && (
+            <div className="space-y-4">
+              <HoldoutProvenanceNotices familyHoldout={dep.family_holdout} sourceHoldout={dep.source_holdout} />
+
+              {(activeDeploymentJobs.length > 0 || shouldPollLatestBt) && (
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--q-radius-md)] border border-[var(--q-info-border)] bg-[var(--q-info-soft)] px-4 py-3 text-xs text-[var(--q-text-primary)]"
+                >
+                  <span className="inline-flex items-center gap-2 font-medium">
+                    {!(liveRunQuery.isError && activeDeploymentJobs.length === 0) && (
+                      <Loader2 className="h-4 w-4 animate-spin text-[var(--q-info)]" aria-hidden="true" />
                     )}
-                  </div>
-
-                  {dep.latest_backtest.verdict_note && (
-                    <p className="text-xs text-[var(--q-text-secondary)]">{dep.latest_backtest.verdict_note}</p>
-                  )}
-
-                  {backtestEntries.length > 0 && (
-                    <dl className="grid grid-cols-2 gap-2.5 rounded-[var(--q-radius-sm)] border border-[var(--q-border-subtle)] bg-[var(--q-bg-inset)] p-3 text-xs sm:grid-cols-4">
-                      {backtestEntries.map((entry) => (
-                        <div key={entry.key}>
-                          <dt className="text-[var(--q-text-muted)]">{entry.label}</dt>
-                          <dd className="q-num font-medium text-[var(--q-text-primary)]">{entry.display}</dd>
-                        </div>
-                      ))}
-                    </dl>
-                  )}
-
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => navigate(`/validation/${encodeURIComponent(dep.latest_backtest!.id)}`)}
-                  >
-                    Open validation report →
-                  </Button>
-                </div>
-              ) : (
-                <EmptyState
-                  title="No backtest of the current version yet"
-                  description="Once pre-registered, queue a single backtest to run the validation gates and sensitivity grid."
-                />
-              )}
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader
-              title="One-time holdout"
-              description="Tests the current version once on out-of-sample holdout data. Irreversible and final."
-              icon={<Lock className="h-4 w-4" />}
-              actions={
-                !isStopped && (
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    leftIcon={<Lock className="h-3.5 w-3.5" />}
-                    disabled={!canRunHoldout}
-                    loading={actionBusy === "holdout"}
-                    onClick={() =>
-                      setConfirmState({
-                        kind: "holdout",
-                        title: `Run one-time holdout for v${dep.current_version.version}?`,
-                        body: "The holdout can only be run once per version. Its result is final and cannot be repeated.",
-                        confirmLabel: "Run holdout once",
-                        destructive: false,
-                      })
-                    }
-                  >
-                    Run one-time holdout
-                  </Button>
-                )
-              }
-            />
-            <CardContent>
-              {dep.holdout ? (
-                <div className="space-y-3 text-xs">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Badge
-                      tone={
-                        dep.holdout.passed === true ? "positive" : dep.holdout.passed === false ? "negative" : "neutral"
-                      }
-                    >
-                      {dep.holdout.passed === true
-                        ? "Holdout passed"
-                        : dep.holdout.passed === false
-                          ? "Holdout failed"
-                          : "Recorded"}
-                    </Badge>
-                    <span className="q-num text-[var(--q-text-secondary)]">
-                      Window: {dep.holdout.holdout_start} → {dep.holdout.holdout_end}
-                    </span>
-                    <span className="q-num text-[var(--q-text-muted)]">Run {fmtDate(dep.holdout.created_at)}</span>
-                  </div>
-                  {holdoutEntries.length > 0 && (
-                    <dl className="grid grid-cols-2 gap-2.5 rounded-[var(--q-radius-sm)] border border-[var(--q-border-subtle)] bg-[var(--q-bg-inset)] p-3 sm:grid-cols-4">
-                      {holdoutEntries.map((entry) => (
-                        <div key={entry.key}>
-                          <dt className="text-[var(--q-text-muted)]">{entry.label}</dt>
-                          <dd className="q-num font-medium text-[var(--q-text-primary)]">{entry.display}</dd>
-                        </div>
-                      ))}
-                    </dl>
+                    {activeDeploymentJobs.length > 0
+                      ? activeDeploymentJobs
+                          .map(
+                            (j) =>
+                              `${j.label} (${humanize(j.status)}${typeof j.progress === "number" ? ` · ${Math.round(j.progress * 100)}%` : ""})`,
+                          )
+                          .join(" · ")
+                      : liveRunQuery.isError
+                        ? "Live status polling paused due to a network error."
+                        : typeof sensProgress?.done === "number" && typeof sensProgress?.total === "number"
+                          ? `Sensitivity grid running: ${sensProgress.done} of ${sensProgress.total} configurations complete.`
+                          : "Backtest / sensitivity grid in progress — refreshing automatically…"}
+                  </span>
+                  {liveRunQuery.isError && activeDeploymentJobs.length === 0 ? (
+                    <Button variant="outline" size="sm" onClick={() => void liveRunQuery.refetch()}>
+                      Retry status
+                    </Button>
+                  ) : (
+                    <span className="text-[11px] text-[var(--q-text-secondary)]">Auto-refreshing every 3s</span>
                   )}
                 </div>
-              ) : (
-                <EmptyState
-                  title="Holdout not yet run for this version"
-                  description={
-                    hasCurrentBacktest
-                      ? "A succeeded backtest exists for this version. Run the one-time holdout when ready."
-                      : "Complete a succeeded backtest of the current version before running the one-time holdout."
-                  }
-                />
               )}
-            </CardContent>
-          </Card>
 
-          {actionError && <InlineAlert tone="negative">{actionError}</InlineAlert>}
-        </div>
-      )}
-
-      {activeStep === "limits" && (
-        <LimitsAndRiskPanels
-          key={JSON.stringify([dep.id, dep.limits, dep.risk, dep.budget])}
-          deployment={dep}
-          disabled={isStopped}
-          onUpdated={handleDeploymentUpdated}
-          onDirtyChange={setLimitsDirty}
-        />
-      )}
-
-      {activeStep === "lifecycle" && (
-        <Card>
-          <CardHeader
-            title="Lifecycle &amp; activation"
-            description="Shadow runs on live data without orders. Activating places simulated paper orders only and requires Step-Up re-authentication."
-            icon={<CheckCircle2 className="h-4 w-4" />}
-          />
-          <CardContent className="space-y-4">
-            {isStopped ? (
-              <InlineAlert tone="info" title="Stopped permanently">
-                Stopped {fmtDate(dep.stopped_at)} ({humanize(dep.stop_mode)}). A stopped deployment cannot be restarted.
-              </InlineAlert>
-            ) : isResearchOnly ? (
-              <div className="space-y-3">
-                {dep.stage === "paused" ? (
-                  <InlineAlert tone="info" title="Owner-managed resume (ADR-037)">
-                    This deployment is paused. Resuming, activating, and stopping stay with the site owner.
-                  </InlineAlert>
-                ) : (
-                  <>
-                    <div className="flex flex-wrap items-center gap-2">
+              <Card>
+                <CardHeader
+                  title="Backtest &amp; validation"
+                  description="Run a single backtest of the current pre-registered version and inspect its validation report."
+                  icon={<FlaskConical className="h-4 w-4" />}
+                  actions={
+                    !isStopped && (
                       <Button
                         variant="primary"
-                        leftIcon={<Eye className="h-4 w-4" />}
-                        disabled={shadowBlockers.length > 0}
-                        aria-describedby={shadowBlockers.length > 0 ? "ws-ready-shadow" : undefined}
-                        loading={actionBusy === "shadow"}
+                        size="sm"
+                        leftIcon={<Play className="h-3.5 w-3.5" />}
+                        disabled={!hasPrereg}
+                        loading={actionBusy === "backtest"}
+                        onClick={() => void queueSingleBacktest()}
+                      >
+                        {dep.latest_backtest ? "Run backtest again" : "Run backtest"}
+                      </Button>
+                    )
+                  }
+                />
+                <CardContent className="space-y-3">
+                  {!hasPrereg && !isStopped && (
+                    <InlineAlert tone="warning" title="Pre-registration required first">
+                      Pre-register v{dep.current_version.version} before queuing a backtest.{" "}
+                      <button
+                        type="button"
+                        onClick={() => setActiveStep("prereg")}
+                        className="font-medium text-[var(--q-accent)] underline cursor-pointer"
+                      >
+                        Open Pre-Registration →
+                      </button>
+                    </InlineAlert>
+                  )}
+
+                  {dep.latest_backtest ? (
+                    <div className="space-y-3">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <VerdictBadge
+                          verdict={dep.latest_backtest.verdict}
+                          verdictState={dep.latest_backtest.verdict_state}
+                          verdictNote={dep.latest_backtest.verdict_note}
+                          prefix="Verdict"
+                        />
+                        <Badge tone={dep.latest_backtest.sensitivity_status === "failed" ? "negative" : "neutral"}>
+                          Sensitivity: {humanize(dep.latest_backtest.sensitivity_status)}
+                        </Badge>
+                        <Badge tone="neutral">Status: {humanize(dep.latest_backtest.status)}</Badge>
+                        {dep.latest_backtest.snapshot_session_date && (
+                          <span className="q-num text-xs text-[var(--q-text-muted)]">
+                            Snapshot {dep.latest_backtest.snapshot_session_date}
+                          </span>
+                        )}
+                      </div>
+
+                      {dep.latest_backtest.verdict_note && (
+                        <p className="text-xs text-[var(--q-text-secondary)]">{dep.latest_backtest.verdict_note}</p>
+                      )}
+
+                      {backtestEntries.length > 0 && (
+                        <dl className="grid grid-cols-2 gap-2.5 rounded-[var(--q-radius-sm)] border border-[var(--q-border-subtle)] bg-[var(--q-bg-inset)] p-3 text-xs sm:grid-cols-4">
+                          {backtestEntries.map((entry) => (
+                            <div key={entry.key}>
+                              <dt className="text-[var(--q-text-muted)]">{entry.label}</dt>
+                              <dd className="q-num font-medium text-[var(--q-text-primary)]">{entry.display}</dd>
+                            </div>
+                          ))}
+                        </dl>
+                      )}
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => navigate(`/validation/${encodeURIComponent(dep.latest_backtest!.id)}`)}
+                        >
+                          Open validation report →
+                        </Button>
+                        <Link
+                          to="/backtests"
+                          className="text-xs font-medium text-[var(--q-text-secondary)] hover:text-[var(--q-accent)] hover:underline"
+                        >
+                          Walk-forward or combined book on Backtests →
+                        </Link>
+                      </div>
+                    </div>
+                  ) : (
+                    <EmptyState
+                      title="No backtest of the current version yet"
+                      description="Once pre-registered, queue a single backtest to run the validation gates and sensitivity grid."
+                    />
+                  )}
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardHeader
+                  title="One-time holdout"
+                  description="Optional final exam: tests the current version once on unseen out-of-sample data. Irreversible and final."
+                  icon={<Lock className="h-4 w-4" />}
+                  actions={
+                    !isStopped && (
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        leftIcon={<Lock className="h-3.5 w-3.5" />}
+                        disabled={!canRunHoldout}
+                        loading={actionBusy === "holdout"}
                         onClick={() =>
-                          void runLifecyclePost("shadow", "shadow", {
-                            doneTitle: `${dep.name} is running in shadow`,
+                          setConfirmState({
+                            kind: "holdout",
+                            title: `Run one-time holdout for v${dep.current_version.version}?`,
+                            body: "The holdout can only be run once per version. Its result is final and cannot be repeated.",
+                            confirmLabel: "Run holdout once",
+                            destructive: false,
                           })
                         }
                       >
-                        Start in shadow
+                        Run one-time holdout
                       </Button>
+                    )
+                  }
+                />
+                <CardContent>
+                  {dep.holdout ? (
+                    <div className="space-y-3 text-xs">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Badge
+                          tone={
+                            dep.holdout.passed === true
+                              ? "positive"
+                              : dep.holdout.passed === false
+                                ? "negative"
+                                : "neutral"
+                          }
+                        >
+                          {dep.holdout.passed === true
+                            ? "Holdout passed"
+                            : dep.holdout.passed === false
+                              ? "Holdout failed"
+                              : "Recorded"}
+                        </Badge>
+                        <span className="q-num text-[var(--q-text-secondary)]">
+                          Window: {dep.holdout.holdout_start} → {dep.holdout.holdout_end}
+                        </span>
+                        <span className="q-num text-[var(--q-text-muted)]">Run {fmtDate(dep.holdout.created_at)}</span>
+                      </div>
+                      {holdoutEntries.length > 0 && (
+                        <dl className="grid grid-cols-2 gap-2.5 rounded-[var(--q-radius-sm)] border border-[var(--q-border-subtle)] bg-[var(--q-bg-inset)] p-3 sm:grid-cols-4">
+                          {holdoutEntries.map((entry) => (
+                            <div key={entry.key}>
+                              <dt className="text-[var(--q-text-muted)]">{entry.label}</dt>
+                              <dd className="q-num font-medium text-[var(--q-text-primary)]">{entry.display}</dd>
+                            </div>
+                          ))}
+                        </dl>
+                      )}
                     </div>
-                    <InlineAlert tone="info">
-                      Activating on paper, pausing, and stopping stay with the site owner.
-                    </InlineAlert>
-                  </>
-                )}
-              </div>
-            ) : (
-              <div className="space-y-5">
-                {/* Rejected-verdict Override Reason Input (R12, admin-only) */}
-                {needsOverrideReason && activateBlockers.length === 0 && (
-                  <div className="space-y-2 rounded-[var(--q-radius-md)] border border-[var(--q-warning-border)] bg-[var(--q-warning-soft)] p-3.5">
-                    <label
-                      htmlFor={overrideReasonId}
-                      className="block text-xs font-semibold text-[var(--q-text-primary)]"
-                    >
-                      Rejected backtest override rationale (required, 20–500 chars)
-                    </label>
-                    <p className="text-xs text-[var(--q-text-secondary)]">
-                      The latest backtest verdict is Rejected. Activating on paper requires a written justification
-                      recorded permanently in the audit log.
-                    </p>
-                    <textarea
-                      id={overrideReasonId}
-                      rows={2}
-                      minLength={20}
-                      maxLength={500}
-                      value={overrideReason}
-                      onChange={(e) => setOverrideReason(e.target.value)}
-                      placeholder="Explain why this rejected version is safe to run on simulated paper…"
-                      className="w-full rounded-[var(--q-radius-sm)] border border-[var(--q-border-default)] bg-[var(--q-bg-surface)] px-3 py-2 text-xs text-[var(--q-text-primary)] placeholder:text-[var(--q-text-muted)]"
+                  ) : (
+                    <EmptyState
+                      title="Holdout not yet run for this version"
+                      description={
+                        hasCurrentBacktest
+                          ? "A succeeded backtest exists for this version. Run the one-time holdout when ready, or skip ahead to Shadow / Paper limits."
+                          : "Complete a succeeded backtest of the current version before running the one-time holdout."
+                      }
                     />
-                    <p className="q-num text-[11px] text-[var(--q-text-muted)]">
-                      {overrideReason.trim().length} / 500 chars (minimum 20)
-                    </p>
-                  </div>
-                )}
+                  )}
+                </CardContent>
+              </Card>
 
-                {/* Launch actions: Shadow & Activate */}
-                <div className="flex flex-wrap items-center gap-2.5">
-                  <Button
-                    variant="secondary"
-                    leftIcon={<Eye className="h-4 w-4" />}
-                    disabled={shadowBlockers.length > 0}
-                    aria-describedby={shadowBlockers.length > 0 ? "ws-ready-shadow" : undefined}
-                    loading={actionBusy === "shadow"}
-                    onClick={() =>
-                      void runLifecyclePost("shadow", "shadow", {
-                        doneTitle: `${dep.name} is running in shadow`,
-                      })
-                    }
-                  >
-                    Start in shadow
-                  </Button>
+              {actionError && <InlineAlert tone="negative">{actionError}</InlineAlert>}
 
-                  <Button
-                    variant="primary"
-                    leftIcon={<Send className="h-4 w-4" />}
-                    disabled={activateBlockers.length > 0}
-                    aria-describedby={activateBlockers.length > 0 ? "ws-ready-activate" : undefined}
-                    loading={actionBusy === "activate"}
-                    onClick={() => void handleActivateClick()}
-                  >
-                    Activate on paper (Step-Up)
+              {hasCurrentBacktest && !isStopped && (
+                <div className="flex justify-end gap-2">
+                  {!isResearchOnly && (
+                    <Button variant="outline" size="sm" onClick={() => requestStepChange("limits")}>
+                      <span>Next step: Set dollar limits</span>
+                      <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                    </Button>
+                  )}
+                  <Button variant="primary" size="sm" onClick={() => requestStepChange("lifecycle")}>
+                    <span>Next step: Launch</span>
+                    <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
                   </Button>
                 </div>
+              )}
+            </div>
+          )}
 
-                {/* Pause (running shadow or paper only) */}
-                {(dep.stage === "shadow" || dep.stage === "paper") && (
-                  <div className="flex flex-wrap items-end gap-2 border-t border-[var(--q-border-subtle)] pt-4">
-                    <div className="min-w-[220px] flex-1 space-y-1">
-                      <label
-                        htmlFor={pauseReasonId}
-                        className="block text-xs font-medium text-[var(--q-text-secondary)]"
-                      >
-                        Pause reason (optional)
-                      </label>
-                      <input
-                        id={pauseReasonId}
-                        type="text"
-                        maxLength={500}
-                        value={pauseReason}
-                        onChange={(e) => setPauseReason(e.target.value)}
-                        placeholder="e.g. Reviewing quarterly rebalance"
-                        className="h-9 w-full rounded-[var(--q-radius-sm)] border border-[var(--q-border-default)] bg-[var(--q-bg-inset)] px-3 text-sm text-[var(--q-text-primary)]"
-                      />
-                    </div>
-                    <Button
-                      variant="outline"
-                      leftIcon={<Pause className="h-4 w-4" />}
-                      loading={actionBusy === "pause"}
-                      onClick={() =>
-                        setConfirmState({
-                          kind: "pause",
-                          title: `Pause ${dep.name}?`,
-                          body: `It stops trading and keeps its positions. ${dep.stage === "paper" ? "Activate it on paper" : "Start it in shadow"} again to resume.`,
-                          confirmLabel: "Pause",
-                          destructive: false,
-                        })
-                      }
-                    >
-                      Pause
-                    </Button>
-                  </div>
-                )}
+          {activeStep === "limits" && (
+            <div className="space-y-4">
+              <LimitsAndRiskPanels
+                key={dep.id}
+                deployment={dep}
+                disabled={isStopped}
+                onUpdated={handleDeploymentUpdated}
+                onDirtyChange={setLimitsDirty}
+              />
+              {!isStopped && (
+                <div className="flex justify-end">
+                  <Button variant="primary" size="sm" onClick={() => requestStepChange("lifecycle")}>
+                    <span>Next step: Launch</span>
+                    <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                  </Button>
+                </div>
+              )}
+            </div>
+          )}
 
-                {/* Contextual Permanent Stop Controls (R9: liquidation hidden on zero-position drafts) */}
-                {canHoldPositions ? (
-                  <div className="space-y-2 border-t border-[var(--q-border-subtle)] pt-4">
-                    <p className="text-xs font-semibold uppercase tracking-[0.04em] text-[var(--q-negative)]">
-                      Permanent stop controls
-                    </p>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Button
-                        variant="danger"
-                        size="sm"
-                        leftIcon={<OctagonAlert className="h-3.5 w-3.5" />}
-                        loading={actionBusy === "stop_hold"}
-                        onClick={() =>
-                          setConfirmState({
-                            kind: "stop_hold",
-                            title: `Stop ${dep.name} and hold?`,
-                            body: "Stops permanently and retains existing positions. This cannot be undone.",
-                            confirmLabel: "Stop and hold",
-                            destructive: true,
-                          })
-                        }
-                      >
-                        Stop and hold
-                      </Button>
-
-                      <Button
-                        variant="danger"
-                        size="sm"
-                        leftIcon={<OctagonAlert className="h-3.5 w-3.5" />}
-                        loading={actionBusy === "stop_liquidate"}
-                        onClick={() =>
-                          setConfirmState({
-                            kind: "stop_liquidate",
-                            title: `Stop ${dep.name} and liquidate?`,
-                            body: "Stops permanently and sells positions within dollar caps. This cannot be undone.",
-                            confirmLabel: "Stop and liquidate",
-                            destructive: true,
-                          })
-                        }
-                      >
-                        Stop and liquidate
-                      </Button>
-
-                      <Button
-                        variant="danger"
-                        size="sm"
-                        leftIcon={<AlertTriangle className="h-3.5 w-3.5" />}
-                        loading={actionBusy === "liquidate_now"}
-                        onClick={() =>
-                          setConfirmState({
-                            kind: "liquidate_now",
-                            title: `Liquidate ${dep.name} now?`,
-                            body: "Stops permanently and sells everything immediately outside dollar caps. Requires Step-Up re-authentication and cannot be undone.",
-                            confirmLabel: "Liquidate now",
-                            destructive: true,
-                          })
-                        }
-                      >
-                        Liquidate now (Step-Up)
-                      </Button>
-                    </div>
+          {activeStep === "lifecycle" && (
+            <Card>
+              <CardHeader
+                title="Lifecycle &amp; activation"
+                description="Shadow runs on live data without orders. Activating places simulated paper orders only and requires Step-Up re-authentication."
+                icon={<CheckCircle2 className="h-4 w-4" />}
+              />
+              <CardContent className="space-y-4">
+                {isStopped ? (
+                  <InlineAlert tone="info" title="Stopped permanently">
+                    Stopped {fmtDate(dep.stopped_at)} ({humanize(dep.stop_mode)}). A stopped deployment cannot be
+                    restarted.
+                  </InlineAlert>
+                ) : isResearchOnly ? (
+                  <div className="space-y-3">
+                    {dep.stage === "paused" ? (
+                      <InlineAlert tone="info" title="Owner-managed resume (ADR-037)">
+                        This deployment is paused. Resuming, activating, and stopping stay with the site owner.
+                      </InlineAlert>
+                    ) : (
+                      <>
+                        <div className="rounded-[var(--q-radius-md)] border border-[var(--q-border-subtle)] bg-[var(--q-bg-inset)] p-3.5 text-xs">
+                          <p className="font-semibold text-[var(--q-text-primary)]">Shadow mode (live dry-run)</p>
+                          <p className="mt-1 text-[var(--q-text-secondary)]">
+                            Computes daily target weights on live Sharadar snapshots without routing broker orders or
+                            requiring dollar limits.
+                          </p>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Button
+                            variant="primary"
+                            leftIcon={<Eye className="h-4 w-4" />}
+                            disabled={shadowBlockers.length > 0}
+                            aria-describedby={shadowBlockers.length > 0 ? "ws-ready-shadow" : undefined}
+                            loading={actionBusy === "shadow"}
+                            onClick={() =>
+                              void runLifecyclePost("shadow", "shadow", {
+                                doneTitle: `${dep.name} is running in shadow`,
+                              })
+                            }
+                          >
+                            Start in shadow
+                          </Button>
+                        </div>
+                        <InlineAlert tone="info">
+                          Activating on paper, pausing, and stopping stay with the site owner.
+                        </InlineAlert>
+                      </>
+                    )}
                   </div>
                 ) : (
-                  <details className="rounded-[var(--q-radius-sm)] border border-[var(--q-border-subtle)] bg-[var(--q-bg-inset)] p-3 text-xs">
-                    <summary className="cursor-pointer font-medium text-[var(--q-text-secondary)]">
-                      Archive / permanently stop this {dep.stage} deployment
-                    </summary>
-                    <p className="mt-1.5 text-[var(--q-text-muted)]">
-                      This deployment holds no paper positions, so liquidation modes do not apply. Stopping is permanent
-                      and cannot be undone.
-                    </p>
-                    <div className="mt-2.5">
-                      <Button
-                        variant="danger"
-                        size="sm"
-                        leftIcon={<OctagonAlert className="h-3.5 w-3.5" />}
-                        loading={actionBusy === "stop_hold"}
-                        onClick={() =>
-                          setConfirmState({
-                            kind: "stop_hold",
-                            title: `Permanently stop ${dep.name}?`,
-                            body: "Marks this deployment stopped permanently. This cannot be undone.",
-                            confirmLabel: "Stop permanently",
-                            destructive: true,
-                          })
-                        }
-                      >
-                        Stop permanently
-                      </Button>
-                    </div>
-                  </details>
-                )}
-              </div>
-            )}
+                  <div className="space-y-5">
+                    {/* Plain-English Shadow vs. Paper comparison */}
+                    {!isRunningCurrentPaper && (
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <div className="rounded-[var(--q-radius-md)] border border-[var(--q-border-subtle)] bg-[var(--q-bg-inset)] p-3.5 text-xs">
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="q-display font-semibold text-[var(--q-text-primary)]">Shadow dry-run</p>
+                            <Badge tone="info">Optional · Zero orders</Badge>
+                          </div>
+                          <p className="mt-1 text-[var(--q-text-secondary)]">
+                            Runs daily signals on live data with no Alpaca orders. Needs only pre-registration and a
+                            succeeded backtest.
+                          </p>
+                        </div>
+                        <div className="rounded-[var(--q-radius-md)] border border-[var(--q-accent-border)] bg-[var(--q-bg-inset)] p-3.5 text-xs">
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="q-display font-semibold text-[var(--q-text-primary)]">Simulated paper</p>
+                            <Badge tone="warning">Step-Up · 25% ramp</Badge>
+                          </div>
+                          <p className="mt-1 text-[var(--q-text-secondary)]">
+                            Routes simulated Alpaca paper orders starting at 25% sizing ramp. Requires settled verdict,
+                            dollar limits, and released kill switch.
+                          </p>
+                        </div>
+                      </div>
+                    )}
 
-            {actionError && <InlineAlert tone="negative">{actionError}</InlineAlert>}
-          </CardContent>
-        </Card>
-      )}
+                    {/* Already-running current paper version clarity (avoids cryptic invalid_status) */}
+                    {isRunningCurrentPaper ? (
+                      <InlineAlert tone="positive" title={`Running v${dep.current_version.version} on simulated paper`}>
+                        This version is already active on paper
+                        {dep.ramp ? ` at ${fmtPct(dep.ramp.fraction, 0)} ramp` : ""}. To change parameters or universe,
+                        save v{dep.current_version.version + 1} in Configuration first.
+                      </InlineAlert>
+                    ) : (
+                      <>
+                        {/* Upfront Rejected-verdict override disclosure */}
+                        {needsOverrideReason && activateBlockers.length > 0 && (
+                          <InlineAlert tone="warning" title="Rejected verdict requires a written override">
+                            Once the remaining blockers clear, activating this rejected version on paper will require a
+                            20–500 character audit rationale recorded permanently.
+                          </InlineAlert>
+                        )}
+
+                        {needsOverrideReason && activateBlockers.length === 0 && (
+                          <div className="space-y-2 rounded-[var(--q-radius-md)] border border-[var(--q-warning-border)] bg-[var(--q-warning-soft)] p-3.5">
+                            <label
+                              htmlFor={overrideReasonId}
+                              className="block text-xs font-semibold text-[var(--q-text-primary)]"
+                            >
+                              Rejected backtest override rationale (required, 20–500 chars)
+                            </label>
+                            <p className="text-xs text-[var(--q-text-secondary)]">
+                              The latest backtest verdict is Rejected. Activating on paper requires a written
+                              justification recorded permanently in the audit log.
+                            </p>
+                            <textarea
+                              id={overrideReasonId}
+                              rows={2}
+                              minLength={20}
+                              maxLength={500}
+                              value={overrideReason}
+                              onChange={(e) => setOverrideReason(e.target.value)}
+                              placeholder="Explain why this rejected version is safe to run on simulated paper…"
+                              className="w-full rounded-[var(--q-radius-sm)] border border-[var(--q-border-default)] bg-[var(--q-bg-surface)] px-3 py-2 text-xs text-[var(--q-text-primary)] placeholder:text-[var(--q-text-muted)]"
+                            />
+                            <p className="q-num text-[11px] text-[var(--q-text-muted)]">
+                              {overrideReason.trim().length} / 500 chars (minimum 20)
+                            </p>
+                          </div>
+                        )}
+
+                        {/* Launch actions: Shadow & Activate */}
+                        <div className="flex flex-wrap items-center gap-2.5">
+                          {!isRunningCurrentShadow && (
+                            <Button
+                              variant="secondary"
+                              leftIcon={<Eye className="h-4 w-4" />}
+                              disabled={shadowBlockers.length > 0}
+                              aria-describedby={shadowBlockers.length > 0 ? "ws-ready-shadow" : undefined}
+                              loading={actionBusy === "shadow"}
+                              onClick={() =>
+                                void runLifecyclePost("shadow", "shadow", {
+                                  doneTitle: `${dep.name} is running in shadow`,
+                                })
+                              }
+                            >
+                              Start in shadow
+                            </Button>
+                          )}
+
+                          <Button
+                            variant="primary"
+                            leftIcon={<Send className="h-4 w-4" />}
+                            disabled={activateBlockers.length > 0}
+                            aria-describedby={activateBlockers.length > 0 ? "ws-ready-activate" : undefined}
+                            loading={actionBusy === "activate"}
+                            onClick={() => void handleActivateClick()}
+                          >
+                            Activate on paper (Step-Up)
+                          </Button>
+                        </div>
+                      </>
+                    )}
+
+                    {/* Pause (running shadow or paper only) */}
+                    {(dep.stage === "shadow" || dep.stage === "paper") && (
+                      <div className="flex flex-wrap items-end gap-2 border-t border-[var(--q-border-subtle)] pt-4">
+                        <div className="min-w-[220px] flex-1 space-y-1">
+                          <label
+                            htmlFor={pauseReasonId}
+                            className="block text-xs font-medium text-[var(--q-text-secondary)]"
+                          >
+                            Pause reason (optional)
+                          </label>
+                          <input
+                            id={pauseReasonId}
+                            type="text"
+                            maxLength={500}
+                            value={pauseReason}
+                            onChange={(e) => setPauseReason(e.target.value)}
+                            placeholder="e.g. Reviewing quarterly rebalance"
+                            className="h-9 w-full rounded-[var(--q-radius-sm)] border border-[var(--q-border-default)] bg-[var(--q-bg-inset)] px-3 text-sm text-[var(--q-text-primary)]"
+                          />
+                        </div>
+                        <Button
+                          variant="outline"
+                          leftIcon={<Pause className="h-4 w-4" />}
+                          loading={actionBusy === "pause"}
+                          onClick={() =>
+                            setConfirmState({
+                              kind: "pause",
+                              title: `Pause ${dep.name}?`,
+                              body: `It stops trading and keeps its positions. ${dep.stage === "paper" ? "Activate it on paper" : "Start it in shadow"} again to resume.`,
+                              confirmLabel: "Pause",
+                              destructive: false,
+                            })
+                          }
+                        >
+                          Pause
+                        </Button>
+                      </div>
+                    )}
+
+                    {/* Contextual Permanent Stop Controls */}
+                    {canHoldPositions ? (
+                      <div className="space-y-2 border-t border-[var(--q-border-subtle)] pt-4">
+                        <p className="text-xs font-semibold uppercase tracking-[0.04em] text-[var(--q-negative)]">
+                          Permanent stop controls
+                        </p>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Button
+                            variant="danger"
+                            size="sm"
+                            leftIcon={<OctagonAlert className="h-3.5 w-3.5" />}
+                            loading={actionBusy === "stop_hold"}
+                            onClick={() =>
+                              setConfirmState({
+                                kind: "stop_hold",
+                                title: `Stop ${dep.name} and hold?`,
+                                body: "Stops permanently and retains existing positions. This cannot be undone.",
+                                confirmLabel: "Stop and hold",
+                                destructive: true,
+                              })
+                            }
+                          >
+                            Stop and hold
+                          </Button>
+
+                          <Button
+                            variant="danger"
+                            size="sm"
+                            leftIcon={<OctagonAlert className="h-3.5 w-3.5" />}
+                            loading={actionBusy === "stop_liquidate"}
+                            onClick={() =>
+                              setConfirmState({
+                                kind: "stop_liquidate",
+                                title: `Stop ${dep.name} and liquidate?`,
+                                body: "Stops permanently and sells positions within dollar caps. This cannot be undone.",
+                                confirmLabel: "Stop and liquidate",
+                                destructive: true,
+                              })
+                            }
+                          >
+                            Stop and liquidate
+                          </Button>
+
+                          <Button
+                            variant="danger"
+                            size="sm"
+                            leftIcon={<AlertTriangle className="h-3.5 w-3.5" />}
+                            loading={actionBusy === "liquidate_now"}
+                            onClick={() =>
+                              setConfirmState({
+                                kind: "liquidate_now",
+                                title: `Liquidate ${dep.name} now?`,
+                                body: "Stops permanently and sells everything immediately outside dollar caps. Requires Step-Up re-authentication and cannot be undone.",
+                                confirmLabel: "Liquidate now",
+                                destructive: true,
+                              })
+                            }
+                          >
+                            Liquidate now (Step-Up)
+                          </Button>
+                        </div>
+                      </div>
+                    ) : (
+                      <details className="rounded-[var(--q-radius-sm)] border border-[var(--q-border-subtle)] bg-[var(--q-bg-inset)] p-3 text-xs">
+                        <summary className="cursor-pointer font-medium text-[var(--q-text-secondary)]">
+                          Archive / permanently stop this {dep.stage} deployment
+                        </summary>
+                        <p className="mt-1.5 text-[var(--q-text-muted)]">
+                          This deployment holds no paper positions, so liquidation modes do not apply. Stopping is
+                          permanent and cannot be undone.
+                        </p>
+                        <div className="mt-2.5">
+                          <Button
+                            variant="danger"
+                            size="sm"
+                            leftIcon={<OctagonAlert className="h-3.5 w-3.5" />}
+                            loading={actionBusy === "stop_hold"}
+                            onClick={() =>
+                              setConfirmState({
+                                kind: "stop_hold",
+                                title: `Permanently stop ${dep.name}?`,
+                                body: "Marks this deployment stopped permanently. This cannot be undone.",
+                                confirmLabel: "Stop permanently",
+                                destructive: true,
+                              })
+                            }
+                          >
+                            Stop permanently
+                          </Button>
+                        </div>
+                      </details>
+                    )}
+                  </div>
+                )}
+
+                {actionError && <InlineAlert tone="negative">{actionError}</InlineAlert>}
+              </CardContent>
+            </Card>
+          )}
+        </div>
+      </div>
 
       {pendingStep && (
         <ConfirmDialog

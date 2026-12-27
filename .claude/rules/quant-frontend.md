@@ -30,21 +30,36 @@ its own design system, component library, build, tests, and bundle budget.
 
 ## Design System & Quantitative UX
 
-- **Aesthetic**: Institutional Modern (Koyfin/Linear-grade) — deep slate-navy
-  dark surfaces (`#090D16` / `#0F1624` / `#161F32`) and crisp cool-neutral light
-  surfaces (`#F8FAFC` / `#FFFFFF` / `#F1F5F9`), 1px hairline borders, restrained
-  electric cyan/blue accent, zero glassmorphism or decorative bloat.
-- **Typography**: Self-hosted `Inter Variable` (`--q-font-sans`) and
-  `JetBrains Mono Variable` (`--q-font-mono`). Every currency, percentage,
-  ratio, Sharpe/DSR, quantity, date, and hash uses `.q-num`
-  (`font-variant-numeric: tabular-nums`).
+- **Aesthetic**: **Chartroom** — calibrated nautical-instrument research and paper
+  desk built on midnight-navy dark surfaces (`#0C1424` canvas / `#162033` card /
+  `#080E1A` inset / `#25344E` hairlines) and WCAG 2.2 AA nautical-daylight light
+  surfaces (`#F2F5FA` canvas / `#FFFFFF` card / `#E9F0F8` inset / `#BCCAD9`
+  hairlines). Semantic palette: cobalt blue (`#1D8CF8` highlight, `#1570D6`
+  filled CTA on dark; `#0B54B3` on light), emerald gain (`#22D38E` / `#066644`),
+  international orange loss/danger (`#FF5000` highlight, `#C73B00` filled CTA on
+  dark; `#AD3200` on light), and nautical gold paper/warning accent (`#F5C542` /
+  `#784F00`). 1px hairline borders, restrained elevation, zero glassmorphism.
+- **Typography**: Self-hosted `Space Grotesk Variable` (`--q-font-display`,
+  `.q-display` for headings and KPI display figures), `IBM Plex Sans Variable`
+  (`--q-font-sans` for body prose and controls), and `JetBrains Mono Variable`
+  (`--q-font-mono`). Every currency, percentage, ratio, Sharpe/DSR, quantity,
+  date, and hash uses `.q-num` (`font-variant-numeric: tabular-nums`).
+- **Layout & Signature Elements**: Full-width **2-Tier Top Pipeline Masthead**
+  (utility/safety bar + pipeline-stage navigation bar across `Desk`, `Research`,
+  `Execution`, `Ops` with a persistent `+ New strategy` CTA and a `< 1024px`
+  slide-over mobile drawer; no desktop sidebar), paired-view sub-navigation for
+  `Backtests ↔ Compare` and `Data ↔ Alerts`, the **5-Point Waypoint Rail**
+  (`DEF · PRG · TST · CAP · RUN` with distinct non-color SVG geometry plus a
+  plain-English `Next:` directive), and the **Split Launchpad Dossier** on
+  `/deployments/:id` with contextual blockers and safe allowlisted `?returnTo=`
+  round-trip banners.
 - **Never color-only**: Every financial delta, verdict, stage, alert severity,
-  and chart series combines color with an explicit sign (`+`/`−`), icon, text
-  label, or stroke dash pattern.
+  waypoint state, and chart series combines color with an explicit sign
+  (`+`/`−`), distinct geometric marker/icon, text label, or stroke dash pattern.
 - **Paper-only framing**: Never remove the persistent `Paper trading only`
   indicator or introduce live-trading controls.
 - **Charting**: Tree-shaken Apache ECharts (`echarts/core`, Canvas renderer,
-  lazy-loaded async chunk) with theme-reactive tokens, PNG export, and a
+  lazy-loaded async chunk) with Chartroom dark/light tokens, PNG export, and a
   `<details>` accessible data-table fallback beneath every chart.
 
 ## Security, CSP & RBAC (ADR-016, ADR-035, ADR-037)

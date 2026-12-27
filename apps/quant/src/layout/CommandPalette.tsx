@@ -6,7 +6,7 @@ import { quantKeys, quantQueries } from "@/api/queries";
 import { Badge, Dialog, StageBadge, VerdictBadge } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { humanize } from "@/lib/format";
-import { NAV_ITEMS } from "./nav";
+import { COMMAND_NAV_ITEMS } from "./nav";
 
 const TICKER_QUERY_PATTERN = /^[A-Za-z0-9.-]{1,16}$/;
 
@@ -55,8 +55,8 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
   const q = query.trim().toLowerCase();
 
   const matchingRoutes = useMemo(() => {
-    if (!q) return NAV_ITEMS;
-    return NAV_ITEMS.filter(
+    if (!q) return COMMAND_NAV_ITEMS;
+    return COMMAND_NAV_ITEMS.filter(
       (item) =>
         item.label.toLowerCase().includes(q) ||
         item.group.toLowerCase().includes(q) ||
