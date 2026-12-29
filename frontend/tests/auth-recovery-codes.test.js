@@ -293,6 +293,19 @@ describe("2FA recovery codes UI", () => {
   // through closeModal, whose onClose clears the one-time codes.
   const confirmDialog = () => document.querySelector(".confirm-modal.active");
   const confirmButton = (cls) => confirmDialog().querySelector(cls);
+  /* Says yes to a question a mailed link brought up: it takes no click for 0.7 s. */
+  const agree = () => {
+    const button = confirmButton(".confirm-modal-confirm");
+    button.click();
+    assert.ok(confirmDialog(), "not in the instant it appears");
+    const { now } = Date;
+    Date.now = () => now() + 700;
+    try {
+      button.click();
+    } finally {
+      Date.now = now;
+    }
+  };
   const pressEscape = () =>
     document.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
 
@@ -406,6 +419,129 @@ describe("2FA recovery codes UI", () => {
         assert.equal(document.querySelectorAll(".twofa-codes-list code").length, 0);
       });
     }
+
+    it("keeps unsaved codes when a mailed link is opened, unless the visitor lets them go", async () => {
+      const openLink = async () => {
+        window.__rjAuthLink = { kind: "reset_token", token: "aaa.bbb.ccc" };
+        await settle(async () => window.dispatchEvent(new window.Event("request-mailed-link")));
+      };
+      await askForNewCodes();
+      await settle(async () => answerCodes(NEW_CODES));
+
+      await openLink();
+      assert.ok(confirmDialog(), "asks first");
+      await settle(async () => confirmButton(".confirm-modal-cancel").click());
+      assert.deepEqual(shownCodes(), NEW_CODES);
+      assert.equal(window.__rjAuthLink, undefined, "and the link does not open later, unasked");
+
+      await openLink();
+      await settle(async () => agree());
+      assert.equal(codesBox(), null);
+      assert.ok($("auth-tab-reset-password").classList.contains("active"));
+      assert.equal($("reset-token-input").value, "aaa.bbb.ccc");
+      pressEscape();
+    });
+
+    const openLink = async (kind, token) => {
+      window.__rjAuthLink = { kind, token };
+      await settle(async () => window.dispatchEvent(new window.Event("request-mailed-link")));
+    };
+
+    it("asks once when a second link is opened over them, and opens the newest", async () => {
+      await askForNewCodes();
+      await settle(async () => answerCodes(NEW_CODES));
+      await openLink("reset_token", "first");
+      await openLink("reset_token", "second");
+      assert.deepEqual(shownCodes(), NEW_CODES);
+
+      await settle(async () => agree());
+
+      assert.equal(codesBox(), null);
+      assert.ok($("auth-tab-reset-password").classList.contains("active"));
+      assert.equal($("reset-token-input").value, "second");
+      pressEscape();
+    });
+
+    for (const [kind, route] of [
+      ["verify_token", "/auth/verify-email"],
+      ["magic_token", "/auth/magic-link/verify"],
+    ]) {
+      for (const [outcome, ok, status] of [
+        ["accepted", true, 200],
+        ["refused", false, 400],
+      ]) {
+        it(`are not wiped by a ${kind} link ${outcome} after they came up`, async () => {
+          await askForNewCodes();
+          let answerLink;
+          const realFetch = global.fetch;
+          global.fetch = (url, options) =>
+            String(url).endsWith(route)
+              ? new Promise((resolve) => {
+                  answerLink = () => resolve({ ok, status, json: async () => ({ detail: "x" }) });
+                })
+              : realFetch(url, options);
+          try {
+            await openLink(kind, "aaa.bbb.ccc");
+            if (kind === "magic_token") await settle(async () => agree());
+            assert.ok(answerLink, "precondition: the link was sent");
+            await settle(async () => answerCodes(NEW_CODES));
+            await settle(async () => answerLink());
+          } finally {
+            global.fetch = realFetch;
+          }
+
+          assert.equal($("auth-modal").classList.contains("active"), true);
+          assert.deepEqual(shownCodes(), NEW_CODES);
+          assert.ok($("auth-tab-2fa-manage").classList.contains("active"));
+          await settle(async () => buttonNamed("I've saved these").click());
+        });
+      }
+    }
+
+    /* The server can take a while to check a link. */
+    async function linkWithSlowAnswer(kind, route) {
+      let answer;
+      const realFetch = global.fetch;
+      global.fetch = (url, options) =>
+        String(url).endsWith(route)
+          ? new Promise((resolve) => (answer = () => resolve({ ok: true, status: 200, json: async () => ({}) })))
+          : realFetch(url, options);
+      try {
+        await openLink(kind, "aaa.bbb.ccc");
+        if (kind === "magic_token") await settle(async () => agree());
+      } finally {
+        global.fetch = realFetch;
+      }
+      return () => settle(async () => answer());
+    }
+
+    it("a late answer does not close what a newer link opened", async () => {
+      const answer = await linkWithSlowAnswer("magic_token", "/auth/magic-link/verify");
+      await openLink("reset_token", "newer");
+      await answer();
+      assert.ok($("auth-tab-reset-password").classList.contains("active"));
+      assert.equal($("auth-modal").classList.contains("active"), true);
+      assert.equal($("reset-token-input").value, "newer");
+      pressEscape();
+    });
+
+    it("a late answer does not open a dialog under a question", async () => {
+      const answer = await linkWithSlowAnswer("verify_token", "/auth/verify-email");
+      await openLink("magic_token", "aaa.bbb.ccc");
+      await answer();
+      assert.ok(confirmDialog());
+      assert.equal($("auth-modal").classList.contains("active"), false);
+      await settle(async () => confirmButton(".confirm-modal-cancel").click());
+    });
+
+    it("a link closes the question an earlier link asked", async () => {
+      await openLink("magic_token", "aaa.bbb.ccc");
+      assert.ok(confirmDialog());
+      await openLink("reset_token", "aaa.bbb.ccc");
+      assert.equal(confirmDialog(), null);
+      assert.ok($("auth-tab-reset-password").classList.contains("active"));
+      pressEscape();
+    });
 
     it("answers an open question with no rather than show them under it", async () => {
       const { confirmAction } = await import("../js/confirm-dialog.js");

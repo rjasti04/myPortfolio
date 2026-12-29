@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, it, mock } from "node:test";
 import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
 
-const { confirmAction } = await import("../js/confirm-dialog.js");
+const { confirmAction, dismissConfirm } = await import("../js/confirm-dialog.js");
 const KEYS = ["HTMLElement", "Element", "Event", "Node", "getComputedStyle"];
 
 describe("confirmAction: a second question while one is open", () => {
@@ -23,6 +23,7 @@ describe("confirmAction: a second question while one is open", () => {
     dom.window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
     global.matchMedia = dom.window.matchMedia;
   });
+  const task = () => new Promise((resolve) => setTimeout(resolve, 5));
   afterEach(() => mock.timers.reset());
 
   const yes = () => document.querySelector(".confirm-modal-confirm").click();
@@ -31,7 +32,7 @@ describe("confirmAction: a second question while one is open", () => {
 
   it("answers the first with no, and does not take a click meant for it", async () => {
     const first = confirmAction({ title: "Delete this chat?" });
-    await new Promise((resolve) => setTimeout(resolve, 5));
+    await task();
     let answer = "none";
     const second = confirmAction({ title: "Sign in as this account?" }).then((value) => (answer = value));
     assert.equal(await first, false);
@@ -45,6 +46,42 @@ describe("confirmAction: a second question while one is open", () => {
     assert.equal(await second, true);
     assert.equal(isOpen(), false);
   });
+
+  /* A mailed link brings its question up by itself. Whatever was under the pointer
+     before - another question, closed or answered, or the page - a click may be on
+     its way to it. */
+  for (const [before, arrange] of [
+    ["nothing", async () => {}],
+    [
+      "a question that was dismissed for it",
+      async () => {
+        confirmAction({ title: "Sign in as ann?" });
+        await task();
+        dismissConfirm();
+      },
+    ],
+    [
+      "a question the visitor has just answered",
+      async () => {
+        confirmAction({ title: "Close without saving your codes?" });
+        await task();
+        yes();
+        await task();
+      },
+    ],
+  ]) {
+    it(`does not take a click at once on an unprompted one after ${before}`, async () => {
+      await arrange();
+      const second = confirmAction({ title: "Finish signing in?", unprompted: true });
+      yes();
+      await task();
+      yes();
+      assert.equal(isOpen(), true);
+      mock.timers.tick(700);
+      yes();
+      assert.equal(await second, true);
+    });
+  }
 
   it("can be declined at once", async () => {
     const first = confirmAction({ title: "Delete this chat?" });

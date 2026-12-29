@@ -121,7 +121,7 @@ Wires everything on `DOMContentLoaded` and owns the lazy-loading policy.
   before `register()` resolves, and a handler holding that `null` reloaded
   under the old worker while the new one stayed waiting.
 
-### `auth-ui.js` (2,176 lines)
+### `auth-ui.js` (2,220 lines)
 
 `export const REGISTER_SENT_MESSAGE` — the register panel's success copy, the
 same for a new address and one that already has an account.
@@ -129,7 +129,8 @@ same for a new address and one that already has an account.
 `export function takeAuthLinkTokens()` — a mailed link's token, once, from
 `window.__rjAuthLink`. The inline pre-boot script fills it from the URL fragment
 before any module runs; `auth-loader.js` fills it from the query string for a
-link mailed before tokens moved to the fragment.
+link mailed before tokens moved to the fragment, and from the fragment of a link
+opened in a tab that already has the page (`request-mailed-link`).
 
 `export function initAuthUI({ whenStyled })` — called once, by `auth-loader.js`;
 nothing starts at import. Every `request-*-modal` event opens its dialog through
@@ -192,10 +193,9 @@ differs from its markup default (`checked` against `defaultChecked` for a
 checkbox or radio). A backdrop click is the cheapest way to lose a half-typed
 form; Escape and the close button are deliberate and still close.
 
-Loaded as its own esbuild entry so the account UI is available without waiting
-for `main.js`.
+`auth-loader.js` fetches and starts it.
 
-### `auth-loader.js` (184 lines)
+### `auth-loader.js` (217 lines)
 
 `initAuthLoader({ loadLazyModule })` decides when the account code (`auth-ui.js`,
 the `auth.js` behind it, and `auth-modal.css`) is fetched, and starts it. It is in
@@ -205,7 +205,7 @@ every first load, so it must never import either module statically; it repeats
 | Trigger | Effect |
 | :--- | :--- |
 | A stored session | Fetched and started at once. The header does not wait for the stylesheet; its dialogs do |
-| A mailed link | Fetched at once, and started when the stylesheet is here too |
+| A mailed link, on load or in a tab that already has the page | Fetched at once, and started when the stylesheet is here too |
 | Hover or focus on Sign in | Fetched only. Starting on focus would run code nobody has asked for |
 | A click on Sign in, or `request-login-modal` from the chat | Fetched and started, then the dialog opens. The button gets `aria-busy` and a spinner in the same task |
 
@@ -215,6 +215,15 @@ requested beside `auth-ui.js`, which saves the round trip of finding them inside
 the update banner when online, and the next click tries again. A mailed link opens
 its own panel: a click while it loads never puts the login form over it, and its
 token stays in `window.__rjAuthLink` through a failure.
+
+A link opened in a tab that already has the page changes only the fragment, so the
+pre-boot script does not run. Capturing `popstate` and `hashchange` listeners take the
+token, put the previous fragment back, and stop the event: the router, analytics and
+every other listener never see it. `request-mailed-link` then has the panel opened, by
+the loader or by `auth-ui.js` if it is already running. Over unsaved recovery codes it
+asks first, and the server's answer to a link never closes or covers what came up while
+it was checked. `recordableHash()` in `utils.js`, which analytics and the error reporter
+read, lets through only a plain section name.
 
 `takeLinkTokenFromQuery()` takes the token out of the query string of an older
 link. It is here because the token is a credential and `auth-ui.js` may arrive
@@ -305,7 +314,7 @@ No DOM, no storage, no request.
 | `permissionsOf(user)` | The held set in canonical order: all five for `role: "admin"`, the listed ones for a superuser, `[]` otherwise |
 | `holds(user, key)` · `holdsAny(user, keys)` | The page gates' and menus' question. They decide what is offered, never what is allowed - the server's `require_permission` is the control |
 
-### `analytics.js` (718 lines)
+### `analytics.js` (720 lines)
 
 API base resolution, session lifecycle, the event queue, and request telemetry.
 
@@ -439,7 +448,7 @@ account it was made as: if the stored token's `sub` has changed, the caller gets
 the original 401. `setupNavUI` likewise drops a `/auth/me` answer that a sign-out
 or another account has overtaken.
 
-### `utils.js` (227 lines)
+### `utils.js` (241 lines)
 
 | Export | Role |
 | :--- | :--- |
@@ -450,7 +459,7 @@ or another account has overtaken.
 | `estimateTokens(text)` | Heuristic token count, weighted for words, punctuation, code fences and URLs |
 | `onOnline(cb)` / `onOffline(cb)` / `isNetworkOnline()` | Connectivity observers |
 
-### `error-handler.js` (68 lines)
+### `error-handler.js` (70 lines)
 
 | Export | Role |
 | :--- | :--- |
@@ -1037,7 +1046,7 @@ lock — it used to write `document.body.style.overflow` directly, which neither
 preserves the scroll offset nor applies the `position: fixed` that is what
 actually stops iOS scroll-chaining.
 
-### `confirm-dialog.js` (135 lines)
+### `confirm-dialog.js` (140 lines)
 
 `confirmAction({title, body, confirmLabel, cancelLabel, destructive})`, which
 resolves to a boolean.
@@ -1058,6 +1067,8 @@ Callers: `chat.js` (delete one chat, clear all history) and `auth-ui.js`
 
 One question at a time: a second one answers the first with no. If the first
 was on screen, clicks on Confirm are ignored for 0.7 s, since they were aimed at it.
+A question passed as `unprompted` always waits like that: "Finish signing in?" and the
+recovery-code question come up when a mailed link arrives, perhaps under a double click.
 
 ### `swipe-handler.js` (446 lines)
 

@@ -20,11 +20,11 @@ let bodyEl = null;
 let confirmBtn = null;
 let cancelBtn = null;
 let settle = null;
-// Until then a click on Confirm was aimed at the question this one replaced.
+// Until then a click on Confirm was aimed at whatever was there before this question.
 let confirmFrom = 0;
 // False for a question replaced in the same task that asked it: nobody saw it.
 let onScreen = false;
-const REPLACED_GRACE_MS = 700;
+const GRACE_MS = 700;
 
 function build() {
   dialog = document.createElement("div");
@@ -84,6 +84,8 @@ export function dismissConfirm() {
   if (settle) finish(false);
 }
 
+export const isConfirmOpen = () => Boolean(settle);
+
 /**
  * One question at a time. A second one, such as a mailed sign-in link whose code
  * arrived while "Delete this chat?" was open, answers the first with no.
@@ -94,6 +96,8 @@ export function dismissConfirm() {
  * @param {string} [options.confirmLabel]
  * @param {string} [options.cancelLabel]
  * @param {boolean} [options.destructive] Paints the confirm button as danger.
+ * @param {boolean} [options.unprompted]  It comes up without the visitor asking for
+ *   it, so it may land under a click already on its way, or half a double click.
  * @returns {Promise<boolean>} true when confirmed.
  */
 export function confirmAction({
@@ -102,11 +106,12 @@ export function confirmAction({
   confirmLabel = "Confirm",
   cancelLabel = "Cancel",
   destructive = true,
+  unprompted = false,
 } = {}) {
   if (!dialog) build();
   const replaced = settle;
   settle = null;
-  confirmFrom = replaced && onScreen ? Date.now() + REPLACED_GRACE_MS : 0;
+  confirmFrom = unprompted || (replaced && onScreen) ? Date.now() + GRACE_MS : 0;
   onScreen = false;
   if (replaced) replaced(false);
 

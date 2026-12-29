@@ -889,7 +889,7 @@ Structured JSON via structlog, with `request_id` on every line.
 | :--- | :--- |
 | IP addresses truncated in log lines | `session_controller.create_session` |
 | Tokens logged only as a 12-char digest | `notification_service._token_fingerprint` |
-| Client error reports carry `pathname + hash`, never the query string | `error-handler.reportClientError` — this payload is persisted. Mailed tokens now travel in the fragment, and the inline pre-boot script strips them before any module runs, so the hash is clean by the time this or analytics' `page_path` reads it |
+| Client error reports carry `pathname + hash`, never the query string | `error-handler.reportClientError` — this payload is persisted. Mailed tokens now travel in the fragment, and the inline pre-boot script strips them before any module runs. In a tab that already has the page, `auth-loader.js` strips them before any other listener. This and analytics' `page_path` also read the hash through `utils.recordableHash`, which omits a mailed token |
 | Mailed tokens stay out of server logs and caches | Reset, verification and sign-in links carry the token in the fragment (`/#magic_token=…`), which never reaches Apache's access log; the service worker caches navigations by path, so a query-string token from an older link is not persisted either |
 | Client error reports capped and deduplicated | 10 per page load, deduplicated by `name:message` |
 | API responses never cached by the service worker | `sw.js` skips `/api/` |

@@ -15,6 +15,8 @@
 // rather than a dedicated endpoint - DATA-01 is parked, and a `client_error`
 // event needs no new surface, no new auth and no new table.
 
+import { recordableHash } from "./utils.js";
+
 // Per page load. An error inside a render loop or an interval can fire
 // thousands of times a second; without a cap the reporter becomes the outage.
 const MAX_REPORTS_PER_PAGE = 10;
@@ -55,9 +57,9 @@ export function reportClientError(error, context = {}) {
           name: String(name).slice(0, 100),
           message,
           stack_head: stackHead(error),
-          // Hash, not href: the query string can carry a reset or magic-link
-          // token, and this payload is persisted.
-          path: `${window.location.pathname}${window.location.hash}`,
+          // Not href: the address can carry a reset or magic-link token, and
+          // this payload is persisted.
+          path: `${window.location.pathname}${recordableHash()}`,
           ...context,
         });
       })
