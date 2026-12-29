@@ -187,7 +187,7 @@ document.addEventListener("DOMContentLoaded", () => {
   boot("animations", initAnimations);
   boot("tilt", initTilt);
   boot("resumePdf", initResumePdf);
-  boot("terminal", initTerminal);
+  boot("terminal", () => initTerminal({ loadChat: loadChatModule }));
   boot("analytics", initAnalytics);
   boot("skillsCarousel", initSkillsCarousel);
   boot("appsFilter", initAppsFilter);

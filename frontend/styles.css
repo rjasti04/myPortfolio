@@ -7177,6 +7177,12 @@ header.scrolled .logo-text:hover {
     }
   }
 
+  /* `.js-only` hides it, further down, until something brings it back. The
+     module sets `hidden` wherever nothing moves on its own. */
+  .js-enabled .skills-carousel-pause.js-only:not([hidden]) {
+    display: inline-flex;
+  }
+
   /* The button is the hit target (24px square, WCAG 2.2 SC 2.5.8); the
      pill the user sees is a pseudo-element. Previously the button itself
      was 18x7 and then scaleX(0.4)'d, which shrank the hit area to ~7px. */

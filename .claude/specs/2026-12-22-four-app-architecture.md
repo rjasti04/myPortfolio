@@ -95,7 +95,10 @@ None.
 
 Found while porting. The live page has these as bugs, so the port does the right
 thing instead of repeating them. Any other difference in behaviour is a bug in the
-port. `frontend/` is not changed: the owner is told about each.
+port. `frontend/` was not changed by the port: the owner is told about each. The
+live page may since have had a row fixed, as the ones on Back, the desktop
+navigation, the hex field, the groups, the pause button, the résumé note, the
+form's check and the palette's order have been.
 
 | Requirement | Live page | Port |
 | :--- | :--- | :--- |

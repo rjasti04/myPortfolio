@@ -128,7 +128,13 @@ export function initResumePdf() {
     // The href, not a hardcoded name: the build content-hashes the PDF.
     iframe.src = trigger.getAttribute("href") || getResumeUrl();
 
-    const status = statusNode("loading", "Loading resume\u2026");
+    // The line on show, which changes: "slow" can be up when the PDF arrives.
+    let status = statusNode("loading", "Loading resume\u2026");
+    const showStatus = (state, message) => {
+      const next = statusNode(state, message);
+      status.replaceWith(next);
+      status = next;
+    };
     // The iframe paints under the status, so removing the status is the whole
     // of the transition to "ready".
     frame.replaceChildren(status, iframe);
@@ -149,7 +155,7 @@ export function initResumePdf() {
       "error",
       () => {
         clearSlowTimer();
-        status.replaceWith(statusNode("error", "The resume preview could not be loaded."));
+        showStatus("error", "The resume preview could not be loaded.");
       },
       { once: true },
     );
@@ -158,7 +164,7 @@ export function initResumePdf() {
     slowTimer = window.setTimeout(() => {
       slowTimer = null;
       if (!status.isConnected) return;
-      status.replaceWith(statusNode("slow", "The preview is taking longer than usual."));
+      showStatus("slow", "The preview is taking longer than usual.");
     }, SLOW_LOAD_MS);
 
     openModal(modal, { initialFocus: closeButton || modal, onClose: teardown });

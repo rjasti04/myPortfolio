@@ -1,5 +1,6 @@
 import { describe, it, before, beforeEach, after } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import { JSDOM } from "jsdom";
 
 // The carousel's dots are a tablist. A tablist is one Tab stop - the selected
@@ -86,6 +87,12 @@ describe("Skills carousel dots", () => {
     button.click();
     assert.equal(button.getAttribute("aria-pressed"), "false");
     assert.equal(name(), "Pause the skill carousel");
+  });
+
+  // `.js-only` is display: none, and nothing brought this one back.
+  it("the stylesheet shows the pause button unless the module hides it", () => {
+    const css = fs.readFileSync(new URL("../styles.css", import.meta.url), "utf8");
+    assert.match(css, /\.js-enabled \.skills-carousel-pause\.js-only:not\(\[hidden\]\) \{\s*display: inline-flex;/);
   });
 
   it("is one Tab stop: only the selected dot is tabbable", () => {

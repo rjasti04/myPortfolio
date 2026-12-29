@@ -11,7 +11,7 @@ import { JSDOM } from "jsdom";
 const ORDER = ["home", "about", "resume", "hobbies", "apps", "activity", "ai", "contact"];
 
 const FIXTURE = `<!DOCTYPE html><html><body>
-  <header id="header"><nav>${ORDER.map((id) => `<a href="#${id}" data-target="${id}">${id}</a>`).join("")}</nav></header>
+  <header id="header"><button id="hamburger-toggle" aria-expanded="false"></button><nav id="nav-menu">${ORDER.map((id) => `<a href="#${id}" data-target="${id}">${id}</a>`).join("")}</nav></header>
   <div id="route-announcer"></div>
   <main id="main-content">${ORDER.map((id) => `<section id="${id}" tabindex="-1"${id === "home" ? ' class="active"' : ""}></section>`).join("")}</main>
 </body></html>`;
@@ -21,6 +21,8 @@ describe("Route view transitions", () => {
   let nav;
   let calls;
   let scrolls;
+  let compactViewport;
+  let widthListeners;
   let instance = 0;
 
   const section = (id) => document.getElementById(id);
@@ -57,6 +59,9 @@ describe("Route view transitions", () => {
 
     await import("../js/app-logic.js");
     window.AppLogic = globalThis.AppLogic;
+    ({ compactViewport } = await import("../js/config.js"));
+    widthListeners = [];
+    compactViewport.addEventListener = (type, listener) => widthListeners.push(listener);
     nav = await import(`../js/navigation.js?case=${instance++}`);
     nav.initNavigation();
   });
@@ -119,5 +124,39 @@ describe("Route view transitions", () => {
     assert.strictEqual(calls.length, 0);
     assert.ok(section("hobbies").classList.contains("active"));
     assert.ok(!section("hobbies").classList.contains("is-route-swap"));
+  });
+
+  it("shows home for an address with no fragment, and stays put for the skip link's", () => {
+    nav.navigateToSection("about");
+    nav.syncSectionWithHash("#main-content");
+    assert.ok(section("about").classList.contains("active"), "the skip link is not a navigation");
+
+    // What Back to the address the visit began on asks for.
+    nav.syncSectionWithHash("");
+    assert.ok(section("home").classList.contains("active"));
+  });
+
+  it("hides the nav from screen readers only while it is a closed panel", () => {
+    const menu = document.getElementById("nav-menu");
+    const resizeTo = (compact) => {
+      compactViewport.matches = compact;
+      widthListeners.forEach((listener) => listener({ matches: compact }));
+    };
+    try {
+      nav.navigateToSection("about");
+      assert.equal(menu.getAttribute("aria-hidden"), null, "on a wide screen it is the header's own row");
+
+      resizeTo(true);
+      assert.equal(menu.getAttribute("aria-hidden"), "true");
+      document.getElementById("hamburger-toggle").click();
+      assert.equal(menu.getAttribute("aria-hidden"), "false");
+      nav.navigateToSection("resume");
+      assert.equal(menu.getAttribute("aria-hidden"), "true");
+
+      resizeTo(false);
+      assert.equal(menu.getAttribute("aria-hidden"), null);
+    } finally {
+      compactViewport.matches = false;
+    }
   });
 });

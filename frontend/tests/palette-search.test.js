@@ -3,6 +3,7 @@ import assert from "node:assert";
 import { JSDOM } from "jsdom";
 
 import { initPalette } from "../js/terminal/palette.js";
+import { createRegistry } from "../js/terminal/registry.js";
 import { CONTENT_INDEX } from "../js/search-index.js";
 
 const HTML = `<!DOCTYPE html><html><body>
@@ -94,6 +95,21 @@ describe("Command palette content search", () => {
     // have come from the content index.
     assert.equal([...items].filter((li) => !li.classList.contains("cmd-palette-item--content")).length, 0);
     close();
+  });
+
+  it("puts the command that is named first, then names that start with it", () => {
+    const { visible } = registry;
+    registry.visible = createRegistry().visible;
+    try {
+      const first = (query) => openWith(query)[0].querySelector(".cmd-palette-name").textContent.split(" ")[0];
+      // "ai" is also inside "Available commands"; "he" is inside "the" in several summaries.
+      assert.equal(first("ai"), "ai");
+      close();
+      assert.equal(first("he"), "help");
+      close();
+    } finally {
+      registry.visible = visible;
+    }
   });
 
   it("still lists commands, and lists them before content", () => {

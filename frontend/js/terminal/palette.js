@@ -29,13 +29,20 @@ function snippet(text, word) {
   return `${from > 0 ? "..." : ""}${text.slice(from, to).trim()}${to < text.length ? "..." : ""}`;
 }
 
-/** Commands whose name or summary contains `word`, best prefix match first. */
+/** How well a command answers `word`: its name, the start of it, part of it, or only its summary. */
+function commandRank(command, word) {
+  if (command.name === word) return 0;
+  if (command.name.startsWith(word)) return 1;
+  return command.name.includes(word) ? 2 : 3;
+}
+
+/** Commands whose name or summary contains `word`, best name match first. */
 function commandMatches(registry, word) {
   const visible = registry.visible();
   const hits = word
     ? visible
         .filter((c) => c.name.includes(word) || c.summary.toLowerCase().includes(word))
-        .sort((a, b) => a.name.indexOf(word) - b.name.indexOf(word))
+        .sort((a, b) => commandRank(a, word) - commandRank(b, word))
     : visible;
   return hits.map((command) => ({
     kind: "command",

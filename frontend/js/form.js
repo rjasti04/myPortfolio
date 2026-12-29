@@ -272,6 +272,11 @@ export function initContactForm() {
 
   if (!contactForm || !contactStatus) return;
 
+  // The browser's own bubble stops a submit before the handler below can show
+  // the inline messages. Set here, so that the form keeps the browser's checks
+  // wherever the browser is what submits it.
+  if (typeof window.fetch === "function") contactForm.noValidate = true;
+
   initContactPrompts();
   initMessageCounter();
 
