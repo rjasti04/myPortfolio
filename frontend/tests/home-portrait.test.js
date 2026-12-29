@@ -157,6 +157,17 @@ describe("Home portrait markup contract", () => {
     assert.strictEqual(front.getAttribute("loading"), "lazy");
   });
 
+  it("hides the turned-away face at rest, for as long as the card is not turning", () => {
+    const css = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
+    const rule = (selector) => css.slice(css.indexOf(`\n${selector} {`)).match(/\{[\s\S]*?\n\}/)[0];
+    const turned = '.home-portrait-flip[aria-pressed="true"] ';
+    const turn = rule(".home-portrait-card").match(/transition: transform (\d+ms)/)[1];
+
+    assert.match(rule(".home-portrait-face--front"), /visibility: hidden;/, "LCP counts it otherwise");
+    assert.ok(rule(".home-portrait-face--front").includes(`transition: visibility ${turn} linear;`));
+    assert.match(rule(`${turned}.home-portrait-face--front`), /visibility: visible;/);
+  });
+
   const imagePreloads = () => [...doc.querySelectorAll('link[rel="preload"][as="image"]')];
 
   it("preloads the studio face, at every width, and nothing else", () => {

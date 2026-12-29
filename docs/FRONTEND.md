@@ -960,6 +960,9 @@ Four things about it are load-bearing and easy to undo by accident, so
    Its `<img>` is `fetchpriority="high" loading="eager"`; the outdoor face is
    `fetchpriority="low" loading="lazy"`, and the module raises it to `high` on
    the first hover or focus, the earliest honest signal that a click is coming.
+   The outdoor face is also `visibility: hidden` at rest: turned away it would
+   still count for LCP, and it loads last. Its transition is as long as the
+   card's, so it shows from the start of a turn to the end of the turn back.
 
 Nothing here animates under `prefers-reduced-motion: reduce`. The global block
 in the ACCESSIBILITY & PRINT PREFERENCES region of `styles.css` clamps every
