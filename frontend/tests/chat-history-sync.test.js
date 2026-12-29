@@ -803,6 +803,25 @@ describe("Chat history belongs to one account", () => {
     });
   }
 
+  it("drops the account's rows on a page the Back button restores after a sign-out elsewhere", async () => {
+    dom.window.localStorage.setItem(AUTH_TOKEN_KEY, jwt("user-1"));
+    dom.window.localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify([local("1700000000002", "Mine", { ownerId: "user-1" }), local("1700000000001", "Anonymous")]),
+    );
+    initChat();
+    await settle();
+    assert.match(document.getElementById("ai-page-messages").textContent, /Mine/);
+
+    // Another page signed out while this one was frozen, so no event came.
+    dom.window.localStorage.removeItem(AUTH_TOKEN_KEY);
+    dom.window.dispatchEvent(new dom.window.PageTransitionEvent("pageshow", { persisted: true }));
+    await settle();
+
+    assert.deepEqual(titles(), ["Anonymous"]);
+    assert.doesNotMatch(document.getElementById("ai-page-messages").textContent, /Mine/);
+  });
+
   it("lists the new account's chats when another tab switches, and nothing on a renewed token", async () => {
     let lists = 0;
     dom.window.localStorage.setItem(AUTH_TOKEN_KEY, jwt("user-1"));

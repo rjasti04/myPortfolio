@@ -24,7 +24,8 @@ const MARKDOWN_PARSE_THROTTLE_MS = 100;
    any that arrive as HTML, and the CSP's `img-src 'self' data:` backs both.
 
    So this lists what a reply may hold: what markdown makes, and the little HTML
-   that models write. Of anything else the text stays. A list of what is
+   that models write. Of most other things the text stays; DOMPurify drops the
+   content of a few, such as `<script>`, `<svg>` and `<math>`. A list of what is
    forbidden only held for the tags somebody had thought of; it let through
    `<audio>`, `background=`, and a `<label for>` whose click presses the page's own
    button. The React port's `features/chat/reply.ts` has the same list.
@@ -38,8 +39,8 @@ const MARKDOWN_PARSE_THROTTLE_MS = 100;
    The site's own hooks go too. DOMPurify keeps `class`, `id` and `hidden`, so
    a reply could borrow the page's classes - `.hidden`, `.sr-only`, a modal's
    or an overlay's - to draw a panel indistinguishable from the real UI, or
-   hide one code block behind another. `hidden` and `id` are forbidden
-   left out; `class` survives only as a code-language marker (see
+   hide one code block behind another. `hidden` and `id` are left
+   out; `class` survives only as a code-language marker (see
    keepReplyClass). */
 const RENDER_SANITIZE_CONFIG = {
   ALLOWED_TAGS: [
@@ -2883,6 +2884,9 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
     dropForeignSessions();
     refreshServerHistory();
   }
+  function followAccountIfMoved() {
+    if (!isSignedIn() || getTokenSubject() !== listedAccount) followAccount();
+  }
 
   refreshServerHistory();
   // auth-ui.js fires this on login, logout, magic-link verification and 2FA
@@ -2893,8 +2897,12 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
   // The same for a sign-in or sign-out in another tab, which fires no event of
   // ours here. A null key is the whole of storage being cleared.
   window.addEventListener("storage", (event) => {
-    if (event.key !== AUTH_TOKEN_KEY && event.key !== null) return;
-    if (!isSignedIn() || getTokenSubject() !== listedAccount) followAccount();
+    if (event.key === AUTH_TOKEN_KEY || event.key === null) followAccountIfMoved();
+  });
+
+  // A page the Back button restores from memory slept through those events.
+  window.addEventListener("pageshow", (event) => {
+    if (event.persisted) followAccountIfMoved();
   });
 
   // Another tab saved the history. Fold it in now, so this rail is current and
