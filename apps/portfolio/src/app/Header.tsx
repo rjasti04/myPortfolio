@@ -97,28 +97,6 @@ export function Header() {
       </button>
       <div className="header-actions">
         {customizer}
-        <a
-          href="/worldcup"
-          target="_blank"
-          rel="noopener"
-          className="header-icon-btn"
-          id="worldcup-link"
-          title="World Cup Predictor"
-          aria-label="Open the 2026 World Cup Bracket Predictor in a new tab"
-        >
-          <Icon name="futbol" />
-        </a>
-        <a
-          href="/ucl"
-          target="_blank"
-          rel="noopener"
-          className="header-icon-btn"
-          id="ucl-link"
-          title="Champions League Predictor"
-          aria-label="Open the 2026/27 Champions League Bracket Predictor in a new tab"
-        >
-          <Icon name="trophy" />
-        </a>
         {themeToggle}
         {accountMenu}
       </div>

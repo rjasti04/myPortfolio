@@ -18,6 +18,52 @@ export interface AppTile {
 
 export const APPS: AppTile[] = [
   {
+    slug: "json",
+    category: "dev-tools",
+    openLabel: "Open the JSON Workbench in a new tab",
+    eyebrow: "Dev tools",
+    icon: "diagram-project",
+    title: "JSON Workbench",
+    text: "Format, validate and repair malformed JSON with line-accurate errors, query it live with JSONPath or dot-notation filters, explore it as a collapsible tree, and convert between JSON, YAML, CSV and TypeScript interfaces.",
+    traits: ["No sign-in", "Stays in your browser", "Nothing stored"],
+  },
+  {
+    slug: "diff",
+    category: "dev-tools",
+    openLabel: "Open the Diff Checker in a new tab",
+    eyebrow: "Dev tools",
+    icon: "code-compare",
+    title: "Diff Checker",
+    text: (
+      <>
+        Compare two files with Myers diff and character-level highlighting, switch between split and unified views,
+        paste a <code>git diff</code> and read it back as a side-by-side, and copy the result out as a standard unified
+        patch.
+      </>
+    ),
+    traits: ["No sign-in", "Stays in your browser", "Nothing stored"],
+  },
+  {
+    slug: "cron",
+    category: "dev-tools",
+    openLabel: "Open the Cron & Regex Visualizer in a new tab",
+    eyebrow: "Dev tools",
+    icon: "code",
+    title: "Cron & Regex Visualizer",
+    text: "Translate 5-part cron schedules into plain English, inspect the next 10 triggers on a live timeline, and match regex patterns in real time with syntax color-coding and capture group breakdowns.",
+    traits: ["No sign-in", "Stays in your browser", "Share link"],
+  },
+  {
+    slug: "crypto",
+    category: "security",
+    openLabel: "Open Crypto & Encoders in a new tab",
+    eyebrow: "Security",
+    icon: "shield-halved",
+    title: "Crypto & Encoders",
+    text: "Hash text, encode and decode Base64, hex, URL and binary, generate UUIDs, and read Unix timestamps.",
+    traits: ["No sign-in", "Stays in your browser", "Web Crypto API"],
+  },
+  {
     slug: "ucl",
     category: "football",
     openLabel: "Open the 2026/27 Champions League Bracket Predictor in a new tab",
@@ -46,52 +92,6 @@ export const APPS: AppTile[] = [
     title: "Arcade",
     text: "2048, Tetris, Flapper, Stack, Snake and Breaker, written from scratch in vanilla JavaScript — no framework, no game engine, no third-party code. Keyboard or touch, and your best score for each stays in your browser.",
     traits: ["No sign-in", "Scores saved locally", "Six games"],
-  },
-  {
-    slug: "cron",
-    category: "dev-tools",
-    openLabel: "Open the Cron & Regex Visualizer in a new tab",
-    eyebrow: "Dev tools",
-    icon: "code",
-    title: "Cron & Regex Visualizer",
-    text: "Translate 5-part cron schedules into plain English, inspect the next 10 triggers on a live timeline, and match regex patterns in real time with syntax color-coding and capture group breakdowns.",
-    traits: ["No sign-in", "Stays in your browser", "Share link"],
-  },
-  {
-    slug: "crypto",
-    category: "security",
-    openLabel: "Open Crypto & Encoders in a new tab",
-    eyebrow: "Security",
-    icon: "shield-halved",
-    title: "Crypto & Encoders",
-    text: "Hash text, encode and decode Base64, hex, URL and binary, generate UUIDs, and read Unix timestamps.",
-    traits: ["No sign-in", "Stays in your browser", "Web Crypto API"],
-  },
-  {
-    slug: "json",
-    category: "dev-tools",
-    openLabel: "Open the JSON Workbench in a new tab",
-    eyebrow: "Dev tools",
-    icon: "diagram-project",
-    title: "JSON Workbench",
-    text: "Format, validate and repair malformed JSON with line-accurate errors, query it live with JSONPath or dot-notation filters, explore it as a collapsible tree, and convert between JSON, YAML, CSV and TypeScript interfaces.",
-    traits: ["No sign-in", "Stays in your browser", "Nothing stored"],
-  },
-  {
-    slug: "diff",
-    category: "dev-tools",
-    openLabel: "Open the Diff Checker in a new tab",
-    eyebrow: "Dev tools",
-    icon: "code-compare",
-    title: "Diff Checker",
-    text: (
-      <>
-        Compare two files with Myers diff and character-level highlighting, switch between split and unified views,
-        paste a <code>git diff</code> and read it back as a side-by-side, and copy the result out as a standard unified
-        patch.
-      </>
-    ),
-    traits: ["No sign-in", "Stays in your browser", "Nothing stored"],
   },
 ];
 

@@ -685,34 +685,6 @@
           </div>
         </div>
 
-        <!-- Two links, two glyphs. Both were `fa-futbol`: side by side in the
-             header they were pixel-identical, so a sighted pointer user could
-             not tell them apart without hovering for the tooltip. The
-             aria-labels always distinguished them, which is why the row read
-             as finished. Same failure the `.home-socials` note on the landing
-             view calls out and fixes.
-
-             The ball stays with the World Cup and the UCL takes the trophy.
-             Both glyphs are in the vendored Font Awesome subset - that is the
-             constraint on picking icons here. `scripts/vendor_fonts.py`
-             subsets to the glyphs actually used and the fonts are committed,
-             NOT rebuilt by `npm run build`, so reaching for one outside the
-             subset renders a blank box in production.
-
-             `rel="noopener"` because every other new-tab link in this file has
-             it - the app tiles and the profile links - and these two were the
-             only ones that did not. -->
-        <a href="/worldcup" target="_blank" rel="noopener" class="header-icon-btn" id="worldcup-link"
-          title="World Cup Predictor" aria-label="Open the 2026 World Cup Bracket Predictor in a new tab">
-          <i class="fas fa-futbol" aria-hidden="true"></i>
-        </a>
-
-        <a href="/ucl" target="_blank" rel="noopener" class="header-icon-btn" id="ucl-link"
-          title="Champions League Predictor"
-          aria-label="Open the 2026/27 Champions League Bracket Predictor in a new tab">
-          <i class="fas fa-trophy" aria-hidden="true"></i>
-        </a>
-
         <!-- Toggles between light and dark theme, with light as default.
              js/theme.js rewrites the label and icon on every press to name
              the mode now in effect. The attributes here are what ships before
@@ -1503,11 +1475,13 @@
            To add an app, copy one <a class="app-tile"> block and change five
            things: the href, the aria-label (keep the "in a new tab" wording -
            it is the only warning a screen-reader user gets), the preview image,
-           the eyebrow, and the copy. Notes on two of those:
+           the eyebrow, and the copy. Notes:
 
              * The preview is a 1200x630 PNG in frontend/, referenced by its
                plain filename. scripts/build.mjs content-hashes it and rewrites
                this reference, so do not hand-write a hashed path.
+             * The place in the shelf: tools a developer would try come first,
+               then the football and games pages.
              * The eyebrow icon must already exist in the Font Awesome subset.
                fonts.css carries one `.fa-NAME::before` rule per vendored glyph
                and nothing else; a name outside that list renders as empty
@@ -1532,6 +1506,101 @@
         </div>
         <p class="sr-only" id="app-filter-status" role="status" aria-live="polite"></p>
         <div class="app-grid">
+          <a class="app-tile reveal" data-app-category="dev-tools" href="/json" target="_blank" rel="noopener"
+            aria-label="Open the JSON Workbench in a new tab">
+            <span class="app-tile-media">
+              <picture>
+                <source type="image/webp" srcset="json-tile-640.webp 640w, json-tile-1280.webp 1280w"
+                  sizes="(min-width: 1100px) 360px, (min-width: 700px) 45vw, 92vw" />
+                <img src="json-tile-640.webp" alt="" width="1200" height="630" loading="lazy" decoding="async" />
+              </picture>
+            </span>
+            <span class="app-tile-body">
+              <span class="app-tile-eyebrow"><i class="fas fa-diagram-project" aria-hidden="true"></i>Dev tools</span>
+              <h2 class="app-tile-title">JSON Workbench</h2>
+              <p class="app-tile-text">Format, validate and repair malformed JSON with line-accurate errors, query it
+                live with JSONPath or dot-notation filters, explore it as a collapsible tree, and convert between JSON,
+                YAML, CSV and TypeScript interfaces.</p>
+              <span class="app-tile-traits">
+                <span class="app-tile-trait">No sign-in</span>
+                <span class="app-tile-trait">Stays in your browser</span>
+                <span class="app-tile-trait">Nothing stored</span>
+              </span>
+              <span class="app-tile-cta">Open<i class="fas fa-arrow-up-right-from-square" aria-hidden="true"></i></span>
+            </span>
+          </a>
+
+          <a class="app-tile reveal" data-app-category="dev-tools" href="/diff" target="_blank" rel="noopener"
+            aria-label="Open the Diff Checker in a new tab">
+            <span class="app-tile-media">
+              <picture>
+                <source type="image/webp" srcset="diff-tile-640.webp 640w, diff-tile-1280.webp 1280w"
+                  sizes="(min-width: 1100px) 360px, (min-width: 700px) 45vw, 92vw" />
+                <img src="diff-tile-640.webp" alt="" width="1200" height="630" loading="lazy" decoding="async" />
+              </picture>
+            </span>
+            <span class="app-tile-body">
+              <span class="app-tile-eyebrow"><i class="fas fa-code-compare" aria-hidden="true"></i>Dev tools</span>
+              <h2 class="app-tile-title">Diff Checker</h2>
+              <p class="app-tile-text">Compare two files with Myers diff and character-level highlighting, switch
+                between split and unified views, paste a <code>git diff</code> and read it back as a side-by-side, and
+                copy the result out as a standard unified patch.</p>
+              <span class="app-tile-traits">
+                <span class="app-tile-trait">No sign-in</span>
+                <span class="app-tile-trait">Stays in your browser</span>
+                <span class="app-tile-trait">Nothing stored</span>
+              </span>
+              <span class="app-tile-cta">Open<i class="fas fa-arrow-up-right-from-square" aria-hidden="true"></i></span>
+            </span>
+          </a>
+
+          <a class="app-tile reveal" data-app-category="dev-tools" href="/cron" target="_blank" rel="noopener"
+            aria-label="Open the Cron & Regex Visualizer in a new tab">
+            <span class="app-tile-media">
+              <picture>
+                <source type="image/webp" srcset="cron-tile-640.webp 640w, cron-tile-1280.webp 1280w"
+                  sizes="(min-width: 1100px) 360px, (min-width: 700px) 45vw, 92vw" />
+                <img src="cron-tile-640.webp" alt="" width="1200" height="630" loading="lazy" decoding="async" />
+              </picture>
+            </span>
+            <span class="app-tile-body">
+              <span class="app-tile-eyebrow"><i class="fas fa-code" aria-hidden="true"></i>Dev tools</span>
+              <h2 class="app-tile-title">Cron &amp; Regex Visualizer</h2>
+              <p class="app-tile-text">Translate 5-part cron schedules into plain English, inspect the next 10 triggers
+                on a live timeline, and match regex patterns in real time with syntax color-coding and capture group
+                breakdowns.</p>
+              <span class="app-tile-traits">
+                <span class="app-tile-trait">No sign-in</span>
+                <span class="app-tile-trait">Stays in your browser</span>
+                <span class="app-tile-trait">Share link</span>
+              </span>
+              <span class="app-tile-cta">Open<i class="fas fa-arrow-up-right-from-square" aria-hidden="true"></i></span>
+            </span>
+          </a>
+
+          <a class="app-tile reveal" data-app-category="security" href="/crypto" target="_blank" rel="noopener"
+            aria-label="Open Crypto & Encoders in a new tab">
+            <span class="app-tile-media">
+              <picture>
+                <source type="image/webp" srcset="crypto-tile-640.webp 640w, crypto-tile-1280.webp 1280w"
+                  sizes="(min-width: 1100px) 360px, (min-width: 700px) 45vw, 92vw" />
+                <img src="crypto-tile-640.webp" alt="" width="1200" height="630" loading="lazy" decoding="async" />
+              </picture>
+            </span>
+            <span class="app-tile-body">
+              <span class="app-tile-eyebrow"><i class="fas fa-shield-halved" aria-hidden="true"></i>Security</span>
+              <h2 class="app-tile-title">Crypto &amp; Encoders</h2>
+              <p class="app-tile-text">Hash text, encode and decode Base64, hex, URL and binary, generate UUIDs, and
+                read Unix timestamps.</p>
+              <span class="app-tile-traits">
+                <span class="app-tile-trait">No sign-in</span>
+                <span class="app-tile-trait">Stays in your browser</span>
+                <span class="app-tile-trait">Web Crypto API</span>
+              </span>
+              <span class="app-tile-cta">Open<i class="fas fa-arrow-up-right-from-square" aria-hidden="true"></i></span>
+            </span>
+          </a>
+
           <a class="app-tile reveal" data-app-category="football" href="/ucl" target="_blank" rel="noopener"
             aria-label="Open the 2026/27 Champions League Bracket Predictor in a new tab">
             <span class="app-tile-media">
@@ -1598,101 +1667,6 @@
                 <span class="app-tile-trait">No sign-in</span>
                 <span class="app-tile-trait">Scores saved locally</span>
                 <span class="app-tile-trait">Six games</span>
-              </span>
-              <span class="app-tile-cta">Open<i class="fas fa-arrow-up-right-from-square" aria-hidden="true"></i></span>
-            </span>
-          </a>
-
-          <a class="app-tile reveal" data-app-category="dev-tools" href="/cron" target="_blank" rel="noopener"
-            aria-label="Open the Cron & Regex Visualizer in a new tab">
-            <span class="app-tile-media">
-              <picture>
-                <source type="image/webp" srcset="cron-tile-640.webp 640w, cron-tile-1280.webp 1280w"
-                  sizes="(min-width: 1100px) 360px, (min-width: 700px) 45vw, 92vw" />
-                <img src="cron-tile-640.webp" alt="" width="1200" height="630" loading="lazy" decoding="async" />
-              </picture>
-            </span>
-            <span class="app-tile-body">
-              <span class="app-tile-eyebrow"><i class="fas fa-code" aria-hidden="true"></i>Dev tools</span>
-              <h2 class="app-tile-title">Cron &amp; Regex Visualizer</h2>
-              <p class="app-tile-text">Translate 5-part cron schedules into plain English, inspect the next 10 triggers
-                on a live timeline, and match regex patterns in real time with syntax color-coding and capture group
-                breakdowns.</p>
-              <span class="app-tile-traits">
-                <span class="app-tile-trait">No sign-in</span>
-                <span class="app-tile-trait">Stays in your browser</span>
-                <span class="app-tile-trait">Share link</span>
-              </span>
-              <span class="app-tile-cta">Open<i class="fas fa-arrow-up-right-from-square" aria-hidden="true"></i></span>
-            </span>
-          </a>
-
-          <a class="app-tile reveal" data-app-category="security" href="/crypto" target="_blank" rel="noopener"
-            aria-label="Open Crypto & Encoders in a new tab">
-            <span class="app-tile-media">
-              <picture>
-                <source type="image/webp" srcset="crypto-tile-640.webp 640w, crypto-tile-1280.webp 1280w"
-                  sizes="(min-width: 1100px) 360px, (min-width: 700px) 45vw, 92vw" />
-                <img src="crypto-tile-640.webp" alt="" width="1200" height="630" loading="lazy" decoding="async" />
-              </picture>
-            </span>
-            <span class="app-tile-body">
-              <span class="app-tile-eyebrow"><i class="fas fa-shield-halved" aria-hidden="true"></i>Security</span>
-              <h2 class="app-tile-title">Crypto &amp; Encoders</h2>
-              <p class="app-tile-text">Hash text, encode and decode Base64, hex, URL and binary, generate UUIDs, and
-                read Unix timestamps.</p>
-              <span class="app-tile-traits">
-                <span class="app-tile-trait">No sign-in</span>
-                <span class="app-tile-trait">Stays in your browser</span>
-                <span class="app-tile-trait">Web Crypto API</span>
-              </span>
-              <span class="app-tile-cta">Open<i class="fas fa-arrow-up-right-from-square" aria-hidden="true"></i></span>
-            </span>
-          </a>
-
-          <a class="app-tile reveal" data-app-category="dev-tools" href="/json" target="_blank" rel="noopener"
-            aria-label="Open the JSON Workbench in a new tab">
-            <span class="app-tile-media">
-              <picture>
-                <source type="image/webp" srcset="json-tile-640.webp 640w, json-tile-1280.webp 1280w"
-                  sizes="(min-width: 1100px) 360px, (min-width: 700px) 45vw, 92vw" />
-                <img src="json-tile-640.webp" alt="" width="1200" height="630" loading="lazy" decoding="async" />
-              </picture>
-            </span>
-            <span class="app-tile-body">
-              <span class="app-tile-eyebrow"><i class="fas fa-diagram-project" aria-hidden="true"></i>Dev tools</span>
-              <h2 class="app-tile-title">JSON Workbench</h2>
-              <p class="app-tile-text">Format, validate and repair malformed JSON with line-accurate errors, query it
-                live with JSONPath or dot-notation filters, explore it as a collapsible tree, and convert between JSON,
-                YAML, CSV and TypeScript interfaces.</p>
-              <span class="app-tile-traits">
-                <span class="app-tile-trait">No sign-in</span>
-                <span class="app-tile-trait">Stays in your browser</span>
-                <span class="app-tile-trait">Nothing stored</span>
-              </span>
-              <span class="app-tile-cta">Open<i class="fas fa-arrow-up-right-from-square" aria-hidden="true"></i></span>
-            </span>
-          </a>
-
-          <a class="app-tile reveal" data-app-category="dev-tools" href="/diff" target="_blank" rel="noopener"
-            aria-label="Open the Diff Checker in a new tab">
-            <span class="app-tile-media">
-              <picture>
-                <source type="image/webp" srcset="diff-tile-640.webp 640w, diff-tile-1280.webp 1280w"
-                  sizes="(min-width: 1100px) 360px, (min-width: 700px) 45vw, 92vw" />
-                <img src="diff-tile-640.webp" alt="" width="1200" height="630" loading="lazy" decoding="async" />
-              </picture>
-            </span>
-            <span class="app-tile-body">
-              <span class="app-tile-eyebrow"><i class="fas fa-code-compare" aria-hidden="true"></i>Dev tools</span>
-              <h2 class="app-tile-title">Diff Checker</h2>
-              <p class="app-tile-text">Compare two files with Myers diff and character-level highlighting, switch
-                between split and unified views, paste a <code>git diff</code> and read it back as a side-by-side, and
-                copy the result out as a standard unified patch.</p>
-              <span class="app-tile-traits">
-                <span class="app-tile-trait">No sign-in</span>
-                <span class="app-tile-trait">Stays in your browser</span>
-                <span class="app-tile-trait">Nothing stored</span>
               </span>
               <span class="app-tile-cta">Open<i class="fas fa-arrow-up-right-from-square" aria-hidden="true"></i></span>
             </span>
