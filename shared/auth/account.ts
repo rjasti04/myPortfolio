@@ -10,7 +10,7 @@ import type {
   UsernameAvailability,
   UserSession,
 } from "../types/auth.ts";
-import { authenticatedFetch } from "./session.ts";
+import { authenticatedFetch, endSession } from "./session.ts";
 import { announceAuthChange, clearTokens, getAccessToken, getRefreshToken, setTokens } from "./tokens.ts";
 
 type Method = "POST" | "PATCH";
@@ -80,11 +80,12 @@ export async function logoutUser(): Promise<void> {
   announceAuthChange();
   try {
     if (refreshToken) {
-      await post("/auth/logout", { refresh_token: refreshToken });
+      await endSession(refreshToken);
     } else if (accessToken) {
       await fetch(apiUrl("/auth/logout"), {
         method: "POST",
         headers: { Authorization: `Bearer ${accessToken}` },
+        keepalive: true,
       });
     }
   } catch {

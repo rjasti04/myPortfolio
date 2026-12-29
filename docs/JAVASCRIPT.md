@@ -133,7 +133,7 @@ meter and requirement checklist, confirm-password matching, visibility toggles,
 enable or regenerate is shown once in `#2fa-codes` with Copy, a Download `.txt`
 built from a `Blob`, and "I've saved these", and is dropped from the DOM and
 memory on dismissal, modal close or tab switch; closing the modal also clears
-every password, code, link token and the QR secret (`clearSecrets`) - while it is shown, Escape,
+the passwords, codes, link token and QR secret then in it (`clearSecrets`) - while it is shown, Escape,
 swipe-dismiss and the close button ask through `confirmAction` first
 (`requestAuthClose`) and the backdrop does nothing; the verify and disable inputs
 take a TOTP or a recovery code and check it with `isTwoFactorCode` first; and

@@ -165,6 +165,7 @@ for (const [event, leaves] of Object.entries({
       ["/auth/me", "/auth/refresh", "/auth/logout"],
     );
     assert.deepEqual(sent[2]?.body, { refresh_token: "refresh-1" });
+    assert.equal(sent[2]?.keepalive, true);
     assert.equal(isRejectedResponse(response), false);
   });
 }

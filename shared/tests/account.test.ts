@@ -142,6 +142,7 @@ test("logout does not wait for the server to sign this device out", async () => 
   assert.deepEqual(stored(), [null, null]);
   assert.equal(browser.authChanges(), 1);
   assert.deepEqual(sent[0]?.body, { refresh_token: "refresh-0" });
+  assert.equal(sent[0]?.keepalive, true, "closing the page must not cancel the request");
   give(answer(200));
   await ended;
   assert.equal(browser.authChanges(), 1);
