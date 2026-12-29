@@ -25,7 +25,7 @@
 | R10 | The loader's storage keys equal `AUTH_TOKEN_KEY` and `REFRESH_TOKEN_KEY` | Unit test |
 | R11 | Chat starts only after both vendored scripts have loaded or failed. If either failed, replies render as escaped text and nothing throws | jsdom test; the existing `chat-render` tests |
 | R12 | The header button and account menu have the same computed styles as before, signed out and signed in, in both themes, at 390, 820 and 1440 px, hover, focus and open states included | Browser comparison against `main` |
-| R13 | `auth-loader.js` is on the security-sensitive and approval-required lists | `tests/tooling/`; `check_agent_config.py` |
+| R13 | `auth-loader.js` and `chat-libraries.js` are on the security-sensitive and approval-required lists | `tests/tooling/`; `check_agent_config.py` |
 
 ### Pull request 3b: Activity and chat styles
 
@@ -52,6 +52,8 @@
   - `frontend/js/lazy-styles.js` (new, 3a): switches on a `disabled` stylesheet link and
     says whether it loaded. Taken from `loadStyles()` in `app-activity.js`, which then uses it.
   - `frontend/js/main.js`: starts the loader; loads `chat.js` and both vendored scripts together.
+  - `frontend/js/chat-libraries.js` (new, 3a): fetches the two vendored scripts. Apart from
+    `main.js` so that it alone is security-sensitive.
   - `frontend/js/chat.js`: sets up the markdown renderer at first use instead of at import.
   - `frontend/js/auth-ui.js`: no longer starts itself when imported, no longer reads the
     query string (R8), and keeps the shipped Sign in button instead of redrawing an equal one.

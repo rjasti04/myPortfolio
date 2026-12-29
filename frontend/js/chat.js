@@ -141,8 +141,8 @@ function finishCodeBlocks(html) {
   return template.innerHTML;
 }
 
-/* Done at the first reply rather than at import: main.js fetches marked
-   alongside this module, so either can arrive first. */
+/* Done at the first reply rather than at import: marked is fetched alongside
+   this module (chat-libraries.js), so either can arrive first. */
 let markdownSetUpFor = null;
 
 function setUpMarkdown() {

@@ -30,7 +30,8 @@ syntax; `frontend/` runs directly in a browser.
                                              hero-title, tilt, terminal/, analytics,
                                              skills-carousel, ripple, scroll-to-top,
                                              theme-palette, site-theme, error-handler,
-                                             resume-pdf, auth-loader
+                                             resume-pdf, auth-loader,
+                                             chat-libraries
                                                │
                                                ├─ dynamic ─► auth-ui.js    (Sign in, a stored session or a mailed link)
                                                │                ──► auth.js, modal.js, navigation.js
@@ -48,7 +49,7 @@ capability token, and `trackEvent`. Anything talking to the API imports from it.
 
 ## Entry points
 
-### `main.js` (514 lines)
+### `main.js` (489 lines)
 
 Wires everything on `DOMContentLoaded` and owns the lazy-loading policy.
 
@@ -78,8 +79,8 @@ Wires everything on `DOMContentLoaded` and owns the lazy-loading policy.
   404s on the import. That used to be only a `console.warn`. A rejected
   **import** (not a throwing `init`, and not while `navigator.onLine` is false)
   fires `rj:stale-build`, which shows the update banner; `activity.js` fires the
-  same event for the owner panel's chunk. The chat's loader also adds the two
-  vendored scripts to the page, in parallel with `chat.js`, and calls `initChat()`
+  same event for the owner panel's chunk. The chat's loader also fetches the two
+  vendored scripts (`chat-libraries.js`), in parallel with `chat.js`, and calls `initChat()`
   only once each has loaded or failed, so no reply is ever drawn before the
   sanitizer has had its chance.
 - `initAuthLoader({ loadLazyModule })` runs as the module is evaluated, before
@@ -215,6 +216,13 @@ token stays in `window.__rjAuthLink` through a failure.
 `takeLinkTokenFromQuery()` takes the token out of the query string of an older
 link. It is here because the token is a credential and `auth-ui.js` may arrive
 late, or not at all.
+
+### `chat-libraries.js` (36 lines)
+
+`loadChatLibraries()` adds `vendor/purify.min.js` and `vendor/marked.min.js` to the
+page and settles once each has loaded or failed; one already here is not fetched
+again. A module of its own so that a change to it, unlike one to `main.js`, counts
+as security-sensitive (`.claude/hooks/_risk_paths.py`).
 
 ### `lazy-styles.js` (43 lines)
 

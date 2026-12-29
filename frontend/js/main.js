@@ -48,6 +48,7 @@ import { loadSiteTheme } from "./site-theme.js";
 import { initHomePortrait } from "./home-portrait.js";
 import { PullToRefresh } from "./swipe-handler.js";
 import { initAuthLoader } from "./auth-loader.js";
+import { loadChatLibraries } from "./chat-libraries.js";
 
 /* Fired when a lazily imported chunk cannot be fetched. Answered below with
    the update banner; activity.js fires it too, for the owner panel's chunk. */
@@ -76,27 +77,6 @@ export function loadLazyModule(importer, init) {
     });
 }
 
-/* Runs one of the vendored classic scripts, which leave a global behind.
-   Settles either way: chat.js shows a reply as plain text without them. */
-function loadVendorScript(src, globalName) {
-  if (globalName in window) return Promise.resolve();
-  return new Promise((resolve) => {
-    const script = document.createElement("script");
-    script.src = src;
-    script.addEventListener("load", resolve, { once: true });
-    script.addEventListener(
-      "error",
-      () => {
-        script.remove();
-        console.warn(`${src} failed to load: chat replies will be plain text`);
-        resolve();
-      },
-      { once: true },
-    );
-    document.head.append(script);
-  });
-}
-
 // Lazy-load chat module on first interaction. The sanitizer and the markdown
 // parser download alongside it, and all three are in before the chat starts.
 let chatLoaded = false;
@@ -107,12 +87,7 @@ function loadChatModule() {
   if (chatLoaded) return chatModulePromise;
   chatLoaded = true;
   chatModulePromise = loadLazyModule(
-    () =>
-      Promise.all([
-        import("./chat.js"),
-        loadVendorScript("vendor/purify.min.js", "DOMPurify"),
-        loadVendorScript("vendor/marked.min.js", "marked"),
-      ]).then(([module]) => module),
+    () => Promise.all([import("./chat.js"), loadChatLibraries()]).then(([module]) => module),
     (module) => {
       module.initChat();
       chatReady = true;

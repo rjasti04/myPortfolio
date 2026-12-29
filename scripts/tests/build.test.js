@@ -276,10 +276,10 @@ describe("build: caching contract", () => {
       assert.ok(link, "index.html must link the built account stylesheet, disabled");
       assert.ok(existsSync(join(DIST, link[1])), `dist/${link[1]} is missing`);
       assert.doesNotMatch(html, /<script[^>]*(auth-ui|vendor\/)/);
-      // main.js names these two by path, where the build cannot check them.
-      const main = readFileSync(join(ROOT, "frontend", "js", "main.js"), "utf8");
+      // chat-libraries.js names these two by path, where the build cannot check them.
+      const loader = readFileSync(join(ROOT, "frontend", "js", "chat-libraries.js"), "utf8");
       for (const rel of ["vendor/purify.min.js", "vendor/marked.min.js"]) {
-        assert.ok(main.includes(`"${rel}"`), `main.js no longer loads ${rel}`);
+        assert.ok(loader.includes(`"${rel}"`), `chat-libraries.js no longer loads ${rel}`);
         assert.ok(existsSync(join(DIST, rel)), `dist/${rel} is missing`);
       }
     });

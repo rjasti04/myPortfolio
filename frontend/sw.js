@@ -41,6 +41,7 @@ const PRECACHE_URLS = [
   "/js/terminal/math.js",
   "/js/analytics.js",
   "/js/chat.js",
+  "/js/chat-libraries.js",
   "/js/activity.js",
   "/js/activity-charts.js",
   "/js/physics.js",

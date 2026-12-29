@@ -746,7 +746,7 @@ async function main() {
     }
   }
   // Vendored third-party scripts, copied verbatim: they are already minified
-  // and main.js names them by path when the chat first loads.
+  // and chat-libraries.js names them by path when the chat first loads.
   for (const rel of ["vendor/purify.min.js", "vendor/marked.min.js"]) {
     await mkdir(dirname(join(OUT, rel)), { recursive: true });
     await cp(join(SRC, rel), join(OUT, rel));
