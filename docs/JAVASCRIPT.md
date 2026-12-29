@@ -641,7 +641,7 @@ a filter control that needs to be a real focusable, labelled element. Colours
 come from CSS custom properties, so both themes and any accent change flow
 through without touching this file.
 
-### `form.js` (474 lines)
+### `form.js` (479 lines)
 
 `export function initContactForm()` — the contact section.
 
@@ -660,9 +660,11 @@ points at its character counter, and assigning the error id over the top of it
 used to detach "0 / 1200" permanently on the first error. Blur reports an
 *empty* required field too, and submit runs `validateAllFields`, which renders
 every inline error and focuses the first bad one, rather than handing off to
-`reportValidity()` and its native bubble that no live region mirrors.
+`reportValidity()` and its native bubble that no live region mirrors. For that
+the module sets `noValidate`; the markup does not, so a page without the script
+keeps the browser's checks.
 
-### `resume-pdf.js` (172 lines)
+### `resume-pdf.js` (178 lines)
 
 `export function initResumePdf()` — the in-page preview for the resume PDF,
 opened from the Experience section.
@@ -769,7 +771,7 @@ completion on an empty prompt. Claiming Tab in both directions made
 `#terminal-input` a keyboard trap (WCAG 2.1.2): focus could enter the About
 prompt and never leave it without a mouse.
 
-### `palette.js` (282 lines)
+### `palette.js` (289 lines)
 
 `initPalette({registry, run, panel, navigate})` — the `Ctrl+K` overlay. A second
 renderer over the same registry, which is the payoff for modelling commands as
@@ -805,20 +807,21 @@ section headings read back out of `index.html`. Do not hand-edit:
 and intros are read from the page rather than duplicated into the source file,
 so a new section becomes searchable as soon as it is written.
 
-### `index.js` (326 lines)
+### `index.js` (334 lines)
 
-`initTerminal()` — owns all DOM wiring, the output log (capped at
+`initTerminal({loadChat})` — owns all DOM wiring, the output log (capped at
 `MAX_BLOCKS = 200`, because unbounded output left hundreds of nodes under a
 `backdrop-filter` ancestor), rotating placeholders, the mobile chip row, the
 matrix toggle (`rj_terminal_matrix`), and the `ctx` object handed to commands
 (navigation via `navigateToSection`, theme via `toggleTheme`, analytics via
-`trackEvent`).
+`trackEvent`). `ask` awaits `loadChat`, `main.js`'s loader, before it submits the
+assistant's form: `chat.js` is lazy, and nothing handled a submit before it.
 
 ---
 
 ## UI and interaction
 
-### `navigation.js` (981 lines)
+### `navigation.js` (988 lines)
 
 `initNavigation()`, `initHeaderControls()`, `setActiveSection(target, options)`,
 `navigateToSection(target, {updateHash, onAfterRender, focusSection})`, `syncSectionWithHash(hash)`,
@@ -912,7 +915,8 @@ nav. The fallback is the section that is active *now* rather than a literal
 `"home"`, which is the other half of the same fix: the skip link has to move
 focus into `<main>` without navigating away from what the visitor was reading,
 and on the first sync the active section is already the one the pre-boot router
-chose — home included, since that is what the markup ships.
+chose — home included, since that is what the markup ships. No fragment at all
+is different: it is home's own address, so Back to `/` shows Home.
 
 ### `modal.js` (324 lines)
 
@@ -1065,7 +1069,7 @@ laid out and tabbable.
 The chip row is `js-only` — with scripting off the grid shows everything, which
 is the right state for a launcher.
 
-### `experience-groups.js` (104 lines)
+### `experience-groups.js` (108 lines)
 
 `initExperienceGroups()` — the Experience section's seven bullet groups are
 `<details>` elements emitted by `scripts/generate_resume.py`, with the first
@@ -1087,7 +1091,9 @@ shipped `open`. The collapsing needs no JavaScript; this module adds only what
   to `#exp-...` and focuses it; with the group closed that landed on a collapsed
   row and appeared to do nothing. Both a `hashchange` and a capturing `focusin`
   inside `#resume` open the ancestor `<details>` chain, so a pasted URL, a
-  back/forward step and the palette all behave identically.
+  back/forward step and the palette all behave identically. So does reaching a
+  heading with the Tab key. Focus from a press on it (not `:focus-visible`) is
+  ignored, or the click that follows would close the group again.
 
 This is also why the anchor id sits on the `<details>` rather than the `<h4>`.
 
@@ -1275,7 +1281,7 @@ saturation to 58-88% and lightness to 42-58%. `hslToHex` is its inverse of
 the panel's MutationObserver restores what the panel opened showing unless Apply
 is pressed.
 
-### `theme-customizer.js` (974 lines)
+### `theme-customizer.js` (985 lines)
 
 The header palette panel's UI only: `initThemeCustomizer({ openNow = false } = {})`.
 The palette engine it sits on is `theme-palette.js`, which every caller of a

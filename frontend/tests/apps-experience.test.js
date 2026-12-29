@@ -208,6 +208,32 @@ test("focusing a closed group opens it, which is the palette's deep-link path", 
   assert.ok(closed.open, "a palette jump into a closed group must open it");
 });
 
+test("one press opens a closed group, and so does reaching its heading with the Tab key", async () => {
+  const dom = mount();
+  const { initExperienceGroups } = await import("../js/experience-groups.js");
+  const d = dom.window.document;
+  initExperienceGroups();
+  const [pressed, tabbed] = [...d.querySelectorAll("#resume details.exp-group")].filter((g) => !g.open);
+
+  /** jsdom cannot tell the two apart, so say which one it was. */
+  const focusHeading = (group, isKeyboard) => {
+    const heading = group.querySelector("summary");
+    const { matches } = heading;
+    heading.matches = (selector) => (selector === ":focus-visible" ? isKeyboard : matches.call(heading, selector));
+    heading.focus();
+    return heading;
+  };
+
+  // A browser focuses the heading on mousedown, then toggles on click.
+  const heading = focusHeading(pressed, false);
+  assert.equal(pressed.open, false, "opened by the focus, the click would close it again");
+  heading.click();
+  assert.equal(pressed.open, true);
+
+  focusHeading(tabbed, true);
+  assert.equal(tabbed.open, true);
+});
+
 test("sections with a lede feed it to the Ctrl+K index", () => {
   const dom = mount();
   const d = dom.window.document;

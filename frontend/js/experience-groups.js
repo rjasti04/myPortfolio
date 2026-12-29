@@ -91,11 +91,15 @@ export function initExperienceGroups() {
 
   window.addEventListener("hashchange", syncFromHash);
   // The palette focuses its target without changing the hash, so cover that
-  // path too: anything focused inside a closed group opens it.
+  // path too: anything focused inside a closed group opens it, a
+  // heading reached with the Tab key included. A press focuses the heading as
+  // well, but is left to the browser: its click would close what this had opened.
   document.addEventListener(
     "focusin",
     (event) => {
-      if (event.target.closest?.("#resume")) revealDetails(event.target);
+      if (!event.target.closest?.("#resume")) return;
+      const isPress = event.target.matches("summary") && !event.target.matches(":focus-visible");
+      if (!isPress) revealDetails(event.target);
     },
     true,
   );

@@ -88,7 +88,11 @@ function setMobileMenuState(isOpen) {
     }
   } else {
     navMenu.classList.remove("show-menu");
-    navMenu.setAttribute("aria-hidden", "true");
+    // Closed only means hidden while the nav is a panel. On a wide screen it is
+    // the row in the header, and hiding that from a screen reader hid the site's
+    // navigation after the first click on it.
+    if (compactViewport.matches) navMenu.setAttribute("aria-hidden", "true");
+    else navMenu.removeAttribute("aria-hidden");
     if (navScrollLocked) {
       unlockBodyScroll();
       navScrollLocked = false;
@@ -453,6 +457,11 @@ function resolveSection(id) {
 
 export function syncSectionWithHash(hash = window.location.hash) {
   if (!window.AppLogic?.getValidHashTarget) return;
+  // No fragment is the address of home: Back from the first view opened there.
+  if (!hash || hash === "#") {
+    setActiveSection("home");
+    return;
+  }
   // A fragment that names no section leaves the view where it is, because the
   // skip link is one: following it must move focus into <main>, not navigate
   // away from whatever the visitor was reading. On the first sync "where it is"
@@ -612,9 +621,7 @@ export function initHeaderControls() {
   });
 
   if (typeof compactViewport.addEventListener === "function") {
-    compactViewport.addEventListener("change", (event) => {
-      if (!event.matches) setMobileMenuState(false);
-    });
+    compactViewport.addEventListener("change", () => setMobileMenuState(false));
   }
 
   // Compact header on scroll

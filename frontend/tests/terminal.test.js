@@ -290,4 +290,70 @@ describe("Terminal", () => {
       assert.strictEqual(intentFor(key("Tab")), Intent.COMPLETE);
     });
   });
+
+  // `ask` submitted the assistant's form before chat.js was there to handle it.
+  describe("asking while the assistant is still loading", () => {
+    const ASK_PAGE = `<!DOCTYPE html><html><body>
+      <main><section id="about" class="active"><div class="terminal-panel" id="terminal-panel">
+        <div id="terminal-body"><div id="terminal-output"></div><input id="terminal-input" /></div>
+      </div></section>
+      <section id="ai"><form id="ai-page-form"><textarea id="ai-page-input"></textarea></form></section></main>
+    </body></html>`;
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+    let page;
+    let outer;
+
+    beforeEach(() => {
+      outer = { window: global.window, document: global.document, Node: global.Node, Event: global.Event };
+      page = new JSDOM(ASK_PAGE, { url: "https://rjasti.com/" });
+      page.window.matchMedia = () => ({ matches: true, addEventListener() {}, removeEventListener() {} });
+      page.window.scrollTo = () => {};
+      Object.assign(global, {
+        window: page.window,
+        document: page.window.document,
+        Node: page.window.Node,
+        Event: page.window.Event,
+        localStorage: createMemoryStorage(),
+        sessionStorage: createMemoryStorage(),
+        history: page.window.history,
+      });
+    });
+
+    after(() => {
+      Object.assign(global, outer);
+      for (const key of ["localStorage", "sessionStorage", "history"]) delete global[key];
+    });
+
+    async function ask(loadChat) {
+      const { initTerminal } = await import("../js/terminal/index.js");
+      const sent = [];
+      document.getElementById("ai-page-form").addEventListener("submit", (event) => {
+        event.preventDefault();
+        sent.push(document.getElementById("ai-page-input").value);
+      });
+      initTerminal({ loadChat });
+      const input = document.getElementById("terminal-input");
+      input.value = "ask what is your Kafka experience?";
+      input.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+      await settle();
+      return sent;
+    }
+
+    it("sends the question once the assistant is there", async () => {
+      let loaded;
+      const sent = await ask(() => new Promise((resolve) => (loaded = resolve)));
+      assert.deepEqual(sent, []);
+      assert.equal(document.getElementById("ai-page-input").value, "what is your Kafka experience?");
+      loaded({});
+      await settle();
+      assert.deepEqual(sent, ["what is your Kafka experience?"]);
+    });
+
+    it("keeps the question in the field when the assistant cannot be loaded", async () => {
+      const sent = await ask(async () => null);
+      assert.deepEqual(sent, []);
+      assert.equal(document.getElementById("ai-page-input").value, "what is your Kafka experience?");
+      assert.match(document.getElementById("terminal-output").textContent, /not available/);
+    });
+  });
 });

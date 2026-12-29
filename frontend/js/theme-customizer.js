@@ -500,13 +500,24 @@ export function initThemeCustomizer({ openNow = false } = {}) {
     }
 
     colorPopoverHex.setAttribute("aria-invalid", "false");
+    // Three digits are a colour, but also the first half of six. They are
+    // expanded on Enter or on leaving the field, not under the visitor's typing.
+    if (colorPopoverHex.value.trim().replace(/^#/, "").length === 3) return;
     const before = currentRawTriple();
     setColorValue(activeColorKey, normalized, { preview: true });
     recordUndoSnapshot(before);
   });
 
   colorPopoverHex?.addEventListener("blur", () => {
-    if (!activeColorKey || colorPopoverHex.getAttribute("aria-invalid") !== "true") return;
+    if (!activeColorKey) return;
+
+    const normalized = normalizeHex(colorPopoverHex.value);
+    if (normalized && normalized !== getColorValue(activeColorKey)) {
+      const before = currentRawTriple();
+      setColorValue(activeColorKey, normalized, { preview: true });
+      recordUndoSnapshot(before);
+      return;
+    }
 
     colorPopoverHex.value = getColorValue(activeColorKey);
     colorPopoverHex.setAttribute("aria-invalid", "false");

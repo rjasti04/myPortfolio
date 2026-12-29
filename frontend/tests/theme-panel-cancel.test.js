@@ -146,6 +146,61 @@ describe("Theme panel cancel", () => {
     );
   });
 
+  describe("the hex field", () => {
+    const field = () => document.getElementById("color-popover-hex");
+    const primary = () => document.getElementById("color-primary").dataset.colorValue;
+    const fire = (type, init = {}) =>
+      field().dispatchEvent(
+        new dom.window[type === "keydown" ? "KeyboardEvent" : "Event"](type, { bubbles: true, ...init }),
+      );
+    function typeInto(text) {
+      field().value = "";
+      for (const char of text) {
+        field().value += char;
+        fire("input");
+      }
+    }
+
+    beforeEach(async () => {
+      await openPanel();
+      document.getElementById("color-primary").click();
+    });
+
+    it("takes six digits as typed", () => {
+      typeInto("#123456");
+      assert.equal(field().value, "#123456");
+      assert.equal(primary(), "#123456");
+    });
+
+    it("expands three digits on leaving the field, not under the typing", () => {
+      const before = primary();
+      typeInto("#1af");
+      assert.equal(field().value, "#1af");
+      assert.equal(primary(), before);
+      fire("blur");
+      assert.equal(field().value, "#11AAFF");
+      assert.equal(primary(), "#11AAFF");
+    });
+
+    it("expands three digits on Enter", () => {
+      typeInto("1af");
+      fire("keydown", { key: "Enter" });
+      assert.equal(primary(), "#11AAFF");
+    });
+
+    it("goes back to the colour in use when what was typed is not one", () => {
+      const before = primary();
+      for (const text of ["#12", ""]) {
+        typeInto(text);
+        fire("input");
+        fire("blur");
+        assert.equal(field().value, before);
+        assert.equal(field().getAttribute("aria-invalid"), "false");
+        assert.equal(primary(), before);
+      }
+    });
+  });
+
   it("discards an edit made inside the panel back to the roll, not to the defaults", async () => {
     document.getElementById("home-theme-shuffle").click();
     const rolled = accentFill();

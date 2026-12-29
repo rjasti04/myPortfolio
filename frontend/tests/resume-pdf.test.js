@@ -109,6 +109,25 @@ test("resume pdf viewer", async (t) => {
     assert.equal(frame().querySelector("iframe"), null, "no viewer left rendering behind the dialog");
   });
 
+  await t.test("a PDF that arrives late takes the slow message with it", () => {
+    mediaState["(hover: hover) and (pointer: fine)"] = true;
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const { setTimeout: own } = window;
+    window.setTimeout = globalThis.setTimeout;
+    try {
+      resetResumeDom();
+      clickTrigger();
+      t.mock.timers.tick(8000);
+      assert.equal(frame().querySelector(".pdf-modal-status").dataset.state, "slow");
+
+      frame().querySelector("iframe").dispatchEvent(new window.Event("load"));
+      assert.equal(frame().querySelector(".pdf-modal-status"), null);
+    } finally {
+      window.setTimeout = own;
+      t.mock.timers.reset();
+    }
+  });
+
   await t.test("a backdrop click closes, a click inside the panel does not", () => {
     mediaState["(hover: hover) and (pointer: fine)"] = true;
     resetResumeDom();

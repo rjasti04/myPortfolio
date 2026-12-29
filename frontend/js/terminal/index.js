@@ -21,7 +21,12 @@ function nextFrame() {
   return new Promise((resolve) => requestAnimationFrame(() => resolve()));
 }
 
-export function initTerminal() {
+/**
+ * @param {object} [options]
+ * @param {() => Promise<unknown>} [options.loadChat] Resolves once the assistant
+ *   can take a question, or to a falsy value if it could not be loaded.
+ */
+export function initTerminal({ loadChat = async () => true } = {}) {
   const input = document.getElementById("terminal-input");
   const output = document.getElementById("terminal-output");
   const body = document.getElementById("terminal-body");
@@ -57,7 +62,10 @@ export function initTerminal() {
       const field = document.getElementById("ai-page-input");
       const form = document.getElementById("ai-page-form");
       if (!field || !form) return false;
+      // In the field before the wait, so the question is on screen meanwhile and
+      // still there to send if the assistant cannot be loaded.
       field.value = question;
+      if (!(await loadChat())) return false;
       field.dispatchEvent(new Event("input", { bubbles: true }));
       if (typeof form.requestSubmit === "function") {
         form.requestSubmit();
