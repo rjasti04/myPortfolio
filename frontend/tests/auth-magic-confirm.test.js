@@ -196,6 +196,7 @@ describe("Magic-link sign-in confirmation", () => {
     authUi.initAuthUI();
     await flush();
     assert.ok(isOpen());
+    assert.equal(window.location.href, "https://rjasti.com/", "gone before the visitor has answered");
 
     await choose(".confirm-modal-cancel");
 

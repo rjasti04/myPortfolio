@@ -379,6 +379,67 @@ test("logout sends the refresh token in the body and no bearer", async () => {
   assert.equal(authChangedEvents, 1);
 });
 
+test("logout does not wait for the server to sign this device out", async () => {
+  let answer;
+  const seen = [];
+  global.fetch = (url, options = {}) => {
+    seen.push(options);
+    return new Promise((resolve) => (answer = resolve));
+  };
+
+  const ended = auth.logoutUser();
+
+  assert.equal(localStorage.getItem("rj_access_token"), null);
+  assert.equal(localStorage.getItem("rj_refresh_token"), null);
+  assert.equal(authChangedEvents, 1);
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0].keepalive, true, "closing the page must not cancel the request");
+  answer({ ok: true, status: 200, json: async () => ({}) });
+  await ended;
+  assert.equal(authChangedEvents, 1);
+});
+
+/* The refresh used to store its pair whatever had happened meanwhile, so a
+   sign-out during one was undone and left a session behind "Signed out." */
+for (const [event, leaves] of Object.entries({
+  "a sign-out": [null, null],
+  "somebody else's sign-in": ["access-other", "refresh-other"],
+})) {
+  test(`a refresh in flight does not undo ${event}, and ends the pair it got`, async () => {
+    const ended = [];
+    let answerRefresh;
+    let refreshSent;
+    const sent = new Promise((resolve) => (refreshSent = resolve));
+    global.fetch = async (url, options = {}) => {
+      if (String(url).endsWith("/auth/refresh")) {
+        refreshSent();
+        return new Promise((resolve) => (answerRefresh = resolve));
+      }
+      if (String(url).endsWith("/auth/logout")) {
+        ended.push(JSON.parse(options.body).refresh_token);
+        return { ok: true, status: 200, json: async () => ({}) };
+      }
+      return { ok: false, status: 401, json: async () => ({}) };
+    };
+
+    const pending = auth.authenticatedFetch("https://rjasti.com/api/auth/me");
+    await sent;
+    await auth.logoutUser();
+    auth.setTokens(...leaves);
+    answerRefresh({
+      ok: true,
+      status: 200,
+      json: async () => ({ access_token: "access-1", refresh_token: "refresh-1" }),
+    });
+    const response = await pending;
+
+    assert.deepEqual([localStorage.getItem("rj_access_token"), localStorage.getItem("rj_refresh_token")], leaves);
+    assert.deepEqual(ended, ["refresh-0", "refresh-1"]);
+    assert.equal(auth.isRejectedResponse(response), false, "it says nothing about whoever is signed in now");
+    assert.equal(authChangedEvents, 1, "only the sign-out itself is announced");
+  });
+}
+
 test("logout still signs this device out when the request cannot be sent", async () => {
   global.fetch = async () => {
     throw new TypeError("Failed to fetch");

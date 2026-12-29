@@ -70,12 +70,14 @@ export async function verifyMagicLink(token: string): Promise<SignInResult> {
 
 /**
  * Ends this device's session. The refresh token is the credential being ended,
- * so it is what gets sent; an access token may have expired long ago. Offline,
- * the device is still signed out here.
+ * so it is what gets sent; an access token may have expired long ago. The device
+ * is signed out before the request, so a slow or missing answer cannot delay it.
  */
 export async function logoutUser(): Promise<void> {
   const refreshToken = getRefreshToken();
   const accessToken = getAccessToken();
+  clearTokens();
+  announceAuthChange();
   try {
     if (refreshToken) {
       await post("/auth/logout", { refresh_token: refreshToken });
@@ -88,8 +90,6 @@ export async function logoutUser(): Promise<void> {
   } catch {
     // The server's copy lives until it expires; nothing here can use it.
   }
-  clearTokens();
-  announceAuthChange();
 }
 
 // --- Registering ----------------------------------------------------------------

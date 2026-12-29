@@ -66,7 +66,8 @@ A reused, revoked or expired token is rejected. Clients must serialise
 concurrent refreshes; `js/auth.js` does so with a single-flight guard inside a
 tab and a Web Lock across tabs. Tabs share the stored pair, so without the lock
 two tabs spent the same token, and the loser's sign-out deleted the pair the
-winner had just stored.
+winner had just stored. A refresh that answers after a sign-out, or after another
+sign-in, stores nothing and ends the pair it was given.
 
 **Purpose binding.** Every single-use token carries a `jti` recorded in
 `one_time_tokens` with a `purpose`. `consume_one_time_token` checks the purpose,
@@ -132,9 +133,9 @@ knew the victim's address registered, because a mask hides the length. Showing
 the address costs nothing: the token reaches only that inbox, or the attacker
 who minted it for their own account. If the token has no hint or cannot be
 decoded, it says "the account it was sent for". It also warns when a stored
-session would be replaced. "Not now" makes no verify request, leaves the stored
-tokens alone and removes the token from the address bar, so the link stays
-unspent. The hint is plain ASCII, so `atob` decodes it exactly. It is
+session would be replaced. "Not now" makes no verify request and leaves the stored
+tokens alone, so the link stays unspent. The token has already left the address
+bar, before the question was asked. The hint is plain ASCII, so `atob` decodes it exactly. It is
 display-only: the client reads it without verifying the signature and writes it
 with `textContent`, and it authorises nothing. The server still verifies the
 whole token at `/auth/magic-link/verify`. It appears only inside the mailed

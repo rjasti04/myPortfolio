@@ -131,6 +131,22 @@ test("logout falls back to the bearer, and sends nothing with no token", async (
   assert.equal(sent[0]?.headers.Authorization, "Bearer access");
 });
 
+test("logout does not wait for the server to sign this device out", async () => {
+  localStorage.setItem("rj_access_token", "access");
+  localStorage.setItem("rj_refresh_token", "refresh-0");
+  let give = (_: Response) => {};
+  const sent = installFetch(() => new Promise((resolve) => (give = resolve)));
+
+  const ended = account.logoutUser();
+
+  assert.deepEqual(stored(), [null, null]);
+  assert.equal(browser.authChanges(), 1);
+  assert.deepEqual(sent[0]?.body, { refresh_token: "refresh-0" });
+  give(answer(200));
+  await ended;
+  assert.equal(browser.authChanges(), 1);
+});
+
 test("logout offline still signs this device out", async () => {
   localStorage.setItem("rj_refresh_token", "refresh-0");
   installFetch(() => {

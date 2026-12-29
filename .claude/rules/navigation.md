@@ -28,7 +28,7 @@ these files the number here has to move with it.
 | `package-lock.json` | 3,461 | ~32,500 | Never read. `package.json` lists every direct dep in 25 lines. |
 | `frontend/index.html` | 2,843 | ~44,000 | `grep -n '<section id=' frontend/index.html` for the 8-section map. |
 | `frontend/js/chat.js` | 2,929 | ~32,500 | One large `initChat()`; almost nothing is top-level. Map it with `grep -nE '^\s{2,6}(async )?function \w+' frontend/js/chat.js` (61 hits). |
-| `frontend/js/auth-ui.js` | 2,141 | ~24,500 | Same shape — one `initAuthUI()`. Use `grep -nE '^\s{2,6}(async )?function \w+' frontend/js/auth-ui.js` (21 hits). |
+| `frontend/js/auth-ui.js` | 2,154 | ~24,500 | Same shape — one `initAuthUI()`. Use `grep -nE '^\s{2,6}(async )?function \w+' frontend/js/auth-ui.js` (22 hits). |
 | `apps/quant/package-lock.json` | 6,709 | ~63,000 | Never read. `apps/quant/package.json` lists every direct dep. |
 | `apps/quant/src/pages/DeploymentWorkspacePage.tsx` | 1,967 | ~23,000 | The page is its last component. `grep -nE '^(export )?function \w+' apps/quant/src/pages/DeploymentWorkspacePage.tsx` (7 hits), then `sed -n`. |
 | `apps/quant/src/pages/ValidationPage.tsx` | 962 | ~11,500 | Same shape: `grep -nE '^(export )?function \w+' apps/quant/src/pages/ValidationPage.tsx` (5 hits). |

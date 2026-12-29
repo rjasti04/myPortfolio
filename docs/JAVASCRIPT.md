@@ -114,7 +114,7 @@ Wires everything on `DOMContentLoaded` and owns the lazy-loading policy.
   before `register()` resolves, and a handler holding that `null` reloaded
   under the old worker while the new one stayed waiting.
 
-### `auth-ui.js` (2,141 lines)
+### `auth-ui.js` (2,154 lines)
 
 `export const REGISTER_SENT_MESSAGE` — the register panel's success copy, the
 same for a new address and one that already has an account.
@@ -122,7 +122,8 @@ same for a new address and one that already has an account.
 `export function takeAuthLinkTokens()` — a mailed link's token, once: from
 `window.__rjAuthLink`, which the inline pre-boot script fills from the URL
 fragment before any module runs, or from the query string for a link mailed
-before tokens moved to the fragment.
+before tokens moved to the fragment, which it removes from the address bar
+there and then.
 
 `export async function initAuthUI()` — one large function owning the entire
 account surface: modal tabs (login / register / forgot), password strength
@@ -131,7 +132,8 @@ meter and requirement checklist, confirm-password matching, visibility toggles,
 2FA recovery codes (`showRecoveryCodes` / `clearRecoveryCodes`: the set from
 enable or regenerate is shown once in `#2fa-codes` with Copy, a Download `.txt`
 built from a `Blob`, and "I've saved these", and is dropped from the DOM and
-memory on dismissal, modal close or tab switch - while it is shown, Escape,
+memory on dismissal, modal close or tab switch; closing the modal also clears
+every password, code, link token and the QR secret (`clearSecrets`) - while it is shown, Escape,
 swipe-dismiss and the close button ask through `confirmAction` first
 (`requestAuthClose`) and the backdrop does nothing; the verify and disable inputs
 take a TOTP or a recovery code and check it with `isTwoFactorCode` first; and
@@ -165,7 +167,7 @@ A magic-link token is never redeemed on arrival. Before `verifyMagicLink`,
 the account by the token's `hint` claim (`readTokenClaim`), or "the account it
 was sent for" when there is none or it cannot be decoded, and adds that the
 current session will be replaced when an access token is already stored. "Not
-now" removes the token from the address bar and returns, spending nothing and
+now" returns, spending nothing and
 leaving the stored tokens alone; "Sign in" runs the existing flow, 2FA hand-off
 included. This closes login CSRF through a link minted for someone else's
 account (`docs/SECURITY.md`, "A magic link asks before it signs in").
@@ -306,7 +308,7 @@ stale session and starting a fresh one.
 count, reason, ok, at}` to `onTelemetry` subscribers. `serverMs` is parsed from
 the `Server-Timing: app;dur=…` header; `networkMs` is the remainder.
 
-### `auth.js` (626 lines)
+### `auth.js` (645 lines)
 
 Token storage and every authenticated call.
 
@@ -318,7 +320,7 @@ Token storage and every authenticated call.
 | `readTokenClaim(token, name)` | A string claim from any JWT's payload, or `null`. It uses the same decoder as `getTokenSubject` and does not verify the token. It is display-only and authorises nothing; `auth-ui.js` uses it to read a magic-link token's `hint` |
 | `getErrorMessage(errorData, fallback)` | Normalises FastAPI's string / array `detail` shapes |
 | `errorMessageFor(err, fallback)` | The text a form shows for a caught error: a fetch network `TypeError` ("Failed to fetch", "NetworkError…", "Load failed", "Network request failed") becomes "Couldn't reach the server. Check your connection and try again."; otherwise `err.message`, else `fallback`. Every error line in `auth-ui.js` goes through it |
-| `loginUser`, `registerUser`, `logoutUser` | Credential flows. `registerUser` returns the server's message and signs **nobody** in — the address has to be confirmed first, and the answer is the same whether or not it already had an account. `logoutUser` sends the refresh token in the body and no bearer, so an expired access token no longer stops the server-side revocation; it ends this device's session only |
+| `loginUser`, `registerUser`, `logoutUser` | Credential flows. `registerUser` returns the server's message and signs **nobody** in — the address has to be confirmed first, and the answer is the same whether or not it already had an account. `logoutUser` sends the refresh token in the body and no bearer, so an expired access token no longer stops the server-side revocation. It clears the tokens and fires `auth-changed` before that request, so a slow server cannot delay a sign-out; it ends this device's session only |
 | `setup2FA`, `enable2FA(pw, code)`, `disable2FA(pw, code)`, `verify2FA` | TOTP enrolment, teardown and challenge. Enable and disable both re-authenticate with the password. `enable2FA` resolves to `{message, recovery_codes}` - the only time the codes are sent; `disable2FA` and `verify2FA` accept a recovery code in place of the TOTP |
 | `regenerateRecoveryCodes(pw, code)` | `POST /auth/2fa/recovery-codes` with the password and a 6-digit TOTP (never a recovery code); resolves to `{recovery_codes}`, the new set. The old set stops working |
 | `isTwoFactorCode(value)` | The server's rule for a sign-in or disable code, client-side: six digits, or at most 16 characters that normalise (whitespace and `-` dropped, lowercased, `o`→`0`, `i`/`l`→`1`) to ten Crockford base32 characters. Lets the form refuse a malformed code before it spends the pre-auth token |
@@ -630,7 +632,7 @@ a filter control that needs to be a real focusable, labelled element. Colours
 come from CSS custom properties, so both themes and any accent change flow
 through without touching this file.
 
-### `form.js` (473 lines)
+### `form.js` (474 lines)
 
 `export function initContactForm()` — the contact section.
 

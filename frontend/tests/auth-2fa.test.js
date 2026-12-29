@@ -79,6 +79,7 @@ function teardownDom(dom) {
 }
 
 const $ = (id) => document.getElementById(id);
+const flush = () => new Promise((resolve) => setTimeout(resolve, 10));
 
 function type(input, value) {
   input.value = value;
@@ -193,9 +194,13 @@ describe("Two-factor authentication UI", () => {
     assert.equal(window.__rjAuthLink, undefined, "the hand-off is consumed");
     assert.deepEqual(authUi.takeAuthLinkTokens(), {});
 
-    window.history.replaceState(null, "", "/?verify_token=from-the-query");
     try {
-      assert.deepEqual(authUi.takeAuthLinkTokens(), { verify_token: "from-the-query" });
+      // Out of the address bar at once, and only the token: the rest is not ours.
+      for (const kind of ["reset_token", "verify_token", "magic_token"]) {
+        window.history.replaceState(null, "", `/?ref=mail&${kind}=from-the-query#about`);
+        assert.deepEqual(authUi.takeAuthLinkTokens(), { [kind]: "from-the-query" });
+        assert.equal(window.location.href, "https://rjasti.com/?ref=mail#about");
+      }
     } finally {
       window.history.replaceState(null, "", "/");
     }
@@ -273,6 +278,48 @@ describe("Two-factor authentication UI", () => {
       "an empty src resolves to the document URL and refetches index.html",
     );
     assert.equal($("2fa-setup-container").hidden, true);
+  });
+
+  it("drops every credential when the dialog closes, and keeps the rest", async () => {
+    totpEnabled = false;
+    window.dispatchEvent(new window.Event("request-2fa-setup-modal"));
+    await flush();
+    assert.equal($("2fa-secret-text").textContent, SECRET);
+    const secrets = [
+      ...document.querySelectorAll('#auth-modal input[type="password"], #auth-modal input[name="code"]'),
+      $("reset-token-input"),
+      $("2fa-pre-auth-token-input"),
+    ];
+    for (const field of secrets) field.value = PASSWORD;
+    // Shown with the eye button, a password field is type="text".
+    $("login-password").type = "text";
+    $("login-email").value = "owner@example.com";
+    $("register-password").dispatchEvent(new window.Event("input", { bubbles: true }));
+    assert.notEqual($("pw-strength-text").textContent, "");
+    const strength = $("pw-strength-text").textContent;
+
+    $("auth-modal-close").dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true }));
+    await flush();
+
+    assert.deepEqual(
+      secrets.filter((field) => field.value).map((field) => field.id),
+      [],
+    );
+    assert.equal($("2fa-qr-img").hasAttribute("src"), false);
+    assert.equal($("2fa-secret-text").textContent, "");
+    assert.notEqual($("pw-strength-text").textContent, strength, "the meter follows the cleared field");
+    assert.equal($("login-email").value, "owner@example.com");
+    $("login-email").value = "";
+  });
+
+  it("does not fill in the secret once the dialog has been closed", async () => {
+    totpEnabled = false;
+    window.dispatchEvent(new window.Event("request-2fa-setup-modal"));
+    $("auth-modal-close").dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true }));
+    await flush();
+    assert.ok(calls.some((c) => c.route === "/auth/2fa/setup"));
+    assert.equal($("2fa-qr-img").hasAttribute("src"), false);
+    assert.equal($("2fa-secret-text").textContent, "");
   });
 
   it("sends the password and the code when disabling", async () => {
