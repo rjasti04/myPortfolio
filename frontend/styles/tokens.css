@@ -81,7 +81,7 @@
   --page-card-offset: 24px; /* n=1 */
 
   /* Radius */
-  --radius: var(--radius-xl); /* n=21 */
+  --radius: var(--radius-xl); /* n=22 */
 
   /* Colour: ink, surfaces, borders */
   --select-bg: #f2f3f4; /* n=4 */
@@ -183,7 +183,7 @@
   --radius-2xs: 2px; /* n=11 */
   --radius-xs: 6px; /* n=20 */
   --radius-sm: 6px; /* n=60 */
-  --radius-md: 6px; /* n=30 */
+  --radius-md: 6px; /* n=29 */
   --radius-lg: 10px; /* n=14 */
   --radius-xl: 10px; /* n=1 */
   --radius-2xl: 10px; /* n=1 */

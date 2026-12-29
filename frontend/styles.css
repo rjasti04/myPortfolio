@@ -572,7 +572,7 @@ h3 {
   backdrop-filter: var(--glass-filter);
   -webkit-backdrop-filter: var(--glass-filter);
   border: 1px solid var(--glass-dark-border);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius);
   box-shadow: var(--glass-rim-dark), var(--glass-dark-shadow);
 }
 

@@ -370,7 +370,7 @@ Patterns, not a component model: ADR-001 keeps the frontend vanilla, so a
 | Card primitive | `.item` | `--card-bg`, `--border` | `--radius` | `--elev-1`; hover shifts the edge and steps to `--elev-2`, no lift |
 | Résumé card | `#resume .item` | same | same | `--elev-2`, hover `--elev-3` |
 | Contact card | `.contact-section` | same | same | `--shadow-md` (TOK-1) |
-| Glass panels | `.glass-light`, `.glass-dark` | `--glass-*` | `--radius`, `--radius-md` | glass shadows (TOK-1) |
+| Glass panels | `.glass-light`, `.glass-dark` | `--glass-*` | `--radius` | glass shadows (TOK-1) |
 | Stat and skill tiles | `.stat-card`, `.skill-group` | `.glass-light` (`--card-bg`, edge `--border`); the light hover layers `--sheen-wash` over the fill | `--radius` | `--elev-1`, hover `--elev-3` |
 | Activity | `.act-card, .act-bar` | `--card-bg` | `--radius-lg` (same value) | - |
 | Floating panels | `.chat-dialog`, `.ai-container` | `--card-bg` with `--glass-rim` | - | `--elev-3` |
