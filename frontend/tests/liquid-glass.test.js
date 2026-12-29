@@ -195,17 +195,15 @@ test("R5: modal sheets take the glint and rim; every overlay blurs in Safari too
 });
 
 test("R6: content cards borrow the rim and keep their measured fills", () => {
-  for (const sel of [".item", ".item:hover", ".stat-card", ".stat-card:hover", ".skill-group", ".skill-group:hover"]) {
+  for (const sel of [".item", ".item:hover", ".stats-grid", ".skill-group", ".skill-group:hover"]) {
     assert.match(value(sel, "box-shadow") ?? "", /^var\(--glass-rim\), /, `${sel} box-shadow`);
   }
   assert.equal(value(".item", "background"), "var(--glass-sheen), var(--card-bg)");
   // The stat and skill tiles take theirs from .glass-light (A8 retired the
   // translucent --glass-light-bg it used to name).
   assert.equal(value(".glass-light", "background"), "var(--glass-sheen), var(--card-bg)");
-  // One hover height for both tiles, in both themes.
-  for (const sel of [`${DARK} .stat-card:hover`, `${DARK} .skill-group:hover`]) {
-    assert.equal(value(sel, "box-shadow"), undefined, `${sel} restates a literal shadow`);
-  }
+  // One hover height, in both themes.
+  assert.equal(value(`${DARK} .skill-group:hover`, "box-shadow"), undefined, "dark restates a literal shadow");
 });
 
 test("R7: controls spring on --ease-press and compress under a press", () => {
@@ -246,7 +244,6 @@ test("R9: reduced motion flattens the spring transforms, not just their timing",
   const sel = rule.selectors.join(", ");
   for (const part of [
     ".item",
-    ".stat-card",
     ".skill-group",
     ".header-icon-btn",
     "#nav-menu a",
@@ -301,10 +298,9 @@ test("A2: always-dark surfaces wear the dark material and the terminal's own ink
 });
 
 test("A3: a hover layers its wash over the resting fill instead of replacing it", () => {
-  for (const sel of [".stat-card:hover", ".skill-group:hover"]) {
-    assert.equal(value(sel, "background"), "linear-gradient(var(--sheen-wash) 0 0), var(--card-bg)", sel);
-    assert.equal(value(`${DARK} ${sel}`, "background"), undefined, `dark ${sel} replaces the fill`);
-  }
+  const tile = ".skill-group:hover";
+  assert.equal(value(tile, "background"), "linear-gradient(var(--sheen-wash) 0 0), var(--card-bg)");
+  assert.equal(value(`${DARK} ${tile}`, "background"), undefined, "dark replaces the fill");
   assert.match(value(".admin-refresh:hover", "background") ?? "", /, var\(--surface-soft\)$/);
 });
 
@@ -447,7 +443,6 @@ test("A11: reduced motion flattens every spring and the icon nudges", () => {
   const list = controls.selectors.join(", ");
   for (const part of [
     ".item",
-    ".stat-card",
     ".skill-group",
     ".hobby-card",
     ".app-tile",
@@ -507,7 +502,7 @@ const CONTENT = [
   ".item",
   "#resume .item",
   ".glass-light",
-  ".stat-card",
+  ".stats-grid",
   ".skill-group",
   ".hobby-card",
   ".app-tile",
@@ -516,7 +511,7 @@ const CONTENT = [
   ".act-bar",
   ".ai-container",
   ".admin-card",
-  ".admin-kpi",
+  ".admin-kpis",
 ];
 
 test("R15: content cards carry no backdrop-filter, and keep their stacking context", () => {

@@ -961,28 +961,28 @@
           </aside>
         </div>
 
-        <div class="stats-grid">
-          <div class="stat-card glass-light reveal">
+        <div class="stats-grid glass-light">
+          <div class="stat-card reveal">
             <div class="stat-number" data-target="8" data-suffix="+">8+</div>
             <div class="stat-label">Years of experience</div>
           </div>
-          <div class="stat-card glass-light reveal">
+          <div class="stat-card reveal">
             <div class="stat-number" data-target="50" data-suffix="+">50+</div>
             <div class="stat-label">Projects delivered</div>
           </div>
-          <div class="stat-card glass-light reveal">
+          <div class="stat-card reveal">
             <div class="stat-number" data-target="1" data-suffix="M+">1M+</div>
             <div class="stat-label">Events per second</div>
           </div>
-          <div class="stat-card glass-light reveal">
+          <div class="stat-card reveal">
             <div class="stat-number" data-target="30" data-suffix="%">30%</div>
             <div class="stat-label">Cost reduction</div>
           </div>
-          <div class="stat-card glass-light reveal">
+          <div class="stat-card reveal">
             <div class="stat-number" data-target="40" data-suffix="%">40%</div>
             <div class="stat-label">Lower latency</div>
           </div>
-          <div class="stat-card glass-light reveal">
+          <div class="stat-card reveal">
             <div class="stat-number" data-target="99.9" data-suffix="%">99.9%</div>
             <div class="stat-label">Uptime</div>
           </div>
@@ -1158,149 +1158,155 @@
 
         <div class="item reveal">
           <!-- GENERATED:experience -->
-          <div class="item-header">
-            <span class="item-date">Feb 2018 &mdash; Present</span>
-            <span class="item-badge">Salt Lake City, UT &bull; Remote</span>
-          </div>
-          <h2>Nicholas and Company</h2>
-          <div class="experience-roles">
-            <div class="role-entry">
-              <span class="role-title">Principal Data Engineer</span>
-              <span class="role-period">(Nov 2022 &mdash; Present)</span>
+          <div class="job">
+            <div class="job-who">
+              <h2>Nicholas and Company</h2>
+              <div class="experience-roles">
+                <div class="role-entry">
+                  <span class="role-title">Principal Data Engineer</span>
+                  <span class="role-period">(Nov 2022 &mdash; Present)</span>
+                </div>
+                <div class="role-entry">
+                  <span class="role-title">Data Engineer</span>
+                  <span class="role-period">(Feb 2018 &mdash; Oct 2022)</span>
+                </div>
+              </div>
+              <div class="item-header">
+                <span class="item-date">Feb 2018 &mdash; Present</span>
+                <span class="item-badge">Salt Lake City, UT &bull; Remote</span>
+              </div>
             </div>
-            <div class="role-entry">
-              <span class="role-title">Data Engineer</span>
-              <span class="role-period">(Feb 2018 &mdash; Oct 2022)</span>
+            <div class="job-groups">
+              <details class="exp-group" id="exp-data-engineering-modeling-olap" open>
+                <summary class="exp-group-summary">
+                  <h3 class="item-bullets-group">Data Engineering &amp; Modeling (OLAP)</h3>
+                  <span class="exp-group-count">3</span>
+                </summary>
+                <ul class="item-bullets">
+                  <li>Architected multi-source ingestion pipelines using PySpark, Matillion, and Boomi (CDC, watermark extracts, SaaS
+                    APIs, flat files) into Amazon Redshift, decoupling batch and near-real-time streaming via Amazon
+                    SQS for automated staging, deduplication, cleansing, and SQL business transformations.</li>
+                  <li>Designed enterprise star and snowflake dimensional models, and developed LookML semantic models and Explores for
+                    core supply chain metrics (inventory turns, dock-to-stock cycle times, order fill rates, freight
+                    spend) with optimized datagroups and PDT lifecycle policies.</li>
+                  <li>Implemented reverse-ETL pipelines syncing curated data back into Salesforce and Zoho, and partnered with
+                    cross-functional stakeholders (Operations, Sales, Finance) to deliver executive Looker
+                    dashboards standardizing KPIs across departments.</li>
+                </ul>
+              </details>
+              <details class="exp-group" id="exp-backend-middleware">
+                <summary class="exp-group-summary">
+                  <h3 class="item-bullets-group">Backend &amp; Middleware</h3>
+                  <span class="exp-group-count">5</span>
+                </summary>
+                <ul class="item-bullets">
+                  <li>Architected enterprise-grade serverless REST APIs and asynchronous order ingestion middleware using AWS API
+                    Gateway, Lambda, SQS FIFO, and Step Functions (Saga pattern), reliably fanning out multi-channel
+                    B2B/B2C orders to legacy ERP, WMS, and inventory distribution systems.</li>
+                  <li>Engineered a distributed DynamoDB caching layer with SHA-256 payload fingerprinting and native TTL eviction,
+                    cutting primary database load by 30&ndash;50%.</li>
+                  <li>Sustained 99.9% transaction completion through idempotent request handling, API Gateway throttling, DLQ redrive
+                    policies, exponential backoff, and circuit breakers.</li>
+                  <li>Developed a high-concurrency Available-to-Promise (ATP) inventory reservation microservice using atomic
+                    conditional writes and distributed locks to prevent overselling.</li>
+                  <li>Implemented a dual-engine search strategy combining Elasticsearch with SQL Server for sub-second search across
+                    millions of historical orders and invoices.</li>
+                </ul>
+              </details>
+              <details class="exp-group" id="exp-database-systems-oltp">
+                <summary class="exp-group-summary">
+                  <h3 class="item-bullets-group">Database Systems (OLTP)</h3>
+                  <span class="exp-group-count">5</span>
+                </summary>
+                <ul class="item-bullets">
+                  <li>Owned OLTP database architecture and administration running mission-critical order-to-cash operations across
+                    pricing, rebates, commissions, and ERP/WMS/TMS integration feeds.</li>
+                  <li>Architected the enterprise pricing engine in SQL Server, resolving sales-rep overrides, customer contract
+                    pricing, commodity pricing, COGS, and discount layers into real-time
+                    customer&ndash;item&ndash;DC prices via ACID-compliant T-SQL procedures.</li>
+                  <li>Scaled the pricing API to sustain 100,000&ndash;200,000 executions/min at sub-100 ms latency with zero deadlocks
+                    under heavy concurrent load.</li>
+                  <li>Modeled SCD Type 2 temporal pricing for point-in-time auditability, and engineered PriceIQ statistical pricing
+                    using IQR outlier fencing and skew-adjusted distribution analysis to intelligently price custom
+                    setups.</li>
+                  <li>Built the vendor rebate calculation platform, sales commission payroll, and WMS/TMS activity-based incentive
+                    payroll.</li>
+                </ul>
+              </details>
+              <details class="exp-group" id="exp-database-administration-reliability-oltp-olap">
+                <summary class="exp-group-summary">
+                  <h3 class="item-bullets-group">Database Administration &amp; Reliability (OLTP &amp; OLAP)</h3>
+                  <span class="exp-group-count">4</span>
+                </summary>
+                <ul class="item-bullets">
+                  <li>Eliminated high-frequency lock-conversion deadlocks, write skew, and reader&ndash;writer blocking across
+                    high-throughput OLTP workloads by pairing targeted locking hints (UPDLOCK, HOLDLOCK, ROWLOCK)
+                    with deterministic UPSERT ordering and tuning Read Committed Snapshot Isolation (RCSI).</li>
+                  <li>Resolved tempdb spills, parameter sniffing, and bookmark lookups through execution plan profiling, memory grant
+                    tuning, composite clustered/covering index redesigns, and table partitioning.</li>
+                  <li>Automated enterprise maintenance, index defragmentation, and statistics via Ola Hallengren on SQL Server Agent,
+                    administered Always On Availability Groups (HA/DR), and tuned CDC replication.</li>
+                  <li>Optimized Amazon Redshift storage architectures (KEY/ALL/EVEN distribution, sort keys, AZ64/ZSTD compression),
+                    WLM parameter queues, materialized views, PII data encryption, RBAC, and CloudWatch performance
+                    alarms.</li>
+                </ul>
+              </details>
+              <details class="exp-group" id="exp-cloud-architecture-modernization">
+                <summary class="exp-group-summary">
+                  <h3 class="item-bullets-group">Cloud Architecture &amp; Modernization</h3>
+                  <span class="exp-group-count">3</span>
+                </summary>
+                <ul class="item-bullets">
+                  <li>Architected and provisioned an enterprise-scale, fault-tolerant AWS cloud foundation spanning multi-AZ VPCs, API
+                    Gateway, Lambda, Step Functions, SQS FIFO, DynamoDB, and Amazon Redshift.</li>
+                  <li>Deployed a secure, auto-scaled internal application tier on AWS (EC2 in multi-AZ VPCs, Auto Scaling, hardened
+                    security groups, Route 53, Apache HTTPD reverse proxies) with automated open-source TLS
+                    rotation.</li>
+                  <li>Engineered an event-driven Master Data Management (MDM) ecosystem across Zoho, establishing governed golden
+                    records for customer, item, and supplier entities with automated webhook and message-queued
+                    distribution to tier-1 ERP, WMS, and TMS systems to eliminate synchronization lag and
+                    discrepancies across warehouse fulfillment and freight routing networks.</li>
+                </ul>
+              </details>
+              <details class="exp-group" id="exp-devops-infrastructure">
+                <summary class="exp-group-summary">
+                  <h3 class="item-bullets-group">DevOps &amp; Infrastructure</h3>
+                  <span class="exp-group-count">4</span>
+                </summary>
+                <ul class="item-bullets">
+                  <li>Established end-to-end operational reliability, automated maintenance, and proactive infrastructure
+                    observability across distributed cloud microservices and database clusters.</li>
+                  <li>Automated enterprise SQL Server maintenance, index defragmentation, and statistics updates using Ola Hallengren
+                    orchestrated via SQL Server Agent.</li>
+                  <li>Built robust monitoring and alerting in SolarWinds (waits, blocking, resource pressure) and AWS CloudWatch (disk
+                    spill, CPU utilization, concurrency metrics).</li>
+                  <li>Authored custom T-SQL health audit scripts, enforced least-privilege RBAC, and implemented resilient
+                    fault-tolerance mechanisms including automated Dead-Letter Queue (DLQ) redrives, exponential
+                    backoff, circuit breakers, and zero-downtime automated TLS certificate rotations.</li>
+                </ul>
+              </details>
+              <details class="exp-group" id="exp-generative-ai-web-applications">
+                <summary class="exp-group-summary">
+                  <h3 class="item-bullets-group">Generative AI &amp; Web Applications</h3>
+                  <span class="exp-group-count">5</span>
+                </summary>
+                <ul class="item-bullets">
+                  <li>Delivered an interactive Generative AI assistant powered by Amazon Bedrock, providing low-latency streaming
+                    responses, dynamic context injection, and strict guardrails for responsive and safe user
+                    interactions.</li>
+                  <li>Engineered high-concurrency asynchronous backend microservices using FastAPI and Pydantic v2, backed by an async
+                    PostgreSQL engine and automated migrations for seamless, reliable performance.</li>
+                  <li>Architected a real-time event streaming pipeline using Apache Kafka that powers live activity analytics, paired
+                    with an in-memory queue fallback to ensure uninterrupted data delivery.</li>
+                  <li>Implemented modern, user-friendly account security featuring seamless token refresh, TOTP two-factor
+                    authentication, and proactive credential breach screening.</li>
+                  <li>Crafted a high-performance, framework-free Progressive Web App (PWA) using vanilla ES modules that loads
+                    instantly with zero third-party assets, featuring an interactive CLI terminal and developer
+                    workbenches.</li>
+                </ul>
+              </details>
             </div>
           </div>
-          <details class="exp-group" id="exp-data-engineering-modeling-olap" open>
-            <summary class="exp-group-summary">
-              <h3 class="item-bullets-group">Data Engineering &amp; Modeling (OLAP)</h3>
-              <span class="exp-group-count">3</span>
-            </summary>
-            <ul class="item-bullets">
-              <li>Architected multi-source ingestion pipelines using PySpark, Matillion, and Boomi (CDC, watermark extracts, SaaS
-                APIs, flat files) into Amazon Redshift, decoupling batch and near-real-time streaming via Amazon SQS
-                for automated staging, deduplication, cleansing, and SQL business transformations.</li>
-              <li>Designed enterprise star and snowflake dimensional models, and developed LookML semantic models and Explores for
-                core supply chain metrics (inventory turns, dock-to-stock cycle times, order fill rates, freight
-                spend) with optimized datagroups and PDT lifecycle policies.</li>
-              <li>Implemented reverse-ETL pipelines syncing curated data back into Salesforce and Zoho, and partnered with
-                cross-functional stakeholders (Operations, Sales, Finance) to deliver executive Looker dashboards
-                standardizing KPIs across departments.</li>
-            </ul>
-          </details>
-          <details class="exp-group" id="exp-backend-middleware">
-            <summary class="exp-group-summary">
-              <h3 class="item-bullets-group">Backend &amp; Middleware</h3>
-              <span class="exp-group-count">5</span>
-            </summary>
-            <ul class="item-bullets">
-              <li>Architected enterprise-grade serverless REST APIs and asynchronous order ingestion middleware using AWS API
-                Gateway, Lambda, SQS FIFO, and Step Functions (Saga pattern), reliably fanning out multi-channel
-                B2B/B2C orders to legacy ERP, WMS, and inventory distribution systems.</li>
-              <li>Engineered a distributed DynamoDB caching layer with SHA-256 payload fingerprinting and native TTL eviction,
-                cutting primary database load by 30&ndash;50%.</li>
-              <li>Sustained 99.9% transaction completion through idempotent request handling, API Gateway throttling, DLQ redrive
-                policies, exponential backoff, and circuit breakers.</li>
-              <li>Developed a high-concurrency Available-to-Promise (ATP) inventory reservation microservice using atomic
-                conditional writes and distributed locks to prevent overselling.</li>
-              <li>Implemented a dual-engine search strategy combining Elasticsearch with SQL Server for sub-second search across
-                millions of historical orders and invoices.</li>
-            </ul>
-          </details>
-          <details class="exp-group" id="exp-database-systems-oltp">
-            <summary class="exp-group-summary">
-              <h3 class="item-bullets-group">Database Systems (OLTP)</h3>
-              <span class="exp-group-count">5</span>
-            </summary>
-            <ul class="item-bullets">
-              <li>Owned OLTP database architecture and administration running mission-critical order-to-cash operations across
-                pricing, rebates, commissions, and ERP/WMS/TMS integration feeds.</li>
-              <li>Architected the enterprise pricing engine in SQL Server, resolving sales-rep overrides, customer contract
-                pricing, commodity pricing, COGS, and discount layers into real-time customer&ndash;item&ndash;DC
-                prices via ACID-compliant T-SQL procedures.</li>
-              <li>Scaled the pricing API to sustain 100,000&ndash;200,000 executions/min at sub-100 ms latency with zero deadlocks
-                under heavy concurrent load.</li>
-              <li>Modeled SCD Type 2 temporal pricing for point-in-time auditability, and engineered PriceIQ statistical pricing
-                using IQR outlier fencing and skew-adjusted distribution analysis to intelligently price custom
-                setups.</li>
-              <li>Built the vendor rebate calculation platform, sales commission payroll, and WMS/TMS activity-based incentive
-                payroll.</li>
-            </ul>
-          </details>
-          <details class="exp-group" id="exp-database-administration-reliability-oltp-olap">
-            <summary class="exp-group-summary">
-              <h3 class="item-bullets-group">Database Administration &amp; Reliability (OLTP &amp; OLAP)</h3>
-              <span class="exp-group-count">4</span>
-            </summary>
-            <ul class="item-bullets">
-              <li>Eliminated high-frequency lock-conversion deadlocks, write skew, and reader&ndash;writer blocking across
-                high-throughput OLTP workloads by pairing targeted locking hints (UPDLOCK, HOLDLOCK, ROWLOCK) with
-                deterministic UPSERT ordering and tuning Read Committed Snapshot Isolation (RCSI).</li>
-              <li>Resolved tempdb spills, parameter sniffing, and bookmark lookups through execution plan profiling, memory grant
-                tuning, composite clustered/covering index redesigns, and table partitioning.</li>
-              <li>Automated enterprise maintenance, index defragmentation, and statistics via Ola Hallengren on SQL Server Agent,
-                administered Always On Availability Groups (HA/DR), and tuned CDC replication.</li>
-              <li>Optimized Amazon Redshift storage architectures (KEY/ALL/EVEN distribution, sort keys, AZ64/ZSTD compression),
-                WLM parameter queues, materialized views, PII data encryption, RBAC, and CloudWatch performance
-                alarms.</li>
-            </ul>
-          </details>
-          <details class="exp-group" id="exp-cloud-architecture-modernization">
-            <summary class="exp-group-summary">
-              <h3 class="item-bullets-group">Cloud Architecture &amp; Modernization</h3>
-              <span class="exp-group-count">3</span>
-            </summary>
-            <ul class="item-bullets">
-              <li>Architected and provisioned an enterprise-scale, fault-tolerant AWS cloud foundation spanning multi-AZ VPCs, API
-                Gateway, Lambda, Step Functions, SQS FIFO, DynamoDB, and Amazon Redshift.</li>
-              <li>Deployed a secure, auto-scaled internal application tier on AWS (EC2 in multi-AZ VPCs, Auto Scaling, hardened
-                security groups, Route 53, Apache HTTPD reverse proxies) with automated open-source TLS
-                rotation.</li>
-              <li>Engineered an event-driven Master Data Management (MDM) ecosystem across Zoho, establishing governed golden
-                records for customer, item, and supplier entities with automated webhook and message-queued
-                distribution to tier-1 ERP, WMS, and TMS systems to eliminate synchronization lag and discrepancies
-                across warehouse fulfillment and freight routing networks.</li>
-            </ul>
-          </details>
-          <details class="exp-group" id="exp-devops-infrastructure">
-            <summary class="exp-group-summary">
-              <h3 class="item-bullets-group">DevOps &amp; Infrastructure</h3>
-              <span class="exp-group-count">4</span>
-            </summary>
-            <ul class="item-bullets">
-              <li>Established end-to-end operational reliability, automated maintenance, and proactive infrastructure
-                observability across distributed cloud microservices and database clusters.</li>
-              <li>Automated enterprise SQL Server maintenance, index defragmentation, and statistics updates using Ola Hallengren
-                orchestrated via SQL Server Agent.</li>
-              <li>Built robust monitoring and alerting in SolarWinds (waits, blocking, resource pressure) and AWS CloudWatch (disk
-                spill, CPU utilization, concurrency metrics).</li>
-              <li>Authored custom T-SQL health audit scripts, enforced least-privilege RBAC, and implemented resilient
-                fault-tolerance mechanisms including automated Dead-Letter Queue (DLQ) redrives, exponential
-                backoff, circuit breakers, and zero-downtime automated TLS certificate rotations.</li>
-            </ul>
-          </details>
-          <details class="exp-group" id="exp-generative-ai-web-applications">
-            <summary class="exp-group-summary">
-              <h3 class="item-bullets-group">Generative AI &amp; Web Applications</h3>
-              <span class="exp-group-count">5</span>
-            </summary>
-            <ul class="item-bullets">
-              <li>Delivered an interactive Generative AI assistant powered by Amazon Bedrock, providing low-latency streaming
-                responses, dynamic context injection, and strict guardrails for responsive and safe user
-                interactions.</li>
-              <li>Engineered high-concurrency asynchronous backend microservices using FastAPI and Pydantic v2, backed by an async
-                PostgreSQL engine and automated migrations for seamless, reliable performance.</li>
-              <li>Architected a real-time event streaming pipeline using Apache Kafka that powers live activity analytics, paired
-                with an in-memory queue fallback to ensure uninterrupted data delivery.</li>
-              <li>Implemented modern, user-friendly account security featuring seamless token refresh, TOTP two-factor
-                authentication, and proactive credential breach screening.</li>
-              <li>Crafted a high-performance, framework-free Progressive Web App (PWA) using vanilla ES modules that loads
-                instantly with zero third-party assets, featuring an interactive CLI terminal and developer
-                workbenches.</li>
-            </ul>
-          </details>
           <!-- /GENERATED:experience -->
 
 

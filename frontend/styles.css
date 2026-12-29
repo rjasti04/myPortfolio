@@ -2068,7 +2068,7 @@ main {
   grid-template-columns: 1fr 1fr;
   gap: clamp(12px, 2vw, 24px);
   align-items: stretch;
-  min-height: clamp(420px, 60vh, 660px);
+  min-height: 330px;
   position: relative;
 }
 
@@ -2271,7 +2271,8 @@ main {
 /* NOTE: .hero-buttons .btn is also declared in BUTTONS & LOGO - change both. */
 .hero-buttons .btn {
   flex: 1 1 0;
-  min-width: 160px;
+  /* Two of them and their gap fit the narrowest phone. */
+  min-width: 136px;
   justify-content: center;
 }
 
@@ -2309,6 +2310,9 @@ body:has(main > #ai.active) .chat-widget:not(.is-visible) {
      panel states it explicitly instead of depending on its ancestor.
      Surface, edge, radius and shadow come from .glass-dark, which the markup
      puts on the same element; restating them here was CRD-2. */
+  /* Holds the visually hidden key hints: placed against anything further out,
+     they scroll away from the panel and stretch the page. */
+  position: relative;
   text-align: left;
   overflow: hidden;
   width: 100%;
@@ -2316,8 +2320,10 @@ body:has(main > #ai.active) .chat-widget:not(.is-visible) {
   justify-self: stretch;
   display: flex;
   flex-direction: column;
-  height: 56%;
-  align-self: center;
+  /* As tall as the row and no part in sizing it: a long session scrolls inside
+     the panel rather than pushing the page down. */
+  height: 0;
+  min-height: 100%;
   margin: 0;
   transition:
     transform var(--motion-medium) var(--ease-standard),
@@ -2584,7 +2590,6 @@ body:has(main > #ai.active) .chat-widget:not(.is-visible) {
 }
 
 #terminal-body {
-  max-height: 280px;
   overflow-y: auto;
   /* BUG FIX ROOT CAUSE: Monospace ASCII art/text overflows the terminal panel on mobile screens without horizontal scroll. */
   overflow-x: auto;
@@ -2813,6 +2818,11 @@ body:has(main > #ai.active) .chat-widget:not(.is-visible) {
     opacity: 1;
     transform: none;
   }
+}
+
+/* The card starts where every other section's content does. */
+.js-enabled #contact.active {
+  align-items: flex-start;
 }
 
 .js-enabled #contact.active .contact-section {
@@ -4429,10 +4439,11 @@ body.dark-theme .home-portrait picture {
 
 #resume .item-header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--space-md);
-  margin-bottom: 0;
+  justify-content: flex-start;
+  gap: var(--space-sm);
+  margin: var(--space-md) 0;
 }
 
 /* The header's two chips, colour-coded against each other: the date carries
@@ -4465,7 +4476,7 @@ body.dark-theme .home-portrait picture {
 }
 
 #resume .item h2 {
-  margin: var(--space-sm) 0 0;
+  margin: 0;
   color: var(--text);
   font-size: var(--text-fluid-xl);
   /* Was 850. fonts.css vendors 400/600/700/800, so 850 resolved to 800 and the
@@ -4480,13 +4491,14 @@ body.dark-theme .home-portrait picture {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-sm) var(--space-xl);
-  margin: var(--space-sm) 0 var(--space-xs);
+  margin: var(--space-sm) 0 0;
 }
 
 #resume .role-entry {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-sm);
+  gap: 0 var(--space-sm);
   font-size: var(--text-body);
 }
 
@@ -4667,9 +4679,8 @@ body.dark-theme .home-portrait picture {
   margin: var(--space-sm) 0 0;
 }
 
-/* No --measure cap: the bullets run the card's full width, matching the group
-   rules and headers above them rather than stopping short of the right edge. */
 #resume .item-bullets li {
+  max-width: var(--measure);
   padding-left: var(--space-xl);
   margin: 0;
   color: var(--text);
@@ -4765,6 +4776,36 @@ body.dark-theme .home-portrait picture {
   color: var(--accent-text);
 }
 
+/* Wide, who, where and when stand in a column of their own beside the work.
+   The tag list keeps to the work's column. */
+@media (width > 1150px) {
+  #resume .item {
+    --who: 250px;
+    --who-gap: 48px;
+  }
+
+  #resume .job {
+    display: grid;
+    grid-template-columns: var(--who) minmax(0, 1fr);
+    column-gap: var(--who-gap);
+  }
+
+  #resume .experience-roles,
+  #resume .job-who .item-header {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  #resume .experience-roles {
+    gap: var(--space-md);
+    margin-top: var(--space-lg);
+  }
+
+  #resume .item-tags {
+    margin-left: calc(var(--who) + var(--who-gap));
+  }
+}
+
 /* #contact's card padding below the desktop: the shared .item's 22px through
    1150px, then .contact-section's own 32px by 20px from 640px down. */
 @media (width <=1150px) {
@@ -4790,13 +4831,10 @@ body.dark-theme .home-portrait picture {
     margin-top: var(--space-lg);
   }
 
-  /* The chip and the location stay on one row at every phone width. Letting
-     the row wrap dropped the location under the chip on narrow screens, which
-     read as a second, unlabelled line; now the location is what gives, wrapping
-     its own text against the right edge while the chip keeps its width. */
+  /* The dates and the place stay on one row at every phone width: the place is
+     what gives, wrapping its own text while the dates keep their width. */
   #resume .item-header {
     flex-wrap: nowrap;
-    gap: var(--space-sm);
   }
 
   #resume .item-date {
@@ -4806,7 +4844,6 @@ body.dark-theme .home-portrait picture {
 
   #resume .item-badge {
     min-width: 0;
-    text-align: right;
     line-height: var(--leading-snug);
     white-space: normal;
   }
@@ -4869,7 +4906,7 @@ body.dark-theme .home-portrait picture {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 44px;
-  align-items: center;
+  align-items: start;
 }
 
 .contact-text-content {
@@ -5151,6 +5188,7 @@ body.dark-theme .home-portrait picture {
 /* A recessed well should not also cast an outward shadow - the old panel had
    a border, a shadow and a fill all competing with the card behind it. */
 .contact-form-container {
+  container: contact-form / inline-size;
   width: 100%;
   padding: 28px;
   background: var(--bg);
@@ -5271,6 +5309,19 @@ body.dark-theme .home-portrait picture {
 
 .contact-form {
   width: 100%;
+}
+
+/* Name and Email share a row where each still fits an address. */
+@container contact-form (width >= 400px) {
+  .contact-form {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: var(--space-lg);
+  }
+
+  .contact-form > :not(:has(#contact-name, #contact-email)) {
+    grid-column: 1 / -1;
+  }
 }
 
 /* FormSubmit's `_honey` spam trap. It ships as a real text input on purpose -
@@ -5464,6 +5515,8 @@ body.dark-theme .home-portrait picture {
 }
 
 .input-wrapper input:not(:placeholder-shown):is(:user-valid, .user-valid-fallback) {
+  /* Room for the mark beside the field's icon. */
+  padding-right: 54px;
   border-color: var(--color-success);
   background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8'%3e%3cpath fill='%23047857' d='M2.3 6.73L.6 4.53c-.4-1.04.46-1.4 1.1-.8l1.1 1.4 3.4-3.8c.6-.63 1.6-.27 1.2.7l-4 4.6c-.43.5-.8.4-1.1.1z'/%3e%3c/svg%3e");
   background-repeat: no-repeat;
@@ -5472,6 +5525,7 @@ body.dark-theme .home-portrait picture {
 }
 
 .input-wrapper input:not(:placeholder-shown):is(:user-invalid, .user-invalid-fallback) {
+  padding-right: 54px;
   border-color: var(--color-error);
   background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' fill='%23be123c' viewBox='-2 -2 7 7'%3e%3cpath stroke='%23be123c' stroke-width='1.5' d='M0 0l3 3m0-3L0 3'/%3e%3c/svg%3e");
   background-repeat: no-repeat;
@@ -5559,8 +5613,10 @@ body.dark-theme .input-wrapper input:not(:placeholder-shown):is(:user-invalid, .
 .stats-grid {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  gap: var(--space-md);
   margin: var(--space-xl) 0;
+  overflow: hidden;
+  box-shadow: var(--glass-rim), var(--elev-1);
+  isolation: isolate;
 }
 
 @container about (width <= 680px) {
@@ -5587,59 +5643,23 @@ body.dark-theme .input-wrapper input:not(:placeholder-shown):is(:user-invalid, .
   }
 }
 
+/* One panel, divided by lines, as .admin-kpis is: each figure draws its own top
+   and left line one pixel up and left, and the panel clips the outermost. */
 .stat-card {
-  /* Surface (background, blur, border, radius) comes from the .glass-light
-     utility the markup already applies. Re-declaring it here is what let
-     .stat-card and .skill-group drift to 20px vs 12px radii.
-     Elevation is the one thing overridden: .glass-light ships --elev-2, and
-     a stat is content. Content sits a step below the CTA rather than level
-     with it, so the only thing on the page reading as raised is the thing
-     you can press. */
-  padding: var(--space-xl);
-  text-align: center;
-  box-shadow: var(--glass-rim), var(--elev-1);
-  transition:
-    transform var(--motion-medium) var(--ease-enter),
-    box-shadow var(--motion-medium) var(--ease-standard),
-    border-color var(--motion-medium) var(--ease-standard);
   position: relative;
-  overflow: hidden;
-  isolation: isolate;
-}
-
-/* The hover treatment: an accent rule along the top edge. It sits at opacity 0
-   and only fades, so the card never reflows. */
-.stat-card::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 4px;
-  background: var(--accent-fill);
-  opacity: 0;
-  transition: opacity var(--motion-medium) var(--ease-standard);
-}
-
-/* Hover height is --elev-3, which already deepens on the dark ground, so the
-   two themes no longer carry their own literal shadow - nor do .stat-card and
-   .skill-group drift from each other (they were 40px/0.12 and 36px/0.10). */
-.stat-card:hover {
-  transform: translateY(-4px);
-  border-color: var(--accent-mild);
-  box-shadow: var(--glass-rim), var(--elev-3);
+  top: -1px;
+  left: -1px;
+  padding: var(--space-xl);
+  border: 0 solid var(--border);
+  border-width: 1px 0 0 1px;
+  text-align: center;
 }
 
 /* The hover lays its wash over the resting fill, so a tile never thins out
    under the pointer. The sign of --sheen-wash is the theme's: white both ways,
    lighter on the light card and barely there on the dark one. */
-.stat-card:hover,
 .skill-group:hover {
   background: linear-gradient(var(--sheen-wash) 0 0), var(--card-bg);
-}
-
-.stat-card:hover::before {
-  opacity: 1;
 }
 
 .stat-number {
@@ -5942,7 +5962,8 @@ header.scrolled .logo-text:hover {
 }
 
 .skill-group {
-  /* Surface and elevation follow .stat-card - see the note there. */
+  /* The surface is .glass-light's. A tile is content, so it sits one rung
+     below that at rest. */
   padding: var(--space-lg);
   height: 100%;
   display: flex;
@@ -6724,35 +6745,9 @@ header.scrolled .logo-text:hover {
   }
 }
 
-/* Landscape tablets can handle more columns */
-@media (width >=1025px) and (width <=1150px) and (orientation: landscape) {
-}
-
-@media (width >=769px) and (width <=1024px) {
-  .hero {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    align-items: stretch;
-    gap: clamp(12px, 2vw, 24px);
-  }
-
-  .hero-text {
-    height: 100%;
-    display: flex;
-    flex-direction: column;
-    margin: 0;
-  }
-
-  .terminal-panel.no-swipe {
-    height: 56%;
-    align-self: center;
-    display: flex;
-    flex-direction: column;
-    margin: 0;
-  }
-
-  .terminal-panel.no-swipe .terminal-body {
-    flex-grow: 1;
+@media (width > 768px) {
+  #about .hero {
+    margin-top: var(--space-lg);
   }
 }
 
@@ -7144,7 +7139,6 @@ header.scrolled .logo-text:hover {
 
   .stats-grid {
     grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
-    gap: var(--space-md);
   }
 
   .item {
@@ -7174,6 +7168,11 @@ header.scrolled .logo-text:hover {
 @media (width <=640px) {
   :root {
     --header-height: 52px;
+    /* On a phone the button is smaller and stands in the corner, level with
+       .scroll-to-top. What else floats there is lifted over it: see
+       the note above .offline-banner. */
+    --chat-fab-size: 48px;
+    --chat-fab-offset: var(--rail-inset-block);
   }
 
   .header-left {
@@ -7193,7 +7192,6 @@ header.scrolled .logo-text:hover {
 
   .stats-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--space-md);
   }
 
   .stat-card {
@@ -7342,7 +7340,6 @@ header.scrolled .logo-text:hover {
 
   .stats-grid {
     grid-template-columns: 1fr;
-    gap: var(--space-md);
   }
 
   .stat-card {
@@ -7364,14 +7361,9 @@ header.scrolled .logo-text:hover {
 
   .hero {
     min-height: auto;
-    align-items: start;
   }
 
   .hero-text {
-    gap: var(--space-md);
-  }
-
-  .stats-grid {
     gap: var(--space-md);
   }
 
@@ -7429,7 +7421,6 @@ header.scrolled .logo-text:hover {
      not feedback. */
   :where(
     .item,
-    .stat-card,
     .skill-group,
     .hobby-card,
     .app-tile,
@@ -7972,6 +7963,22 @@ header.scrolled .logo-text:hover {
   align-items: stretch;
 }
 
+/* Wide, the whole shelf stands in two rows: four across, then three. A filtered
+   one keeps the equal columns above, which leave no gap for a hidden tile. */
+@media (width > 1150px) {
+  .app-grid:not(:has(.is-filtered-out)) {
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+
+    > .app-tile {
+      grid-column: span 4;
+    }
+
+    > .app-tile:nth-child(-n + 4) {
+      grid-column: span 3;
+    }
+  }
+}
+
 .app-tile {
   display: grid;
   grid-row: span 5;
@@ -8194,8 +8201,8 @@ a.app-tile:active {
    it intrinsic rather than stretching to the tile width. */
 .app-tile-cta {
   display: inline-flex;
-  align-self: flex-start;
   align-items: center;
+  justify-self: start;
   gap: var(--space-sm);
   margin-top: auto;
   padding: var(--space-md) var(--space-lg);
@@ -8844,6 +8851,12 @@ section:focus {
 
 .chat-toggle-btn:active {
   transform: scale(0.94);
+}
+
+@media (width <=640px) {
+  .chat-toggle-btn {
+    font-size: var(--text-lg);
+  }
 }
 
 /* Markdown typography for bot messages lives in one place: see the
@@ -9565,6 +9578,7 @@ body.dark-theme .mobile-bottom-nav {
   .terminal-panel.no-swipe {
     display: flex;
     height: auto;
+    min-height: 0;
     max-width: 100%;
     order: 3;
   }
@@ -9644,6 +9658,23 @@ body.dark-theme .mobile-bottom-nav {
     box-sizing: border-box;
     border-radius: var(--radius-pill);
     white-space: nowrap;
+  }
+}
+
+/* Until the page's margin is wide enough to hold the chat button, its end
+   clears the button here too. */
+@media (1150px < width <= 1340px) {
+  main {
+    padding-bottom: var(--chat-fab-clearance);
+  }
+}
+
+/* On a phone the chat button has the corner; these stand over it. */
+@media (width <=640px) {
+  .toast-container,
+  .update-banner,
+  .mobile-wayfinding-hint {
+    bottom: var(--chat-fab-clearance);
   }
 }
 
