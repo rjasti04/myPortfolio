@@ -330,7 +330,7 @@ layer, whatever its own number.
 | `.layout` | 9999 | `.chat-widget` | `styles.css` |
 | `.layout` | 1350 | `.custom-color-popover` | `styles.css` |
 | `.layout` | 1300 | `header` while a menu is open, `.header-dropdown-menu`, `#nav-menu` | `styles.css` |
-| `.layout` | 1300 | `.nav-user-dropdown` | `auth-modal.css` |
+| `.layout` | 1300 | `.nav-user-dropdown` | `styles.css` |
 | `.layout` | 1200 | `.layout::after` scrim | `styles.css` |
 | `.layout` | 1100 / 1000 | `.hamburger-btn` / `header` | `styles.css` |
 | `.layout` | 100 / 50 | `.copy-tooltip` / `.session-dropdown-menu` | `styles.css` |
@@ -407,7 +407,7 @@ There is no `<select>`, checkbox, radio or `<fieldset>` in `index.html`.
 | Header | `header` | pill (`999px` literal), `--glass-fill` under `--glass-filter`; `header.scrolled` switches to `--glass-dense` and `--elev-3` |
 | Desktop links | `#nav-menu a` | active is `.active` plus `aria-current="page"`, painted `--accent-soft`/`--accent-text` (`#nav-menu a.active`) |
 | Mobile sheet (<=1150px) | `#nav-menu` | fixed sheet at z 1300, `--glass-dense` (the dark-theme literal copy is gone, 2026-10-02) |
-| Dropdowns | `.header-dropdown-container`, `.nav-user-dropdown` in `auth-modal.css`, `.session-dropdown-menu` | three implementations (NAV-1) |
+| Dropdowns | `.header-dropdown-container`, `.nav-user-dropdown`, `.session-dropdown-menu` | three implementations (NAV-1) |
 | Command palette | `.cmd-palette` | Ctrl/Cmd+K, always dark, 14px radius |
 | Skip link | `.skip-link` | z 100000; on `index.html`, `privacy.html` and the app shelf pages |
 | Mobile bottom nav | `.mobile-bottom-nav` | switched off (`--mobile-bottom-nav: 0`, `--mobile-bottom-nav-height: 0px` at `width <= 1150px`); when on, icon-only links (`aria-label`/`title`, no text label), paired with dismissible `.mobile-wayfinding-hint` |
@@ -460,7 +460,7 @@ All dialogs are `div`s with a role; there is no `<dialog>` element.
 | `3px solid var(--focus-ring)`, offset 3px | 12 | `.home-btn:focus-visible` |
 | `3px solid var(--focus-ring)`, offset 2px | 8 | `.chat-input:focus-visible` |
 | `3px solid var(--focus-ring)`, offset -3px | 4 | `.toast-close:focus-visible` |
-| `2px solid var(--focus-ring)`, various offsets | 9 | `.nav-user-profile:focus-visible` in `auth-modal.css` |
+| `2px solid var(--focus-ring)`, various offsets | 9 | `.nav-user-profile:focus-visible` |
 | `3px solid var(--on-accent)`, offset -3px | 1 | `.skip-link:focus` |
 | `2px solid var(--accent)`, offset 6px | 1 | `.home-portrait-flip:focus-visible` |
 | `outline: none` | 8 | programmatic targets such as `section:focus`, or replaced by a `box-shadow` or a `::after` ring |
@@ -591,7 +591,7 @@ where someone has acted on it since, it says **done** and when.
 | MOT-4 | Low | V | Motion | `motionMs` caches forever and has one caller; six modules read reduced motion directly | `const motionCache` in `js/config.js`; `prefersReducedMotion` in `js/config.js`; `matchMedia` in `initActivity`, `js/activity.js` | A reduced-motion change mid-session is missed by cached durations | Clear the cache on change; import from `config.js` |
 | BP-1 | Low | V | Breakpoints | Ten widths off the tiers, and an overlap at 900px | `(width >=900px)` and `@media (width <=900px)` both match at 900px | Edge cases at exact widths | Snap to tiers - **partly done**: the overlapping query is now `@media (width >=901px)`; the widths off the tiers remain |
 | BP-2 | Low | V | Breakpoints | JS restates tiers, once off by one | `SPLIT_MIN_WIDTH = 640` in `js/diff/diff-ui.js`, tested with `<` in `effectiveView`, against `@media (max-width: 640px)` in `diff.css` | At exactly 640px diff keeps the split view while CSS styles the narrow one | Read tiers from one place |
-| NAV-1 | Low | V | Navigation | Three dropdown implementations | `.header-dropdown-container`, `.nav-user-dropdown` in `auth-modal.css`, `.session-dropdown-menu` | Different radius, blur, shadow and motion for the same job | One menu surface - **partly done 2026-10-02**: the first two share the dense Liquid Glass fill, filter, rim and `--elev-4`; radius, motion and `.session-dropdown-menu` remain |
+| NAV-1 | Low | V | Navigation | Three dropdown implementations | `.header-dropdown-container`, `.nav-user-dropdown`, `.session-dropdown-menu` | Different radius, blur, shadow and motion for the same job | One menu surface - **partly done 2026-10-02**: the first two share the dense Liquid Glass fill, filter, rim and `--elev-4`; radius, motion and `.session-dropdown-menu` remain |
 | MOD-2 | Low | V | Modals | Seven scrim alphas | see [Scrims](#scrims) | Overlays feel unrelated | Adopt `--scrim` |
 | ALR-1 | Low | V | Alerts | Two toast systems in scope, and toast details off-token | `showToast` in `js/utils.js` and `showToast` in `js/cron/cron-main.js`; `.toast.toast-error::before` gradient to literal `#dc2626`; icon ink `#fff` on `.toast.toast-success .toast-icon` | Toasts look and behave differently per page | One helper; tokens |
 | LDG-2 | Low | V | Loading | Busy and pending states are styled ad hoc | `aria-busy` styled only on `.act-stats[aria-busy="true"] .act-stat-value`; `.skeleton` restyled by `.act-ev-skeleton .skeleton-text` | Inconsistent waiting states | A shared pending style |
@@ -649,7 +649,7 @@ it would replace, so adopting one is a rename. None is referenced yet.
 | `--font-sans` | the body stack | the `font-family` of `body` | 1 declaration, inherited by 29 `font-family: inherit` rules; the apps already use the name |
 | `--font-mono` | `ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", Menlo, monospace` | 12 identical declarations (letter case aside) | `pre code.highlighted-code`, `.terminal-panel`, `.act-ev-pre`, `.cmd-palette`; equal to `--admin-mono` in `admin.css`. Converging the other four stacks is a visible change |
 | `--leading-none` | `1` | 15 `line-height: 1` | `.home-btn`, `.header-icon-btn`, `.admin-trend-y` in `admin.css` |
-| `--radius-circle` | `50%` | 21 circles | `.home-social`, `.header-icon-btn`, `.nav-user-profile` in `auth-modal.css` |
+| `--radius-circle` | `50%` | 21 circles | `.home-social`, `.header-icon-btn`, `.nav-user-profile` |
 | `--focus-ring-width` / `--focus-ring-offset` / `--focus-ring-offset-inset` | `3px` / `3px` / `-3px` | the majority recipe (12 rules) and the inset one (4) | `.home-btn:focus-visible`, `.toast-close:focus-visible`; the 8 rules at +2px are drift |
 | `--focus-outline` (on `body`) | `var(--focus-ring-width) solid var(--focus-ring)` | 24 outlines | must be on `body`, where `--focus-ring` lives |
 | `--scrim` | `hsl(0, 0%, 0%, 0.6)`; dark 0.78 | the shared modal scrim | `body.nav-open .layout::after`, `.keyboard-overlay`; dark `body.dark-theme.nav-open .layout::after`. The other five alphas would move |

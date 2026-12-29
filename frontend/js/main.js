@@ -47,6 +47,8 @@ import { initHomeThemeShuffle, watchContrastPreference } from "./theme-palette.j
 import { loadSiteTheme } from "./site-theme.js";
 import { initHomePortrait } from "./home-portrait.js";
 import { PullToRefresh } from "./swipe-handler.js";
+import { initAuthLoader } from "./auth-loader.js";
+import { loadChatLibraries } from "./chat-libraries.js";
 
 /* Fired when a lazily imported chunk cannot be fetched. Answered below with
    the update banner; activity.js fires it too, for the owner panel's chunk. */
@@ -75,7 +77,8 @@ export function loadLazyModule(importer, init) {
     });
 }
 
-// Lazy-load chat module on first interaction
+// Lazy-load chat module on first interaction. The sanitizer and the markdown
+// parser download alongside it, and all three are in before the chat starts.
 let chatLoaded = false;
 let chatReady = false;
 let chatModulePromise = null;
@@ -84,7 +87,12 @@ function loadChatModule() {
   if (chatLoaded) return chatModulePromise;
   chatLoaded = true;
   chatModulePromise = loadLazyModule(
-    () => import("./chat.js"),
+    // The last two are chat.js's own imports, which the browser would otherwise
+    // ask for only once chat.js has arrived.
+    () =>
+      Promise.all([import("./chat.js"), loadChatLibraries(), import("./auth.js"), import("./confirm-dialog.js")]).then(
+        ([module]) => module,
+      ),
     (module) => {
       module.initChat();
       chatReady = true;
@@ -178,6 +186,10 @@ function boot(name, init) {
     reportClientError(error, { source: "init", at: name });
   }
 }
+
+// Before DOMContentLoaded, unlike the rest: it takes a mailed link's token out
+// of the address bar, and a signed-in visitor's header should not wait.
+boot("account", () => initAuthLoader({ loadLazyModule }));
 
 document.addEventListener("DOMContentLoaded", () => {
   boot("theme", initTheme);

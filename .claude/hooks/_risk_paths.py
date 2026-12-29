@@ -188,6 +188,7 @@ SECURITY_SENSITIVE = (
     "frontend/.htaccess",
     "frontend/js/auth.js",
     "frontend/js/auth-ui.js",
+    "frontend/js/auth-loader.js",
     "frontend/sw.js",
     "scripts/check_csp_hashes.py",
     # The SPA modules that sanitise, escape or check outside text before it reaches the page
@@ -195,6 +196,8 @@ SECURITY_SENSITIVE = (
     "frontend/js/activity.js",
     "frontend/js/admin-ui.js",
     "frontend/js/chat.js",
+    "frontend/js/chat-libraries.js",
+    "frontend/js/confirm-dialog.js",
     "frontend/js/syntax-highlighter.js",
     "frontend/js/utils.js",
     # Automation that can merge or deploy, the agents' own guards, and what a review has to

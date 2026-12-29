@@ -418,8 +418,31 @@ test("A10: token hygiene - radii are tokens, and no dead var() fallback is left"
   assert.equal(value(".terminal-tags span", "border-radius"), "var(--radius-full)");
   // --header-action-size is declared only under a media query, so its
   // fallback is the live value everywhere else.
-  const fallbacks = [...AUTH.matchAll(/var\((--[a-z0-9-]+),/g)].map((m) => m[1]);
-  assert.deepEqual([...new Set(fallbacks)], ["--header-action-size"]);
+  const fallbacksIn = (css) => new Set([...css.matchAll(/var\((--[a-z0-9-]+),/g)].map((m) => m[1]));
+  assert.deepEqual([...fallbacksIn(AUTH)], []);
+  const header = STYLES.slice(STYLES.indexOf("\n.nav-auth-container {"), STYLES.indexOf("\n.nav-dropdown-sep {"));
+  assert.deepEqual([...fallbacksIn(header)], ["--header-action-size"]);
+});
+
+// The chat window borrowed its entrance from auth-modal.css. That sheet is now
+// fetched on demand, so the animation silently stopped (2026-12-29).
+test("every animation styles.css runs has its keyframes there", () => {
+  const defined = new Set([...STYLES.matchAll(/@keyframes\s+([\w-]+)/g)].map((m) => m[1]));
+  const css = STYLES.replace(/\/\*[\s\S]*?\*\//g, "");
+  const words = [...css.matchAll(/[\s;{]animation(?:-name)?:\s*([^;}]+)/g)].flatMap((m) =>
+    m[1]
+      .replace(/\([^()]*(?:\([^()]*\)[^()]*)*\)/g, "")
+      .split(/[\s,]+/)
+      .filter((word) => /^[a-z]/i.test(word)),
+  );
+  const KEYWORDS =
+    /^(var|calc|cubic-bezier|steps|none|inherit|initial|unset|linear|ease|ease-in|ease-out|ease-in-out|infinite|forwards|backwards|both|alternate|reverse|alternate-reverse|normal|running|paused|step-end|step-start)$/;
+  const names = new Set(words.filter((word) => !KEYWORDS.test(word)));
+  assert.ok(names.has("messageFade") && names.size > 10, "the scan finds animations");
+  assert.deepEqual(
+    [...names].filter((name) => !defined.has(name)),
+    [],
+  );
 });
 
 test("A11: reduced motion flattens every spring and the icon nudges", () => {

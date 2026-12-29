@@ -97,10 +97,9 @@ describe("Reset password form", () => {
   let calls = [];
 
   before(async () => {
-    dom = installDom(
-      fs.readFileSync(path.join(repoRoot, "frontend", "index.html"), "utf8"),
-      `https://rjasti.com/?reset_token=${RESET_TOKEN}`,
-    );
+    dom = installDom(fs.readFileSync(path.join(repoRoot, "frontend", "index.html"), "utf8"), "https://rjasti.com/");
+    // As the pre-boot script, or auth-loader.js for an older link, hands it over.
+    window.__rjAuthLink = { kind: "reset_token", token: RESET_TOKEN };
     global.fetch = async (url, options = {}) => {
       calls.push({ url: String(url), options });
       return {
@@ -109,9 +108,7 @@ describe("Reset password form", () => {
         json: async () => ({ message: "Password reset successfully." }),
       };
     };
-    // auth-ui.js self-initialises on import: readyState is already 'complete'
-    // under jsdom, so initAuthUI runs straight through the form wiring.
-    await import("../js/auth-ui.js");
+    (await import("../js/auth-ui.js")).initAuthUI();
   });
 
   after(() => {
@@ -137,9 +134,9 @@ describe("Reset password form", () => {
     }
   });
 
-  it("takes the token from the emailed link and scrubs it from the address bar", () => {
+  it("takes the token from the emailed link, once, and opens the reset panel", () => {
     assert.equal($("reset-token-input").value, RESET_TOKEN);
-    assert.equal(window.location.search, "");
+    assert.equal(window.__rjAuthLink, undefined);
     assert.equal($("auth-tab-reset-password").classList.contains("active"), true);
   });
 

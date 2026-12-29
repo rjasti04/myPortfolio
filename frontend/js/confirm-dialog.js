@@ -20,6 +20,11 @@ let bodyEl = null;
 let confirmBtn = null;
 let cancelBtn = null;
 let settle = null;
+// Until then a click on Confirm was aimed at the question this one replaced.
+let confirmFrom = 0;
+// False for a question replaced in the same task that asked it: nobody saw it.
+let onScreen = false;
+const REPLACED_GRACE_MS = 700;
 
 function build() {
   dialog = document.createElement("div");
@@ -57,7 +62,9 @@ function build() {
   dialog.append(panel);
   document.body.appendChild(dialog);
 
-  confirmBtn.addEventListener("click", () => finish(true));
+  confirmBtn.addEventListener("click", () => {
+    if (Date.now() >= confirmFrom) finish(true);
+  });
   cancelBtn.addEventListener("click", () => finish(false));
   // The backdrop is a dismissal, same as Escape.
   bindBackdropDismiss(dialog, () => finish(false));
@@ -78,6 +85,9 @@ export function dismissConfirm() {
 }
 
 /**
+ * One question at a time. A second one, such as a mailed sign-in link whose code
+ * arrived while "Delete this chat?" was open, answers the first with no.
+ *
  * @param {object} options
  * @param {string} options.title       Short question, e.g. "Delete this chat?"
  * @param {string} options.body        What the visitor is agreeing to.
@@ -94,6 +104,11 @@ export function confirmAction({
   destructive = true,
 } = {}) {
   if (!dialog) build();
+  const replaced = settle;
+  settle = null;
+  confirmFrom = replaced && onScreen ? Date.now() + REPLACED_GRACE_MS : 0;
+  onScreen = false;
+  if (replaced) replaced(false);
 
   titleEl.textContent = title;
   bodyEl.textContent = body;
@@ -103,6 +118,9 @@ export function confirmAction({
 
   return new Promise((resolve) => {
     settle = resolve;
+    setTimeout(() => {
+      if (settle === resolve) onScreen = true;
+    });
     openModal(dialog, {
       // Cancel takes focus, not Confirm: the safe option should be the one a
       // stray Enter or Space lands on.

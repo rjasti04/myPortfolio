@@ -13,17 +13,14 @@ const built = parse(builtHtml);
 
 /** On the live page and not needed here. */
 const REPLACED: Record<string, string> = {
-  "script[src='vendor/purify.min.js']": "an npm package, bundled with the chat",
-  "script[src='vendor/marked.min.js']": "an npm package, bundled with the chat",
   "script[src='./js/app-logic.js']": "part of the app's own bundle",
-  "script[src='./js/auth-ui.js']": "part of the app's own bundle",
   "script[src='./js/main.js']": "part of the app's own bundle",
 };
 
 const HEAD_REPLACED: Record<string, string> = {
   'link[rel="preload"][as="style"]': "the stylesheet link is itself in the head",
   "#admin-css": "loaded by the Activity tab that needs it",
-  'link[rel="stylesheet"][href="./auth-modal.css"]': "bundled into the one stylesheet",
+  "#auth-modal-css": "bundled into the one stylesheet",
   'link[rel="stylesheet"][href="fonts.css"]': "bundled into the one stylesheet",
 };
 

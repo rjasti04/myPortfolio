@@ -194,10 +194,11 @@
     imagesizes="(width <= 900px) min(72vw, 450px), clamp(375px, 40.5vw, 450px)" />
   <link rel="preload" href="styles.css" as="style" />
   <link rel="stylesheet" href="styles.css" />
-  <link rel="stylesheet" href="./auth-modal.css" />
-  <!-- The App activity tab's report styles. A `disabled` stylesheet is not
-       fetched at all until app-activity.js removes the attribute, so a visitor
-       who never opens that tab never downloads it. -->
+  <!-- The account dialog's and the App activity report's styles. A `disabled`
+       stylesheet is not fetched at all until a module removes the attribute
+       (auth-loader.js, app-activity.js), so a visitor who opens neither never
+       downloads them. -->
+  <link rel="stylesheet" href="./auth-modal.css" id="auth-modal-css" disabled />
   <link rel="stylesheet" href="./admin.css" id="admin-css" disabled />
 
   <!-- Self-hosted, subset fonts. These were two render-blocking stylesheets on
@@ -2825,17 +2826,10 @@
     </div>
   </div>
 
-  <!-- Markdown rendering for the AI chat, vendored from npm rather than a CDN.
-       These were the last third-party origin in the page; every external origin
-       in the critical path is an independent point of failure, and with them
-       local the CSP's script-src is 'self' alone. `defer` still matters: as
-       plain classic scripts they blocked DOMContentLoaded, and main.js does all
-       of its initialisation inside that event.
-       See vendor/README.md for how to update them. -->
-  <script defer src="vendor/purify.min.js"></script>
-  <script defer src="vendor/marked.min.js"></script>
+  <!-- What is not here loads when it is needed: main.js fetches the chat with
+       its sanitizer and markdown parser (vendor/), the Activity dashboard and
+       the palette editor; auth-loader.js fetches the account code. -->
   <script src="./js/app-logic.js" defer></script>
-  <script type="module" src="./js/auth-ui.js"></script>
   <script type="module" src="./js/main.js"></script>
 
 </body>

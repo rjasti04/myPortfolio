@@ -77,6 +77,25 @@ describe("build: caching contract", () => {
       }
     });
 
+    // .claude/specs/2026-12-29-critical-path-diet.md R1. The list is built from
+    // the entry's static imports, so a static import of any of these, however
+    // indirect, puts it back in every first load and fails here.
+    it("holds none of the account code, its stylesheet or the chat's vendored scripts", () => {
+      const lazy = ["auth-ui.js", "auth.js", "confirm-dialog.js", "chat.js", "activity.js", "app-activity.js"];
+      const held = sw.precache
+        .filter((url) => url.endsWith(".js") && existsSync(join(DIST, `${url}.map`)))
+        .flatMap((url) => JSON.parse(readFileSync(join(DIST, `${url}.map`), "utf8")).sources.map((s) => basename(s)));
+      assert.ok(held.includes("auth-loader.js"), "the source maps name the modules in the shell");
+      assert.deepEqual(
+        held.filter((name) => lazy.includes(name)),
+        [],
+      );
+      assert.deepEqual(
+        sw.precache.filter((url) => /auth-modal|vendor\/|purify|marked/.test(url)),
+        [],
+      );
+    });
+
     it("precaches the hashed LCP image, not a bare filename", () => {
       const lcp = sw.precache.filter((u) => u.includes("profile-cutout-back-380"));
       assert.strictEqual(lcp.length, 1, "expected exactly one profile-cutout-back-380 precache entry");
@@ -248,6 +267,38 @@ describe("build: caching contract", () => {
     });
   });
 
+  describe("account code and the chat's vendored scripts", () => {
+    it("ship, and index.html fetches none of them", () => {
+      const html = readFileSync(join(DIST, "index.html"), "utf8");
+      const link = html.match(
+        /<link rel="stylesheet" href="(assets\/auth-modal-[^"]+\.css)" id="auth-modal-css" disabled \/>/,
+      );
+      assert.ok(link, "index.html must link the built account stylesheet, disabled");
+      assert.ok(existsSync(join(DIST, link[1])), `dist/${link[1]} is missing`);
+      assert.doesNotMatch(html, /<script[^>]*(auth-ui|vendor\/)/);
+    });
+
+    // Un-hashed, a returning visitor could keep the old sanitizer for an hour, and
+    // the service worker for a visit longer, after the release that fixed it.
+    it("load the vendored scripts from paths that change when they do", () => {
+      const assets = join(DIST, "assets");
+      const js = readdirSync(assets)
+        .filter((name) => name.endsWith(".js"))
+        .map((name) => readFileSync(join(assets, name), "utf8"))
+        .join("\n");
+      for (const name of ["purify", "marked"]) {
+        const loaded = js.match(new RegExp(`vendor/${name}\\.min-[\\w-]{8}\\.js`))?.[0];
+        assert.ok(loaded, `no chunk loads vendor/${name}.min-<hash>.js`);
+        assert.doesNotMatch(js, new RegExp(`vendor/${name}\\.min\\.js"`));
+        assert.deepEqual(
+          readFileSync(join(DIST, loaded)),
+          readFileSync(join(ROOT, "frontend", "vendor", `${name}.min.js`)),
+          `dist/${loaded} is not the vendored file`,
+        );
+      }
+    });
+  });
+
   // R7 (.claude/specs/2026-12-24-integration.md): the old Hunter page is gone.
   // The React Hunter is built from apps/hunter/, apart from this build, and
   // the manifest's share target opens it.
@@ -372,7 +423,7 @@ describe("build: caching contract", () => {
 
     // The worker's expiry sweep and old-cache purge only run on activate, and
     // activate only runs when sw.js changes. Versioning off the precache URL
-    // list alone left un-hashed files (a vendored library, the manifest) able
+    // list alone left files outside it (a vendored library, the manifest) able
     // to ship without bumping the worker at all.
     for (const target of ["vendor/purify.min.js", "manifest.json"]) {
       it(`changes when only ${target} changes`, () => {

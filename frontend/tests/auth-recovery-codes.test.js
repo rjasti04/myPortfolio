@@ -129,7 +129,7 @@ describe("2FA recovery codes UI", () => {
       return body({});
     };
 
-    await import("../js/auth-ui.js");
+    (await import("../js/auth-ui.js")).initAuthUI();
     auth = await import("../js/auth.js");
   });
 

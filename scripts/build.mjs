@@ -47,6 +47,8 @@ const COPY_EXTENSIONS = new Set([
   ".woff2",
 ]);
 
+const VENDORED_SCRIPTS = ["vendor/purify.min.js", "vendor/marked.min.js"];
+
 /** Binary/static files whose URLs can safely carry content hashes. */
 const HASHED_COPY_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".webp", ".ico", ".svg", ".pdf"]);
 
@@ -399,7 +401,12 @@ const BUDGETS_KIB = { js: 518, css: 378 };
    SAFE_FOR_TEMPLATES advisories (GHSA-qm7q-q8h9-jg8q, GHSA-hrxw-jjj6-2g2j) is
    1.5 KiB larger, taking critical JS from 224.4 to 225.9 KiB. Nothing else
    moved, so the same 1 KiB of headroom: 227 KiB JS; CSS stays inside 230. */
-const CRITICAL_BUDGETS_KIB = { js: 227, css: 230 };
+/* The account code and the chat's vendored scripts left the first load
+   (2026-12-29, .claude/specs/2026-12-29-critical-path-diet.md R2): auth-ui.js,
+   auth.js, DOMPurify, marked and auth-modal.css are fetched when they are first
+   needed. 226.8 -> 111.0 KiB of JS and 227.8 -> 215.1 KiB of CSS (the header's
+   account rules moved into styles.css), plus under 2%: 112 and 219. */
+const CRITICAL_BUDGETS_KIB = { js: 112, css: 219 };
 /* Quant moved out of frontend/ into its own React/TS/Vite app under apps/quant/
    (ADR-038), built into dist/quant/ at deploy time and budgeted independently
    in apps/quant/scripts/check-budget.mjs. */
@@ -505,16 +512,41 @@ async function main() {
   await mkdir(OUT, { recursive: true });
 
   const rewrites = new Map(); // source path -> hashed output path
+  const copied = [];
+
+  // --- Vendored scripts ----------------------------------------------------
+  // Third-party and already minified, so copied verbatim. chat-libraries.js adds
+  // them to the page by path, and a hash in that path is what stops a browser or
+  // the service worker serving an old sanitizer after a release that fixes it.
+  for (const rel of VENDORED_SCRIPTS) {
+    const outputRel = hashedPath(rel, await readFile(join(SRC, rel)));
+    await mkdir(dirname(join(OUT, outputRel)), { recursive: true });
+    await cp(join(SRC, rel), join(OUT, outputRel));
+    copied.push(outputRel);
+    rewrites.set(rel, outputRel);
+  }
+  const hashVendoredPaths = {
+    name: "hash-vendored-paths",
+    setup(build) {
+      build.onLoad({ filter: /[\\/]js[\\/]chat-libraries\.js$/ }, async ({ path }) => {
+        let contents = await readFile(path, "utf8");
+        for (const rel of VENDORED_SCRIPTS) {
+          if (!contents.includes(`"${rel}"`)) throw new Error(`chat-libraries.js no longer loads ${rel}`);
+          contents = contents.replaceAll(`"${rel}"`, `"${rewrites.get(rel)}"`);
+        }
+        return { contents, loader: "js" };
+      });
+    },
+  };
 
   // --- JavaScript ----------------------------------------------------------
   // Bundled, so the ~30 module requests collapse into an entry plus the chunks
-  // the dynamic imports in main.js genuinely need. `splitting` keeps chat.js and
+  // the dynamic imports genuinely need. `splitting` keeps auth-ui.js, chat.js and
   // activity.js lazily loaded rather than folding them into the entry and
   // undoing the work main.js does to defer them.
   const jsResult = await esbuild.build({
     entryPoints: {
       main: join(SRC, "js/main.js"),
-      "auth-ui": join(SRC, "js/auth-ui.js"),
     },
     bundle: true,
     splitting: true,
@@ -526,6 +558,7 @@ async function main() {
     entryNames: "[name]-[hash]",
     chunkNames: "chunk-[hash]",
     assetNames: "[name]-[hash]",
+    plugins: [hashVendoredPaths],
     metafile: true,
     logLevel: "warning",
   });
@@ -537,13 +570,13 @@ async function main() {
     // Page entry points are rewritten in their HTML. Everything else with an
     // `entryPoint` here is a dynamic-import chunk, which the browser resolves
     // through the entry.
-    if (src === "js/main.js" || src === "js/auth-ui.js") {
+    if (src === "js/main.js") {
       rewrites.set(src, relative(OUT, join(ROOT, outPath)).replace(/\\/g, "/"));
     }
   }
 
-  // The app shell is the two entries plus everything they reach through
-  // *static* imports. Dynamic-import chunks - chat and activity - are
+  // The app shell is the entry plus everything it reaches through *static*
+  // imports. Dynamic-import chunks - account, chat and activity - are
   // deliberately excluded: precaching those is exactly what the old
   // hand-maintained 40-entry list did, and it undid the lazy-loading main.js
   // goes to some trouble to arrange. They still get cached on first use by the
@@ -558,7 +591,7 @@ async function main() {
   };
   for (const [outPath, meta] of Object.entries(jsOutputs)) {
     const src = meta.entryPoint && relative(SRC, join(ROOT, meta.entryPoint));
-    if (src === "js/main.js" || src === "js/auth-ui.js") followStatic(outPath);
+    if (src === "js/main.js") followStatic(outPath);
   }
 
   // app-logic.js is a classic script that assigns window.AppLogic, not a
@@ -719,7 +752,6 @@ async function main() {
   }
 
   // --- Static assets -------------------------------------------------------
-  const copied = [];
   for (const rel of await walk(SRC)) {
     const ext = rel.slice(rel.lastIndexOf("."));
     if (!COPY_EXTENSIONS.has(ext)) continue;
@@ -740,13 +772,6 @@ async function main() {
       await cp(source, join(OUT, rel));
       copied.push(rel);
     }
-  }
-  // Vendored third-party scripts, copied verbatim: they are already minified
-  // and their filenames are referenced from index.html unchanged.
-  for (const rel of ["vendor/purify.min.js", "vendor/marked.min.js"]) {
-    await mkdir(dirname(join(OUT, rel)), { recursive: true });
-    await cp(join(SRC, rel), join(OUT, rel));
-    copied.push(rel);
   }
 
   // --- Text references -----------------------------------------------------
@@ -795,15 +820,13 @@ async function main() {
   const shell = [
     "/",
     "/index.html",
-    // Entry points, their static chunks, the stylesheets, and the two classic
-    // scripts that run before them.
+    // The entry point, its static chunks, the stylesheets that apply from the
+    // start, and the two classic scripts that run before them.
     ...[...shellChunks].map((p) => `/${relative(OUT, join(ROOT, p))}`),
-    ...["js/app-logic.js", "js/theme-bootstrap.js", "styles.css", "auth-modal.css", "fonts.css"]
+    ...["js/app-logic.js", "js/theme-bootstrap.js", "styles.css", "fonts.css"]
       .map((k) => rewrites.get(k))
       .filter(Boolean)
       .map((p) => `/${p}`),
-    "/vendor/purify.min.js",
-    "/vendor/marked.min.js",
     "/manifest.json",
     // The LCP image, and the only hashed static asset in the shell: the
     // landing portrait's studio face, which the card rests on at every width.
@@ -826,8 +849,7 @@ async function main() {
 
   const swSource = await readFile(join(SRC, "sw.js"), "utf8");
   // Version the worker from the bytes of every generated shipped file. This
-  // means a change to an un-hashed metadata file or vendored script bumps the
-  // worker even when the precache URL list itself is unchanged.
+  // means a change to an un-hashed metadata file bumps the worker even when the precache URL list itself is unchanged.
   const shippedFiles = (await walk(OUT)).filter((rel) => rel !== "sw.js").sort();
   const shippedFingerprints = [];
   for (const rel of shippedFiles) {
