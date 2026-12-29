@@ -138,8 +138,7 @@ export function Skills() {
         <div className="skills-carousel-controls">
           <button
             type="button"
-            // `js-only` hides whatever the stylesheet does not bring back, and it forgets this one.
-            className={isCarousel ? "skills-carousel-pause" : "skills-carousel-pause js-only"}
+            className="skills-carousel-pause js-only"
             id="skills-carousel-pause"
             aria-pressed={isPaused}
             hidden={!isCarousel || isStill}

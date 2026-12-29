@@ -48,6 +48,7 @@ const FIXTURE = `<!DOCTYPE html><html><body>
           <button type="button" id="color-popover-close"></button>
           <div id="color-popover-swatches"></div>
         </div>
+        <button type="button" id="theme-customizer-undo" disabled>Undo</button>
         <button type="button" id="theme-customizer-reset">Reset</button>
         <button type="button" id="theme-customizer-apply">Apply</button>
       </div>
@@ -144,6 +145,70 @@ describe("Theme panel cancel", () => {
       rolledPrimary,
       "and the hex label agrees with the control behind it",
     );
+  });
+
+  describe("the hex field", () => {
+    const field = () => document.getElementById("color-popover-hex");
+    const primary = () => document.getElementById("color-primary").dataset.colorValue;
+    const fire = (type, init = {}) =>
+      field().dispatchEvent(
+        new dom.window[type === "keydown" ? "KeyboardEvent" : "Event"](type, { bubbles: true, ...init }),
+      );
+    function typeInto(text) {
+      field().value = "";
+      for (const char of text) {
+        field().value += char;
+        fire("input");
+      }
+    }
+
+    beforeEach(async () => {
+      await openPanel();
+      document.getElementById("color-primary").click();
+    });
+
+    it("takes six digits as typed", () => {
+      typeInto("#123456");
+      assert.equal(field().value, "#123456");
+      assert.equal(primary(), "#123456");
+    });
+
+    it("expands three digits on leaving the field, not under the typing", () => {
+      typeInto("#1af");
+      assert.equal(field().value, "#1af");
+      // Shown at once: a preview that waited for the blur brought up its badge
+      // under a press on Apply, which then missed the button.
+      assert.equal(primary(), "#11AAFF");
+      fire("blur");
+      assert.equal(field().value, "#11AAFF");
+      assert.equal(primary(), "#11AAFF");
+    });
+
+    it("undoes the whole edit at once", () => {
+      const before = primary();
+      field().focus();
+      typeInto("#123456");
+      document.getElementById("theme-customizer-undo").click();
+      assert.equal(primary(), before);
+    });
+
+    it("expands three digits on Enter", () => {
+      typeInto("1af");
+      fire("keydown", { key: "Enter" });
+      assert.equal(primary(), "#11AAFF");
+    });
+
+    it("goes back to the colour in use when what was typed is not one", () => {
+      const before = primary();
+      for (const text of ["#12", ""]) {
+        typeInto(text);
+        fire("input");
+        fire("blur");
+        assert.equal(field().value, before);
+        assert.equal(field().getAttribute("aria-invalid"), "false");
+        assert.equal(primary(), before);
+      }
+    });
   });
 
   it("discards an edit made inside the panel back to the roll, not to the defaults", async () => {

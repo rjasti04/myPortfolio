@@ -195,7 +195,7 @@ export function initThemeCustomizer({ openNow = false } = {}) {
     });
   }
 
-  function setColorValue(key, value, { preview = false, syncPopover = true } = {}) {
+  function setColorValue(key, value, { preview = false, syncPopover = true, syncHexField = syncPopover } = {}) {
     const normalized = normalizeHex(value);
     const control = colorControls[key];
     if (!normalized || !control) return false;
@@ -205,7 +205,7 @@ export function initThemeCustomizer({ openNow = false } = {}) {
     if (hexDisplays[key]) hexDisplays[key].textContent = normalized;
 
     if (syncPopover && activeColorKey === key) {
-      if (colorPopoverHex) colorPopoverHex.value = normalized;
+      if (colorPopoverHex && syncHexField) colorPopoverHex.value = normalized;
       colorPopoverPreview?.style.setProperty("--selected-color", normalized);
       updateSelectedSwatches(normalized);
     }
@@ -485,6 +485,15 @@ export function initThemeCustomizer({ openNow = false } = {}) {
     recordUndoSnapshot(before);
   });
 
+  // Three digits are a colour, but also the first half of six. So typing previews
+  // the colour and leaves the text alone; Enter or leaving the field tidies it.
+  // Undo takes back the whole edit, not the colours passed on the way.
+  let tripleBeforeTyping = null;
+
+  colorPopoverHex?.addEventListener("focus", () => {
+    tripleBeforeTyping = currentRawTriple();
+  });
+
   colorPopoverHex?.addEventListener("input", () => {
     if (!activeColorKey) return;
 
@@ -500,13 +509,13 @@ export function initThemeCustomizer({ openNow = false } = {}) {
     }
 
     colorPopoverHex.setAttribute("aria-invalid", "false");
-    const before = currentRawTriple();
-    setColorValue(activeColorKey, normalized, { preview: true });
+    const before = tripleBeforeTyping ?? currentRawTriple();
+    setColorValue(activeColorKey, normalized, { preview: true, syncHexField: false });
     recordUndoSnapshot(before);
   });
 
   colorPopoverHex?.addEventListener("blur", () => {
-    if (!activeColorKey || colorPopoverHex.getAttribute("aria-invalid") !== "true") return;
+    if (!activeColorKey) return;
 
     colorPopoverHex.value = getColorValue(activeColorKey);
     colorPopoverHex.setAttribute("aria-invalid", "false");

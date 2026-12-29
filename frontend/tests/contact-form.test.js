@@ -147,6 +147,27 @@ test("contact form shows accessible invalid-field feedback", () => {
   assert.ok(error.textContent.length > 0);
 });
 
+test("an empty submit shows the inline messages, not the browser's bubble", () => {
+  window.fetch = global.fetch = async () => ({ ok: true });
+  resetContactDom();
+  const form = document.getElementById("contact-form");
+  assert.equal(form.noValidate, false, "without the script the browser's own checks stay");
+  initContactForm();
+
+  assert.equal(form.noValidate, true);
+  form.requestSubmit();
+
+  assert.ok(document.querySelectorAll("#contact-form [aria-invalid='true']").length > 0);
+  assert.ok(document.activeElement.matches("#contact-form [aria-invalid='true']"));
+});
+
+test("a browser that has to submit the form itself keeps its own checks", () => {
+  delete window.fetch;
+  resetContactDom();
+  initContactForm();
+  assert.equal(document.getElementById("contact-form").noValidate, false);
+});
+
 // Regression: showFieldError assigned the error id straight over
 // aria-describedby and clearFieldError removed the attribute outright, so the
 // first validation error permanently detached the character counter from the
