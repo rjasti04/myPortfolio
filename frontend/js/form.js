@@ -304,7 +304,8 @@ export function initContactForm() {
   const nextField = document.createElement("input");
   nextField.type = "hidden";
   nextField.name = "_next";
-  nextField.value = `${window.location.href.split("#")[0]}#contact`;
+  // Without the query: it is not the form's to pass on, and can hold a token.
+  nextField.value = `${window.location.href.split(/[?#]/)[0]}#contact`;
   contactForm.append(nextField);
 
   contactForm.addEventListener("input", () => clearFormStatus(contactStatus));
