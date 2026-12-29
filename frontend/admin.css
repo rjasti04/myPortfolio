@@ -697,10 +697,6 @@ body:not(.dark-theme) .admin-window-btn[aria-pressed="true"] {
   gap: var(--space-lg);
 }
 
-.admin-grid--3 {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-
 .admin-grid--split {
   grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
 }

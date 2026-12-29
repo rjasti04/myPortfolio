@@ -16,6 +16,16 @@ async function box(page: Page, selector: string): Promise<Box> {
 }
 const near = (a: number, b: number) => Math.abs(a - b) <= 1;
 
+const pageHeight = (page: Page) => page.evaluate(() => document.documentElement.scrollHeight);
+async function talkToTerminal(page: Page) {
+  for (const command of ["help", "skills", "help", "skills", "help", "skills"]) {
+    await page.locator("#terminal-input").fill(command);
+    await page.locator("#terminal-input").press("Enter");
+  }
+  const log = page.locator("#terminal-body");
+  await expect.poll(() => log.evaluate((body) => body.scrollHeight > 2 * body.clientHeight)).toBe(true);
+}
+
 test.describe("on a wide screen", () => {
   test.skip(({ isMobile }) => isMobile, "a phone has one column");
   test.use({ viewport: { width: 1440, height: 900 } });
@@ -55,12 +65,9 @@ test.describe("on a wide screen", () => {
     await hydrated(page, "#terminal-input");
     const heading = "#about .skills-title";
     await expect.poll(async () => (await box(page, heading)).bottom).toBeLessThan(900);
-    const before = await box(page, heading);
-    for (const command of ["help", "skills", "help"]) {
-      await page.locator("#terminal-input").fill(command);
-      await page.locator("#terminal-input").press("Enter");
-    }
-    await expect(page.locator("#terminal-body")).toContainText("skills");
+    const [before, height] = [await box(page, heading), await pageHeight(page)];
+    await talkToTerminal(page);
+    expect(await pageHeight(page)).toBe(height);
     const [panel, text] = [await box(page, ".terminal-panel"), await box(page, "#about .hero")];
     expect(near(panel.height, text.height)).toBe(true);
     expect(near((await box(page, heading)).top, before.top)).toBe(true);
@@ -108,4 +115,35 @@ test("on a phone the chat button is small, in the corner and clear of the page's
   await expect
     .poll(async () => (await box(page, "#hobbies .section-next-bridge-link")).bottom)
     .toBeLessThan(button.top);
+});
+
+test("on a phone a long terminal session leaves no blank page below it", async ({ page, isMobile }) => {
+  test.skip(!isMobile, "measured with the wide layout above");
+  await page.goto("/#about");
+  await hydrated(page, "#terminal-input");
+  await page.getByRole("button", { name: "Show or hide the command prompt" }).tap();
+  await talkToTerminal(page);
+  const end = await page.evaluate(
+    () => window.scrollY + document.querySelector("main")!.getBoundingClientRect().bottom,
+  );
+  expect(await pageHeight(page)).toBeLessThanOrEqual(Math.ceil(end) + 1);
+});
+
+test("on a phone a banner stays clear of the open chat", async ({ page, isMobile }) => {
+  test.skip(!isMobile, "a wide screen shows the two side by side");
+  await page.goto("/#apps");
+  await hydrated(page, "#chat-toggle-btn");
+  await page.evaluate(() => {
+    for (const name of ["update-banner", "offline-banner"]) {
+      const banner = document.createElement("div");
+      banner.className = name;
+      banner.textContent = "A new version of this site is ready.";
+      document.body.append(banner);
+    }
+  });
+  await page.locator("#chat-toggle-btn").tap();
+  await expect(page.locator("#chat-input")).toBeVisible();
+  const dialog = async () => (await box(page, ".chat-dialog")).top;
+  await expect.poll(async () => (await box(page, ".update-banner")).bottom < (await dialog())).toBe(true);
+  expect((await box(page, ".offline-banner")).bottom).toBeLessThan(await dialog());
 });

@@ -28,18 +28,18 @@ First pull request: colour, type and surfaces.
 | R13 | `docs/DESIGN.md`, `docs/design-system.md`, `docs/FRONTEND.md`, `docs/ARCHITECTURE.md` and the design-system rule describe the new look, and an ADR records it | `check_docs.py`, `check_agent_config.py`, review |
 
 Second pull request: layout, from the mock-ups the owner approved. Wide means above 1100px for
-Activity and above 1150px elsewhere; between a phone and that, R14 and R17 to R19 apply and
-everything else keeps its place.
+Activity and above 1150px elsewhere; between a phone and that, R14, R17 to R19 and the order and
+line length in R16 apply, and everything else keeps its place.
 
 | ID | Requirement | Deterministic check |
 | :--- | :--- | :--- |
 | R14 | The four headline figures on Activity, and the six on About, are each one panel divided by single lines, at every column count | Screenshots at 1440, 820 and 390 |
 | R15 | Wide, the App activity report packs into three columns: traffic over two with where-visitors-go and visitors-by-city below it, devices over event mix in the third. The columns end level, and AI usage shows its four figures in one row | Element boxes; screenshots with short, long and failed panels |
 | R16 | Wide, Experience shows the company, roles, dates and place in a left column and the groups in a right one, with bullets no wider than `--measure`. At every width the company comes first, then the roles, then the dates and place | Element boxes; DOM order |
-| R17 | About's introduction is no taller than it needs, so Technical skills starts on the first 1440x900 screen; the terminal fills its column and scrolls inside itself | Position of the heading; terminal height after many commands |
+| R17 | About's introduction is no taller than it needs, so Technical skills starts on the first 1440x900 screen; the terminal fills its column and scrolls inside itself, and the page keeps its height however long the session | Position of the heading; heights of the terminal and the page after many commands |
 | R18 | Wide, the unfiltered Apps shelf puts its first four tiles in one row and three in each row below; a filtered shelf keeps equal columns. The Open button is as wide as its label | Element boxes, unfiltered and filtered |
 | R19 | Contact's two halves start level, and Name and Email share a row where the form is at least 400px wide inside | Element boxes |
-| R20 | At 640px and below the chat button is 48px and sits in the bottom corner, clear of the page's last control; toasts and banners stand over it. At no width does it cover the page's last control | Element boxes at the page's end |
+| R20 | At 640px and below the chat button is 48px and sits in the bottom corner, clear of the page's last control; toasts and banners stand over it, and at the top while the chat is open, clear of its controls. At no width does it cover the page's last control | Element boxes at the page's end |
 | R21 | Nothing scrolls sideways or overlaps from 320 to 1920px, and R5, R9, R10, R11, R12 and R13 still hold | Sweep of every section; the first pull request's gates |
 
 ---

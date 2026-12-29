@@ -2310,6 +2310,9 @@ body:has(main > #ai.active) .chat-widget:not(.is-visible) {
      panel states it explicitly instead of depending on its ancestor.
      Surface, edge, radius and shadow come from .glass-dark, which the markup
      puts on the same element; restating them here was CRD-2. */
+  /* Holds the visually hidden key hints: placed against anything further out,
+     they scroll away from the panel and stretch the page. */
+  position: relative;
   text-align: left;
   overflow: hidden;
   width: 100%;
@@ -6748,26 +6751,6 @@ header.scrolled .logo-text:hover {
   }
 }
 
-/* Landscape tablets can handle more columns */
-@media (width >=1025px) and (width <=1150px) and (orientation: landscape) {
-}
-
-@media (width >=769px) and (width <=1024px) {
-  .hero {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    align-items: stretch;
-    gap: clamp(12px, 2vw, 24px);
-  }
-
-  .hero-text {
-    height: 100%;
-    display: flex;
-    flex-direction: column;
-    margin: 0;
-  }
-}
-
 /* Mobile Responsive Logic */
 @media (width <=1150px) {
   :root {
@@ -9722,6 +9705,15 @@ body.dark-theme .mobile-bottom-nav {
     transform var(--motion-medium) var(--ease-standard),
     opacity var(--motion-medium) var(--ease-standard),
     visibility var(--motion-medium) var(--ease-standard);
+}
+
+/* The open chat fills the lower part of a phone, down to its input, so these
+   wait at the top, over the header the scrim has already put away. */
+@media (width <=640px) {
+  body.chat-open :is(.toast-container, .update-banner, .offline-banner) {
+    top: var(--header-sticky-offset);
+    bottom: auto;
+  }
 }
 
 .offline-banner.is-visible {

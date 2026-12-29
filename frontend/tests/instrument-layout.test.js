@@ -58,6 +58,7 @@ test("R17: a long terminal session does not size the page", () => {
   const panel = rule(STYLES, ".terminal-panel");
   assert.match(panel, /[^-]height: 0;/);
   assert.match(panel, /min-height: 100%/);
+  assert.match(panel, /position: relative/, "the hidden key hints would stretch the page");
 });
 
 test("R20: on a phone, what floats stands over the chat button", () => {

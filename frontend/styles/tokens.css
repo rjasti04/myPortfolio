@@ -75,7 +75,7 @@
 
   /* Layout: header and page padding */
   --header-height: 72px; /* n=13 */
-  --header-sticky-offset: calc(16px + env(safe-area-inset-top, 0px)); /* n=5 */
+  --header-sticky-offset: calc(16px + env(safe-area-inset-top, 0px)); /* n=6 */
   --page-pad-block-start: clamp(20px, 2.6vw, 34px); /* n=2 */
   --page-pad-inline: clamp(14px, 4vw, 56px); /* n=3 */
   --page-card-offset: 24px; /* n=1 */
