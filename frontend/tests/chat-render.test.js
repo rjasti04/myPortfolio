@@ -290,6 +290,40 @@ describe("Chat reply rendering", () => {
     }
   });
 
+  it("keeps nothing that fetches, names or presses a part of the page", () => {
+    const from = "https://evil.example/file";
+    const host = render(
+      `<table background="${from}"><tr><td background="${from}">cell</td></tr></table>` +
+        `<video src="${from}" poster="${from}"></video><audio src="${from}"></audio>` +
+        `<picture><source srcset="${from}"></picture><svg><rect fill="url(${from}#a)"/></svg>` +
+        '<label for="nav-logout-btn">Show the answer</label><dialog open>Sign in</dialog>' +
+        '<p popover tabindex="3" role="dialog" aria-label="Sign in" data-track accesskey="s">text</p>',
+    );
+    assert.doesNotMatch(host.innerHTML, /evil\.example/);
+    assert.equal(host.querySelector("video, audio, picture, svg, label, dialog"), null);
+    assert.equal(host.querySelector("[popover], [tabindex], [role], [aria-label], [data-track], [accesskey]"), null);
+    assert.match(host.textContent, /cell.*Show the answer.*Sign in.*text/s, "the words stay");
+  });
+
+  it("keeps the HTML that models write", () => {
+    const html =
+      '<details open=""><summary>More</summary><p lang="ar">H<sub>2</sub>O <kbd>Ctrl</kbd></p></details>' +
+      '<ol start="3"><li>three</li></ol><table><tbody><tr><td align="right" colspan="2">x</td></tr></tbody></table>';
+    assert.equal(render(html).innerHTML, html);
+  });
+
+  it("renders nested lists, quotes, rules, aligned tables and strikethrough", () => {
+    const host = render(
+      "- one\n  - two\n    1. three\n\n> quoted\n\n---\n\n~~gone~~ *em*\n\n| a | b |\n| :- | -: |\n| 1 | 2 |",
+    );
+    assert.equal(host.querySelector("ul ul ol li").textContent, "three");
+    for (const tag of ["blockquote", "hr", "del", "em"]) assert.ok(host.querySelector(tag), tag);
+    assert.deepEqual(
+      [...host.querySelectorAll("td")].map((cell) => cell.getAttribute("align")),
+      ["left", "right"],
+    );
+  });
+
   it("still renders the markdown a reply is meant to have", () => {
     const host = render("**bold** and a [link](https://rjasti.com/)\n\n- one\n- two");
     assert.ok(host.querySelector("strong"));

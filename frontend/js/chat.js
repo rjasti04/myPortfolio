@@ -1,7 +1,7 @@
 import { API_BASE, ensureSession, isApiConfigured, sessionHeaders } from "./analytics.js";
 import { prefersReducedMotion } from "./config.js";
 import { copyText, escapeHTML, estimateTokens } from "./utils.js";
-import { authenticatedFetch, getAuthToken, getTokenSubject } from "./auth.js";
+import { AUTH_TOKEN_KEY, authenticatedFetch, getAuthToken, getTokenSubject } from "./auth.js";
 import { highlightCode } from "./syntax-highlighter.js";
 import { hasOpenLayer, isTopLayer, pushLayer, removeLayer } from "./modal.js";
 import { confirmAction } from "./confirm-dialog.js";
@@ -23,6 +23,13 @@ const MARKDOWN_PARSE_THROTTLE_MS = 100;
    (ADR-016). The marked renderer below turns an image into a link, this strips
    any that arrive as HTML, and the CSP's `img-src 'self' data:` backs both.
 
+   So this lists what a reply may hold: what markdown makes, and the little HTML
+   that models write. Of most other things the text stays; DOMPurify drops the
+   content of a few, such as `<script>`, `<svg>` and `<math>`. A list of what is
+   forbidden only held for the tags somebody had thought of; it let through
+   `<audio>`, `background=`, and a `<label for>` whose click presses the page's own
+   button. The React port's `features/chat/reply.ts` has the same list.
+
    Form controls and inline styles go for a related reason: DOMPurify's default
    keeps them, so a reply could paint a convincing "session expired - enter your
    password" form inside the site's own chrome, styled to match, and post it
@@ -32,12 +39,19 @@ const MARKDOWN_PARSE_THROTTLE_MS = 100;
    The site's own hooks go too. DOMPurify keeps `class`, `id` and `hidden`, so
    a reply could borrow the page's classes - `.hidden`, `.sr-only`, a modal's
    or an overlay's - to draw a panel indistinguishable from the real UI, or
-   hide one code block behind another. `hidden` and `id` are forbidden
-   outright; `class` survives only as a code-language marker (see
+   hide one code block behind another. `hidden` and `id` are left
+   out; `class` survives only as a code-language marker (see
    keepReplyClass). */
 const RENDER_SANITIZE_CONFIG = {
-  FORBID_TAGS: ["img", "image", "form", "input", "button", "textarea", "select", "option", "style"],
-  FORBID_ATTR: ["style", "hidden", "id"],
+  ALLOWED_TAGS: [
+    ...["p", "br", "hr", "h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "div", "span", "details", "summary"],
+    ...["ul", "ol", "li", "dl", "dt", "dd", "table", "caption", "thead", "tbody", "tfoot", "tr", "th", "td"],
+    ...["a", "strong", "b", "em", "i", "u", "s", "del", "ins", "mark", "small", "sub", "sup"],
+    ...["pre", "code", "kbd", "samp", "var", "abbr", "cite", "q", "time"],
+  ],
+  ALLOWED_ATTR: ["href", "rel", "title", "class", "start", "align", "colspan", "rowspan", "open", "lang"],
+  ALLOW_ARIA_ATTR: false,
+  ALLOW_DATA_ATTR: false,
 };
 
 const REPLY_CLASS_TOKEN = /^(language-|hljs)/;
@@ -1278,23 +1292,31 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
     }
   }
 
+  /* Whether the account a request was sent for is no longer the one signed in.
+     Its answer is then another account's data: it must not be shown, or tagged
+     as belonging to whoever is here now. */
+  function accountMovedFrom(owner) {
+    return !isSignedIn() || getTokenSubject() !== owner;
+  }
+
   /* Pull the signed-in visitor's conversation list and merge it in.
      Summaries only - GET /chat/history deliberately omits the compressed
      payload - so a conversation that lives only on the server arrives as a
      stub and fetches its transcript when it is opened. */
   async function syncServerHistory() {
     if (!isSignedIn()) return;
+    const owner = getTokenSubject();
     try {
       const res = await authenticatedFetch(`${API_BASE}/chat/history`);
       if (!res.ok) return;
       const data = await res.json();
+      if (accountMovedFrom(owner)) return;
       const conversations = Array.isArray(data?.conversations) ? data.conversations : [];
       if (!conversations.length) return;
 
       const byConversationId = new Map(
         sessions.filter((sess) => sess.conversationId).map((sess) => [sess.conversationId, sess]),
       );
-      const owner = getTokenSubject();
 
       conversations.forEach((remote) => {
         const local = byConversationId.get(remote.id);
@@ -1341,11 +1363,13 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
 
     session.hydrating = true;
     session.loadError = null;
+    const owner = getTokenSubject();
     try {
       const res = await authenticatedFetch(`${API_BASE}/chat/history/${session.conversationId}`);
       // Settled before the saves below: saveSessions() repaints the rail, and
       // it should see this row as it now is.
       session.hydrating = false;
+      if (accountMovedFrom(owner)) throw new Error("The account changed");
       if (res.status === 404) {
         // Deleted from another device. Drop the stub rather than leaving a row
         // that fails every time it is opened.
@@ -1357,6 +1381,7 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
       }
       if (!res.ok) throw new Error(`Request failed (${res.status})`);
       const detail = await res.json();
+      if (accountMovedFrom(owner)) throw new Error("The account changed");
       if (!Array.isArray(detail?.messages)) throw new Error("No messages in the answer");
       session.messages = detail.messages.map((msg) => ({
         text: typeof msg.content === "string" ? msg.content : String(msg.content ?? ""),
@@ -2795,9 +2820,8 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
      server row from before tagging, which only an account can own. Anonymous
      conversations carry no owner and are kept.
 
-     A sign-out in another tab fires no `auth-changed` here; the next load
-     catches it, and until then a stub opened signed out says "Sign in to load
-     this conversation." rather than fetching. Returns true when rows went. */
+     A sign-out in another tab fires no `auth-changed` here, but the `storage`
+     listener below hears the token go. Returns true when rows went. */
   function dropForeignSessions() {
     const signedOut = !getAuthToken();
     const owner = getTokenSubject();
@@ -2852,13 +2876,33 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
     renderSidebar();
   }
 
+  // Whose rows this tab lists, so a renewed token of the same account is told
+  // from a different account.
+  let listedAccount = getTokenSubject();
+  function followAccount() {
+    listedAccount = getTokenSubject();
+    dropForeignSessions();
+    refreshServerHistory();
+  }
+  function followAccountIfMoved() {
+    if (!isSignedIn() || getTokenSubject() !== listedAccount) followAccount();
+  }
+
   refreshServerHistory();
   // auth-ui.js fires this on login, logout, magic-link verification and 2FA
   // completion, which is exactly when the set of readable conversations moves:
   // the previous account's rows go first, then the current one's are listed.
-  window.addEventListener("auth-changed", () => {
-    dropForeignSessions();
-    refreshServerHistory();
+  window.addEventListener("auth-changed", followAccount);
+
+  // The same for a sign-in or sign-out in another tab, which fires no event of
+  // ours here. A null key is the whole of storage being cleared.
+  window.addEventListener("storage", (event) => {
+    if (event.key === AUTH_TOKEN_KEY || event.key === null) followAccountIfMoved();
+  });
+
+  // A page the Back button restores from memory slept through those events.
+  window.addEventListener("pageshow", (event) => {
+    if (event.persisted) followAccountIfMoved();
   });
 
   // Another tab saved the history. Fold it in now, so this rail is current and
