@@ -1808,8 +1808,19 @@ export function initAuthUI({ whenStyled = (open) => open() } = {}) {
     });
   }
 
+  function showLinkError(error, fallback) {
+    const message = errorMessageFor(error, fallback);
+    if (recoveryCodes) {
+      showToast(message, "error");
+      return;
+    }
+    if (modal && !isOnShow("login")) openAuthModal("login");
+    if (loginError) loginError.textContent = message;
+  }
+
   /* A reset, verification or sign-in link: the one this page was opened from, or
-     one opened in this tab since. */
+     one opened in this tab since. Recovery codes can come up while the server
+     checks one, and its answer must not wipe them. */
   function openMailedLink() {
     const linkTokens = takeAuthLinkTokens();
     const resetTokenParam = linkTokens.reset_token;
@@ -1824,15 +1835,9 @@ export function initAuthUI({ whenStyled = (open) => open() } = {}) {
         try {
           const result = await verifyEmail(verifyTokenParam);
           showToast(result?.message || "Email address confirmed.", "success");
-          if (modal) openAuthModal("login");
+          if (modal && !recoveryCodes) openAuthModal("login");
         } catch (e) {
-          if (modal) openAuthModal("login");
-          if (loginError) {
-            loginError.textContent = errorMessageFor(
-              e,
-              "Couldn't confirm that email address. Request a new confirmation link.",
-            );
-          }
+          showLinkError(e, "Couldn't confirm that email address. Request a new confirmation link.");
         }
       })();
     }
@@ -1866,23 +1871,35 @@ export function initAuthUI({ whenStyled = (open) => open() } = {}) {
           if (result.requires_2fa) {
             askForTwoFactorCode(result.pre_auth_token);
           } else {
-            closeAuthModal();
+            if (!recoveryCodes) closeAuthModal();
             window.dispatchEvent(new Event("auth-changed"));
           }
         } catch (e) {
-          switchTab("login");
-          if (loginError)
-            loginError.textContent = errorMessageFor(e, "This sign-in link didn't work. Request a new one.");
+          showLinkError(e, "This sign-in link didn't work. Request a new one.");
         }
       })();
     }
   }
 
-  /* Opening its panel would wipe recovery codes nobody has saved. */
+  /* Opening its panel would wipe recovery codes nobody has saved, so that is
+     asked first: once, however many links arrive, and the newest one opens. */
+  let askingToLeaveCodes = false;
   async function followMailedLink() {
-    await requestAuthClose();
-    if (recoveryCodes) delete window.__rjAuthLink;
-    else openMailedLink();
+    if (askingToLeaveCodes) return;
+    if (recoveryCodes) {
+      askingToLeaveCodes = true;
+      await requestAuthClose();
+      askingToLeaveCodes = false;
+      if (recoveryCodes) {
+        delete window.__rjAuthLink;
+        return;
+      }
+    } else {
+      // "Finish signing in?" from an earlier link, or any other question.
+      dismissConfirm();
+      closeAuthModal();
+    }
+    openMailedLink();
   }
 
   openMailedLink();

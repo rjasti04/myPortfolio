@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, it, mock } from "node:test";
 import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
 
-const { confirmAction } = await import("../js/confirm-dialog.js");
+const { confirmAction, dismissConfirm } = await import("../js/confirm-dialog.js");
 const KEYS = ["HTMLElement", "Element", "Event", "Node", "getComputedStyle"];
 
 describe("confirmAction: a second question while one is open", () => {
@@ -44,6 +44,20 @@ describe("confirmAction: a second question while one is open", () => {
     yes();
     assert.equal(await second, true);
     assert.equal(isOpen(), false);
+  });
+
+  it("does not take a click meant for one that was dismissed to make room for it", async () => {
+    const first = confirmAction({ title: "Sign in as ann?" });
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    dismissConfirm();
+    assert.equal(await first, false);
+    const second = confirmAction({ title: "Sign in as ben?" });
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    yes();
+    assert.equal(isOpen(), true);
+    mock.timers.tick(700);
+    yes();
+    assert.equal(await second, true);
   });
 
   it("can be declined at once", async () => {

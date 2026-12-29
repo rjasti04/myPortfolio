@@ -429,6 +429,71 @@ describe("2FA recovery codes UI", () => {
       pressEscape();
     });
 
+    const openLink = async (kind, token) => {
+      window.__rjAuthLink = { kind, token };
+      await settle(async () => window.dispatchEvent(new window.Event("request-mailed-link")));
+    };
+
+    it("asks once when a second link is opened over them, and opens the newest", async () => {
+      await askForNewCodes();
+      await settle(async () => answerCodes(NEW_CODES));
+      await openLink("reset_token", "first");
+      await openLink("reset_token", "second");
+      assert.deepEqual(shownCodes(), NEW_CODES);
+
+      await settle(async () => confirmButton(".confirm-modal-confirm").click());
+
+      assert.equal(codesBox(), null);
+      assert.ok($("auth-tab-reset-password").classList.contains("active"));
+      assert.equal($("reset-token-input").value, "second");
+      pressEscape();
+    });
+
+    for (const [kind, route] of [
+      ["verify_token", "/auth/verify-email"],
+      ["magic_token", "/auth/magic-link/verify"],
+    ]) {
+      for (const [outcome, ok, status] of [
+        ["accepted", true, 200],
+        ["refused", false, 400],
+      ]) {
+        it(`are not wiped by a ${kind} link ${outcome} after they came up`, async () => {
+          await askForNewCodes();
+          let answerLink;
+          const realFetch = global.fetch;
+          global.fetch = (url, options) =>
+            String(url).endsWith(route)
+              ? new Promise((resolve) => {
+                  answerLink = () => resolve({ ok, status, json: async () => ({ detail: "x" }) });
+                })
+              : realFetch(url, options);
+          try {
+            await openLink(kind, "aaa.bbb.ccc");
+            if (kind === "magic_token") await settle(async () => confirmButton(".confirm-modal-confirm").click());
+            assert.ok(answerLink, "precondition: the link was sent");
+            await settle(async () => answerCodes(NEW_CODES));
+            await settle(async () => answerLink());
+          } finally {
+            global.fetch = realFetch;
+          }
+
+          assert.equal($("auth-modal").classList.contains("active"), true);
+          assert.deepEqual(shownCodes(), NEW_CODES);
+          assert.ok($("auth-tab-2fa-manage").classList.contains("active"));
+          await settle(async () => buttonNamed("I've saved these").click());
+        });
+      }
+    }
+
+    it("a link closes the question an earlier link asked", async () => {
+      await openLink("magic_token", "aaa.bbb.ccc");
+      assert.ok(confirmDialog());
+      await openLink("reset_token", "aaa.bbb.ccc");
+      assert.equal(confirmDialog(), null);
+      assert.ok($("auth-tab-reset-password").classList.contains("active"));
+      pressEscape();
+    });
+
     it("answers an open question with no rather than show them under it", async () => {
       const { confirmAction } = await import("../js/confirm-dialog.js");
       await askForNewCodes();

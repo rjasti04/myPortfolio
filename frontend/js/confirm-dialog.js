@@ -20,7 +20,7 @@ let bodyEl = null;
 let confirmBtn = null;
 let cancelBtn = null;
 let settle = null;
-// Until then a click on Confirm was aimed at the question this one replaced.
+// Until then a click on Confirm was aimed at the question this one took the place of.
 let confirmFrom = 0;
 // False for a question replaced in the same task that asked it: nobody saw it.
 let onScreen = false;
@@ -73,6 +73,7 @@ function build() {
 function finish(confirmed) {
   const resolve = settle;
   settle = null;
+  confirmFrom = 0;
   // closeModal fires onClose, which settles anything still pending - Escape
   // and the swipe-dismiss both arrive that way rather than through a button.
   closeModal(dialog);
@@ -81,7 +82,13 @@ function finish(confirmed) {
 
 /** Answers an open question with no, for something that cannot wait under it. */
 export function dismissConfirm() {
-  if (settle) finish(false);
+  if (!settle) return;
+  finish(false);
+  guardNextConfirm();
+}
+
+function guardNextConfirm() {
+  if (onScreen) confirmFrom = Date.now() + REPLACED_GRACE_MS;
 }
 
 /**
@@ -106,7 +113,7 @@ export function confirmAction({
   if (!dialog) build();
   const replaced = settle;
   settle = null;
-  confirmFrom = replaced && onScreen ? Date.now() + REPLACED_GRACE_MS : 0;
+  if (replaced) guardNextConfirm();
   onScreen = false;
   if (replaced) replaced(false);
 
