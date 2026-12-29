@@ -1937,6 +1937,10 @@ fill. The owner chose this look from three mock-ups.
   the grounds it can land on. Saved palettes are derived again (`version: 2`).
 - **Geist** sets the portfolio and `/privacy`. The app shelf keeps Plus Jakarta Sans.
 - **The header has the corners of the cards**, and is light in the light theme.
+- **The layout is packed, not redrawn.** Figures in a row are one card with dividers. On a
+  wide screen the Activity report is a three-column board, Experience puts who and when beside
+  the work, and the app shelf stands in two rows. On a phone the chat button is 48px and in the
+  corner.
 
 ### Rationale
 | Decision | Alternative rejected | Why |

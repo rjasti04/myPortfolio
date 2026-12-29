@@ -41,13 +41,14 @@ and how text and HTML may be inserted.
 
 ### 1. Surfaces (`docs/DESIGN.md#surfaces`)
 Every panel is opaque. `frontend/tests/liquid-glass.test.js` holds the material tokens to that and keeps surfaces naming them.
-- **Cards** (`.item`, `.stat-card`, `.skill-group`, `.hobby-card`, `.app-tile`, `.contact-section`, `.act-card`, `.act-bar`, `.ai-container`, `.admin-card`, `.privacy-card`):
+- **Cards** (`.item`, `.stats-grid`, `.admin-kpis`, `.skill-group`, `.hobby-card`, `.app-tile`, `.contact-section`, `.act-card`, `.act-bar`, `.ai-container`, `.admin-card`, `.privacy-card`):
   `background: var(--card-bg)`, `border: 1px solid var(--border)`, `box-shadow: var(--glass-rim), var(--elev-1)` (`--elev-2` on hover), `border-radius: var(--radius)`, `isolation: isolate`. No `backdrop-filter`.
   - **Hover (`A3`)**: layer `linear-gradient(var(--sheen-wash) 0 0), var(--card-bg)`; never replace `--card-bg` with a low-alpha wash.
 - **Dialogs** (`.auth-modal-content`, `.confirm-modal-panel`, `.pdf-modal-panel`, `.keyboard-overlay-content`): a card with `--elev-4`. Only the full-viewport overlay behind one blurs.
 - **What floats** (`header`, menus, popovers, `.chat-dialog`, `.toast`): `--glass-dense` (`--glass-fill` for the header at rest) with `--glass-rim` and `--elev-3` or `--elev-4`. The header has the cards' `--radius` at every width.
 - **Buttons, pills and chips (`A6`)**: `--radius-pill`, `--wash-raise` or `--surface-soft`, `1px solid var(--border)`, `--glass-rim`.
 - **Dark in both themes (`A2`)** (`.glass-dark`, `.terminal-panel`, `.cmd-palette-box`, `.terminal-chip`): `--glass-rim-dark`, `--glass-dark-bg` and `--terminal-*` or `--accent-on-dark` ink, never `--glass-rim` or `--text`. `.admin-card--traffic` redeclares the card tokens instead.
+- **Figures in a row** (`.stats-grid`, `.admin-kpis`): one card divided by single lines, not a card each. Each figure draws its own top and left line one pixel outside its cell, and the card clips the outermost, so the dividers hold at any column count.
 - No gradient fill, glow or bloom as decoration.
 
 ### 2. Dropdowns & Comboboxes
