@@ -196,7 +196,9 @@ export function generateVariants(primaryHex, isDark) {
   // judged against the hover itself, the way onColor is against the fill.
   const hoverHex = hslToHex(h, s, hoverL);
   const onHoverColor = getContrast(hoverHex, "#ffffff") > getContrast(hoverHex, "#000000") ? "#ffffff" : "#000000";
-  const grounds = isDark ? [DARK_CHIP, washed(primaryHex, DARK_CHIP)] : [LIGHT_PAGE, washed(primaryHex, LIGHT_PAGE)];
+  // The wash of the rounded colour the page paints, not of the hex picked.
+  const plain = isDark ? DARK_CHIP : LIGHT_PAGE;
+  const grounds = [plain, washed(hslToHex(h, s, fillL), plain)];
   while (grounds.some((ground) => getContrast(hslToHex(h, s, textL), ground) < TEXT_CONTRAST)) textL += isDark ? 1 : -1;
   const textHex = hslToHex(h, s, textL);
 

@@ -57,7 +57,8 @@ function variants(hex: string, mode: ThemeMode) {
   const [h, s, l] = hexToHsl(hex);
   // Text has to stand off the background, and more so off the light one.
   let textL = mode === "dark" ? Math.min(l + 5, 80) : Math.max(l - 15, 10);
-  const grounds = [TEXT_GROUND[mode], mixHex(hex, TEXT_GROUND[mode], SOFT)];
+  // The tint of the rounded colour the page paints, not of the hex picked.
+  const grounds = [TEXT_GROUND[mode], mixHex(hslToHex(h, s, l), TEXT_GROUND[mode], SOFT)];
   while (grounds.some((ground) => contrast(hslToHex(h, s, textL), ground) < 4.5)) textL += mode === "dark" ? 1 : -1;
   const hoverL = Math.max(l - 10, 10);
   return {

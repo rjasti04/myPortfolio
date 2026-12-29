@@ -878,11 +878,12 @@ header {
     box-shadow var(--motion-medium) var(--ease-standard),
     background-color var(--motion-medium) var(--ease-standard),
     border-color var(--motion-medium) var(--ease-standard);
-  /* Do NOT add `contain: layout | paint | strict | content` here. The header
-     hosts #nav-menu and .header-dropdown-menu, which are painted OUTSIDE its
-     box: paint containment clips them to the 999px pill (dropdowns opened but
-     rendered invisible), and layout containment makes the header the
-     containing block for their `position: fixed` mobile variants. */
+  /* Layout containment makes the header the containing block of #nav-menu and
+     .header-dropdown-menu, whose `position: fixed` mobile offsets are written
+     against it. The header's backdrop-filter used to do that; without either,
+     the open menu sits against the screen and overlaps the header. Do NOT add
+     paint, strict or content: those clip the menus to the header's own box. */
+  contain: layout;
   overflow: visible;
 }
 

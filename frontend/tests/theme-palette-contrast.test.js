@@ -37,6 +37,7 @@ const mix = (color, ground, alpha = 0.15) => {
 };
 
 const PRESETS = {
+  shipped: ["#FF4F00", "#111214", "#8B9098"],
   amber: ["#D88D31", "#36C987", "#9442D7"],
   matrix: ["#03A062", "#10B981", "#14B8A6"],
   nord: ["#88C0D0", "#81A1C1", "#A3BE8C"],

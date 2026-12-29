@@ -795,6 +795,17 @@ body:not(.dark-theme) .admin-window-btn[aria-pressed="true"] {
   color: var(--text);
 }
 
+/* Paper drops the dark ground but would keep the pale ink. */
+@media print {
+  .admin-card--traffic {
+    --surface: #fff;
+    --card-bg: #fff;
+    --text: #111214;
+    --muted: #494c52;
+    --accent-text: #a53000;
+  }
+}
+
 .admin-trend-stats {
   display: flex;
   flex-wrap: wrap;

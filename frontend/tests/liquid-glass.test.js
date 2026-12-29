@@ -606,6 +606,10 @@ test("R18: token placement, code-copy pill, update-refresh contrast, and forced-
   assert.equal(value(".admin-combo-menu", "backdrop-filter"), "var(--glass-filter)");
 });
 
+test("the header is what its fixed menus are placed against", () => {
+  assert.equal(value("header", "contain"), "layout");
+});
+
 test("the header has the corners of the cards, at every width", () => {
   const radii = RULES.filter((r) => r.selectors.includes("header") && r.decls.has("border-radius"));
   assert.ok(radii.length > 0);

@@ -19,7 +19,7 @@ First pull request: colour, type and surfaces.
 | R4 | No layout change: each element keeps its place, apart from text that is set wider or narrower | Section heights and element boxes against `main` |
 | R5 | Accent, secondary and highlight text clear 4.5:1 on ground, card and soft surfaces in both themes, for the shipped palette, the three presets and 300 shuffled ones | Unit test on `getDerivedPalette` |
 | R6 | The fill, and the ink on it, are the colours picked, except that a neutral secondary or highlight swaps lightness in the dark theme | Unit test |
-| R7 | A palette saved before this change is derived again from its three colours, and is saved that way | Unit test |
+| R7 | A palette saved before this change is derived again from its three colours, and is saved that way. The page's main script does it, so `/privacy` opened first keeps the old text shade until the next visit to the site | Unit test |
 | R8 | The shipped palette is the same in the stylesheet, the customiser, `apps/portfolio` and `apps/admin` | Unit tests of the three |
 | R9 | The traffic chart is a dark panel in both themes and its text is readable | Computed colours, contrast at least 4.5:1 |
 | R10 | Body text, muted text and control borders keep AA in both themes; the high-contrast, reduced-transparency, forced-colours and print rules still work | Contrast test on the tokens; `liquid-glass.test.js` R8 and R10 |

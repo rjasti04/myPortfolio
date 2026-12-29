@@ -24,6 +24,25 @@ test("the header, the keyboard and the browser's buttons all move between sectio
   expect(problems).toEqual([]);
 });
 
+test("the open menu hangs below the header and inside its sides", async ({ page, isMobile }) => {
+  test.skip(!isMobile, "a wide screen shows the menu in the header");
+  await page.goto("/");
+  await hydrated(page, "#home h1");
+  await page.locator("#hamburger-toggle").click();
+  await expect(page.locator("#hamburger-toggle")).toHaveAttribute("aria-expanded", "true");
+  const box = (selector: string) =>
+    page.locator(selector).evaluate((element) => {
+      const { left, right, top, bottom } = element.getBoundingClientRect();
+      return { left, right, top, bottom };
+    });
+  await expect
+    .poll(async () => {
+      const [header, menu] = [await box("header"), await box("#nav-menu")];
+      return menu.top > header.bottom && menu.left >= header.left && menu.right <= header.right;
+    })
+    .toBe(true);
+});
+
 test("a link into a section's own state opens that section", async ({ page }) => {
   await page.goto("/#apps/dev-tools");
   await expect(page.locator("#apps")).toBeVisible();

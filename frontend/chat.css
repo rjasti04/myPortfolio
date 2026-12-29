@@ -577,6 +577,11 @@ body.dark-theme .chat-message.bot .msg-action-btn:focus-visible {
   transition: border-color var(--motion-base) var(--ease-standard);
 }
 
+.chat-input::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+
 .chat-input:focus {
   border-color: var(--accent-fill);
 }

@@ -1255,7 +1255,7 @@ between `"light"` and `"dark"`, keeping light as the default theme.
 The glyph names the mode in effect (`fas fa-sun` for light, `fas fa-moon` for dark),
 and the button's accessible name and tooltip indicate the current mode and next state.
 
-### `theme-palette.js` (667 lines)
+### `theme-palette.js` (669 lines)
 
 The palette engine, loaded eagerly: everything here runs on first paint
 (`theme.js` re-applies the palette, `site-theme.js` derives the admin default,
