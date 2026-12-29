@@ -1,5 +1,5 @@
 import { experience } from "@content/resume.json";
-import { Fragment, useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { previewResume } from "@/app/resume";
 import { Icon } from "@/components/Icon";
 import { NextSection } from "@/components/NextSection";
@@ -107,24 +107,28 @@ export default function ExperienceSection() {
 
 function JobHistory({ job, groups }: { job: Job; groups: GroupState }) {
   return (
-    <Fragment>
-      <div className="item-header">
-        <span className="item-date">{job.dateRange}</span>
-        <span className="item-badge">{job.location}</span>
+    <div className="job">
+      <div className="job-who">
+        <h2>{job.company}</h2>
+        <div className="experience-roles">
+          {job.roles.map(({ title, period }) => (
+            <div key={title} className="role-entry">
+              <span className="role-title">{title}</span>
+              <span className="role-period">({period})</span>
+            </div>
+          ))}
+        </div>
+        <div className="item-header">
+          <span className="item-date">{job.dateRange}</span>
+          <span className="item-badge">{job.location}</span>
+        </div>
       </div>
-      <h2>{job.company}</h2>
-      <div className="experience-roles">
-        {job.roles.map(({ title, period }) => (
-          <div key={title} className="role-entry">
-            <span className="role-title">{title}</span>
-            <span className="role-period">({period})</span>
-          </div>
+      <div className="job-groups">
+        {job.groups.map(({ heading, bullets }) => (
+          <Group key={heading} heading={heading} bullets={bullets} groups={groups} />
         ))}
       </div>
-      {job.groups.map(({ heading, bullets }) => (
-        <Group key={heading} heading={heading} bullets={bullets} groups={groups} />
-      ))}
-    </Fragment>
+    </div>
   );
 }
 

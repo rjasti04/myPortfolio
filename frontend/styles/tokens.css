@@ -46,11 +46,11 @@
   color-scheme: light;
 
   /* Colour: accent, secondary and data - fills, text variants, inks */
-  --accent-fill: #ff4f00; /* n=84 js=8 W */
+  --accent-fill: #ff4f00; /* n=83 js=8 W */
   --accent-text: #a53000; /* n=103 js=9 W */
   --accent-hover: #b53500; /* n=19 js=4 W */
   --accent-soft: rgb(255 79 0 / 14%); /* n=66 js=4 W */
-  --accent-mild: rgb(255 79 0 / 55%); /* n=40 js=4 W */
+  --accent-mild: rgb(255 79 0 / 55%); /* n=38 js=4 W */
   --secondary-fill: #111214; /* n=1 js=6 W */
   --secondary-text: #111214; /* n=1 js=5 W */
   --data-fill: #8b9098; /* n=1 js=6 W */
@@ -65,8 +65,8 @@
 
   /* Colour: ink, surfaces, borders */
   --text: #111214; /* n=115 js=5 */
-  --muted: #494c52; /* n=148 */
-  --border: #c0c4c9; /* n=124 */
+  --muted: #494c52; /* n=149 */
+  --border: #c0c4c9; /* n=126 */
   --control-border: #767b83; /* n=14 */
   --surface: #f2f3f4; /* n=11 */
   --surface-soft: #e6e8ea; /* n=13 */
@@ -75,7 +75,7 @@
 
   /* Layout: header and page padding */
   --header-height: 72px; /* n=13 */
-  --header-sticky-offset: calc(16px + env(safe-area-inset-top, 0px)); /* n=5 */
+  --header-sticky-offset: calc(16px + env(safe-area-inset-top, 0px)); /* n=6 */
   --page-pad-block-start: clamp(20px, 2.6vw, 34px); /* n=2 */
   --page-pad-inline: clamp(14px, 4vw, 56px); /* n=3 */
   --page-card-offset: 24px; /* n=1 */
@@ -111,7 +111,7 @@
   --text-xs: 0.79rem; /* n=87 */
   --text-sm: 0.889rem; /* n=71 */
   --text-base: 1rem; /* n=21 */
-  --text-lg: 1.125rem; /* n=10 */
+  --text-lg: 1.125rem; /* n=11 */
   --text-xl: 1.266rem; /* n=11 */
   --text-2xl: 1.424rem; /* n=10 */
   --text-3xl: 1.602rem; /* n=6 */
@@ -153,7 +153,7 @@
   /* Elevation */
   --elev-1: 0 1px 2px rgb(20 22 26 / 18%); /* n=28 */
   --elev-2: 0 1px 3px rgb(20 22 26 / 22%); /* n=12 */
-  --elev-3: 0 1px 3px rgb(20 22 26 / 22%), 0 8px 20px -6px rgb(20 22 26 / 24%); /* n=19 */
+  --elev-3: 0 1px 3px rgb(20 22 26 / 22%), 0 8px 20px -6px rgb(20 22 26 / 24%); /* n=18 */
   --elev-4: 0 2px 4px rgb(20 22 26 / 20%), 0 20px 48px -12px rgb(20 22 26 / 34%); /* n=11 */
 
   /* Blur and glass */
@@ -164,7 +164,7 @@
   --glass-filter: none; /* n=32 */
   --glass-fill: var(--surface); /* n=2 */
   --glass-dense: var(--surface); /* n=8 */
-  --glass-rim: inset 0 1px 0 #fff; /* n=81 */
+  --glass-rim: inset 0 1px 0 #fff; /* n=80 */
   --glass-sheen: none; /* n=26 */
   --glass-rim-dark: inset 0 1px 0 rgb(255 255 255 / 8%); /* n=4 */
   --glass-sheen-dark: none; /* n=2 */
@@ -174,7 +174,7 @@
   /* Sheen and wash */
   --sheen-edge: #c0c4c9; /* n=2 */
   --sheen-edge-strong: #a9adb3; /* n=11 */
-  --wash-raise: hsl(0, 0%, 0%, 0.04); /* n=39 */
+  --wash-raise: hsl(0, 0%, 0%, 0.04); /* n=40 */
   --wash-sink: hsl(0, 0%, 0%, 0.035); /* n=11 */
   --sheen-wash: rgb(255 255 255 / 45%); /* n=1 */
   --sheen-wash-strong: rgb(255 255 255 / 70%); /* n=2 */
@@ -193,27 +193,27 @@
   /* Spacing */
   --space-3xs: 2px; /* n=22 */
   --space-2xs: 4px; /* n=61 */
-  --space-xs: 6px; /* n=83 */
-  --space-sm: 8px; /* n=155 */
-  --space-md: 12px; /* n=137 */
-  --space-lg: 16px; /* n=104 */
+  --space-xs: 6px; /* n=82 */
+  --space-sm: 8px; /* n=154 */
+  --space-md: 12px; /* n=131 */
+  --space-lg: 16px; /* n=106 */
   --space-xl: 24px; /* n=39 */
   --space-2xl: 32px; /* n=26 */
 
   /* Layout constants */
   --app-tile-min: 320px; /* n=1 */
-  --measure: 68ch; /* n=1 */
+  --measure: 68ch; /* n=2 */
 
   /* Motion */
   --motion-fast: 120ms; /* n=90 */
   --motion-base: 180ms; /* n=225 js=3 */
-  --motion-medium: 240ms; /* n=80 js=3 */
+  --motion-medium: 240ms; /* n=76 js=3 */
   --motion-slow: 320ms; /* n=7 */
   --motion-page: 200ms; /* n=2 */
   --motion-reveal: 520ms; /* n=2 */
   --motion-shimmer: 1400ms; /* n=3 */
-  --ease-standard: cubic-bezier(0.2, 0, 0, 1); /* n=350 js=1 */
-  --ease-enter: cubic-bezier(0.22, 1, 0.36, 1); /* n=38 js=2 */
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1); /* n=347 js=1 */
+  --ease-enter: cubic-bezier(0.22, 1, 0.36, 1); /* n=37 js=2 */
   --ease-press: cubic-bezier(0.34, 1.2, 0.64, 1); /* n=15 */
   --ease-overshoot-soft: cubic-bezier(0.2, 0.9, 0.3, 1.2); /* n=1 */
   --ease-overshoot: cubic-bezier(0.34, 1.56, 0.64, 1); /* n=1 */
@@ -234,7 +234,7 @@
   /* Fixed chrome: the chat button and the page-end room kept clear of it */
   --chat-fab-size: 60px; /* n=2 */
   --chat-fab-offset: 116px; /* n=1 */
-  --chat-fab-clearance: calc(var(--chat-fab-offset) + var(--chat-fab-size) + var(--space-lg)); /* n=2 */
+  --chat-fab-clearance: calc(var(--chat-fab-offset) + var(--chat-fab-size) + var(--space-lg)); /* n=4 */
 }
 
 /* ---- Block 2 of 11: @media (width <=640px) :root - 1 token ---- */
@@ -389,11 +389,15 @@ body {
   }
 }
 
-/* ---- Block 7 of 11: @media (width <=640px) :root - 1 token ---- */
+/* ---- Block 7 of 11: @media (width <=640px) :root - 3 tokens ---- */
 @media (width <=640px) {
   :root {
     /* Layout: header and page padding */
     --header-height: 52px;
+
+    /* Fixed chrome: the chat button and the page-end room kept clear of it */
+    --chat-fab-size: 48px;
+    --chat-fab-offset: var(--rail-inset-block);
   }
 }
 

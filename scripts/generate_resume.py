@@ -158,13 +158,12 @@ def build_jsonld(data: dict) -> str:
 
 def build_experience(data: dict) -> str:
     lines: list[str] = []
-    pad = " " * 10
+    outer = " " * 10
+    pad = outer + " " * 4
     for job in data["experience"]:
         lines += [
-            f'{pad}<div class="item-header">',
-            f'{pad}  <span class="item-date">{esc(job["dateRange"])}</span>',
-            f'{pad}  <span class="item-badge">{esc(job["location"])}</span>',
-            f"{pad}</div>",
+            f'{outer}<div class="job">',
+            f'{outer}  <div class="job-who">',
             # h2 under the view's h1 "Experience", and the groups below at h3:
             # the section used to jump h1 -> h3 -> h4 (codebase review U11).
             f'{pad}<h2>{esc(job["company"])}</h2>',
@@ -177,7 +176,15 @@ def build_experience(data: dict) -> str:
                 f'{pad}    <span class="role-period">({esc(role["period"])})</span>',
                 f"{pad}  </div>",
             ]
-        lines.append(f"{pad}</div>")
+        lines += [
+            f"{pad}</div>",
+            f'{pad}<div class="item-header">',
+            f'{pad}  <span class="item-date">{esc(job["dateRange"])}</span>',
+            f'{pad}  <span class="item-badge">{esc(job["location"])}</span>',
+            f"{pad}</div>",
+            f"{outer}  </div>",
+            f'{outer}  <div class="job-groups">',
+        ]
 
         # Each group is a <details>, so the section opens as a scannable list
         # of topics instead of one wall of bullets. The FIRST group ships open:
@@ -208,6 +215,7 @@ def build_experience(data: dict) -> str:
                 wrapped = wrap(f"<li>{esc(bullet)}</li>", 116, f"{pad}      ")
                 lines += [f"{pad}    {wrapped[0]}"] + wrapped[1:]
             lines += [f"{pad}  </ul>", f"{pad}</details>"]
+        lines += [f"{outer}  </div>", f"{outer}</div>"]
     return "\n".join(lines)
 
 

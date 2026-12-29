@@ -2874,3 +2874,12 @@ body.dark-theme .chat-message.bot tr:nth-child(even) {
   display: block;
   flex-shrink: 0;
 }
+
+/* The open chat fills the lower part of a phone, down to its input, so these
+   wait at the top, over the header the scrim has already put away. */
+@media (width <=640px) {
+  body.chat-open :is(.toast-container, .update-banner, .offline-banner) {
+    top: var(--header-sticky-offset);
+    bottom: auto;
+  }
+}
