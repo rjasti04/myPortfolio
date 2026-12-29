@@ -150,6 +150,13 @@ describe("Home portrait markup contract", () => {
   // The studio face is the rest face at every width, so it is the LCP and
   // carries the eager, high-priority attributes; the outdoor face is behind a
   // click and waits.
+  it("loads the rest face first and the turned face lazily", () => {
+    assert.strictEqual(back.getAttribute("fetchpriority"), "high");
+    assert.strictEqual(back.getAttribute("loading"), "eager");
+    assert.strictEqual(front.getAttribute("fetchpriority"), "low");
+    assert.strictEqual(front.getAttribute("loading"), "lazy");
+  });
+
   it("hides the turned-away face at rest, for as long as the card is not turning", () => {
     const css = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
     const rule = (selector) => css.slice(css.indexOf(`\n${selector} {`)).match(/\{[\s\S]*?\n\}/)[0];
@@ -159,13 +166,6 @@ describe("Home portrait markup contract", () => {
     assert.match(rule(".home-portrait-face--front"), /visibility: hidden;/, "LCP counts it otherwise");
     assert.ok(rule(".home-portrait-face--front").includes(`transition: visibility ${turn} linear;`));
     assert.match(rule(`${turned}.home-portrait-face--front`), /visibility: visible;/);
-  });
-
-  it("loads the rest face first and the turned face lazily", () => {
-    assert.strictEqual(back.getAttribute("fetchpriority"), "high");
-    assert.strictEqual(back.getAttribute("loading"), "eager");
-    assert.strictEqual(front.getAttribute("fetchpriority"), "low");
-    assert.strictEqual(front.getAttribute("loading"), "lazy");
   });
 
   const imagePreloads = () => [...doc.querySelectorAll('link[rel="preload"][as="image"]')];
