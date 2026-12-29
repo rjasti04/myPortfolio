@@ -87,7 +87,12 @@ function loadChatModule() {
   if (chatLoaded) return chatModulePromise;
   chatLoaded = true;
   chatModulePromise = loadLazyModule(
-    () => Promise.all([import("./chat.js"), loadChatLibraries()]).then(([module]) => module),
+    // The last two are chat.js's own imports, which the browser would otherwise
+    // ask for only once chat.js has arrived.
+    () =>
+      Promise.all([import("./chat.js"), loadChatLibraries(), import("./auth.js"), import("./confirm-dialog.js")]).then(
+        ([module]) => module,
+      ),
     (module) => {
       module.initChat();
       chatReady = true;

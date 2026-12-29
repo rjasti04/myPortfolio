@@ -10038,7 +10038,7 @@ section:focus {
 }
 
 .chat-dialog:not(.hidden) {
-  animation: slide-fade-in var(--motion-medium) var(--ease-enter);
+  animation: messageFade var(--motion-medium) var(--ease-enter);
 }
 
 .chat-dialog.hidden {

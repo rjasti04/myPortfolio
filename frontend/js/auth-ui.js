@@ -107,9 +107,10 @@ function authFormIsDirty(modal) {
   });
 }
 
-/* Called once, by auth-loader.js, when this module and auth-modal.css are both
-   here. Nothing starts at import, so a dialog can never open unstyled. */
-export function initAuthUI() {
+/* Called once, by auth-loader.js. Nothing starts at import. `whenStyled` runs
+   what it is given once auth-modal.css applies: a signed-in visitor's header is
+   drawn without waiting for that file, and no dialog may open before it. */
+export function initAuthUI({ whenStyled = (open) => open() } = {}) {
   const modal = document.getElementById("auth-modal");
   const closeBtn = document.getElementById("auth-modal-close");
   const tabs = document.querySelectorAll(".auth-tab");
@@ -284,19 +285,21 @@ export function initAuthUI() {
   });
 
   // Show modal via custom event
-  window.addEventListener("request-login-modal", () => {
+  const onRequest = (name, open) => window.addEventListener(name, () => whenStyled(open));
+
+  onRequest("request-login-modal", () => {
     openAuthModal("login");
   });
 
-  window.addEventListener("request-change-password-modal", () => {
+  onRequest("request-change-password-modal", () => {
     openAuthModal("change-password");
   });
 
-  window.addEventListener("request-change-username-modal", () => {
+  onRequest("request-change-username-modal", () => {
     openAuthModal("username");
   });
 
-  window.addEventListener("request-delete-account-modal", () => {
+  onRequest("request-delete-account-modal", () => {
     openAuthModal("delete-account");
   });
 
@@ -414,7 +417,7 @@ export function initAuthUI() {
     done?.();
   });
 
-  window.addEventListener("request-2fa-setup-modal", async () => {
+  onRequest("request-2fa-setup-modal", async () => {
     clearTwoFactorEnrolment();
     openAuthModal("2fa-setup");
     try {
@@ -437,11 +440,11 @@ export function initAuthUI() {
   // and the server's (correct) refusal to re-issue a live secret was rendered
   // as a bare error over an empty QR frame, telling the user to disable a
   // second factor through a control that did not exist.
-  window.addEventListener("request-2fa-manage-modal", () => {
+  onRequest("request-2fa-manage-modal", () => {
     openAuthModal("2fa-manage");
   });
 
-  window.addEventListener("request-sessions-modal", async () => {
+  onRequest("request-sessions-modal", async () => {
     openAuthModal("sessions");
     await loadActiveSessionsUI();
   });

@@ -221,7 +221,7 @@ copy the `needs: 'sha256-…'` value it prints into `script-src`, re-run.
 
 | File | Size | Role |
 | :--- | ---: | :--- |
-| `styles.css` | 15,163 lines | Everything except the account modal |
+| `styles.css` | 15,487 lines | Everything except the account modal |
 | `auth-modal.css` | 828 lines | Auth modal, password meter, 2FA, sessions. Fetched on demand |
 | `fonts.css` | 454 lines | **Generated** `@font-face` declarations |
 

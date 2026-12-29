@@ -49,7 +49,7 @@ capability token, and `trackEvent`. Anything talking to the API imports from it.
 
 ## Entry points
 
-### `main.js` (489 lines)
+### `main.js` (494 lines)
 
 Wires everything on `DOMContentLoaded` and owns the lazy-loading policy.
 
@@ -121,7 +121,7 @@ Wires everything on `DOMContentLoaded` and owns the lazy-loading policy.
   before `register()` resolves, and a handler holding that `null` reloaded
   under the old worker while the new one stayed waiting.
 
-### `auth-ui.js` (2,173 lines)
+### `auth-ui.js` (2,176 lines)
 
 `export const REGISTER_SENT_MESSAGE` — the register panel's success copy, the
 same for a new address and one that already has an account.
@@ -131,8 +131,9 @@ same for a new address and one that already has an account.
 before any module runs; `auth-loader.js` fills it from the query string for a
 link mailed before tokens moved to the fragment.
 
-`export function initAuthUI()` — called once, by `auth-loader.js`, when this
-module and `auth-modal.css` are both here; nothing starts at import. One large function owning the entire
+`export function initAuthUI({ whenStyled })` — called once, by `auth-loader.js`;
+nothing starts at import. Every `request-*-modal` event opens its dialog through
+`whenStyled`, which waits for `auth-modal.css`. One large function owning the entire
 account surface: modal tabs (login / register / forgot), password strength
 meter and requirement checklist, confirm-password matching, visibility toggles,
 2FA enrolment with the QR code and the manage panel that turns it back off,
@@ -194,7 +195,7 @@ form; Escape and the close button are deliberate and still close.
 Loaded as its own esbuild entry so the account UI is available without waiting
 for `main.js`.
 
-### `auth-loader.js` (157 lines)
+### `auth-loader.js` (171 lines)
 
 `initAuthLoader({ loadLazyModule })` decides when the account code (`auth-ui.js`,
 the `auth.js` behind it, and `auth-modal.css`) is fetched, and starts it. It is in
@@ -203,12 +204,14 @@ every first load, so it must never import either module statically; it repeats
 
 | Trigger | Effect |
 | :--- | :--- |
-| A stored session, or a mailed link | Fetched and started at once |
+| A stored session | Fetched and started at once. The header does not wait for the stylesheet; its dialogs do |
+| A mailed link | Fetched at once, and started when the stylesheet is here too |
 | Hover or focus on Sign in | Fetched only. Starting on focus would run code nobody has asked for |
 | A click on Sign in, or `request-login-modal` from the chat | Fetched and started, then the dialog opens. The button gets `aria-busy` and a spinner in the same task |
 
-The script and the stylesheet count as one download, so the dialog never opens
-unstyled. If either fails, a waiting visitor gets a toast, `loadLazyModule` raises
+No dialog opens before the stylesheet applies. `auth.js` and `confirm-dialog.js` are
+requested beside `auth-ui.js`, which saves the round trip of finding them inside it;
+`main.js` does the same for `chat.js`. If a file a dialog needs fails, a waiting visitor gets a toast, `loadLazyModule` raises
 the update banner when online, and the next click tries again. A mailed link opens
 its own panel: a click while it loads never puts the login form over it, and its
 token stays in `window.__rjAuthLink` through a failure.

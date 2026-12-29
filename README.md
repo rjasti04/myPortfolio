@@ -110,7 +110,7 @@ Instrument Explorer, and Alerts, deployed into `dist/quant/` with legacy
 .
 ├── frontend/                    # Static SPA + PWA (source of truth, runs standalone)
 │   ├── index.html               # Single page: all 8 sections, CSP, inline theme bootstrap, pre-boot section router
-│   ├── styles.css               # ~15.3k lines, 28 `#region` blocks (grep '#region' for a map)
+│   ├── styles.css               # ~15.5k lines, 28 `#region` blocks (grep '#region' for a map)
 │   ├── styles/                  # Design-token reference (tokens.css): live tokens plus proposed ones; no page links it and the build skips it
 │   ├── auth-modal.css           # Account modal, 2FA and session UI; fetched on demand
 │   ├── app-chrome.css / app-shared.css # Shared header/footer chrome, app-switcher and `?` shortcuts sheet for standalone apps
@@ -628,7 +628,7 @@ configuration checks. `PYTHONPATH` must include the repository root.
 `npm run build` produces `dist/` — bundled, minified, content-hashed, with a
 generated service-worker precache list. `frontend/` remains the source of truth
 and stays runnable on its own; the build only ever reads from it.
-`scripts/build.mjs` enforces minified bundle budgets of **506 KiB JS / 378 KiB
+`scripts/build.mjs` enforces minified bundle budgets of **518 KiB JS / 378 KiB
 CSS** for the SPA and Dev Tools (`BUDGETS_KIB`; currently 504.9 / 372.3 KiB).
 Hunter is the React app in `apps/hunter/`, budgeted by its own `check:budget`.
 

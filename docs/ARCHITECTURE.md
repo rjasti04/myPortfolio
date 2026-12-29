@@ -200,7 +200,7 @@ never starts or stops it. Neither is the Quant worker.
 | Path | Role |
 | :--- | :--- |
 | `index.html` | The whole page. Meta CSP (with three `sha256-` pinned inline scripts), JSON-LD structured data, and eight sections: `home`, `about`, `resume`, `hobbies`, `apps`, `activity`, `contact`, `ai` |
-| `styles.css` | Global stylesheet, ~15.2k lines across 27 `#region` blocks. `grep -n '#region' frontend/styles.css` gives a live map |
+| `styles.css` | Global stylesheet, ~15.5k lines across 28 `#region` blocks. `grep -n '#region' frontend/styles.css` gives a live map |
 | `auth-modal.css` | Account modal, password meter, 2FA and session UI. Linked `disabled`; `js/auth-loader.js` switches it on |
 | `fonts.css`, `fonts/` | **Generated** by `scripts/vendor_fonts.py` — subset Plus Jakarta Sans + Font Awesome |
 | `sw.js` | Service worker: precache install, network-first for documents, stale-while-revalidate for hashed assets, API responses never cached |

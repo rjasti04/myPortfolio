@@ -424,6 +424,27 @@ test("A10: token hygiene - radii are tokens, and no dead var() fallback is left"
   assert.deepEqual([...fallbacksIn(header)], ["--header-action-size"]);
 });
 
+// The chat window borrowed its entrance from auth-modal.css. That sheet is now
+// fetched on demand, so the animation silently stopped (2026-12-29).
+test("every animation styles.css runs has its keyframes there", () => {
+  const defined = new Set([...STYLES.matchAll(/@keyframes\s+([\w-]+)/g)].map((m) => m[1]));
+  const css = STYLES.replace(/\/\*[\s\S]*?\*\//g, "");
+  const words = [...css.matchAll(/[\s;{]animation(?:-name)?:\s*([^;}]+)/g)].flatMap((m) =>
+    m[1]
+      .replace(/\([^()]*(?:\([^()]*\)[^()]*)*\)/g, "")
+      .split(/[\s,]+/)
+      .filter((word) => /^[a-z]/i.test(word)),
+  );
+  const KEYWORDS =
+    /^(var|calc|cubic-bezier|steps|none|inherit|initial|unset|linear|ease|ease-in|ease-out|ease-in-out|infinite|forwards|backwards|both|alternate|reverse|alternate-reverse|normal|running|paused|step-end|step-start)$/;
+  const names = new Set(words.filter((word) => !KEYWORDS.test(word)));
+  assert.ok(names.has("messageFade") && names.size > 10, "the scan finds animations");
+  assert.deepEqual(
+    [...names].filter((name) => !defined.has(name)),
+    [],
+  );
+});
+
 test("A11: reduced motion flattens every spring and the icon nudges", () => {
   const motion = RULES.filter((r) => /prefers-reduced-motion: reduce/.test(r.at));
   const controls = motion.find((r) => r.selectors.some((s) => s.replace(/\s+/g, "").startsWith(":where(.item")));

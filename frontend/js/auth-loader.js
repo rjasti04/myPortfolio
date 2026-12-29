@@ -25,6 +25,11 @@ const LINK_KINDS = ["reset_token", "verify_token", "magic_token"];
 // Longer than a section's stylesheet gets: the dialog must not open without it.
 const STYLES_TIMEOUT_MS = 20000;
 
+/* auth-ui.js's own imports, asked for beside it: the browser would otherwise
+   learn of them only once that file has arrived, one round trip later. */
+const importAccountCode = () =>
+  Promise.all([import("./auth-ui.js"), import("./auth.js"), import("./confirm-dialog.js")]).then(([module]) => module);
+
 const IDLE_ICON = "fa-right-to-bracket";
 const BUSY_ICONS = ["fa-spinner", "fa-spin"];
 
@@ -70,43 +75,52 @@ function setBusy(busy) {
  * `loadLazyModule` is main.js's, so that a file a deploy has removed raises the
  * update banner here as it does for the other lazy modules.
  */
-export function initAuthLoader({ loadLazyModule, importModule = () => import("./auth-ui.js") }) {
+export function initAuthLoader({ loadLazyModule, importModule = importAccountCode }) {
   takeLinkTokenFromQuery();
 
-  let download = null;
   let starting = null;
   // Somebody asked for the sign-in form and is waiting for it.
   let wanted = false;
+  let styled = false;
 
-  // The script and the stylesheet, as one: the dialog needs both.
-  const fetchAccountCode = async () => {
-    const link = document.getElementById("auth-modal-css");
-    const [module, styled] = await Promise.all([
-      importModule(),
-      enableStylesheet(link, { timeoutMs: STYLES_TIMEOUT_MS }),
-    ]);
-    if (!styled) throw new Error("auth-modal.css did not load");
-    return module;
+  /* One download, shared by everyone who asks, until it fails. */
+  const shared = (fetcher) => {
+    let download = null;
+    return () => {
+      download ??= loadLazyModule(fetcher, () => {}).catch((error) => {
+        download = null;
+        throw error;
+      });
+      return download;
+    };
   };
+  const fetchModule = shared(importModule);
+  const fetchStyles = shared(async () => {
+    const link = document.getElementById("auth-modal-css");
+    styled = await enableStylesheet(link, { timeoutMs: STYLES_TIMEOUT_MS });
+    if (!styled) throw new Error("auth-modal.css did not load");
+  });
 
-  const downloadOnce = () => {
-    download ??= loadLazyModule(fetchAccountCode, () => {}).catch((error) => {
-      download = null;
-      throw error;
-    });
-    return download;
+  const sayFailed = () => showToast("Couldn't open sign-in. Check your connection and try again.", "error");
+
+  const whenStyled = (open) => {
+    if (styled) open();
+    else void fetchStyles().then(open, sayFailed);
   };
 
   const start = async () => {
     let module;
     try {
-      module = await downloadOnce();
+      const styles = fetchStyles();
+      // Handled below, or by whenStyled if nothing is waiting for a dialog.
+      styles.catch(() => {});
+      module = await fetchModule();
+      // A stored session only needs its header, which has its rules already.
+      if (wanted || window.__rjAuthLink) await styles;
     } catch (error) {
       starting = null;
       console.warn("Account code failed to load:", error);
-      if (wanted || window.__rjAuthLink) {
-        showToast("Couldn't open sign-in. Check your connection and try again.", "error");
-      }
+      if (wanted || window.__rjAuthLink) sayFailed();
       wanted = false;
       setBusy(false);
       return;
@@ -119,7 +133,7 @@ export function initAuthLoader({ loadLazyModule, importModule = () => import("./
     // A mailed link opens its own panel, which the login form must not replace.
     // initAuthUI takes the token, so this is read first.
     const linkWaiting = Boolean(window.__rjAuthLink);
-    module.initAuthUI();
+    module.initAuthUI({ whenStyled });
     if (wanted && !linkWaiting) window.dispatchEvent(new Event("request-login-modal"));
   };
 
@@ -148,7 +162,7 @@ export function initAuthLoader({ loadLazyModule, importModule = () => import("./
   // click that follows a failed one tries again.
   const loginButton = document.getElementById("nav-login-btn");
   const headStart = () => {
-    downloadOnce().catch(() => {});
+    Promise.all([fetchModule(), fetchStyles()]).catch(() => {});
   };
   loginButton?.addEventListener("pointerenter", headStart, { once: true, signal });
   loginButton?.addEventListener("focus", headStart, { once: true, signal });

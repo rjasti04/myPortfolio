@@ -23,7 +23,14 @@ const GLOBALS = ["window", "document", "localStorage", "Element", "HTMLElement",
 let dom;
 
 /** Boots the loader on a fresh page. `blocked` makes storage throw. */
-async function boot({ url = "https://rjasti.com/", stored = {}, link = null, blocked = false, onLine = true } = {}) {
+async function boot({
+  url = "https://rjasti.com/",
+  stored = {},
+  link = null,
+  blocked = false,
+  onLine = true,
+  failImport = false,
+} = {}) {
   dom = new JSDOM(FIXTURE, { url });
   const { window } = dom;
   window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
@@ -48,7 +55,7 @@ async function boot({ url = "https://rjasti.com/", stored = {}, link = null, blo
     opened: 0,
     linkAtInit: undefined,
     // Set to reject the next import.
-    failImport: false,
+    failImport,
     failInit: false,
     button: () => window.document.getElementById("nav-login-btn"),
     sheet: () => window.document.getElementById("auth-modal-css"),
@@ -62,12 +69,12 @@ async function boot({ url = "https://rjasti.com/", stored = {}, link = null, blo
   };
   // What auth-ui.js does when started: take the link, then listen for itself.
   const module = {
-    initAuthUI() {
+    initAuthUI({ whenStyled }) {
       page.inits += 1;
       if (page.failInit) throw new Error("a bug in auth-ui.js");
       page.linkAtInit = window.__rjAuthLink;
       delete window.__rjAuthLink;
-      window.addEventListener("request-login-modal", () => (page.opened += 1));
+      window.addEventListener("request-login-modal", () => whenStyled(() => (page.opened += 1)));
     },
   };
   const { initAuthLoader } = await import("../js/auth-loader.js");
@@ -102,10 +109,10 @@ describe("Account code: when it loads", () => {
   for (const key of ["rj_access_token", "rj_refresh_token"]) {
     it(`starts at once when ${key} is stored, and opens nothing`, async () => {
       const page = await boot({ stored: { [key]: "token" } });
-      assert.equal(page.imports, 1);
+      assert.equal(page.inits, 1, "the header does not wait for the dialog's stylesheet");
+      assert.equal(page.fetching(), true, "which is on its way");
       await page.styles();
-      assert.equal(page.inits, 1);
-      assert.equal(page.opened, 0);
+      assert.deepEqual([page.imports, page.inits, page.opened], [1, 1, 0]);
     });
   }
 
@@ -232,13 +239,30 @@ describe("Account code: Sign in", () => {
     assert.equal(page.button().hasAttribute("aria-busy"), false);
   });
 
-  it("does not open by itself after a failure nobody was waiting on", async () => {
+  it("does not say or open anything after a failure nobody was waiting on", async () => {
+    const page = await boot({ stored: { rj_access_token: "token" }, failImport: true });
+    await page.styles();
+    assert.equal(page.toast(), "");
+    page.failImport = false;
+    page.click();
+    await settle();
+    assert.deepEqual([page.inits, page.opened], [1, 1]);
+  });
+
+  it("keeps a signed-in header without the stylesheet, and holds its dialogs until a retry brings it", async () => {
     const page = await boot({ stored: { rj_access_token: "token" } });
     await page.styles("error");
-    assert.equal(page.toast(), "");
-    page.click();
+    assert.deepEqual([page.inits, page.toast()], [1, ""]);
+
+    const ask = () => window.dispatchEvent(new Event("request-login-modal"));
+    ask();
+    await page.styles("error");
+    assert.equal(page.opened, 0);
+    assert.match(page.toast(), /Couldn't open sign-in/);
+
+    ask();
     await page.styles();
-    assert.deepEqual([page.inits, page.opened], [1, 1]);
+    assert.equal(page.opened, 1);
   });
 });
 

@@ -88,10 +88,13 @@ None.
    loader takes a query-string token out of the address bar and puts it in
    `window.__rjAuthLink`, unless the inline script already filled it.
 2. The download is memoised. It switches on `#auth-modal-css` and imports `auth-ui.js`
-   through `loadLazyModule()`, both at once. A failure of either clears the memo.
-3. Only when both are here does the loader call `initAuthUI()`, once. *Amended: the draft
-   let `auth-ui.js` start itself on import. It could then arrive before its stylesheet, and
-   a mailed link would open the dialog unstyled.*
+   through `loadLazyModule()`, both at once, with `auth.js` and `confirm-dialog.js` beside
+   it to save a round trip. A failure clears the memo.
+3. The loader calls `initAuthUI()`, once, when both are here. *Amended: the draft let
+   `auth-ui.js` start itself on import. It could then arrive before its stylesheet, and a
+   mailed link would open the dialog unstyled.* For a stored session with no dialog waiting
+   it starts on the script alone, so that the header needs no stylesheet it does not use;
+   every later request for a dialog waits for the file. *Amended after the impact review.*
 4. The loader removes its own listeners first, then sends `request-login-modal` if a visitor
    asked for the dialog and no mailed link is waiting. After that it does nothing.
 5. Hover and focus only download. *Amended: starting on focus would redraw the button that
