@@ -110,7 +110,8 @@ Instrument Explorer, and Alerts, deployed into `dist/quant/` with legacy
 .
 ├── frontend/                    # Static SPA + PWA (source of truth, runs standalone)
 │   ├── index.html               # Single page: all 8 sections, CSP, inline theme bootstrap, pre-boot section router
-│   ├── styles.css               # ~15.5k lines, 28 `#region` blocks (grep '#region' for a map)
+│   ├── styles.css               # ~11k lines, 25 `#region` blocks (grep '#region' for a map)
+│   ├── activity.css / chat.css  # The Activity section; the chat window and AI page. Fetched on demand
 │   ├── styles/                  # Design-token reference (tokens.css): live tokens plus proposed ones; no page links it and the build skips it
 │   ├── auth-modal.css           # Account modal, 2FA and session UI; fetched on demand
 │   ├── app-chrome.css / app-shared.css # Shared header/footer chrome, app-switcher and `?` shortcuts sheet for standalone apps

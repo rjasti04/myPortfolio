@@ -1,0 +1,2872 @@
+/* The chat window's and the AI page's styles (index.html #chat-dialog, #ai).
+ *
+ * Linked `disabled` after styles.css, so a visitor who never opens a chat does
+ * not download them; main.js switches them on (js/lazy-styles.js). styles.css
+ * keeps both unseen until then, and keeps the launcher button, the update
+ * banner and the rules the chat shares with other parts of the page.
+ */
+
+pre code.highlighted-code {
+  display: block;
+  font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", Menlo, monospace;
+  font-size: var(--text-body-xs);
+  line-height: var(--leading-body);
+  tab-size: 2;
+  overflow-x: auto;
+}
+
+.token-keyword {
+  color: #ff79c6;
+  font-weight: 600;
+}
+
+.token-string {
+  color: #f1fa8c;
+}
+
+.token-comment {
+  color: #6272a4;
+  font-style: italic;
+}
+
+.token-function {
+  color: #50fa7b;
+}
+
+.token-number {
+  color: #bd93f9;
+}
+
+body:not(.dark-theme) .token-keyword {
+  color: #d97706;
+  font-weight: 600;
+}
+
+body:not(.dark-theme) .token-string {
+  color: #059669;
+}
+
+body:not(.dark-theme) .token-comment {
+  color: #64748b;
+  font-style: italic;
+}
+
+body:not(.dark-theme) .token-function {
+  color: #2563eb;
+}
+
+body:not(.dark-theme) .token-number {
+  color: #7c3aed;
+}
+
+.code-copy-btn {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  background: rgba(255, 255, 255, 0.15);
+  backdrop-filter: blur(var(--blur-sm));
+  -webkit-backdrop-filter: blur(var(--blur-sm));
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  padding: 4px 10px;
+  font-size: var(--text-2xs);
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition:
+    background var(--motion-base) ease,
+    transform var(--motion-base) ease,
+    color var(--motion-base) ease;
+  z-index: 10;
+}
+
+.code-copy-btn:hover {
+  background: var(--accent-fill);
+  color: var(--on-accent);
+  transform: translateY(-1px);
+}
+
+.code-copy-btn.copied {
+  background: var(--color-success-fill);
+  color: var(--on-error);
+}
+
+.chat-dialog {
+  width: 350px;
+  height: 450px;
+  /* --card-bg + blur, as .ai-container carries: the two are the same object at
+     two sizes, and flat --bg made this the one floating panel on the site with
+     no glass. --surface is 92%/90% opaque, so the no-backdrop-filter fallback
+     is the fill itself and needs no entry in the fallbacks region. */
+  background: var(--glass-sheen), var(--card-bg);
+  backdrop-filter: var(--glass-filter);
+  -webkit-backdrop-filter: var(--glass-filter);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--glass-rim), var(--elev-3);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  transition:
+    opacity var(--motion-medium) var(--ease-standard),
+    transform var(--motion-medium) var(--ease-enter);
+  transform-origin: bottom right;
+}
+
+.chat-dialog:not(.hidden) {
+  animation: messageFade var(--motion-medium) var(--ease-enter);
+}
+
+.chat-dialog.hidden {
+  opacity: 0;
+  transform: scale(0.98);
+  pointer-events: none;
+}
+
+.chat-header {
+  padding: 15px 20px;
+  /* Was rgba(255, 255, 255, 0.1) - a lift in the dark theme and nothing at all
+     over the light one, where the header had only its bottom border. The token
+     flips with the theme, and is what #ai's table headers already use. */
+  background: var(--wash-raise);
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.chat-title-group {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.chat-avatar {
+  width: 35px;
+  height: 35px;
+  background: var(--accent-fill);
+  color: var(--on-accent);
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: var(--text-body-lg);
+}
+
+.chat-title {
+  display: flex;
+  flex-direction: column;
+}
+
+.chat-name {
+  font-weight: var(--weight-bold);
+  font-size: var(--text-body-sm);
+  color: var(--text);
+}
+
+.chat-status {
+  font-size: var(--text-2xs);
+  color: var(--muted);
+  font-weight: var(--weight-semibold);
+}
+
+/* Green only when it is true: the label used to read "Online" in green with
+   no API configured and with the device offline. chat.js sets data-state. */
+.chat-status[data-state="online"] {
+  color: var(--color-success);
+}
+
+.chat-header-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2xs);
+}
+
+/* The rail's controls on the AI page - .ai-close-btn and .ai-sidebar-toggle -
+   are a 36px box with a transparent border, an accent-soft hover and a focus
+   ring. These two do the same job in the same kind of header, so they take the
+   same treatment rather than staying bare glyphs: at 4px of padding on a
+   --text-body-sm icon the New chat target inked about 22px, and neither button
+   drew any focus indicator at all. 36px is the same compromise .ai-close-btn
+   makes against --min-touch-target - the pair sit in a row, so full 44px boxes
+   would collide - and the gap tightens to --space-2xs to pay for the wider
+   boxes without moving the header's edges. */
+.chat-close-btn,
+.chat-header-btn {
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  background: none;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  color: var(--muted);
+  cursor: pointer;
+  transition:
+    background-color var(--motion-fast) var(--ease-standard),
+    border-color var(--motion-fast) var(--ease-standard),
+    color var(--motion-fast) var(--ease-standard);
+}
+
+.chat-close-btn {
+  font-size: var(--text-body-lg);
+}
+
+.chat-header-btn {
+  font-size: var(--text-body-sm);
+}
+
+.chat-close-btn:hover,
+.chat-header-btn:hover {
+  background: var(--accent-soft);
+  border-color: var(--accent-mild);
+  color: var(--accent-text);
+}
+
+.chat-messages {
+  flex: 1;
+  min-height: 0;
+  padding: 15px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  scrollbar-width: thin;
+}
+
+.chat-message {
+  max-width: 75%;
+  min-width: 96px;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  overflow: visible;
+  padding: 12px 16px;
+  border-radius: var(--radius-md);
+  font-size: var(--text-body-sm);
+  line-height: var(--leading-body);
+  /* A pasted URL or hash has no break point and pushed the bubble past the
+     dialog's edge. */
+  overflow-wrap: anywhere;
+  animation: slide-up var(--motion-medium) var(--ease-enter) forwards;
+}
+
+.chat-message.bot {
+  background: var(--skill-bg);
+  color: var(--text);
+  align-self: flex-start;
+  border-bottom-left-radius: 4px;
+  border: 1px solid var(--border);
+}
+
+.chat-message.bot pre {
+  background: var(--bg);
+  padding: 10px 12px;
+  border-radius: 8px;
+  overflow-x: auto;
+  margin: 12px 0;
+  border: 1px solid var(--border);
+}
+
+.chat-message.bot code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  background: var(--bg);
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-size: var(--text-xs);
+}
+
+.chat-message.bot pre code {
+  padding: 0;
+  background: none;
+  font-size: var(--text-body-xs);
+}
+
+.chat-message.bot a {
+  color: var(--accent-text);
+  text-decoration: underline;
+}
+
+/* A fixed slate gradient with a second hard-coded copy under
+   `body:not(.dark-theme)`: the question bubble stayed the same graphite
+   whatever the customiser did to the accent, which is why the AI page's
+   `#ai .chat-message.user` block calls this "the one surface on the site that
+   belongs to no palette" and declines to inherit it.
+
+   That page marks its question turn with --accent-fill, as a 3px rule down the
+   leading edge. At 350px a bubble is still the right shape - the measure is too
+   narrow for the document column that rule belongs to - so the same accent
+   arrives as the fill instead, and the two surfaces now mark the user's turn
+   with one colour. --on-accent is 11.2:1 on citron in both themes, so the
+   light-theme override has nothing left to correct. */
+.chat-message.user {
+  background: var(--accent-fill);
+  color: var(--on-accent);
+  align-self: flex-end;
+  border-bottom-right-radius: var(--radius-xs);
+  border: 1px solid var(--accent-hover);
+  box-shadow: var(--elev-2);
+}
+
+/* Chat Message & Integrated Action Bar */
+.chat-message:has(.msg-actions) {
+  margin-bottom: 12px;
+}
+
+.msg-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  padding: 4px 6px;
+  border-radius: 8px;
+  font-size: var(--text-xs);
+  opacity: 0.85;
+  user-select: none;
+  transition:
+    opacity var(--motion-base) ease,
+    background-color var(--motion-base) ease,
+    border-color var(--motion-base) ease;
+  width: fit-content;
+}
+
+/* Follows the bubble above from a dark ground to a light one: white ink would
+   now be about 1.7:1 on the accent fill. The chip is a black wash and dark ink
+   instead, which is the same relationship it had before, inverted. */
+.chat-message.user .msg-actions {
+  align-self: flex-end;
+  margin-left: auto;
+  background: hsl(0, 0%, 0%, 0.1);
+  border: 1px solid hsl(0, 0%, 0%, 0.18);
+  color: var(--on-accent);
+}
+
+.chat-message.bot .msg-actions {
+  align-self: flex-start;
+  background: rgba(0, 0, 0, 0.04);
+  border: 1px solid var(--border);
+  color: var(--muted);
+}
+
+body.dark-theme .chat-message.bot .msg-actions {
+  background: rgba(255, 255, 255, 0.05);
+  border-color: rgba(255, 255, 255, 0.1);
+}
+
+.chat-message:hover .msg-actions,
+.msg-actions:hover {
+  opacity: 1 !important;
+}
+
+.chat-message.user .msg-actions .msg-action-btn,
+.chat-message.user .msg-actions span,
+.chat-message.user .msg-actions div {
+  color: var(--on-accent);
+}
+
+.chat-message.user .msg-actions svg,
+.chat-message.user .msg-actions i {
+  fill: var(--on-accent);
+  stroke: var(--on-accent);
+  color: var(--on-accent);
+}
+
+.msg-action-btn {
+  background: transparent;
+  border: none;
+  color: inherit;
+
+  /* Was 28px against the project's own --min-touch-target of 44px. The full
+     44 is not reachable here: these sit in a row with a 6px gap, so 44px
+     boxes would overlap their neighbours and make a tap ambiguous - worse
+     than a small target. 36 is the largest that keeps each target its own. */
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: var(--text-sm);
+  border-radius: 6px;
+  opacity: 0.9;
+
+  /* .copy-tooltip is position: absolute with top: -32px; left: 50%. Without a
+     containing block here it resolved against .chat-message, so "Copied!"
+     surfaced above the middle of the whole bubble instead of over the button -
+     on a long answer, hundreds of pixels from the pointer. */
+  position: relative;
+  transition:
+    background-color var(--motion-base) ease,
+    transform var(--motion-fast) ease,
+    color var(--motion-base) ease,
+    opacity var(--motion-base) ease;
+}
+
+.msg-action-btn i {
+  font-family: "Font Awesome 6 Free", sans-serif;
+  font-style: normal;
+  font-weight: 900;
+}
+
+.chat-message.user .msg-action-btn:hover,
+.chat-message.user .msg-action-btn:focus-visible {
+  background: hsl(0, 0%, 0%, 0.14);
+  color: var(--on-accent);
+  opacity: 1;
+  transform: scale(1.06);
+}
+
+.chat-message.bot .msg-action-btn:hover,
+.chat-message.bot .msg-action-btn:focus-visible {
+  background: rgba(0, 0, 0, 0.08);
+  color: var(--text);
+  opacity: 1;
+  transform: scale(1.06);
+}
+
+body.dark-theme .chat-message.bot .msg-action-btn:hover,
+body.dark-theme .chat-message.bot .msg-action-btn:focus-visible {
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--text);
+}
+
+.msg-action-btn.active {
+  opacity: 1;
+  color: var(--accent-text);
+  background: var(--accent-soft);
+}
+
+.chat-message.user .msg-action-btn.active {
+  color: var(--on-accent);
+  background: hsl(0, 0%, 0%, 0.22);
+}
+
+/* The truncation note on a reply that hit the server's length ceiling. */
+.msg-truncated {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-right: 4px;
+  font-size: var(--text-2xs);
+  color: var(--color-warning);
+}
+
+.msg-feedback-note {
+  font-size: var(--text-2xs);
+  color: var(--muted);
+  margin-left: var(--space-xs);
+  white-space: nowrap;
+}
+
+.msg-feedback-note[hidden] {
+  display: none;
+}
+
+/* Regenerate replaces the most recent reply, so it is only offered there.
+   On any earlier message the button was still clickable and silently rewrote
+   a different bubble further down the transcript. A bot message stops being
+   the last child the moment the next turn is appended. */
+.chat-messages .chat-message.bot:not(:last-child) .msg-retry-btn,
+.ai-messages .chat-message.bot:not(:last-child) .msg-retry-btn {
+  display: none;
+}
+
+/* Floating copy tooltip */
+.copy-tooltip {
+  position: absolute;
+  top: -32px;
+  left: 50%;
+  transform: translateX(-50%) translateY(4px);
+  background: rgba(20, 24, 33, 0.94);
+  color: #fff;
+  font-size: var(--text-2xs);
+  font-weight: 600;
+  padding: 3px 8px;
+  border-radius: 4px;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transition:
+    opacity var(--motion-base) ease,
+    transform var(--motion-base) ease;
+  box-shadow: var(--elev-2);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  z-index: 100;
+}
+
+.copy-tooltip.show {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+
+.msg-copy-btn.copied {
+  color: var(--color-success) !important;
+}
+
+.chat-widget-starters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+  padding: 0 15px 12px;
+  flex-shrink: 0;
+}
+
+.chat-widget-starters[hidden] {
+  display: none;
+}
+
+.chat-widget-starter-chip {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--min-touch-target);
+  padding: var(--space-xs) var(--space-md);
+  background: var(--wash-raise);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-full);
+  color: var(--text);
+  font-family: inherit;
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-snug);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color var(--motion-base) var(--ease-standard),
+    border-color var(--motion-base) var(--ease-standard),
+    color var(--motion-base) var(--ease-standard);
+}
+
+.chat-widget-starter-chip:hover {
+  background: var(--accent-soft);
+  border-color: var(--accent-mild);
+  color: var(--accent-text);
+}
+
+.chat-widget-starter-chip:focus-visible {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.chat-input-area {
+  padding: var(--space-lg);
+  border-top: 1px solid var(--border);
+  display: flex;
+  gap: var(--space-sm);
+}
+
+/* min-width: 0 lets the field give up width: an input's intrinsic size kept
+   it wide enough to push Send out of a 335px dialog. */
+.chat-input {
+  flex: 1;
+  min-width: 0;
+  padding: 10px 15px;
+  border-radius: var(--radius);
+  border: 1px solid var(--control-border);
+  background: var(--bg);
+  color: var(--text);
+  font-family: inherit;
+  outline: none;
+  transition: border-color var(--motion-base) var(--ease-standard);
+}
+
+.chat-input:focus {
+  border-color: var(--accent-fill);
+}
+
+/* A border-colour change alone is not a focus indicator: it fails WCAG 2.2
+   SC 2.4.11 and is invisible against several of the customiser's palettes.
+   Matches the outline convention used elsewhere in this file. */
+.chat-input:focus-visible {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+/* Both buttons were 40px, under --min-touch-target, and both were painted in
+   --accent-fill. The AI page's .ai-send-btn / .ai-mic-btn pair carries the
+   argument against that second part: voice input is an alternative to typing,
+   not a second Send, and two accent discs read as a choice between two equal
+   actions. Same conclusion here, so the mic keeps no disc and carries its state
+   in colour; the glyph-sizing arithmetic in that block is for a 44px control in
+   a 780px composer and is not worth importing at this size. */
+.chat-send-btn,
+.chat-mic-btn {
+  width: var(--min-touch-target);
+  height: var(--min-touch-target);
+  min-width: var(--min-touch-target);
+  min-height: var(--min-touch-target);
+  border-radius: 50%;
+  border: none;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: var(--text-sm);
+  transition:
+    background-color var(--motion-base) var(--ease-standard),
+    color var(--motion-base) var(--ease-standard),
+    transform var(--motion-base) var(--ease-standard);
+  flex-shrink: 0;
+}
+
+.chat-mic-btn {
+  background: transparent;
+  color: var(--muted);
+}
+
+.chat-mic-btn:hover:not(:disabled) {
+  color: var(--accent-text);
+}
+
+.chat-send-btn {
+  background: var(--accent-fill);
+  color: var(--on-accent);
+}
+
+.chat-send-btn:hover:not(:disabled) {
+  background: var(--accent-hover);
+  color: var(--on-accent-hover);
+  transform: scale(1.06);
+}
+
+.chat-send-btn:disabled,
+.chat-mic-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.chat-send-btn:disabled {
+  background: var(--accent-mild);
+}
+
+@media (width <=640px) {
+  .chat-dialog {
+    width: calc(100vw - 40px);
+    height: 60vh;
+  }
+
+  .chat-header {
+    padding: 16px 20px;
+  }
+
+  .chat-input {
+    font-size: var(--text-base);
+    /* Prevents zoom on iOS */
+  }
+}
+
+/* #region AI PAGE -----------------------------------------------------*/
+
+/* ── Transcript notices ──
+   A conversation arriving from the server, and one that failed to arrive, are
+   both distinct from an empty conversation. Painted into both the widget and
+   the AI page, so neither surface reports a failure as emptiness. */
+.chat-transcript-notice {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: var(--space-xl) var(--space-lg);
+  color: var(--muted);
+  text-align: center;
+}
+
+.chat-transcript-notice .fa-spinner {
+  font-size: var(--text-body-lg);
+  opacity: 0.7;
+}
+
+.chat-transcript-notice-text {
+  margin: 0;
+  font-size: var(--text-body-sm);
+}
+
+.chat-transcript-error .chat-transcript-notice-text {
+  color: var(--color-error);
+}
+
+.chat-transcript-retry {
+  padding: var(--space-xs) 14px;
+  /* The project's own touch-target token: uiux.md finding 14 was two message
+     actions that ignored it. */
+  min-height: var(--min-touch-target);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-full);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: var(--text-body-sm);
+  cursor: pointer;
+}
+
+.chat-transcript-retry:hover,
+.chat-transcript-retry:focus-visible {
+  border-color: var(--accent-text);
+  color: var(--accent-text);
+}
+
+/* ── AI page ──
+   Every other section of this site is a document. This one is an app, and the
+   layout is built from four decisions:
+
+     1. The shell owns the viewport and nothing outside the panel scrolls.
+        `.layout` is pinned to 100dvh, `main` becomes a flex column that
+        re-pads the section to a bare gutter, and `#ai` takes `flex: 1` of what
+        is left - the same mechanism the #home shell uses. Nothing here does
+        viewport arithmetic, so nothing drifts when the header resizes. Scroll
+        lives in `.ai-content-area` and `.ai-sidebar-history`, nowhere else.
+
+     2. One reading column, and the question is its heading. Neither turn is a
+        bubble: the question is set one step up in size against an accent rule
+        on the left, the answer is plain prose underneath it, and both start on
+        the same edge. Scanning a long thread is then a matter of running the
+        eye down the accent rules - which is what alternating left/right bubbles
+        made impossible, because the two roles never shared a leading edge.
+
+     3. The composer is the anchor, not a footer. On an empty thread it sits
+        directly under the greeting in the middle of the panel, where the eye
+        already is; the moment a turn exists it docks to the bottom edge. Two
+        auto margins do that, with no second layout and no JS.
+
+     4. One measure for everything. Transcript, composer and empty state all
+        resolve to --ai-measure, so question, answer and input share two edges
+        down the whole screen rather than three different ones.
+
+   The corner widget keeps its bubbles: the shared `.chat-message` rules stay
+   untouched and every override in this region is #ai-scoped. */
+
+#ai {
+  /* The reading measure. 780px at 16px is ~90 characters set in Plus Jakarta
+     Sans - the width ChatGPT and Claude both land on, and wide enough that a
+     fenced block or a four-column table stops needing its own scrollbar. */
+  --ai-measure: 780px;
+  --ai-rail: 280px;
+  --ai-pad-x: clamp(16px, 3vw, 44px);
+  --ai-topbar-h: 56px;
+  /* The space that opens a new question, and half of it under the answer that
+     closes the last one. One token, so the rhythm of the thread is edited in
+     one place. */
+  --ai-turn-gap: 32px;
+
+  position: relative;
+  /* A flex item's default `min-height: auto` is its content height, which is
+     what would let a long transcript push the panel past the fold instead of
+     handing the overflow to .ai-content-area. */
+  min-height: 0;
+}
+
+/* ── The panel is the page ──
+   Three rules, one per level of the shell, and no viewport arithmetic in any
+   of them.
+
+   .layout is `min-height: 100vh` for a document; here it is exactly 100dvh, so
+   a phone's collapsing address bar shrinks the panel rather than leaving the
+   last band of it under the toolbar. min-height has to go with it or it wins
+   on any viewport where 100vh > 100dvh.
+
+   `main` drops its document padding for a gutter measured off the same token
+   the header sticks to. The header is `position: sticky; top:
+   var(--header-sticky-offset)`, so it PAINTS that far below the flow box main
+   starts after - sticky pushes DOWN as well as up, and with nothing to scroll
+   here the offset applies at rest. Without adding it back, the top of the
+   panel renders underneath the pill.
+
+   Nothing here reads --header-height. `header.scrolled` rewrites that token to
+   56px on its own element, so any calc() against it outside the header was
+   already a stale 72. Flex asks the browser for what is left instead.
+
+   Scoped to .js-enabled because #ai keeps no `active` class in the markup:
+   without JS every section renders stacked and the panel is one block in a
+   long document, which is the right fallback. */
+.js-enabled .layout:has(> main > #ai.active) {
+  height: 100dvh;
+  min-height: 0;
+}
+
+.js-enabled main:has(> #ai.active) {
+  /* What is left between the panel and the bottom edge of the viewport. The
+     sides are main's own --page-pad-inline, so the panel is exactly as wide
+     as #contact's card at every width. */
+  --ai-gutter: 58px;
+  /* The top is deliberately not the gutter. Both the header and the panel are
+     elevated surfaces with their own shadow, and at the gutter's 12px the two
+     shadows almost meet and the pair reads as one stacked slab rather than a
+     bar above a panel.
+
+     #contact is the only other section that opens on a card rather than a
+     heading, so it is the one to match: its .contact-section lands at main's
+     top padding plus --page-card-offset, and the header PAINTS
+     --header-sticky-offset below the flow box main starts after, so what a
+     visitor actually sees between the pill and the card is the first two
+     minus the third. Subtracting the offset here makes this rule's own
+     padding-block add it straight back - that is the point, and it is what
+     leaves the same measured gap on both pages. Hardcoding the result
+     instead was how the two drifted apart: 34 against contact's 42 on a
+     desktop, and 20 against 62 on a phone, where the panel's shadow ran into
+     the pill's.
+
+     That holds down to 641px, where --page-pad-block-start's own override
+     carries it. At 640px and below #contact drops its card offset and opens
+     on a flat 24px, so --ai-header-gap is overridden to match further down
+     this region. */
+  --ai-header-gap: calc(var(--page-pad-block-start) + var(--page-card-offset) - var(--header-sticky-offset, 16px));
+
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding-block: calc(var(--header-sticky-offset, 16px) + var(--ai-header-gap))
+    calc(var(--ai-gutter) + var(--mobile-bottom-nav-height, 0px) + env(safe-area-inset-bottom, 0px));
+  padding-inline: var(--page-pad-inline);
+}
+
+.js-enabled #ai.active {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+/* The document scrolls on every other section, so the lock is scoped to this
+   one. It is a guard rather than the mechanism - the flex chain above already
+   sizes the shell to the viewport - and it is what makes the transcript the
+   only thing on screen that moves. */
+.js-enabled body:has(main > #ai.active) {
+  overflow: hidden;
+}
+
+.ai-container {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  position: relative;
+  background: var(--glass-sheen), var(--card-bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  /* The page's shell, not chrome over it: --card-bg's 0.92 and no blur (see
+     the Liquid Glass note in :root). The rail, its scrim and the session
+     menu are z-indexed against this box, so it keeps a stacking context. */
+  isolation: isolate;
+  overflow: hidden;
+  box-shadow: var(--glass-rim), var(--elev-3);
+}
+
+/* ── Rail ──
+   A list of conversations, and nothing else. Everything in it is quiet at
+   rest: the panel's job is the answer, and a 280px column of accent beside it
+   competes with the thing the visitor came for. */
+.ai-sidebar {
+  width: var(--ai-rail);
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--wash-sink);
+  border-right: 1px solid var(--border);
+  transition:
+    width var(--motion-medium) var(--ease-standard),
+    opacity var(--motion-medium) var(--ease-standard),
+    transform var(--motion-medium) var(--ease-standard);
+  z-index: 10;
+}
+
+.ai-container.sidebar-hidden .ai-sidebar {
+  width: 0;
+  opacity: 0;
+  transform: translateX(-16px);
+  pointer-events: none;
+}
+
+.ai-sidebar-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 9;
+  background: hsl(0, 0%, 0%, 0.45);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--motion-medium) var(--ease-standard);
+  display: none;
+}
+
+.ai-sidebar-header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  padding: var(--space-md) var(--space-md) 10px;
+}
+
+/* The rail's primary action, not the page's. `.btn`'s gradient face, glow and
+   ripple made a 240px slab the loudest thing on screen, above the answer it is
+   meant to sit beside - so this button is not a `.btn` at all. Soft accent at
+   rest, solid on hover: the same promotion the history rows use. */
+.new-chat-btn {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-sm);
+  padding: 10px 14px;
+  background: var(--accent-soft);
+  border: 1px solid color-mix(in srgb, var(--accent-fill) 34%, transparent);
+  border-radius: var(--radius-sm);
+  color: var(--accent-text);
+  font-family: inherit;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-bold);
+  cursor: pointer;
+  transition:
+    background-color var(--motion-base) var(--ease-standard),
+    border-color var(--motion-base) var(--ease-standard),
+    color var(--motion-base) var(--ease-standard);
+}
+
+.new-chat-btn:hover {
+  background: var(--accent-fill);
+  border-color: var(--accent-fill);
+  color: var(--on-accent);
+}
+
+.ai-close-btn,
+.ai-sidebar-toggle {
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  color: var(--muted);
+  font-size: var(--text-xs);
+  cursor: pointer;
+  transition:
+    background-color var(--motion-base) var(--ease-standard),
+    border-color var(--motion-base) var(--ease-standard),
+    color var(--motion-base) var(--ease-standard);
+}
+
+.ai-close-btn:hover,
+.ai-sidebar-toggle:hover {
+  background: var(--accent-soft);
+  border-color: var(--accent-mild);
+  color: var(--accent-text);
+}
+
+/* The page's own controls, on the same outline convention as the rest of the
+   file. A border or a background change is not a focus indicator (WCAG 2.2
+   SC 2.4.11), and most of these are transparent at rest. */
+.ai-sidebar-toggle:focus-visible,
+.ai-close-btn:focus-visible,
+.new-chat-btn:focus-visible,
+.btn-clear:focus-visible,
+.ai-mic-btn:focus-visible,
+.ai-jump-btn:focus-visible,
+.ai-suggestion-card:focus-visible,
+.session-menu-btn:focus-visible,
+.session-dropdown-menu .dropdown-item:focus-visible,
+.sidebar-search-input:focus-visible,
+#ai .msg-action-btn:focus-visible {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+/* Sidebar search. renderSidebar() reveals this once the history is worth
+   filtering, so it is hidden rather than absent - the rail keeps one layout. */
+.ai-sidebar-search {
+  padding: 0 var(--space-md) 10px;
+}
+
+.ai-sidebar-search.hidden {
+  display: none;
+}
+
+.sidebar-search-wrapper {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.sidebar-search-wrapper .search-icon {
+  position: absolute;
+  left: 11px;
+  font-size: var(--text-2xs);
+  color: var(--muted);
+  pointer-events: none;
+}
+
+.sidebar-search-input {
+  width: 100%;
+  padding: var(--space-sm) 10px var(--space-sm) var(--space-2xl);
+  background: var(--wash-raise);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  font-family: inherit;
+  font-size: var(--text-sm);
+  color: var(--text);
+  outline: none;
+  transition:
+    background-color var(--motion-fast) var(--ease-standard),
+    border-color var(--motion-fast) var(--ease-standard);
+}
+
+.sidebar-search-input:focus {
+  border-color: var(--accent-fill);
+}
+
+.ai-sidebar-history {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 var(--space-sm) var(--space-sm);
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+
+/* ── History groups ──
+   A flat list of thirty titles is a wall. renderSidebar() buckets them by
+   recency and labels each bucket, so "the one from yesterday" is a two-step
+   lookup rather than a read of every row. The label is an eyebrow, not a
+   heading: it names the bucket and gets out of the way. */
+.ai-history-group + .ai-history-group {
+  margin-top: 14px;
+}
+
+.ai-history-group-label {
+  padding: var(--space-xs) 10px var(--space-xs);
+  font-size: var(--text-2xs);
+  font-weight: var(--weight-bold);
+  letter-spacing: var(--tracking-caps);
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+/* Only reachable by clearing the history or filtering it to nothing, which is
+   exactly when a blank rail reads as a bug rather than as a state. */
+.ai-history-empty {
+  padding: var(--space-xl) 14px;
+  text-align: center;
+  font-size: var(--text-sm);
+  line-height: var(--leading-snug);
+  color: var(--muted);
+}
+
+.ai-history-empty i {
+  display: block;
+  margin-bottom: var(--space-sm);
+  font-size: var(--text-xl);
+  color: var(--accent-text);
+  opacity: 0.55;
+}
+
+.history-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2xs);
+  margin-bottom: 1px;
+  padding-right: var(--space-xs);
+  border-radius: var(--radius-sm);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-regular);
+  color: var(--muted);
+  transition:
+    background-color var(--motion-base) var(--ease-standard),
+    color var(--motion-base) var(--ease-standard);
+}
+
+/* The title is the control. The row used to be a bare div with a click
+   listener - no tab stop, no role, nothing for a screen reader to announce -
+   which put the entire chat history out of reach of the keyboard. It is a
+   button now, carrying the row's own padding, and the ::after below stretches
+   its hit area over the whole row so nothing is lost by the change. */
+.history-item-open {
+  flex: 1;
+  min-width: 0;
+  padding: var(--space-sm) var(--space-3xs) var(--space-sm) 14px;
+  background: none;
+  border: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.history-item-open::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius-sm);
+}
+
+/* On the stretched hit area, not on the text box, so the ring frames the row
+   the way the hover wash does. */
+.history-item-open:focus-visible {
+  outline: none;
+}
+
+.history-item-open:focus-visible::after {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: -3px;
+}
+
+/* "You are here" as a marker rather than as a fill. The open conversation used
+   to be a solid accent slab - one row of the rail painted louder than the
+   answer beside it. A short accent bar plus the weight change reads at a
+   glance and leaves the row the same colour as its neighbours. */
+.history-item::before {
+  content: "";
+  position: absolute;
+  left: 5px;
+  top: 50%;
+  width: 3px;
+  height: 0;
+  border-radius: 2px;
+  background: var(--accent-fill);
+  transform: translateY(-50%);
+  transition: height var(--motion-base) var(--ease-standard);
+}
+
+.history-item:hover {
+  background: var(--wash-raise);
+  color: var(--text);
+}
+
+.history-item.active {
+  background: var(--accent-soft);
+  color: var(--text);
+  font-weight: var(--weight-bold);
+}
+
+.history-item.active::before {
+  height: 18px;
+}
+
+.session-menu-btn {
+  position: relative;
+  z-index: 1;
+  flex-shrink: 0;
+
+  /* 4px/6px of padding around a --text-xs glyph came out around 20x24 - under
+     the 24x24 WCAG 2.2 floor on the narrow axis, for the only route to Rename
+     and Delete. It has no neighbours in the row, so it can take the full
+     token. */
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--min-touch-target);
+  height: var(--min-touch-target);
+  padding: 0;
+  background: none;
+  border: none;
+  border-radius: var(--radius-xs);
+  color: inherit;
+  font-size: var(--text-xs);
+  opacity: 0;
+  cursor: pointer;
+  transition:
+    opacity var(--motion-fast) var(--ease-standard),
+    background-color var(--motion-fast) var(--ease-standard);
+}
+
+.history-item:hover .session-menu-btn,
+.session-menu-btn.active,
+.session-menu-btn:focus-visible {
+  opacity: 0.8;
+}
+
+.session-menu-btn:hover {
+  opacity: 1;
+  background: var(--accent-soft);
+}
+
+/* Pointer-coarse devices have no hover to give, so the row's own menu has to
+   be permanently reachable there. */
+@media (hover: none) {
+  .session-menu-btn {
+    opacity: 0.7;
+  }
+}
+
+.session-dropdown-menu {
+  position: absolute;
+  right: 8px;
+  top: 36px;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  min-width: 128px;
+  padding: var(--space-2xs);
+  background: var(--glass-sheen), var(--glass-dense);
+  backdrop-filter: var(--glass-filter);
+  -webkit-backdrop-filter: var(--glass-filter);
+  border: 1px solid var(--sheen-edge-strong);
+  border-radius: var(--radius-md);
+  box-shadow: var(--glass-rim), var(--elev-3);
+  animation: messageFade var(--motion-fast) var(--ease-enter) both;
+}
+
+/* Items low in the scrollport would render their menu past the bottom of
+   .ai-sidebar-history, which clips it. JS flips those upward. */
+.session-dropdown-menu.drop-up {
+  top: auto;
+  bottom: 36px;
+}
+
+.session-dropdown-menu.hidden {
+  display: none;
+}
+
+.session-dropdown-menu .dropdown-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  min-height: 36px;
+  padding: var(--space-xs) var(--space-sm);
+  background: none;
+  border: none;
+  border-radius: var(--radius-xs);
+  color: var(--text);
+  text-align: left;
+  font-family: inherit;
+  font-size: var(--text-sm);
+  cursor: pointer;
+  transition: background-color var(--motion-fast) var(--ease-standard);
+}
+
+.session-dropdown-menu .dropdown-item:hover {
+  background: var(--accent-soft);
+}
+
+.session-dropdown-menu .dropdown-item i {
+  width: 1.25em;
+  text-align: center;
+}
+
+/* Delete reads as destructive before the pointer reaches it, as in the
+   account menu, not only on hover. */
+.session-dropdown-menu .dropdown-item.danger {
+  color: var(--color-error);
+}
+
+.session-dropdown-menu .dropdown-item.danger:hover {
+  background: color-mix(in srgb, var(--color-error) 12%, transparent);
+}
+
+@media (pointer: coarse) {
+  .session-dropdown-menu .dropdown-item {
+    min-height: var(--min-touch-target);
+  }
+
+  /* 36px is a pointer compromise; a finger gets the full target. */
+  .ai-close-btn,
+  .ai-sidebar-toggle {
+    width: var(--min-touch-target);
+    height: var(--min-touch-target);
+  }
+}
+
+.session-rename-input {
+  flex: 1;
+  min-width: 0;
+  margin: var(--space-2xs) 0 var(--space-2xs) var(--space-sm);
+  padding: var(--space-2xs) var(--space-xs);
+  background: transparent;
+  border: 1px solid var(--accent-fill);
+  border-radius: var(--radius-xs);
+  color: inherit;
+  font-family: inherit;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-regular);
+  outline: none;
+}
+
+.ai-sidebar-footer {
+  padding: 10px var(--space-md) var(--space-md);
+  border-top: 1px solid var(--border);
+}
+
+/* Destructive, and permanently on screen, so it is drawn as the quietest
+   control in the rail and only takes the error colour once the pointer is on
+   it - the point at which the consequence is about to matter. */
+.btn-clear {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-sm);
+  padding: var(--space-sm);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  color: var(--muted);
+  font-family: inherit;
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+  cursor: pointer;
+  transition:
+    background-color var(--motion-base) var(--ease-standard),
+    border-color var(--motion-base) var(--ease-standard),
+    color var(--motion-base) var(--ease-standard);
+}
+
+.btn-clear:hover {
+  background: color-mix(in srgb, var(--color-error) 8%, transparent);
+  border-color: color-mix(in srgb, var(--color-error) 40%, transparent);
+  color: var(--color-error);
+}
+
+/* ── Main column ── */
+.ai-main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  min-width: 0;
+  /* Both axes: without min-height the column's `auto` floor is the top bar
+     plus the whole transcript plus the composer, and the panel grows past the
+     shell instead of handing the overflow to .ai-content-area. */
+  min-height: 0;
+}
+
+/* ── Top bar ──
+   Which conversation, on what model, at what cost - in the order a visitor
+   asks them. The rail toggle is a flex item here rather than a control
+   floating over the transcript, so the strip owns its own leading edge instead
+   of reserving padding for something positioned on top of it.
+
+   `min-width: 0` on the title is what lets the meta cluster keep its full
+   width on a narrow panel: without it the title refuses to shrink below its
+   content and pushes the model chip off the end. */
+.ai-topbar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+  height: var(--ai-topbar-h);
+  flex-shrink: 0;
+  padding: 0 var(--space-lg) 0 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+.ai-sidebar-toggle {
+  display: none;
+}
+
+.ai-container.sidebar-hidden .ai-sidebar-toggle {
+  display: flex;
+}
+
+.ai-thread-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-bold);
+  letter-spacing: var(--tracking-tight);
+  color: var(--text);
+}
+
+.ai-topbar-meta {
+  display: flex;
+  align-items: center;
+  gap: var(--space-lg);
+  flex-shrink: 0;
+}
+
+/* Hidden by renderUsageSummary() until a turn has actually been measured: on
+   an empty conversation "0 / 0" and an em dash are the loudest pair on the bar
+   and report nothing. */
+.ai-usage {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-lg);
+}
+
+.ai-usage[hidden] {
+  display: none;
+}
+
+.ai-usage-stat {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-xs);
+  white-space: nowrap;
+}
+
+.ai-usage-label {
+  font-size: var(--text-2xs);
+  font-weight: var(--weight-semibold);
+  letter-spacing: var(--tracking-wide);
+  color: var(--muted);
+}
+
+/* Same size as its label - both --text-2xs - and now the same weight too. At
+   700 against the label's 600 the figure read as the larger of the two even
+   though it never was: digits sit at cap height where "In / out" is mostly
+   x-height, and the extra weight compounded it. Colour carries the hierarchy
+   instead, which is the one axis that cannot be mistaken for size. */
+.ai-usage-value {
+  font-size: var(--text-2xs);
+  font-weight: var(--weight-semibold);
+  letter-spacing: var(--tracking-wide);
+  color: var(--text);
+  /* The output total gains a digit mid-conversation and the average moves on
+     every turn; tabular figures keep the pair from shuffling sideways as they
+     update. */
+  font-variant-numeric: tabular-nums;
+}
+
+.ai-topbar-status {
+  font-size: var(--text-2xs);
+  font-weight: var(--weight-semibold);
+  letter-spacing: var(--tracking-wide);
+  color: var(--muted);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.ai-topbar-status[data-state="online"] {
+  color: var(--color-success);
+}
+
+.ai-topbar-model {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-sm);
+  padding: var(--space-xs) var(--space-md);
+  background: var(--wash-raise);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-full);
+  color: var(--muted);
+  font-size: var(--text-2xs);
+  font-weight: var(--weight-bold);
+  letter-spacing: var(--tracking-wide);
+  white-space: nowrap;
+}
+
+/* ── The scrolling surface ──
+   The only one on this page, and the reason for every `min-height: 0` above
+   it: this is the box the transcript overflows into, so it has to be the one
+   allowed to be shorter than its content. `overscroll-behavior: contain` keeps
+   a flick at either end from chaining out to the document. */
+.ai-content-area {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  padding: var(--space-2xl) var(--ai-pad-x) var(--space-xs);
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+
+/* ── Empty state: one centred stack ──
+   Greeting, starters and composer read as a single group in the middle of the
+   panel rather than as a headline stranded above a footer. Two auto margins do
+   it: with the scroller sized to its content (`flex: 0 1 auto`), the free
+   space left over splits evenly between the margin above the greeting and the
+   margin below the composer.
+
+   Both keep `min-height: 0` and `flex-shrink: 1`, so on a viewport too short
+   to centre anything the free space goes negative, the auto margins resolve to
+   zero, and the scroller takes the overflow - which is the normal layout. */
+.ai-main.empty-state .ai-content-area {
+  flex: 0 1 auto;
+  justify-content: flex-end;
+  margin-top: auto;
+  padding-bottom: 22px;
+}
+
+.ai-main.empty-state .ai-input-container {
+  margin-bottom: auto;
+}
+
+/* The transcript is empty here, but its own bottom padding is not, and 20px of
+   it under the greeting throws the centred stack off. appendMessage() clears
+   `empty-state` before it appends, so nothing is ever hidden by this. */
+.ai-main.empty-state .ai-messages {
+  display: none;
+}
+
+.ai-empty-view {
+  display: none;
+  width: 100%;
+  max-width: var(--ai-measure);
+  margin-inline: auto;
+  text-align: center;
+}
+
+.ai-main.empty-state .ai-empty-view {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  animation: ai-turn-in var(--motion-medium) var(--ease-enter) both;
+}
+
+.ai-hero-icon {
+  width: 56px;
+  height: 56px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: var(--space-xl);
+  background: var(--accent-soft);
+  border-radius: var(--radius-lg);
+  color: var(--accent-text);
+  font-size: var(--text-2xl);
+  box-shadow: var(--glow-md);
+}
+
+.ai-heading {
+  margin-bottom: 10px;
+  font-size: var(--text-fluid-3xl);
+  font-weight: var(--weight-bold);
+  line-height: var(--leading-tight);
+  letter-spacing: var(--tracking-tight);
+  color: var(--text);
+}
+
+/* Prose, not a status chip. The model and its health live in the top bar,
+   where they stay visible after this line scrolls away, so this line is free
+   to say what the assistant is actually for. */
+.ai-subtitle {
+  max-width: 46ch;
+  margin-bottom: var(--space-2xl);
+  color: var(--muted);
+  font-size: var(--text-base);
+  line-height: var(--leading-snug);
+}
+
+/* ── Starters ──
+   Four openers: two about the owner of the site, then somewhere to go for a
+   visitor who is only curious. Each is evergreen, so none of them ages into a
+   wrong answer. */
+.ai-suggestions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  width: 100%;
+  text-align: left;
+}
+
+/* An odd number of cards leaves the last one alone in a two-column row with a
+   hole beside it. Written as last-and-odd rather than as :nth-child(5) so the
+   row closes itself whatever the count grows or shrinks to; on the one-column
+   layout below 768px it is a no-op, since 1 / -1 is that single column. */
+.ai-suggestion-card:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+}
+
+.ai-suggestion-card {
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+  padding: var(--space-md) 14px var(--space-md) var(--space-md);
+  background: var(--wash-raise);
+  border: none;
+  border-radius: var(--radius-md);
+  color: var(--text);
+  text-align: left;
+  font-family: inherit;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-snug);
+  cursor: pointer;
+  transition:
+    background-color var(--motion-base) var(--ease-standard),
+    transform var(--motion-base) var(--ease-standard);
+}
+
+/* The glyph gets a tile of its own so four cards read as one row of objects
+   rather than four sentences that happen to start with an icon. */
+.ai-suggestion-card i {
+  width: 30px;
+  height: 30px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--accent-soft);
+  border-radius: var(--radius-sm);
+  color: var(--accent-text);
+  font-size: var(--text-sm);
+  transition: background-color var(--motion-base) var(--ease-standard);
+}
+
+.ai-suggestion-card span {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Drawn in CSS rather than pulled from the icon font: one character, no
+   dependency on the Font Awesome subset, and it costs nothing while hidden. */
+.ai-suggestion-card::after {
+  content: "\2192";
+  color: var(--accent-text);
+  font-size: var(--text-sm);
+  opacity: 0;
+  transform: translateX(-4px);
+  transition:
+    opacity var(--motion-base) var(--ease-standard),
+    transform var(--motion-base) var(--ease-standard);
+}
+
+.ai-suggestion-card:hover {
+  background: var(--accent-soft);
+  transform: translateY(-2px);
+}
+
+.ai-suggestion-card:hover i {
+  background: var(--accent-mild);
+}
+
+.ai-suggestion-card:hover::after,
+.ai-suggestion-card:focus-visible::after {
+  opacity: 1;
+  transform: translateX(0);
+}
+
+/* ── Transcript ── */
+.ai-messages {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: var(--ai-measure);
+  margin-inline: auto;
+  padding-bottom: var(--space-xl);
+}
+
+@keyframes ai-turn-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Kept under its original name: the session dropdown animates with it. */
+@keyframes messageFade {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Neither turn is a bubble here. Both are stretched to the measure and stripped
+   of the widget's fill, border, radius and 75% cap, so the two roles share one
+   leading edge and a long answer reads as a document column. */
+#ai .chat-message {
+  align-self: stretch;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  padding: 0;
+  background: none;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  color: var(--text);
+  font-size: var(--text-base);
+  line-height: var(--leading-relaxed);
+  animation: ai-turn-in var(--motion-medium) var(--ease-enter) both;
+}
+
+/* ── The question is the heading of its own block ──
+   Which is what it is: everything below it until the next one is the answer to
+   it. Set one step up, at 600, against a 3px accent rule, so scanning a long
+   thread means running the eye down the left edge for the accent marks. The
+   widget's dark slate gradient does not come along - it is the one surface on
+   the site that belongs to no palette, and at full measure it would have been
+   a black slab across the reading column. */
+#ai .chat-message.user {
+  position: relative;
+  margin-top: var(--ai-turn-gap);
+  /* A 68px right gutter used to be reserved here for the question's Edit and
+     Copy buttons, which overlaid it. Nothing renders there now, so the
+     question runs to the same right edge as the answer below it - the two
+     already shared a leading edge, and they share the trailing one too. */
+  padding: 0 0 0 var(--space-lg);
+  border-left: 3px solid var(--accent-fill);
+  color: var(--text);
+  font-size: var(--text-lg);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-snug);
+  letter-spacing: var(--tracking-tight);
+  /* A prompt typed across several lines keeps them. chat.js writes the
+     question with textContent, so without this every newline collapsed into a
+     space and a pasted list came back as one paragraph. */
+  white-space: pre-wrap;
+}
+
+#ai .chat-message.user:first-child {
+  margin-top: 0;
+}
+
+/* The block boundary. --ai-turn-gap alone separates the turns, but over a long
+   thread of similar-length answers a hairline is what makes the groups
+   countable at a glance. Never above the first question, which has no previous
+   block to be separated from. */
+#ai .chat-message.user:not(:first-child)::after {
+  content: "";
+  position: absolute;
+  top: calc(var(--ai-turn-gap) / -2 - 2px);
+  left: -3px;
+  right: 0;
+  border-top: 1px solid var(--border);
+}
+
+#ai .chat-message.bot {
+  margin-top: 18px;
+  padding: 0;
+  background: none;
+  border: none;
+}
+
+/* ── Bot markdown typography ──
+   Single source of truth for BOTH surfaces: these unscoped rules are what the
+   corner widget renders with, and the #ai block below only states what a
+   page-sized answer needs on top of them. Do not move them into the widget
+   region - a second copy there used to fight this one. */
+.chat-message.bot p {
+  margin: 0 0 12px 0;
+  line-height: var(--leading-body);
+}
+
+.chat-message.bot p:last-child {
+  margin-bottom: 0;
+}
+
+.chat-message.bot h1,
+.chat-message.bot h2,
+.chat-message.bot h3,
+.chat-message.bot h4 {
+  font-weight: 700;
+  margin-top: 16px;
+  margin-bottom: 8px;
+  color: var(--text);
+  line-height: var(--leading-snug);
+}
+
+.chat-message.bot h1 {
+  font-size: 1.35em;
+}
+
+.chat-message.bot h2 {
+  font-size: 1.2em;
+}
+
+.chat-message.bot h3 {
+  font-size: 1.1em;
+}
+
+.chat-message.bot h4 {
+  font-size: 1em;
+}
+
+/* The other copy indented with margin-left: 24px while this one used
+   padding-left: 24px, and neither reset the other - lists rendered at 48px.
+   Margin is now explicitly zeroed on the inline axis. */
+.chat-message.bot ul,
+.chat-message.bot ol {
+  margin: 6px 0 12px 0;
+  padding-left: 24px;
+}
+
+.chat-message.bot li {
+  margin-bottom: 4px;
+  line-height: var(--leading-body);
+}
+
+.chat-message.bot blockquote {
+  border-left: 3px solid var(--accent-fill);
+  background: var(--accent-soft);
+  padding: 8px 14px;
+  margin: 12px 0;
+  border-radius: 0 8px 8px 0;
+  font-style: italic;
+  color: var(--muted);
+}
+
+.chat-message.bot code:not(pre code) {
+  background: hsl(0, 0%, 0%, 0.06);
+  color: var(--accent-text);
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-family: "Fira Code", "Consolas", "Courier New", monospace;
+  font-size: 0.88em;
+}
+
+body.dark-theme .chat-message.bot code:not(pre code) {
+  background: hsl(0, 0%, 100%, 0.1);
+}
+
+.chat-message.bot table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 14px 0;
+  font-size: 0.92em;
+  overflow-x: auto;
+  display: block;
+}
+
+.chat-message.bot th,
+.chat-message.bot td {
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  text-align: left;
+}
+
+.chat-message.bot th {
+  background: var(--card-bg);
+  font-weight: 700;
+}
+
+.chat-message.bot tr:nth-child(even) {
+  background: hsl(0, 0%, 0%, 0.02);
+}
+
+body.dark-theme .chat-message.bot tr:nth-child(even) {
+  background: hsl(0, 0%, 100%, 0.02);
+}
+
+/* Page-sized answers get more air between blocks than a 350px widget can
+   afford, and the first block never opens with a leading margin. */
+#ai .chat-message.bot > :first-child {
+  margin-top: 0;
+}
+
+#ai .chat-message.bot p {
+  margin-bottom: var(--space-lg);
+  line-height: var(--leading-relaxed);
+}
+
+#ai .chat-message.bot h1,
+#ai .chat-message.bot h2,
+#ai .chat-message.bot h3,
+#ai .chat-message.bot h4 {
+  margin-top: var(--space-xl);
+  margin-bottom: 10px;
+  letter-spacing: var(--tracking-tight);
+}
+
+#ai .chat-message.bot ul,
+#ai .chat-message.bot ol {
+  margin: var(--space-sm) 0 var(--space-lg);
+  padding-left: 22px;
+}
+
+#ai .chat-message.bot li {
+  margin-bottom: var(--space-sm);
+  line-height: var(--leading-relaxed);
+}
+
+#ai .chat-message.bot li::marker {
+  color: var(--accent-text);
+}
+
+#ai .chat-message.bot blockquote {
+  margin: 18px 0;
+  padding: 10px var(--space-lg);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+}
+
+/* The widget's `display: block` is a scroll hack for a 350px column, and it
+   costs the cells their width: a block box does not stretch the anonymous
+   table inside it, so a three-column table drew its rules across half the
+   measure and left the rest of the bordered box empty. At 780px there is room
+   to lay the table out properly instead. */
+#ai .chat-message.bot table {
+  display: table;
+  width: 100%;
+  margin: 18px 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+/* `overflow: hidden` is not dependable on a table box, so the two corners that
+   carry a fill are rounded directly. The zebra wash goes: it would bleed past
+   the bottom corners, and with the header filled and every row ruled it is not
+   carrying anything the borders do not. */
+#ai .chat-message.bot th:first-child {
+  border-top-left-radius: calc(var(--radius-sm) - 1px);
+}
+
+#ai .chat-message.bot th:last-child {
+  border-top-right-radius: calc(var(--radius-sm) - 1px);
+}
+
+#ai .chat-message.bot tr:nth-child(even) {
+  background: none;
+}
+
+#ai .chat-message.bot th,
+#ai .chat-message.bot td {
+  border: none;
+  border-bottom: 1px solid var(--border);
+  padding: var(--space-sm) 14px;
+}
+
+#ai .chat-message.bot th {
+  background: var(--wash-raise);
+  font-size: var(--text-xs);
+  letter-spacing: var(--tracking-wide);
+  text-transform: uppercase;
+}
+
+#ai .chat-message.bot tr:last-child td {
+  border-bottom: none;
+}
+
+#ai .chat-message.bot hr {
+  border: none;
+  border-top: 1px solid var(--border);
+  margin: var(--space-xl) 0;
+}
+
+#ai .chat-message.bot pre {
+  position: relative;
+  padding: var(--space-lg) 18px;
+  margin: 18px 0;
+  background: var(--wash-sink);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: var(--text-xs);
+}
+
+#ai .chat-message.bot code:not(pre code) {
+  background: var(--wash-raise);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  color: var(--accent-text);
+  font-size: 0.85em;
+}
+
+/* ── Message action bar ──
+   The widget paints this as a chip because it sits inside a bubble. Here it
+   sits on the page, so it is bare. The bar on the newest answer stays up: it
+   is the one carrying the actions a visitor reaches for - regenerate, rate,
+   copy - and a control that only exists on hover is a control most people
+   never find. Older turns keep theirs on hover and on focus, where the noise
+   of a permanently repeated toolbar is not worth it. */
+#ai .msg-actions {
+  margin-top: var(--space-md);
+  padding: 0;
+  gap: var(--space-3xs);
+  opacity: 1;
+}
+
+/* The widget paints a chip on `.chat-message.bot .msg-actions`; one id alone
+   does not out-specify that, so the reset states the class too. Only the bot
+   half is left - a question on this page has no action bar to reset. */
+#ai .chat-message.bot .msg-actions {
+  background: none;
+  border: none;
+  color: var(--muted);
+}
+
+#ai .msg-action-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: var(--radius-sm);
+  opacity: 1;
+}
+
+#ai .chat-message.bot .msg-action-btn:hover,
+#ai .chat-message.bot .msg-action-btn:focus-visible {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  transform: none;
+}
+
+#ai .chat-message.bot .msg-action-btn.active {
+  color: var(--accent-text);
+  background: var(--accent-soft);
+}
+
+@media (hover: hover) {
+  #ai .msg-actions {
+    opacity: 0;
+    transition: opacity var(--motion-base) var(--ease-standard);
+  }
+
+  #ai .chat-message:hover .msg-actions,
+  #ai .chat-message:focus-within .msg-actions,
+  #ai .chat-message.bot:last-child .msg-actions {
+    opacity: 1;
+  }
+}
+
+/* ── Jump to latest ──
+   A transcript with no way back to the bottom traps anyone who scrolls up to
+   re-read something. Floats over the foot of the thread rather than taking a
+   row in the composer, so it costs nothing while the thread is at rest.
+   chat.js owns the `hidden` attribute. */
+.ai-jump-btn {
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  margin-bottom: var(--space-xs);
+  padding: var(--space-sm) 14px;
+  /* Floats over the transcript, so it keeps the blur; a single line, so no
+     glint - its 8px padding would put the band under the label. */
+  background: var(--card-bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-full);
+  box-shadow: var(--glass-rim), var(--elev-2);
+  color: var(--text);
+  font-family: inherit;
+  font-size: var(--text-xs);
+  font-weight: var(--weight-bold);
+  cursor: pointer;
+  transform: translateX(-50%);
+  backdrop-filter: var(--glass-filter);
+  -webkit-backdrop-filter: var(--glass-filter);
+  animation: ai-turn-in var(--motion-base) var(--ease-enter) both;
+  transition:
+    background-color var(--motion-base) var(--ease-standard),
+    border-color var(--motion-base) var(--ease-standard),
+    box-shadow var(--motion-base) var(--ease-standard),
+    color var(--motion-base) var(--ease-standard);
+}
+
+.ai-jump-btn:hover {
+  border-color: var(--accent-mild);
+  color: var(--accent-text);
+  box-shadow: var(--glass-rim), var(--elev-3);
+}
+
+/* `display: flex` above out-specifies the UA's `[hidden] { display: none }`,
+   so the resting state has to be stated. */
+.ai-jump-btn[hidden] {
+  display: none;
+}
+
+.ai-jump-btn i {
+  font-size: var(--text-2xs);
+}
+
+/* ── Composer ──
+   Two rows, not one pill. The field owns the top row on its own and the
+   controls sit under it, which is what a multi-line prompt needs: on the
+   single-row pill a wrapped message pushed the send button down the side of a
+   growing paragraph, and the token count had to be dropped entirely on a phone
+   for want of 60px. Here the count has a permanent home at the left of the
+   control row, at every width.
+
+   `#token-error` is appended by updateTokenCounter() to the textarea's parent,
+   which is this form, so it lands as a third row under the controls. */
+.ai-input-container {
+  /* The transcript yields, the composer does not: it is the control the
+     visitor is aiming at, so it keeps its height and .ai-content-area absorbs
+     whatever a short viewport takes away. */
+  position: relative;
+  flex-shrink: 0;
+  padding: var(--space-xs) var(--ai-pad-x) 14px;
+}
+
+.ai-input-form {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-2xs);
+  width: 100%;
+  max-width: var(--ai-measure);
+  margin-inline: auto;
+  padding: 10px 10px 10px var(--space-lg);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  transition:
+    border-color var(--motion-base) var(--ease-standard),
+    box-shadow var(--motion-base) var(--ease-standard);
+}
+
+.ai-input-form:focus-within {
+  outline: 2px solid transparent;
+  border-color: var(--accent-fill);
+  box-shadow: var(--elev-2), var(--glow-ring);
+}
+
+.ai-textarea {
+  flex: 1;
+  min-width: 0;
+  field-sizing: content;
+  height: auto;
+  padding: var(--space-xs) var(--space-xs) var(--space-2xs) 0;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font-family: inherit;
+  font-size: var(--text-base);
+  line-height: var(--leading-body);
+  resize: none;
+  outline: none;
+  /* A pasted essay grows the field until it owns the panel. 200px is right on
+     a laptop and half the shell on a phone in landscape, so the cap is
+     whichever is smaller. */
+  max-height: min(200px, 32vh);
+}
+
+/* `opacity` is the wrong lever for a placeholder: Firefox already applies its
+   own, and the 0.65 this used to carry took --muted from 8.9:1 down to about
+   2.8:1 on the light ground - under the 4.5:1 WCAG 1.4.3 requires. The colour
+   token is the whole treatment. */
+.ai-textarea::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+
+.ai-input-actions {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: var(--space-2xs);
+}
+
+/* Pushed to the far end of the control row, so the two circles stay where the
+   thumb expects them however wide the count grows. */
+.ai-tokens {
+  padding-left: var(--space-3xs);
+  color: var(--muted);
+  font-size: var(--text-2xs);
+  font-weight: var(--weight-semibold);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  transition: color var(--motion-base) var(--ease-standard);
+}
+
+.ai-tokens.is-warn {
+  color: var(--color-warning);
+  font-weight: var(--weight-bold);
+}
+
+.ai-tokens.is-over {
+  color: var(--color-error);
+  font-weight: var(--weight-bold);
+}
+
+/* The error the token counter injects into this form, given a row of its own.
+   `visibility` is re-asserted because .form-error-message is the contact
+   form's element: there it is a permanently reserved line that `data-active`
+   reveals, while updateTokenCounter() creates this one only when the message
+   is actually over the limit and removes it again afterwards - so it was
+   built, filled, announced through its role="alert", and never painted for
+   anyone reading the screen. */
+#ai .ai-input-form .form-error-message {
+  padding: var(--space-3xs) var(--space-2xs) 0;
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-snug);
+  visibility: visible;
+}
+
+.ai-send-btn,
+.ai-mic-btn {
+  width: var(--min-touch-target);
+  height: var(--min-touch-target);
+  min-width: var(--min-touch-target);
+  min-height: var(--min-touch-target);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 50%;
+  font-size: var(--text-sm);
+  flex-shrink: 0;
+  cursor: pointer;
+  transition:
+    background-color var(--motion-base) var(--ease-standard),
+    color var(--motion-base) var(--ease-standard),
+    transform var(--motion-fast) var(--ease-standard),
+    opacity var(--motion-base) var(--ease-standard);
+}
+
+/* One filled control per composer. Voice input is an alternative to typing,
+   not a second Send, and painting both in accent made the pair read as a
+   choice between two equal actions.
+
+   The mic keeps no disc of its own, so the GLYPH has to hold the line the
+   send button holds with its circle. At the shared --text-sm it inked 15px
+   against Send's 44px control and read as the smaller, lesser action.
+
+   Sized to the full touch target it overcorrected: the glyph inked the whole
+   44px and towered over Send's arrow, which is only the ~15px icon inside a
+   44px disc. The 0.51 factor takes it back by about half, so the mic reads as
+   a peer of the send BUTTON without out-inking the send ARROW. That figure is
+   the 0.6375 this rule carried before, trimmed a further 20%. The button box
+   stays 44px, so nothing here moves the composer's height or its hit area.
+
+   fa-microphone inks ~1.02x its font-size, which is why the base figure is
+   stepped back by that much before the 0.51. */
+.ai-mic-btn {
+  background: transparent;
+  color: var(--muted);
+  font-size: calc(var(--min-touch-target) / 1.023 * 0.51);
+  line-height: 1;
+}
+
+/* Hover used to fill the button's circle behind the glyph, and could not: the
+   circle is narrower than the mic's base bar where that bar sits, so the fill
+   cut across the glyph top and bottom instead of framing it. Colour carries
+   the state instead - which is what the rule above asks for anyway, since the
+   one filled control here is Send. */
+.ai-mic-btn:hover:not(:disabled) {
+  color: var(--accent-text);
+}
+
+/* The arrow is sized off the mic's INK, not off the mic's font-size. Measured
+   against the self-hosted subset, fa-microphone inks the full 1.0em of its
+   font-size while fa-arrow-up inks only 0.875em, so the two glyphs set to the
+   same font-size still read as different sizes. Dividing the mic's figure by
+   that 0.875 is what puts the two on the same inked height.
+
+   Matched exactly, the arrow read a touch heavy against the mic - it is a
+   solid wedge where the mic is a slim outline, so equal height is not equal
+   weight. The trailing 0.85 takes 15% back off, landing the arrow near 19px
+   of ink inside the 44px control.
+
+   The disc itself is untouched: the width/height/border-radius above still
+   come straight from --min-touch-target. */
+.ai-send-btn {
+  background: var(--accent-fill);
+  color: var(--on-accent);
+  font-size: calc(var(--min-touch-target) / 1.023 * 0.51 / 0.875 * 0.85);
+}
+
+.ai-send-btn:hover:not(:disabled) {
+  background: var(--accent-hover);
+  color: var(--on-accent-hover);
+  transform: scale(1.06);
+}
+
+.ai-send-btn:disabled,
+.ai-mic-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+/* ── Voice capture bar ──
+   One treatment, both composers: the widget's .chat-input-area and the AI
+   page's .ai-input-form. While speech recognition is live the composer's own
+   controls stay in the box - they are what holds its height, so nothing
+   jumps - and this bar paints over them with what the mode needs instead: a
+   cancel, a running waveform, stop, and send. It is also why the mic itself
+   carries no recording state any more; anything painted on that button would
+   sit under this bar for the whole of the mode.
+
+   It is absolutely positioned against the form rather than swapped in as a
+   sibling, which is what lets one rule serve two composers of different
+   widths and paddings: `inset: 0` takes whatever box it lands in, and
+   `border-radius: inherit` takes that box's corners. */
+.chat-input-area,
+.ai-input-form {
+  position: relative;
+}
+
+.voice-bar {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  padding-inline: var(--space-sm);
+  border-radius: inherit;
+  background: var(--surface);
+}
+
+/* `display: flex` above out-specifies the UA's `[hidden] { display: none }`. */
+.voice-bar[hidden] {
+  display: none;
+}
+
+/* visibility, not display: the covered textarea and action row still lay the
+   composer out underneath, which is exactly what keeps the bar the size of
+   the box it replaces. Hidden visibility also takes them out of the tab order
+   and the a11y tree, so the bar's own four controls are the only ones a
+   keyboard or a screen reader can reach while recording. */
+.chat-input-area.is-recording > :not(.voice-bar),
+.ai-input-form.is-recording > :not(.voice-bar) {
+  visibility: hidden;
+}
+
+.voice-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--min-touch-target);
+  height: var(--min-touch-target);
+  flex-shrink: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text);
+  font-size: var(--text-sm);
+  cursor: pointer;
+  transition:
+    background-color var(--motion-base) var(--ease-standard),
+    color var(--motion-base) var(--ease-standard),
+    transform var(--motion-fast) var(--ease-standard);
+}
+
+.voice-btn:hover {
+  transform: scale(1.06);
+}
+
+/* Matching the outline convention the composer's other controls take from the
+   focus-visible list in the ACCESSIBILITY region. */
+.voice-btn:focus-visible {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+/* Cancel throws the transcript away, so it stays bare - no disc, no fill -
+   and only warms to the error colour on hover. Stop is the ordinary way out
+   of recording and takes a neutral disc; send keeps the accent fill it
+   already has in the resting composer, so the same action looks the same in
+   both modes. */
+.voice-cancel-btn {
+  font-size: var(--text-lg);
+}
+
+.voice-cancel-btn:hover {
+  color: var(--color-error);
+}
+
+.voice-stop-btn {
+  background: var(--border);
+}
+
+.voice-send-btn {
+  background: var(--accent-fill);
+  color: var(--on-accent);
+}
+
+.voice-send-btn:hover {
+  background: var(--accent-hover);
+  color: var(--on-accent-hover);
+}
+
+/* The bars are built by chat.js, which counts them off this row's width and
+   writes two custom properties per bar and nothing else: --i, its index, which
+   staggers the start so the pulse travels along the row instead of flashing as
+   one block, and --h, its own peak height, which keeps the row from reading as
+   a machine-perfect comb. The 4px bar and 3px gap here are the geometry that
+   count is measured against - VOICE_BAR_PITCH in chat.js is their sum. */
+.voice-wave {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2xs);
+  height: 22px;
+  overflow: hidden;
+}
+
+.voice-wave span {
+  flex: 0 0 4px;
+  height: 100%;
+  border-radius: var(--radius-full);
+  background: var(--muted);
+  transform: scaleY(0.25);
+  animation: voice-wave-pulse 1s var(--ease-standard) infinite;
+  /* Negative, so every bar is already mid-cycle on the first painted frame.
+     A positive delay would have the row light up left-to-right over as many
+     seconds as it has bars, which reads as a loading sweep, not a live mic. */
+  animation-delay: calc(var(--i, 0) * -55ms);
+}
+
+@keyframes voice-wave-pulse {
+  0%,
+  100% {
+    transform: scaleY(0.25);
+  }
+
+  50% {
+    transform: scaleY(var(--h, 1));
+  }
+}
+
+/* The blanket reduced-motion rule stops the pulse mid-flight and would leave
+   a row of quarter-height stubs that reads as nothing at all. The bars hold
+   their own profile instead: still a waveform, just not a moving one. */
+@media (prefers-reduced-motion: reduce) {
+  .voice-wave span {
+    transform: scaleY(calc(var(--h, 1) * 0.8));
+  }
+}
+
+/* Legal small print, and the only line on the page a visitor is entitled to
+   skip - but it still has to be readable. It used to be --muted at 0.6 opacity,
+   which measured 2.8:1 on the light ground against the 4.5:1 WCAG 1.4.3 asks
+   for. The size carries the hierarchy instead. */
+/* The anonymous message allowance. chat.js reveals this at three messages left;
+   a signed-in visitor never sees it, so it must not reserve height when hidden -
+   which is what [hidden] would fail to do against .ai-input-container's flex. */
+.ai-quota {
+  margin-top: var(--space-sm);
+  color: var(--accent-text);
+  font-size: var(--text-2xs);
+  font-weight: var(--weight-semibold);
+  text-align: center;
+}
+
+.ai-quota[hidden] {
+  display: none;
+}
+
+.ai-disclaimer {
+  margin-top: 10px;
+  color: var(--muted);
+  font-size: var(--text-2xs);
+  text-align: center;
+}
+
+/* ── Streaming and typing ── */
+.streaming::after {
+  content: "▋";
+  display: inline-block;
+  margin-left: var(--space-2xs);
+  animation: blink 1s step-end infinite;
+  color: var(--accent-text);
+}
+
+@keyframes blink {
+  0%,
+  100% {
+    opacity: 1;
+  }
+
+  50% {
+    opacity: 0;
+  }
+}
+
+.typing-indicator {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  padding: var(--space-md) var(--space-lg) !important;
+  min-width: 180px;
+}
+
+/* The one bot turn that keeps a surface: with no fill it read as three dots
+   loose on the page rather than as a reply being composed. Both class names
+   are needed - `#ai .chat-message.bot` above strips the fill at a specificity
+   `#ai .typing-indicator` cannot reach. */
+#ai .chat-message.bot.typing-indicator {
+  align-self: flex-start;
+  width: auto;
+  max-width: 100%;
+  margin-top: 18px;
+  background: var(--wash-raise);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+/* The waiting state for a chat turn. Was a three-row fake progress list
+   driven by a fixed timer; js/chat.js now renders an indeterminate indicator
+   because waiting is the only thing this code can actually observe. */
+.thinking-container {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+}
+
+.thinking-label {
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+  color: var(--muted);
+}
+
+.thinking-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2xs);
+}
+
+.thinking-dots span {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-full);
+  background: var(--accent-fill);
+  animation: thinking-bounce 1.2s var(--ease-standard) infinite;
+}
+
+.thinking-dots span:nth-child(2) {
+  animation-delay: 0.15s;
+}
+
+.thinking-dots span:nth-child(3) {
+  animation-delay: 0.3s;
+}
+
+@keyframes thinking-bounce {
+  0%,
+  60%,
+  100% {
+    opacity: 0.35;
+    transform: translateY(0);
+  }
+
+  30% {
+    opacity: 1;
+    transform: translateY(-3px);
+  }
+}
+
+/* ── Tablet (769-1024px) ── */
+@media (width >=769px) and (width <=1024px) {
+  #ai {
+    --ai-rail: 248px;
+    --ai-turn-gap: 32px;
+  }
+}
+
+/* ── Below 1150px ──
+   The bottom gutter tightens. The sides need nothing here: they read
+   --page-pad-inline, whose own override already drops it to #contact's 14px.
+
+   The header is shorter here too and its sticky offset drops to 10px; flex
+   measures the first for itself, so it is not restated. The mobile bar is in
+   the shell rule's bottom padding via --mobile-bottom-nav-height - 0px while
+   the bar is hidden, and correct again the day it comes back. */
+@media (width <=1150px) {
+  .js-enabled main:has(> #ai.active) {
+    --ai-gutter: 8px;
+  }
+}
+
+/* ── 640px and below ──
+   Both gaps keep following #contact, which shows 24px between the pill and
+   its card here and the same 24px under it (see `main:has(> #contact.active)`
+   in RESPONSIVE). The tokens, not the padding, are what move: the shell
+   composes its padding-block start as --header-sticky-offset plus
+   --ai-header-gap, and the pill paints exactly that offset below main's flow
+   box, so the gap token IS the visible gap, whatever the offset is. The
+   bottom is the gutter, raised from the 8px it has from 641px to 1150px. This
+   has to live here rather than beside the #contact rule: media queries add no
+   specificity, and the shell rule that sets both tokens comes later in the
+   file. */
+@media (width <=640px) {
+  .js-enabled main:has(> #ai.active) {
+    --ai-header-gap: 24px;
+    --ai-gutter: 24px;
+  }
+}
+
+/* ── Mobile (<=768px) ── */
+@media (width <=768px) {
+  #ai {
+    --ai-pad-x: 14px;
+    --ai-measure: 100%;
+    --ai-topbar-h: 50px;
+    --ai-turn-gap: 28px;
+  }
+
+  /* The rail becomes a drawer over the conversation, so it needs a scrim to
+     separate the two and a tap target to dismiss it. */
+  .ai-sidebar {
+    position: absolute;
+    left: 0;
+    top: 0;
+    height: 100%;
+    width: 84%;
+    max-width: 300px;
+    background: var(--bg);
+    box-shadow: var(--elev-4);
+  }
+
+  body.dark-theme .ai-sidebar {
+    background: var(--bg);
+  }
+
+  .ai-sidebar-scrim {
+    display: block;
+  }
+
+  .ai-container:not(.sidebar-hidden) .ai-sidebar-scrim {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .ai-topbar {
+    gap: var(--space-sm);
+    padding: 0 var(--space-md) 0 var(--space-sm);
+  }
+
+  .ai-topbar-meta {
+    gap: 10px;
+  }
+
+  /* The chip stays, its pill does not. Measured in Chrome at these widths: the
+     pill is 115px against 90px for the same dot and name set bare, and 90px is
+     what fits beside the title and the toggle on a 375px screen. The 25px is
+     the border plus the 11px gutters, and it buys nothing here - the top bar is
+     already the container, which is the same argument .header-actions settled
+     for the header pill.
+
+     The dark-theme branch is not redundant. A media query carries no
+     specificity of its own, so `.ai-topbar-model` here is 0-1-0 against the
+     0-2-0 of `body.dark-theme .ai-topbar-model` up in the base rules, and the
+     dark fill went on painting while the padding and border it was drawn to
+     sit behind were correctly removed. What that left on a dark phone was a
+     pill with no gutters: the name flush against its right edge and the status
+     dot's 3px halo hanging off its left. Matching the specificity is the fix -
+     shrinking the name would only make a smaller version of the same box. */
+  .ai-topbar-model,
+  body.dark-theme .ai-topbar-model {
+    background: none;
+    border: none;
+    padding: 0;
+    gap: var(--space-xs);
+    flex-shrink: 0;
+  }
+
+  .ai-content-area {
+    padding: var(--space-lg) var(--ai-pad-x) var(--space-2xs);
+  }
+
+  .ai-hero-icon {
+    width: 50px;
+    height: 50px;
+    margin-bottom: var(--space-lg);
+    font-size: var(--text-xl);
+  }
+
+  .ai-heading {
+    font-size: var(--text-3xl);
+  }
+
+  .ai-subtitle {
+    margin-bottom: 22px;
+    font-size: var(--text-sm);
+  }
+
+  .ai-suggestions {
+    grid-template-columns: 1fr;
+    gap: var(--space-sm);
+  }
+
+  #ai .chat-message.user {
+    padding-left: var(--space-md);
+    font-size: var(--text-base);
+    font-weight: var(--weight-bold);
+  }
+
+  .ai-input-container {
+    padding: var(--space-2xs) var(--space-md) var(--space-md);
+  }
+
+  .ai-input-form {
+    padding: var(--space-sm) var(--space-sm) var(--space-sm) 14px;
+  }
+
+  .ai-textarea {
+    padding-right: var(--space-3xs);
+  }
+}
+
+/* ── Top bar on phones and portrait screens ──
+   The strip used to carry a title it could not afford. Measured in Chrome with
+   a mid-conversation reading ("12,345 / 6,789", "1.24s"): the usage figures
+   want 256px and the bare model chip 89px, so the meta cluster wants 355px
+   while a 375px phone leaves 289px for everything after the rail toggle. The
+   title lost either way - it is the only flexible item on the bar, so it was
+   already squeezing to nothing between 400px and ~470px and shunting the chip
+   off the end below that, which is what the old rule here was papering over by
+   dropping the figures instead.
+
+   So on a bar this narrow the title is the item that goes. It is the one thing
+   on the strip that is answered elsewhere - the rail lists conversations by
+   the same name, and it is one tap away - while nothing else reports tokens or
+   latency at all. The freed slot goes to the figures, and the chip keeps the
+   trailing edge through `margin-left: auto` rather than `space-between`, so it
+   stays there on an empty conversation where renderUsageSummary() has not
+   revealed the strip yet.
+
+   Portrait is in the query on its own account: a tablet held upright has the
+   same crowded bar and the same spare height, so it gets the same treatment
+   whatever its width. */
+@media (width <=768px), (orientation: portrait) {
+  .ai-thread-title {
+    display: none;
+  }
+
+  .ai-topbar-meta {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .ai-topbar-status {
+    margin-left: auto;
+  }
+
+  .ai-topbar-model {
+    margin-left: 0;
+  }
+
+  /* Label beside value here as well, never stacked over it. What gives instead
+     is the row: the two stats sit side by side while they fit and drop onto
+     their own lines when they do not, so "In / out" and its figure stay
+     together either way.
+
+     The pair used to stack inside each stat - label over value - which fit the
+     bar (169px against 256px inline) but read as four items rather than two,
+     and put the figure on its own line looking like a heading over its own
+     caption. Wrapping spends the same height the portrait screen already has,
+     and spends it on the axis that keeps each pair intact: the widest single
+     stat is 149px at five-digit totals, against 298px for both inline, and
+     there is never less than ~195px here once the toggle and the chip have
+     taken theirs.
+
+     Zero row-gap and `align-content: center`: two 18px lines are 36px inside
+     the 50px bar, the same height the stacked version occupied. Without the
+     centring the default `stretch` pays the leftover 12px out between the two
+     lines instead, which pushes them onto the bar's top and bottom edges.
+
+     min-width lets the row actually shrink - without it `min-width: auto`
+     holds the strip at its content width and the model chip is what gets
+     pushed off the end instead. */
+  .ai-usage {
+    flex-wrap: wrap;
+    align-content: center;
+    gap: 0 var(--space-md);
+    min-width: 0;
+  }
+
+  /* The last valve, after the wrap above. Only the token stat grows - the
+     output total gains digits all conversation and the label beside it is
+     fixed - so it is the only one allowed to shrink, and it ellipsises rather
+     than pushing the chip off the bar. Latency keeps its intrinsic width;
+     clipping "Avg latency" to buy 4px would be the worse trade. */
+  .ai-usage-stat:first-child {
+    min-width: 0;
+  }
+
+  .ai-usage-stat:first-child .ai-usage-value {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
+/* Under ~375px the strip plus the chip is still over budget by about the width
+   of one gap, so the gap is what pays for it rather than any of the three
+   items. Only the one between the figures and the chip is left to give: the
+   strip's own column gap is already 12px from the block above, and it must not
+   be respecified here as the `gap` shorthand - that would reset the row gap
+   the wrapped lines depend on being zero. */
+@media (width <=400px) {
+  .ai-topbar-meta {
+    gap: var(--space-sm);
+  }
+}
+
+/* 350px is where the gaps run out: measured, the chip keeps its own 12px
+   gutter down to 350 and then eats into it, touching the edge at 340 and
+   hanging 17px off the bar at 320. The labels are what pay from here, and they
+   are the cheap half of the pair - "Avg latency" is 69px against a 33px value,
+   so dropping the two labels buys 36px, twice what 320 is short by. They go to
+   .sr-only rather than `display: none`, so the dl still reads out as
+   "In / out, 12,345 / 6,789" and only the sighted reading is thinned; the
+   strip's own title attribute says what the figures are. */
+@media (width <350px) {
+  .ai-usage-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+/* #endregion */
+
+/* Chat Error Boundary */
+.chat-error-boundary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-mild);
+  padding: 12px 16px;
+  border-radius: 8px;
+  color: var(--text);
+  font-size: var(--text-body-sm);
+}
+
+/* The sentence asks for a measure before it asks for a row. Held on one line
+   with the button beside it, a 360px card gave the text 128px - five lines of
+   two or three words each, next to a button with room to spare. The basis is
+   the floor it will not wrap below: under it the button drops to its own line
+   (still trailing, on `margin-left: auto`) and the prose gets the full width
+   back. Above it - the widget on a laptop, the AI panel at any size - nothing
+   moves and the card is the single row it always was. */
+.chat-error-boundary span {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+
+.chat-error-boundary i {
+  color: var(--color-error);
+}
+
+/* `flex-shrink: 0` is load-bearing, not defensive. `.btn` carries
+   `overflow: hidden` for the ripple, and a flex item whose overflow is
+   anything but `visible` loses its automatic minimum size - `min-width: auto`
+   resolves to 0 instead of min-content. So the sentence beside it squeezed the
+   button to 42px of an 82px label on a 360px phone and the ripple's own clip
+   cut "Retry" off mid-word, with no ellipsis to say it had happened. The prose
+   is what should wrap here; the control keeps its width. */
+.chat-error-boundary .retry-btn {
+  margin-left: auto;
+  flex-shrink: 0;
+  padding: 6px 12px;
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+
+/* Voice-input waveform: an inline SVG in place of the old fa-microphone
+   glyph (Font Awesome Free has no waveform, and the font is a subset). It is
+   sized at 1em so the .ai-mic-btn / .chat-mic-btn font-size arithmetic still
+   sets its height, and strokes in currentColor so hover/disabled carry over. */
+.voice-wave-icon {
+  display: block;
+  flex-shrink: 0;
+}

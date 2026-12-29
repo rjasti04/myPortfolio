@@ -26,8 +26,8 @@
    Inventory, findings and method ... docs/design-system.md
 
    Annotation key (Part 1, on a token's first declaration in source order):
-     n=<count>     direct var() uses in styles.css, auth-modal.css, admin.css
-                   and privacy.css; token-to-token references are
+     n=<count>     direct var() uses in styles.css, activity.css, chat.css,
+                   auth-modal.css, admin.css and privacy.css; token-to-token references are
                    not counted
      via=<names>   used only through other tokens
      js=<count>    quoted '--name', var(--name) and motionMs("name") references

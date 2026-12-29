@@ -17,8 +17,8 @@ places where the implementation is duplicated, inconsistent or broken. It is a
 | The whole vocabulary in one place, plus proposals | `frontend/styles/tokens.css` (reference only, never loaded) | never - it is a snapshot |
 | How the styles are loaded and built | [`FRONTEND.md`](FRONTEND.md#styling) | for plumbing |
 
-**Scope.** The SPA (`index.html`, `styles.css`, `auth-modal.css`, and `admin.css`, which
-only its App activity tab loads), `/privacy` (`privacy.css`) and the app shelf (`crypto`, `json`,
+**Scope.** The SPA (`index.html`, `styles.css`, `activity.css`, `chat.css`,
+`auth-modal.css`, and `admin.css`, which only its App activity tab loads), `/privacy` (`privacy.css`) and the app shelf (`crypto`, `json`,
 `diff`, `cron`, `arcade`, plus `app-chrome.css` and `app-shared.css`). The two
 predictors, `ucl.html` and `worldcup.html`, are out of scope by ADR-016 and
 appear only where the apps share code with them.
@@ -32,7 +32,8 @@ and which depend on a device or runtime (**P**).
 **Citations.** A citation names what to search for - a selector, a token, an
 at-rule, a function or an `id` - and never a line number, because those go
 stale with the next edit above them. A CSS name with no file beside it is in
-`styles.css`; anything else names its file, relative to `frontend/` unless it
+`styles.css`, or in `activity.css` or `chat.css`, which were cut from it on 2026-12-29;
+anything else names its file, relative to `frontend/` unless it
 starts with `docs/`, `scripts/` or `.claude/`. In a finding marked **done**, the
 Evidence column quotes the source as it was when the finding was made.
 
@@ -129,8 +130,8 @@ so a visitor who has expressed no preference sees a light page on both (**fixed
 
 ## Foundations
 
-Counts below are across the four SPA stylesheets (`styles.css`,
-`auth-modal.css`, `admin.css`, `privacy.css`) unless a row says otherwise.
+Counts below are across the SPA stylesheets (`styles.css` with `activity.css` and
+`chat.css`, `auth-modal.css`, `admin.css`, `privacy.css`) unless a row says otherwise.
 "Uses" means `var()` references in ordinary declarations; references from
 one token to another are not counted.
 
@@ -194,7 +195,7 @@ Eight rungs, `--space-3xs` (2px) to `--space-2xl` (32px). 424 of the 914
 padding, margin and gap declarations reference a rung. The literals that
 remain, by value:
 
-| Value | Count | On the ramp? | Where most of them are (`styles.css` regions) |
+| Value | Count | On the ramp? | Where most of them are (regions of `styles.css`; AI PAGE is in `chat.css`, ACTIVITY in `activity.css`) |
 | :--- | ---: | :--- | :--- |
 | 10px | 67 | no - recorded exception | AI PAGE 18, CODE BLOCKS 9, ACTIVITY 9, CONTACT & FORMS 6, CHAT 5 - 14 regions in all |
 | 12px | 48 | yes (`--space-md`) | HOME HERO 6, CODE BLOCKS 5, RESPONSIVE 5, CHAT 5 |
@@ -333,7 +334,7 @@ layer, whatever its own number.
 | `.layout` | 1300 | `.nav-user-dropdown` | `styles.css` |
 | `.layout` | 1200 | `.layout::after` scrim | `styles.css` |
 | `.layout` | 1100 / 1000 | `.hamburger-btn` / `header` | `styles.css` |
-| `.layout` | 100 / 50 | `.copy-tooltip` / `.session-dropdown-menu` | `styles.css` |
+| `.layout` | 100 / 50 | `.copy-tooltip` / `.session-dropdown-menu` | `chat.css` |
 
 The confirm dialog and the toasts sit above the auth modal that opens them
 (findings Z-1 and Z-2, resolved 2026-11-19). `.noise-overlay` has no layer any
@@ -668,8 +669,8 @@ body-level layers).
 
 ## Method
 
-**Files.** SPA counts cover `styles.css`, `auth-modal.css`, `admin.css` and
-`privacy.css`; app counts cover `app-chrome.css`, `app-shared.css`,
+**Files.** SPA counts cover `styles.css`, `activity.css`, `chat.css`,
+`auth-modal.css`, `admin.css` and `privacy.css`; app counts cover `app-chrome.css`, `app-shared.css`,
 `arcade.css`, `cron.css`, `crypto.css`, `diff.css` and `json.css`. `fonts.css`
 is generated and excluded. JS counts cover `frontend/js/**` except `vendor/`
 and `tests/`, with comments stripped.
@@ -699,7 +700,7 @@ each count is one Node expression from the repository root. Uses of a token:
 node -e '
 const postcss = require("postcss"), fs = require("fs");
 const name = process.argv[1]; let n = 0;
-for (const f of ["styles.css", "auth-modal.css", "admin.css", "privacy.css"])
+for (const f of ["styles.css", "activity.css", "chat.css", "auth-modal.css", "admin.css", "privacy.css"])
   postcss.parse(fs.readFileSync("frontend/" + f, "utf8")).walkDecls((d) => {
     if (!d.prop.startsWith("--")) n += (d.value.match(new RegExp("var\\(\\s*" + name + "(?![\\w-])", "g")) || []).length;
   });
@@ -711,7 +712,7 @@ Every `z-index`, with its selector:
 ```bash
 node -e '
 const postcss = require("postcss"), fs = require("fs");
-for (const f of ["styles.css", "auth-modal.css"])
+for (const f of ["styles.css", "activity.css", "chat.css", "auth-modal.css"])
   postcss.parse(fs.readFileSync("frontend/" + f, "utf8")).walkDecls("z-index", (d) =>
     console.log(d.value.padStart(7), f + ":" + d.source.start.line, d.parent.selector));' | sort -n
 ```

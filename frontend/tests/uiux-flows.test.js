@@ -4,7 +4,10 @@ import { readFileSync } from "node:fs";
 import { JSDOM } from "jsdom";
 
 const INDEX_HTML = readFileSync(new URL("../index.html", import.meta.url), "utf8");
-const STYLES_CSS = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
+// With the two sections cut from it, in the order the page links them.
+const STYLES_CSS = ["styles.css", "activity.css", "chat.css"]
+  .map((file) => readFileSync(new URL(`../${file}`, import.meta.url), "utf8"))
+  .join("\n");
 
 function setupDom({ compact = false, mobileSkills = false, seenHint = null, blockStorage = false } = {}) {
   const dom = new JSDOM(INDEX_HTML, { url: "https://rjasti.com/" });

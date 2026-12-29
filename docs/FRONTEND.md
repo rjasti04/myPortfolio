@@ -110,9 +110,11 @@ end with `.section-next-bridge` links stepping linearly to the next section.
 and Twitter cards → canonical → JSON-LD `Person` structured data → icons and
 manifest → standalone-launch meta and the `apple-touch-startup-image`
 links → `js-enabled` marker script → preloads (`profile-cutout-back-380.webp`,
-`styles.css`) → stylesheets (`styles.css`, `fonts.css`, and two that ship `disabled`,
+`styles.css`) → stylesheets (`styles.css`, `fonts.css`, and four that ship `disabled`,
 so no browser fetches them until a module switches them on through
-`js/lazy-styles.js`: `auth-modal.css` and `admin.css`) → two font preloads.
+`js/lazy-styles.js`: `activity.css`, `chat.css`, `auth-modal.css` and `admin.css`) →
+two font preloads. A `<noscript>` links the first two of those outright, because
+Activity and the AI page show without JavaScript.
 
 **Body head, in order:** skip link → inline theme bootstrap →
 `js/theme-bootstrap.js` → inline pre-boot section router. All three are
@@ -222,13 +224,15 @@ copy the `needs: 'sha256-…'` value it prints into `script-src`, re-run.
 
 | File | Size | Role |
 | :--- | ---: | :--- |
-| `styles.css` | 15,487 lines | Everything except the account modal |
+| `styles.css` | 11,012 lines | Everything the first load needs, and rules that parts share |
+| `activity.css` | 1,655 lines | The Activity section. Fetched on demand |
+| `chat.css` | 2,872 lines | The chat window and the AI page. Fetched on demand |
 | `auth-modal.css` | 828 lines | Auth modal, password meter, 2FA, sessions. Fetched on demand |
 | `fonts.css` | 454 lines | **Generated** `@font-face` declarations |
 
-`styles.css` is organised into 27 `#region` blocks (`grep -n '#region'` outputs
-28 lines including a comment cross-reference inside `DESIGN TOKENS & THEMES`).
-**Never read it end to end** (~132k tokens). Get a map with live line numbers
+`styles.css` is organised into 25 `#region` blocks (`grep -n '#region'` outputs
+26 lines including a comment cross-reference inside `DESIGN TOKENS & THEMES`).
+**Never read it end to end** (~98k tokens). Get a map with live line numbers
 first:
 
 ```bash
@@ -241,9 +245,21 @@ hero & terminal panel · home hero · section titles & card primitives ·
 experience · contact & forms · stat counters · buttons & logo · skills & skills
 carousel · modals & toasts · responsive - global breakpoints · accessibility &
 print preferences · hobbies · apps · section router & view transitions · chat
-widget · activity section · AI page · pull-to-refresh · overlays, ripple &
+widget (the launcher button) · pull-to-refresh · overlays, ripple &
 scroll-to-top · mobile bottom nav & mobile fixes · command palette (Ctrl+K) ·
 backdrop-filter fallbacks.
+
+**Activity and the chat have their own files.** A rule only they use goes in
+`activity.css` or `chat.css`, whatever it is about: small screens, forced colors and
+reduced motion included. `scripts/tests/build.test.js` fails if one is left in
+`styles.css`, for names that start with `act-`, `activity-`, `chat-` or `ai-`; it does not
+recognise others, such as `.voice-btn`. A rule they share with other parts stays there, and so does the launcher
+button. Both files are linked straight after `styles.css`, so at equal weight they win.
+Until `loadSectionStyles()` has put `activity-styled` or `chat-styled` on `<html>`,
+`styles.css` clips the section: nothing paints unstyled, but it can still take the focus
+that opening it gives. The clip lifts by itself after 4 s if no script ever does it. A visit that opens on
+`#activity` or `#ai` does not wait for `main.js`: `theme-bootstrap.js` requests the file
+before the first paint. A section that was never opened is left out of a printout.
 
 Stylelint runs `stylelint-config-standard` with the cosmetic rules disabled
 (`.stylelintrc.json`); what remains catches real defects such as invalid hex
@@ -1060,7 +1076,7 @@ file from an unchanged one.
 | `theme-bootstrap.js` | Built separately as an IIFE — it runs before first paint as a plain script |
 | `app-shared/theme-prepaint.js` | Built separately as an IIFE for the same reason, and loaded by the four Dev Tools pages only |
 | `js/arcade/shell.js` | Built separately as an ESM entry for `/arcade`. Kept out of the `splitting` group on purpose: it shares no module with the SPA, and the service worker's shell list is derived from the SPA's graph |
-| CSS | `styles.css`, `auth-modal.css`, `fonts.css`, `admin.css`, `privacy.css`, `app-chrome.css`, `app-shared.css`, `arcade.css`, `cron.css`, `crypto.css`, `json.css`, `diff.css` bundled and minified, font and image assets emitted as hashed file assets with `url()` references rewritten |
+| CSS | `styles.css`, `activity.css`, `chat.css`, `auth-modal.css`, `fonts.css`, `admin.css`, `privacy.css`, `app-chrome.css`, `app-shared.css`, `arcade.css`, `cron.css`, `crypto.css`, `json.css`, `diff.css` bundled and minified, font and image assets emitted as hashed file assets with `url()` references rewritten |
 | Static | Copied by extension allowlist; `tests/` skipped; `fonts/` and CSS assets skipped (the hashed copies come from the CSS build); vendor scripts, `.htaccess`, `worldcup.html`, `ucl.html` and `arcade.html` copied explicitly. Every other `.html` in `frontend/` (including `cron.html`, `crypto.html` and `json.html`) is discovered by the rewrite pass, so a new standalone page needs no registration here. Images and PDFs ship content-hashed and the pages point at the hashed name; `rjasti_resume.pdf`, `favicon.ico` and every root `*-preview.png` **also** ship un-hashed at their source path (`isStableAlias`), because bookmarks, crawlers and `sitemap.xml` hold those URLs and nothing can rewrite them. Shipped only hashed, all of them 404'd. `.htaccess` serves the aliases `max-age=3600, must-revalidate` |
 | `index.html` | Asset `src`/`href` attributes rewritten to hashed paths. **Inline `<script>` bodies are never touched.** Throws if no reference was rewritten |
 | `sw.js` | `CACHE_NAME` and `PRECACHE_URLS` rewritten from what was actually built. Throws naming the constant if either one cannot be rewritten |

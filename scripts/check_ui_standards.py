@@ -12,7 +12,7 @@ Enforces rules documented in .claude/rules/design-system.md:
 3. Prohibit undefined CSS custom properties (`var(--*)`), invalid `box-shadow`
    recipes (`var(--glass-sheen)` in `box-shadow` or `inset 0 0 0 1px var(--glass-rim)`),
    and `[data-theme=` selectors across the SPA and staff stylesheets (`styles.css`,
-   `auth-modal.css`, `admin.css`, `privacy.css`).
+   `activity.css`, `chat.css`, `auth-modal.css`, `admin.css`, `privacy.css`).
 
 Exemptions:
 - Standalone tournament predictors (`ucl.html`, `worldcup.html`) are exempt per ADR-016.
@@ -46,6 +46,8 @@ MODERN_JS_ROOTS = [
 # Stylesheets governed by the SPA / Liquid Glass token layer
 MODERN_CSS_FILES = [
     ROOT / "frontend" / "styles.css",
+    ROOT / "frontend" / "activity.css",
+    ROOT / "frontend" / "chat.css",
     ROOT / "frontend" / "auth-modal.css",
     ROOT / "frontend" / "admin.css",
     ROOT / "frontend" / "privacy.css",

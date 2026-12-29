@@ -1,4 +1,25 @@
 (function () {
+  // A visit that opens on Activity or the AI page needs that section's stylesheet
+  // straight away. main.js, which fetches it otherwise (lazy-styles.js), runs only
+  // once the page and its modules are here. styles.css keeps the section unseen
+  // until the class is on.
+  var name = { "#activity": "activity", "#ai": "chat" }[window.location.hash];
+  var link = name && document.getElementById(name + "-css");
+  if (!link) return;
+  link.addEventListener("load", function () {
+    if (link.sheet) link.sheet.disabled = false;
+    // As in lazy-styles.js: in effect before transitions are let go.
+    void document.body.offsetHeight;
+    document.documentElement.classList.add(name + "-styled");
+  });
+  // Off again, so that main.js asks for it once more.
+  link.addEventListener("error", function () {
+    link.setAttribute("disabled", "");
+  });
+  link.removeAttribute("disabled");
+})();
+
+(function () {
   // The admin's site default theme (cached by site-theme.js as
   // `rj_theme_default`) sits UNDER the visitor's own choices: it applies only
   // where the visitor has saved no `theme` and no `rj_theme_palette`. Read
