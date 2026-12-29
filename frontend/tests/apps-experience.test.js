@@ -47,6 +47,16 @@ test("every app tile carries a category, and the chips cover them all", async ()
   }
 });
 
+test("the developer tools come first, and the header links to no app", () => {
+  const d = mount().window.document;
+  const hrefs = [...d.querySelectorAll(".app-grid .app-tile")].map((tile) => tile.getAttribute("href"));
+  assert.deepEqual(hrefs, ["/json", "/diff", "/cron", "/crypto", "/ucl", "/worldcup", "/arcade"]);
+  assert.deepEqual(
+    [...d.querySelectorAll("#header a[target='_blank']")].map((link) => link.getAttribute("href")),
+    [],
+  );
+});
+
 test("the filter shows the right tiles, and re-pressing clears it", async () => {
   const dom = mount();
   const { initAppsFilter } = await import("../js/apps-filter.js");

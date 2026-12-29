@@ -21,13 +21,13 @@
  * to the shelf is one line here rather than seven edits across seven files.
  */
 export const APPS = [
+  { id: "json", href: "/json", name: "JSON Workbench", icon: "fa-code" },
+  { id: "diff", href: "/diff", name: "Diff Checker", icon: "fa-code-compare" },
+  { id: "cron", href: "/cron", name: "Cron & Regex Visualizer", icon: "fa-sliders" },
+  { id: "crypto", href: "/crypto", name: "Crypto & Encoders", icon: "fa-shield-halved" },
   { id: "ucl", href: "/ucl", name: "Champions League Predictor", icon: "fa-futbol" },
   { id: "worldcup", href: "/worldcup", name: "World Cup Predictor", icon: "fa-trophy" },
   { id: "arcade", href: "/arcade", name: "Arcade", icon: "fa-cubes" },
-  { id: "cron", href: "/cron", name: "Cron & Regex Visualizer", icon: "fa-sliders" },
-  { id: "crypto", href: "/crypto", name: "Crypto & Encoders", icon: "fa-shield-halved" },
-  { id: "json", href: "/json", name: "JSON Workbench", icon: "fa-code" },
-  { id: "diff", href: "/diff", name: "Diff Checker", icon: "fa-code-compare" },
 ];
 
 /**

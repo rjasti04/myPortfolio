@@ -1586,8 +1586,6 @@ body.dark-theme header.scrolled {
 .logo-text:focus-visible,
 #theme-toggle:focus-visible,
 #palette-toggle:focus-visible,
-#worldcup-link:focus-visible,
-#ucl-link:focus-visible,
 .dropdown-panel-close:focus-visible,
 .nav-menu-close:focus-visible,
 .btn:focus-visible,
@@ -1616,8 +1614,6 @@ body.dark-theme header.scrolled {
   .logo-text:focus-visible,
   #theme-toggle:focus-visible,
   #palette-toggle:focus-visible,
-  #worldcup-link:focus-visible,
-  #ucl-link:focus-visible,
   .dropdown-panel-close:focus-visible,
   .nav-menu-close:focus-visible,
   .auth-modal-close:focus-visible,
@@ -9592,44 +9588,6 @@ a.app-tile:focus-visible .app-tile-cta i {
   margin: var(--space-2xs) var(--space-xs);
   border: 0;
   border-top: 1px solid var(--sheen-edge-strong);
-}
-
-/* Reset anchor decorations for the bracket-predictor icon button links.
-   The 2026 World Cup ran its course, so that page stays linked but hidden. */
-#worldcup-link,
-#ucl-link {
-  text-decoration: none !important;
-  border: none !important;
-  border-bottom: none !important;
-  box-shadow: none !important;
-  outline: none;
-}
-
-/* Both header icons are hidden rather than deleted: /worldcup and /ucl still
-   build and still answer. /ucl now has a real entry point - the Champions
-   League tile in the Apps section - so this pair of icons is redundant
-   chrome rather than the only way in, and `display: none` keeps them out of
-   the tab order and the accessibility tree. /worldcup has no entry point at
-   all; the 2026 tournament is over and the page is kept only so its shared
-   links keep resolving. Deleting either declaration puts the icon back in the
-   header, next to the Apps tile that already covers it. */
-#worldcup-link,
-#ucl-link {
-  display: none !important;
-}
-
-#worldcup-link::after,
-#worldcup-link::before,
-#ucl-link::after,
-#ucl-link::before {
-  content: none !important;
-  display: none !important;
-}
-
-#worldcup-link:focus-visible,
-#ucl-link:focus-visible {
-  outline: 3px solid var(--focus-ring);
-  outline-offset: 3px;
 }
 
 main > section + section {

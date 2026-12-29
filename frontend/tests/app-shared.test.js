@@ -56,10 +56,10 @@ test("the public app switcher and the shelf never list Quant", () => {
   );
 });
 
-test("the switcher lists every app the shelf does, and no others", () => {
+test("the switcher lists every app the shelf does, in its order, and no others", () => {
   assert.deepEqual(
-    APPS.map((app) => app.href).sort(),
-    SHELF_HREFS.slice().sort(),
+    APPS.map((app) => app.href),
+    SHELF_HREFS,
     "the switcher and the shelf have drifted apart",
   );
 });
