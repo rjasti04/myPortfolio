@@ -7868,13 +7868,21 @@ header.scrolled .logo-text:hover {
    ELEMENT and not `background-attachment: fixed` on body: iOS Safari does not
    honour that against the visual viewport, and elsewhere it repaints the whole
    ground on every scrolled frame. `z-index: -1` puts it above body's --bg and
-   below `.layout`. The standalone app pages never load this stylesheet. */
+   below `.layout`. Hidden on mobile and portrait screens so the landing view's
+   unframed portrait and text sit on a clean ground. The standalone app pages
+   never load this stylesheet. */
 .site-backdrop {
   position: fixed;
   inset: 0;
   z-index: -1;
   pointer-events: none;
   background: radial-gradient(circle, var(--bg-dot) 1px, transparent 1.2px) 0 0 / 22px 22px;
+}
+
+@media (width <=900px), (orientation: portrait), (hover: none) and (pointer: coarse) and (height <=640px) {
+  .site-backdrop {
+    display: none;
+  }
 }
 
 @media print {
