@@ -27,7 +27,20 @@ First pull request: colour, type and surfaces.
 | R12 | `apps/portfolio` matches the page | `test:dist` and `test:visual` |
 | R13 | `docs/DESIGN.md`, `docs/design-system.md`, `docs/FRONTEND.md`, `docs/ARCHITECTURE.md` and the design-system rule describe the new look, and an ADR records it | `check_docs.py`, `check_agent_config.py`, review |
 
-Second pull request: layout. Written before it starts, as R14 onwards.
+Second pull request: layout, from the mock-ups the owner approved. Wide means above 1100px for
+Activity and above 1150px elsewhere; between a phone and that, R14 and R17 to R19 apply and
+everything else keeps its place.
+
+| ID | Requirement | Deterministic check |
+| :--- | :--- | :--- |
+| R14 | The four headline figures on Activity, and the six on About, are each one panel divided by single lines, at every column count | Screenshots at 1440, 820 and 390 |
+| R15 | Wide, the App activity report packs into three columns: traffic over two with where-visitors-go and visitors-by-city below it, devices over event mix in the third. The columns end level, and AI usage shows its four figures in one row | Element boxes; screenshots with short, long and failed panels |
+| R16 | Wide, Experience shows the company, roles, dates and place in a left column and the groups in a right one, with bullets no wider than `--measure`. At every width the company comes first, then the roles, then the dates and place | Element boxes; DOM order |
+| R17 | About's introduction is no taller than it needs, so Technical skills starts on the first 1440x900 screen; the terminal fills its column and scrolls inside itself | Position of the heading; terminal height after many commands |
+| R18 | Wide, the unfiltered Apps shelf puts its first four tiles in one row and three in each row below; a filtered shelf keeps equal columns. The Open button is as wide as its label | Element boxes, unfiltered and filtered |
+| R19 | Contact's two halves start level, and Name and Email share a row where the form is at least 400px wide inside | Element boxes |
+| R20 | At 640px and below the chat button is 48px and sits in the bottom corner, clear of the page's last control; toasts and banners stand over it. At no width does it cover the page's last control | Element boxes at the page's end |
+| R21 | Nothing scrolls sideways or overlaps from 320 to 1920px, and R5, R9, R10, R11, R12 and R13 still hold | Sweep of every section; the first pull request's gates |
 
 ---
 
@@ -75,6 +88,7 @@ None.
 | R11 | `check:csp`, build |
 | R12 | `apps/portfolio` `test:dist`, `test:visual` |
 | R13 | `check_docs.py`, `check_agent_config.py` |
+| R14 to R21 | Screenshot and box sweep on the built page; `frontend/tests/instrument-layout.test.js`; verifier |
 
 ## 7. Delivery Plan
 1. Font: `scripts/vendor_fonts.py`, `frontend/fonts.css`, `frontend/fonts/`, preloads (R3).
@@ -83,7 +97,9 @@ None.
    and their tests (R5 to R8).
 4. Docs, rule and ADR (R13).
 5. Gates, `performance-reviewer`, `verifier` until PASS (R11, R12), then the pull request.
-6. Second pull request: layout, after the first is merged.
+6. Second pull request, after the first is merged: `admin.css` (R14, R15), `styles.css`, the
+   markup of About and Experience with `scripts/generate_resume.py` (R14, R16 to R20),
+   `apps/portfolio` (R12), docs, then the same gates and reviews.
 
 ## 8. Rollback
 Revert the pull request. A palette saved as version 2 still paints in the old code, which

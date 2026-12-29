@@ -112,6 +112,8 @@ back to a literal or a fill stops being opaque.
   header, which has the corners of the cards at every width; `--radius-pill` (8px)
   for buttons, chips and the active menu item; `--radius-md` (6px) for what sits
   inside those. `--radius-full` is for things that are round: dots, meters, discs.
+- **Figures in a row are one card.** `.stats-grid` and `.admin-kpis` divide a single
+  card with lines. A figure is content, not a control, so it has no hover of its own.
 - **A hover never drops the fill.** The hover wash is layered over the resting
   fill (`linear-gradient(var(--sheen-wash) 0 0), var(--card-bg)`), never set as
   the whole background.

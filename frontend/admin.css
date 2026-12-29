@@ -50,7 +50,7 @@
 
 /* A stacking context, which the chart tooltip inside is layered against. */
 .admin-card,
-.admin-kpi {
+.admin-kpis {
   isolation: isolate;
 }
 
@@ -430,7 +430,7 @@ body:not(.dark-theme) .admin-window-btn[aria-pressed="true"] {
 /* --- Cards ------------------------------------------------------------------ */
 
 .admin-card,
-.admin-kpi {
+.admin-kpis {
   min-width: 0;
   background: var(--glass-sheen), var(--card-bg);
   border: 1px solid var(--border);
@@ -506,10 +506,13 @@ body:not(.dark-theme) .admin-window-btn[aria-pressed="true"] {
 
 /* --- Headline figures ------------------------------------------------------- */
 
+/* One panel, divided by lines. Each figure draws its own top and left line and
+   sits one pixel up and left, so the outermost lines fall outside the panel and
+   are clipped: the dividers are right at any number of columns. */
 .admin-kpis {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: var(--space-lg);
+  overflow: hidden;
 }
 
 @container admin-surface (width <= 960px) {
@@ -521,15 +524,20 @@ body:not(.dark-theme) .admin-window-btn[aria-pressed="true"] {
 @container admin-surface (width <= 540px) {
   .admin-kpis {
     grid-template-columns: 1fr;
-    gap: var(--space-md);
   }
 }
 
 .admin-kpi {
+  position: relative;
+  top: -1px;
+  left: -1px;
   display: flex;
   flex-direction: column;
   gap: var(--space-xs);
+  min-width: 0;
   padding: var(--space-lg) var(--space-xl);
+  border: 0 solid var(--border);
+  border-width: 1px 0 0 1px;
 }
 
 .admin-kpi-head {
@@ -600,17 +608,19 @@ body:not(.dark-theme) .admin-window-btn[aria-pressed="true"] {
   color: inherit;
   font: inherit;
   text-align: start;
+  background: none;
   cursor: pointer;
-  transition: border-color var(--motion-fast) var(--ease-standard);
+  transition: background-color var(--motion-fast) var(--ease-standard);
 }
 
 .admin-kpi--action:hover {
-  border-color: var(--accent-mild);
+  background: var(--wash-raise);
 }
 
+/* Inside the figure: the panel clips what is drawn outside it. */
 .admin-kpi--action:focus-visible {
   outline: 2px solid var(--focus-ring);
-  outline-offset: 2px;
+  outline-offset: -4px;
 }
 
 .admin-kpi-go {
@@ -668,14 +678,10 @@ body:not(.dark-theme) .admin-window-btn[aria-pressed="true"] {
 }
 
 .admin-stats .admin-kpi {
+  position: static;
   gap: var(--space-2xs);
   padding: 0;
-  background: none;
   border: 0;
-  border-radius: 0;
-  box-shadow: none;
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
 }
 
 .admin-stats .admin-kpi-value {
@@ -703,6 +709,54 @@ body:not(.dark-theme) .admin-window-btn[aria-pressed="true"] {
    different row heights still end on one line. */
 .admin-grid--3 .admin-pager {
   margin-top: auto;
+}
+
+/* Wide, the report is one three-column board: the two grids hand it their
+   cards. Traffic spans two columns with two of the lists under it, and devices
+   and the event mix stack in the third. The flexible row takes up whatever one
+   side is taller by, so both sides end level. */
+@media (width > 1100px) {
+  #app-act-overview {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-rows: auto auto 1fr;
+  }
+
+  #app-act-overview > * {
+    grid-column: 1 / -1;
+  }
+
+  #app-act-overview > .admin-grid {
+    display: contents;
+  }
+
+  #app-act-overview .admin-grid--split > :first-child {
+    grid-area: 2 / 1 / span 2 / span 2;
+  }
+
+  #app-act-overview .admin-grid--split > :last-child {
+    grid-area: 2 / 3;
+  }
+
+  #app-act-overview .admin-grid--3 > :first-child {
+    grid-area: 3 / 3 / span 2;
+  }
+
+  #app-act-overview .admin-grid--3 > :nth-child(2) {
+    grid-area: 4 / 1;
+  }
+
+  #app-act-overview .admin-grid--3 > :nth-child(3) {
+    grid-area: 4 / 2;
+  }
+
+  #app-act-overview .admin-ai {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  }
+
+  #app-act-overview .admin-stats {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
 }
 
 /* --- Ranked bars ------------------------------------------------------------ */
@@ -1785,10 +1839,6 @@ body:not(.dark-theme) .admin-btn--primary:hover:not(:disabled) {
 
   .admin-card {
     padding: var(--space-lg);
-  }
-
-  .admin-kpis {
-    gap: var(--space-md);
   }
 
   .admin-kpi {

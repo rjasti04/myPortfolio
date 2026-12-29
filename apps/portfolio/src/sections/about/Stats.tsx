@@ -7,9 +7,9 @@ const COUNT_MS = 900;
 
 export function Stats() {
   return (
-    <div className="stats-grid">
+    <div className="stats-grid glass-light">
       {STATS.map((stat) => (
-        <div key={stat.label} className="stat-card glass-light reveal">
+        <div key={stat.label} className="stat-card reveal">
           <Counter {...stat} />
           <div className="stat-label">{stat.label}</div>
         </div>

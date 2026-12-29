@@ -47,7 +47,7 @@ area's findings with `grep -n '^| A11Y-' docs/design-system.md`.
 
 ### Where tokens are declared
 
-Eleven rule blocks in `styles.css` hold 240 declarations: 238 custom
+Eleven rule blocks in `styles.css` hold 242 declarations: 240 custom
 properties with 167 distinct names, plus `color-scheme` twice. Part 1 of
 `tokens.css` mirrors them in this order (counted 2026-12-29).
 
@@ -59,7 +59,7 @@ properties with 167 distinct names, plus `color-scheme` twice. Part 1 of
 | 4 | - | `body` | 21 | Accent-derived aliases, legacy shadow aliases, glow |
 | 5 | `@supports (color: oklch(from red l c h))` | `body` | 1 | `--accent-on-dark` with its lightness floor |
 | 6 | `@media (width <=1150px)` | `:root` | 8 | Compact header, page padding, rail |
-| 7 | `@media (width <=640px)` | `:root` | 1 | Phone `--header-height: 52px` (after block 6, TOK-3 resolved) |
+| 7 | `@media (width <=640px)` | `:root` | 3 | Phone `--header-height: 52px` (after block 6, TOK-3 resolved); the 48px chat button in the corner |
 | 8 | `@media (prefers-reduced-motion: reduce)` | `:root` | 6 | Motion rungs to `0ms` |
 | 9 | `@media (pointer: coarse)` | `:root` | 1 | `--scroll-to-top-size` |
 | 10 | `@media (prefers-contrast: more), (prefers-contrast: high)` | `:root` | 3 | Darker ink and borders |
@@ -371,7 +371,8 @@ Patterns, not a component model: ADR-001 keeps the frontend vanilla, so a
 | Résumé card | `#resume .item` | same | same | `--elev-2`, hover `--elev-3` |
 | Contact card | `.contact-section` | same | same | `--shadow-md` (TOK-1) |
 | Glass panels | `.glass-light`, `.glass-dark` | `--glass-*` | `--radius` | glass shadows (TOK-1) |
-| Stat and skill tiles | `.stat-card`, `.skill-group` | `.glass-light` (`--card-bg`, edge `--border`); the light hover layers `--sheen-wash` over the fill | `--radius` | `--elev-1`, hover `--elev-3` |
+| Skill tiles | `.skill-group` | `.glass-light` (`--card-bg`, edge `--border`); the light hover layers `--sheen-wash` over the fill | `--radius` | `--elev-1`, hover `--elev-3` |
+| Figures in a row | `.stats-grid` > `.stat-card`, `.admin-kpis` > `.admin-kpi` | One card; each figure draws its top and left divider in `--border` | `--radius`, `--radius-lg` | `--elev-1`, no hover |
 | Activity | `.act-card, .act-bar` | `--card-bg` | `--radius-lg` (same value) | - |
 | Floating panels | `.chat-dialog`, `.ai-container` | `--card-bg` with `--glass-rim` | - | `--elev-3` |
 | Landing panel | `.home-hero` above 900px | `--card-bg` | `--radius-2xl` (same value) | `--elev-1` |
