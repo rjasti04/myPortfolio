@@ -118,6 +118,12 @@ WRITE_SCRIPTS = {"format", "generate:resume"}
 QUANT_READ_SCRIPTS = {"typecheck", "lint", "test", "build", "check:budget",
                       "check:boundaries", "test:e2e"}
 QUANT_OTHER_SCRIPTS = {"dev", "preview", "test:watch"}
+# Admin has the same scripts and two more, both on the built page. `test:visual` writes
+# only the ignored apps/admin/test-results/visual/.
+ADMIN_READ_SCRIPTS = QUANT_READ_SCRIPTS | {"test:dist", "test:visual"}
+ADMIN_OTHER_SCRIPTS = {"dev", "preview", "test:watch"}
+# The packages `npm --prefix` may name, and what each may run.
+APP_READ_SCRIPTS = {"apps/quant": QUANT_READ_SCRIPTS, "apps/admin": ADMIN_READ_SCRIPTS}
 NPM_TEST = {"test", "t", "tst"}
 # `help` is left out: with `--viewer=browser` it hands `--browser` to a shell.
 NPM_READERS = {"ls", "list", "ll", "la", "view", "v", "info", "show", "outdated",
@@ -130,10 +136,10 @@ NPM_RUN_OPTIONS = {"-s", "--silent", "-q", "--quiet", "--if-present", "--no-colo
 NPM_READ_OPTIONS = {"--json", "--all", "-a", "--long", "-l", "--parseable", "-p",
                     "--package-lock-only", "--production"}
 NPM_READ_VALUES = {"--depth", "--omit", "--include", "--audit-level"}
-# What may follow a Quant test script. Vitest and Playwright also take options that
+# What may follow an app's `test` or `test:e2e`. Vitest and Playwright also take options that
 # rewrite snapshots, write reports or load a config, so this is a list of what is
 # known to read, not of what is known to write.
-QUANT_TEST_OPTIONS = {
+APP_TEST_OPTIONS = {
     "test": {"-t", "--testNamePattern", "--reporter", "--bail", "--maxWorkers", "--minWorkers",
              "--testTimeout", "--no-file-parallelism", "--silent", "--no-color"},
     "test:e2e": {"-g", "--grep", "--grep-invert", "--project", "--reporter", "--workers", "-j",
@@ -141,7 +147,7 @@ QUANT_TEST_OPTIONS = {
 }
 # Built-in reporters that print. Any other name loads a package, and `html` and
 # `blob` write a report; Playwright's `html` then waits to serve it.
-QUANT_REPORTERS = {
+APP_REPORTERS = {
     "test": {"default", "verbose", "dot", "basic", "tree", "json", "tap", "tap-flat", "junit",
              "hanging-process", "github-actions"},
     "test:e2e": {"list", "line", "dot", "json", "junit", "github", "null"},
@@ -193,6 +199,9 @@ SETTABLE = {"CI", "TESTING", "NODE_ENV", "NO_COLOR", "FORCE_COLOR", "TERM", "COL
 SCANNERS = {"GITLEAKS_BIN": "gitleaks", "ACTIONLINT_BIN": "actionlint"}
 # These may be set to directories in the repository, plus their old value.
 SEARCH_PATHS = {"PATH", "PYTHONPATH"}
+# The browser the apps' Playwright suites launch. It names a program, so it may be the one
+# a cloud session installs and no other.
+CHROMIUM = "/opt/pw-browsers/chromium"
 LOOPS = {"for", "while", "until"}
 # `${x@P}` expands the value as a prompt, and runs the substitutions in it.
 PROMPT = re.compile(r"\$\{[^}]*@[PE]\}")
@@ -201,7 +210,8 @@ PROMPT = re.compile(r"\$\{[^}]*@[PE]\}")
 # the command has read the person's profile, and this has not. Shell.word writes the
 # last two out, so no command may change them.
 STEERING = re.compile(r"(?:NODE|NPM|PYTHON|PYTEST|GIT|LD|BASH|XDG|RIPGREP|RUFF|ALEMBIC|PLAYWRIGHT|VITEST)_?\w*"
-                      r"|HOME|IFS|ENV|CDPATH|SHELLOPTS|TMPDIR|PATH|PAGER|EDITOR|VISUAL|PWD|CLAUDE_PROJECT_DIR", re.I)
+                      r"|HOME|IFS|ENV|CDPATH|SHELLOPTS|TMPDIR|PATH|PAGER|EDITOR|VISUAL|CHROMIUM_PATH"
+                      r"|PWD|CLAUDE_PROJECT_DIR", re.I)
 
 # `{docs,tests}`: each word it makes starts the way it is written.
 PLAIN_LIST = re.compile(r"\{[\w./][\w./*-]*(?:,[\w./][\w./*-]*)+\}")
@@ -389,7 +399,7 @@ def check_own_code(name: str, args: list[Word], shell: Shell) -> None:
     """A tool that runs code runs the repository's, and nothing a command adds to it."""
     starts = {shell.home, shell.home / "server"} if name == "alembic" else {shell.home}
     if not shell.places <= starts:
-        hint = "; Quant's scripts are `npm --prefix apps/quant run …`" if name == "npm" else ""
+        hint = "; an app's scripts are `npm --prefix apps/quant run …`, or `apps/admin`" if name == "npm" else ""
         refuse(f"`{name}` runs the code of the directory it starts in; run it from the repository root, "
                f"in a command with no other `cd`{hint}")
     for arg in args:
@@ -441,6 +451,9 @@ def check_variable(word: Word, shell: Shell, exported: bool, before: str = "") -
     elif name in SCANNERS:
         if Path(unquoted(value)).name != SCANNERS[name] or EXPANDS.search(value):
             refuse(f"`{name}` may name only a `{SCANNERS[name]}` program")
+    elif name == "CHROMIUM_PATH":
+        if value != CHROMIUM:
+            refuse(f"`{name}` may name only `{CHROMIUM}`")
     elif name not in SETTABLE:
         refuse(f"setting `{name}` can change which code or configuration a tool loads")
 
@@ -750,7 +763,7 @@ def check_git(args: list[str], root: Path) -> None:
 
 
 def npm_package(own: list[str], root: Path) -> tuple[str, list[str]]:
-    """("" for the root package or "apps/quant", npm's arguments without the prefix)."""
+    """("" for the root package or a key of APP_READ_SCRIPTS, npm's arguments without the prefix)."""
     prefixes: list[str] = []
     rest: list[str] = []
     words = iter(own)
@@ -763,10 +776,14 @@ def npm_package(own: list[str], root: Path) -> tuple[str, list[str]]:
             rest.append(word)
     if not prefixes:
         return "", rest
+    packages = {normalize(prefix, root) for prefix in prefixes}
     for prefix in prefixes:
-        if normalize(prefix, root) != "apps/quant":
-            refuse(f"`npm --prefix {prefix}` runs another package's scripts; only `apps/quant` is known here")
-    return "apps/quant", rest
+        if normalize(prefix, root) not in APP_READ_SCRIPTS:
+            refuse(f"`npm --prefix {prefix}` runs another package's scripts; only "
+                   f"{' and '.join(f'`{p}`' for p in APP_READ_SCRIPTS)} are known here")
+    if len(packages) > 1:
+        refuse("npm runs one package's scripts at a time; give one `--prefix`")
+    return packages.pop(), rest
 
 
 def check_reporter(args: list[str], option: str, builtin: set[str]) -> None:
@@ -783,14 +800,14 @@ def check_script_arguments(package: str, script: str, extra: list[str], root: Pa
         return
     if not package and script == "test":
         return check_node(["--test", *extra], root)
-    allowed = QUANT_TEST_OPTIONS.get(script) if package else None
+    allowed = APP_TEST_OPTIONS.get(script) if package else None
     if allowed is None:
         refuse(f"`{script}` is read-only as package.json has it; run it without extra arguments")
     for arg in extra:
         name = arg.partition("=")[0]
         if arg.startswith("-") and name not in allowed:
-            refuse(f"`{name}` is not an option known to leave Quant's files alone")
-    check_reporter(extra, "--reporter", QUANT_REPORTERS[script])
+            refuse(f"`{name}` is not an option known to leave the app's files alone")
+    check_reporter(extra, "--reporter", APP_REPORTERS[script])
 
 
 def check_npm(args: list[str], root: Path) -> None:
@@ -823,9 +840,9 @@ def check_npm(args: list[str], root: Path) -> None:
             refuse(f"`{option}` can change what npm runs; arguments for a script go after `--`")
     if script is None:
         return
-    if script not in (QUANT_READ_SCRIPTS if package else READ_SCRIPTS):
-        hint = "" if package or script not in QUANT_READ_SCRIPTS else (
-            f"; Quant's is `npm --prefix apps/quant run {script}`")
+    if script not in (APP_READ_SCRIPTS[package] if package else READ_SCRIPTS):
+        homes = [] if package else [p for p, scripts in APP_READ_SCRIPTS.items() if script in scripts]
+        hint = "; an app's is " + " or ".join(f"`npm --prefix {p} run {script}`" for p in homes) if homes else ""
         refuse(f"`npm run {script}` is not a read-only script{hint}")
     check_script_arguments(package, script, rest[1:], root)
 
