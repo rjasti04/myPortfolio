@@ -38,13 +38,17 @@ export function isCredentialRejection(status: number): boolean {
   return status === 401 || status === 403;
 }
 
-/** Signing out ended the token before this one, so without it the server would keep a session that nobody holds. */
-function endSession(refreshToken: string): void {
-  fetch(apiUrl("/auth/logout"), {
+/**
+ * The refresh token is the credential being ended. `keepalive` lets the request
+ * outlive the page, because nothing on screen waits for it.
+ */
+export function endSession(refreshToken: string): Promise<Response> {
+  return fetch(apiUrl("/auth/logout"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ refresh_token: refreshToken }),
-  }).catch(() => {});
+    keepalive: true,
+  });
 }
 
 async function refresh(sentRefreshToken: string | null): Promise<RefreshOutcome> {
@@ -74,8 +78,9 @@ async function refresh(sentRefreshToken: string | null): Promise<RefreshOutcome>
     const pair = (await response.json()) as TokenPair;
     // Somebody signed out, or in, while this was on its way. Keeping the pair
     // would undo that, and the request belonged to the session that is gone.
+    // Signing out ended the token before this one, so this one is ended here.
     if (getRefreshToken() !== refreshToken) {
-      endSession(pair.refresh_token);
+      endSession(pair.refresh_token).catch(() => {});
       return { token: null, rejected: false };
     }
     setTokens(pair.access_token, pair.refresh_token);
