@@ -48,6 +48,8 @@ const COPY_EXTENSIONS = new Set([
 ]);
 
 /** Binary/static files whose URLs can safely carry content hashes. */
+const VENDORED_SCRIPTS = ["vendor/purify.min.js", "vendor/marked.min.js"];
+
 const HASHED_COPY_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".webp", ".ico", ".svg", ".pdf"]);
 
 /* Files that also ship un-hashed, at the URL they have in frontend/.
@@ -402,7 +404,7 @@ const BUDGETS_KIB = { js: 518, css: 378 };
 /* The account code and the chat's vendored scripts left the first load
    (2026-12-29, .claude/specs/2026-12-29-critical-path-diet.md R2): auth-ui.js,
    auth.js, DOMPurify, marked and auth-modal.css are fetched when they are first
-   needed. 226.8 -> 110.5 KiB of JS and 227.8 -> 215.1 KiB of CSS (the header's
+   needed. 226.8 -> 111.0 KiB of JS and 227.8 -> 215.1 KiB of CSS (the header's
    account rules moved into styles.css), plus under 2%: 112 and 219. */
 const CRITICAL_BUDGETS_KIB = { js: 112, css: 219 };
 /* Quant moved out of frontend/ into its own React/TS/Vite app under apps/quant/
@@ -510,6 +512,32 @@ async function main() {
   await mkdir(OUT, { recursive: true });
 
   const rewrites = new Map(); // source path -> hashed output path
+  const copied = [];
+
+  // --- Vendored scripts ----------------------------------------------------
+  // Third-party and already minified, so copied verbatim. chat-libraries.js adds
+  // them to the page by path, and a hash in that path is what stops a browser or
+  // the service worker serving an old sanitizer after a release that fixes it.
+  for (const rel of VENDORED_SCRIPTS) {
+    const outputRel = hashedPath(rel, await readFile(join(SRC, rel)));
+    await mkdir(dirname(join(OUT, outputRel)), { recursive: true });
+    await cp(join(SRC, rel), join(OUT, outputRel));
+    copied.push(outputRel);
+    rewrites.set(rel, outputRel);
+  }
+  const hashVendoredPaths = {
+    name: "hash-vendored-paths",
+    setup(build) {
+      build.onLoad({ filter: /[\\/]js[\\/]chat-libraries\.js$/ }, async ({ path }) => {
+        let contents = await readFile(path, "utf8");
+        for (const rel of VENDORED_SCRIPTS) {
+          if (!contents.includes(`"${rel}"`)) throw new Error(`chat-libraries.js no longer loads ${rel}`);
+          contents = contents.replaceAll(`"${rel}"`, `"${rewrites.get(rel)}"`);
+        }
+        return { contents, loader: "js" };
+      });
+    },
+  };
 
   // --- JavaScript ----------------------------------------------------------
   // Bundled, so the ~30 module requests collapse into an entry plus the chunks
@@ -530,6 +558,7 @@ async function main() {
     entryNames: "[name]-[hash]",
     chunkNames: "chunk-[hash]",
     assetNames: "[name]-[hash]",
+    plugins: [hashVendoredPaths],
     metafile: true,
     logLevel: "warning",
   });
@@ -723,7 +752,6 @@ async function main() {
   }
 
   // --- Static assets -------------------------------------------------------
-  const copied = [];
   for (const rel of await walk(SRC)) {
     const ext = rel.slice(rel.lastIndexOf("."));
     if (!COPY_EXTENSIONS.has(ext)) continue;
@@ -744,13 +772,6 @@ async function main() {
       await cp(source, join(OUT, rel));
       copied.push(rel);
     }
-  }
-  // Vendored third-party scripts, copied verbatim: they are already minified
-  // and chat-libraries.js names them by path when the chat first loads.
-  for (const rel of ["vendor/purify.min.js", "vendor/marked.min.js"]) {
-    await mkdir(dirname(join(OUT, rel)), { recursive: true });
-    await cp(join(SRC, rel), join(OUT, rel));
-    copied.push(rel);
   }
 
   // --- Text references -----------------------------------------------------
@@ -828,8 +849,7 @@ async function main() {
 
   const swSource = await readFile(join(SRC, "sw.js"), "utf8");
   // Version the worker from the bytes of every generated shipped file. This
-  // means a change to an un-hashed metadata file or vendored script bumps the
-  // worker even when the precache URL list itself is unchanged.
+  // means a change to an un-hashed metadata file bumps the worker even when the precache URL list itself is unchanged.
   const shippedFiles = (await walk(OUT)).filter((rel) => rel !== "sw.js").sort();
   const shippedFingerprints = [];
   for (const rel of shippedFiles) {

@@ -542,7 +542,8 @@ cp node_modules/dompurify/dist/purify.min.js frontend/vendor/purify.min.js
 cp node_modules/marked/marked.min.js         frontend/vendor/marked.min.js
 ```
 
-`js/chat-libraries.js` adds both to the page when the chat first loads, and
+The build ships each under a content-hashed name, so that a fixed sanitizer is
+never served from an old cache. `js/chat-libraries.js` adds both to the page when the chat first loads, and
 `main.js` starts the chat once each has loaded or failed. `renderBotHTML()` in `js/chat.js` degrades to
 escaped plain text if either is missing, so a failed update is visible but not
 dangerous.

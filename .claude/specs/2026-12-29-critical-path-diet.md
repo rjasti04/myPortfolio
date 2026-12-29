@@ -132,8 +132,9 @@ returns focus to it as now. The failure message goes through the existing live r
 - [x] No token is logged, and R8 removes one from the address bar earlier than today.
 - [x] No inline script changes. `scripts/check_csp_hashes.py` stays green.
 - [x] `security-reviewer` scheduled for 3a.
-- DOMPurify's address carries no content hash, as now, so a browser can hold a copy for up
-  to an hour after a deploy. It stops being precached, so the worker caches it on first use.
+- Out of the precache, an un-hashed vendored script could be served stale: up to an hour by
+  the browser, then once more by the worker, after a release that fixes the sanitizer. So the
+  build now ships both under content-hashed names. *Amended after the security review.*
 
 ---
 

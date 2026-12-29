@@ -224,7 +224,7 @@ late, or not at all.
 
 `loadChatLibraries()` adds `vendor/purify.min.js` and `vendor/marked.min.js` to the
 page and settles once each has loaded or failed; one already here is not fetched
-again. A module of its own so that a change to it, unlike one to `main.js`, counts
+again. The build writes their hashed names into it. A module of its own so that a change to it, unlike one to `main.js`, counts
 as security-sensitive (`.claude/hooks/_risk_paths.py`).
 
 ### `lazy-styles.js` (43 lines)
@@ -1037,7 +1037,7 @@ lock — it used to write `document.body.style.overflow` directly, which neither
 preserves the scroll offset nor applies the `position: fixed` that is what
 actually stops iOS scroll-chaining.
 
-### `confirm-dialog.js` (117 lines)
+### `confirm-dialog.js` (129 lines)
 
 `confirmAction({title, body, confirmLabel, cancelLabel, destructive})`, which
 resolves to a boolean.

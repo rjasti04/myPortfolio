@@ -197,6 +197,7 @@ SECURITY_SENSITIVE = (
     "frontend/js/admin-ui.js",
     "frontend/js/chat.js",
     "frontend/js/chat-libraries.js",
+    "frontend/js/confirm-dialog.js",
     "frontend/js/syntax-highlighter.js",
     "frontend/js/utils.js",
     # Automation that can merge or deploy, the agents' own guards, and what a review has to

@@ -276,11 +276,25 @@ describe("build: caching contract", () => {
       assert.ok(link, "index.html must link the built account stylesheet, disabled");
       assert.ok(existsSync(join(DIST, link[1])), `dist/${link[1]} is missing`);
       assert.doesNotMatch(html, /<script[^>]*(auth-ui|vendor\/)/);
-      // chat-libraries.js names these two by path, where the build cannot check them.
-      const loader = readFileSync(join(ROOT, "frontend", "js", "chat-libraries.js"), "utf8");
-      for (const rel of ["vendor/purify.min.js", "vendor/marked.min.js"]) {
-        assert.ok(loader.includes(`"${rel}"`), `chat-libraries.js no longer loads ${rel}`);
-        assert.ok(existsSync(join(DIST, rel)), `dist/${rel} is missing`);
+    });
+
+    // Un-hashed, a returning visitor could keep the old sanitizer for an hour, and
+    // the service worker for a visit longer, after the release that fixed it.
+    it("load the vendored scripts from paths that change when they do", () => {
+      const assets = join(DIST, "assets");
+      const js = readdirSync(assets)
+        .filter((name) => name.endsWith(".js"))
+        .map((name) => readFileSync(join(assets, name), "utf8"))
+        .join("\n");
+      for (const name of ["purify", "marked"]) {
+        const loaded = js.match(new RegExp(`vendor/${name}\\.min-[\\w-]{8}\\.js`))?.[0];
+        assert.ok(loaded, `no chunk loads vendor/${name}.min-<hash>.js`);
+        assert.doesNotMatch(js, new RegExp(`vendor/${name}\\.min\\.js"`));
+        assert.deepEqual(
+          readFileSync(join(DIST, loaded)),
+          readFileSync(join(ROOT, "frontend", "vendor", `${name}.min.js`)),
+          `dist/${loaded} is not the vendored file`,
+        );
       }
     });
   });
@@ -409,7 +423,7 @@ describe("build: caching contract", () => {
 
     // The worker's expiry sweep and old-cache purge only run on activate, and
     // activate only runs when sw.js changes. Versioning off the precache URL
-    // list alone left un-hashed files (a vendored library, the manifest) able
+    // list alone left files outside it (a vendored library, the manifest) able
     // to ship without bumping the worker at all.
     for (const target of ["vendor/purify.min.js", "manifest.json"]) {
       it(`changes when only ${target} changes`, () => {
