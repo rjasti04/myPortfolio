@@ -196,7 +196,8 @@ metadata, which the page never fetches.
    `#reset_token=…`, `#verify_token=…`), hands it to the account code as
    `window.__rjAuthLink`, and strips it from the address bar - before
    `analytics.js` or the error reporter, which both record the hash, can see
-   it.
+   it. `js/auth-loader.js` does the same for a link opened in a tab that
+   already has the page, where no inline script runs again.
 
 **Editing any of them — even reindenting — invalidates its hash, and the browser
 then refuses to run it silently.** For the theme bootstrap the only symptom is

@@ -5,7 +5,8 @@
  * page used to load, and most visitors never sign in. This decides when they
  * are fetched, and starts them:
  *
- *  - at once, when a session is stored or a mailed link opened the page;
+ *  - at once, when a session is stored or a mailed link opened the page, or
+ *    was opened in a tab that already had it;
  *  - on a click on Sign in, or when the chat asks for a sign-in;
  *  - hovering or focusing Sign in only downloads them, as a head start.
  *
@@ -14,7 +15,7 @@
  */
 
 import { enableStylesheet } from "./lazy-styles.js";
-import { showToast } from "./utils.js";
+import { MAILED_LINK_HASH, showToast } from "./utils.js";
 
 /* auth.js's AUTH_TOKEN_KEY and REFRESH_TOKEN_KEY, repeated because of the rule
    above. auth-loader.test.js holds the two files to the same names. */
@@ -71,12 +72,43 @@ function setBusy(busy) {
   for (const name of BUSY_ICONS) icon?.classList.toggle(name, busy);
 }
 
+/* The same for a link opened in a tab that already has the page: only the
+   fragment changes, so the page does not load again and the pre-boot script
+   does not run. */
+function takeLinkTokenFromHash() {
+  const link = MAILED_LINK_HASH.exec(window.location.hash);
+  if (!link) return false;
+  window.__rjAuthLink = { kind: link[1], token: link[2] };
+  window.history.replaceState(null, "", window.location.pathname + window.location.search);
+  return true;
+}
+
+/* Browsers announce a new fragment twice, `popstate` and then `hashchange`. The
+   token goes at the first. Neither event reaches the router, analytics or
+   anyone else: the visitor stays where they were, and the address says so. */
+function onAddressChange(event) {
+  const taken = takeLinkTokenFromHash();
+  if (event.type === "popstate") {
+    if (taken) event.stopImmediatePropagation();
+    return;
+  }
+  if (!MAILED_LINK_HASH.test(new URL(event.newURL).hash)) return;
+  event.stopImmediatePropagation();
+  const { pathname, search } = window.location;
+  window.history.replaceState(null, "", pathname + search + new URL(event.oldURL).hash);
+  window.dispatchEvent(new Event("request-mailed-link"));
+}
+
 /**
  * `loadLazyModule` is main.js's, so that a file a deploy has removed raises the
  * update banner here as it does for the other lazy modules.
  */
 export function initAuthLoader({ loadLazyModule, importModule = importAccountCode }) {
   takeLinkTokenFromQuery();
+  takeLinkTokenFromHash();
+  // Capture, to come before every other listener, whenever that was added.
+  window.addEventListener("popstate", onAddressChange, true);
+  window.addEventListener("hashchange", onAddressChange, true);
 
   let starting = null;
   // Somebody asked for the sign-in form and is waiting for it.
@@ -170,6 +202,7 @@ export function initAuthLoader({ loadLazyModule, importModule = importAccountCod
     { signal },
   );
   window.addEventListener("request-login-modal", requestSignIn, { signal });
+  window.addEventListener("request-mailed-link", startOnce, { signal });
 
   // Only a download: starting would run code nobody has asked for yet. The
   // click that follows a failed one tries again.

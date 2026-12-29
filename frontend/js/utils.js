@@ -225,3 +225,17 @@ if (typeof window !== "undefined") {
     offlineCallbacks.forEach((cb) => cb());
   });
 }
+
+/* A mailed reset, verification or sign-in link: the token travels in the
+   fragment. The inline pre-boot script in index.html has its own copy. */
+export const MAILED_LINK_HASH = /^#(reset_token|verify_token|magic_token)=([A-Za-z0-9._-]+)/;
+
+/**
+ * The fragment as anything that records it may see it. auth-loader.js takes a
+ * mailed token out of the address before others can look; this is for a browser
+ * that runs something in between.
+ */
+export function recordableHash() {
+  const { hash } = window.location;
+  return MAILED_LINK_HASH.test(hash) ? "" : hash;
+}

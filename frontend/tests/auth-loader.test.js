@@ -54,6 +54,10 @@ async function boot({
     inits: 0,
     opened: 0,
     linkAtInit: undefined,
+    // Links handed over after the account code had started.
+    links: [],
+    // Every address another listener was told of, from before and after boot.
+    seen: [],
     // Set to reject the next import.
     failImport,
     failInit: false,
@@ -67,6 +71,9 @@ async function boot({
       await settle();
     },
   };
+  const look = () => page.seen.push(window.location.href);
+  window.addEventListener("hashchange", look);
+  window.addEventListener("popstate", look);
   // What auth-ui.js does when started: take the link, then listen for itself.
   const module = {
     initAuthUI({ whenStyled }) {
@@ -75,6 +82,7 @@ async function boot({
       page.linkAtInit = window.__rjAuthLink;
       delete window.__rjAuthLink;
       window.addEventListener("request-login-modal", () => whenStyled(() => (page.opened += 1)));
+      window.addEventListener("request-mailed-link", () => whenStyled(() => page.links.push(window.__rjAuthLink)));
     },
   };
   const { initAuthLoader } = await import("../js/auth-loader.js");
@@ -315,5 +323,73 @@ describe("Account code: mailed links", () => {
     await page.styles();
     assert.deepEqual(page.linkAtInit, link);
     assert.equal(page.opened, 0);
+  });
+});
+
+// Only the fragment changes, so the page does not load again and the pre-boot
+// script does not run. The token used to stay in the address, go to analytics
+// as the new page_path, and open nothing.
+describe("Mailed links opened in a tab that already has the page", () => {
+  const TOKEN = "aaa.bbb.SECRET";
+  const pasted = async (page, kind = "reset_token") => {
+    window.location.hash = `#${kind}=${TOKEN}`;
+    // jsdom announces a new fragment from a timer.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.doesNotMatch(window.location.href, /SECRET/);
+    assert.deepEqual(page.seen, [], "nothing else on the page is told");
+  };
+
+  for (const kind of ["reset_token", "verify_token", "magic_token"]) {
+    it(`takes a ${kind} out of the address and starts the account code with it`, async () => {
+      const page = await boot({ url: "https://rjasti.com/?ref=mail#contact" });
+      await pasted(page, kind);
+      assert.equal(window.location.href, "https://rjasti.com/?ref=mail#contact", "the visitor stays where they were");
+      assert.equal(page.inits, 0, "the dialog waits for its stylesheet");
+      await page.styles();
+      assert.deepEqual([page.inits, page.opened, page.linkAtInit], [1, 0, { kind, token: TOKEN }]);
+    });
+  }
+
+  it("hands it to account code that is already running", async () => {
+    const page = await boot({ stored: { rj_access_token: "token" } });
+    await page.styles();
+    await pasted(page);
+    assert.deepEqual([page.imports, page.inits, page.opened], [1, 1, 0]);
+    assert.deepEqual(page.links, [{ kind: "reset_token", token: TOKEN }]);
+  });
+
+  it("hands it over once, when it arrives while the code is loading", async () => {
+    const page = await boot();
+    page.click();
+    await pasted(page);
+    await page.styles();
+    assert.deepEqual([page.inits, page.opened, page.linkAtInit?.token], [1, 0, TOKEN]);
+  });
+
+  it("says so when the code cannot load, and keeps the link for the next click", async () => {
+    const page = await boot({ failImport: true });
+    await pasted(page);
+    await page.styles();
+    assert.match(page.toast(), /Couldn't open sign-in/);
+    page.failImport = false;
+    page.click();
+    await settle();
+    assert.deepEqual([page.inits, page.opened, page.linkAtInit?.token], [1, 0, TOKEN]);
+  });
+
+  it("takes one that arrived before the loader did", async () => {
+    const page = await boot({ url: `https://rjasti.com/#magic_token=${TOKEN}` });
+    assert.equal(window.location.href, "https://rjasti.com/");
+    await page.styles();
+    assert.equal(page.linkAtInit?.token, TOKEN);
+  });
+
+  it("leaves every other fragment to the page", async () => {
+    const page = await boot();
+    window.location.hash = "#contact";
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.ok(page.seen.length > 0);
+    assert.equal(page.seen.at(-1), "https://rjasti.com/#contact");
+    assert.equal(page.imports, 0);
   });
 });

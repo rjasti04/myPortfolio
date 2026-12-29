@@ -285,7 +285,12 @@ export function initAuthUI({ whenStyled = (open) => open() } = {}) {
   });
 
   // Show modal via custom event
-  const onRequest = (name, open) => window.addEventListener(name, () => whenStyled(open));
+  // A mailed link still waiting, because its file failed to load, comes first.
+  const onRequest = (name, open) =>
+    window.addEventListener(name, () => whenStyled(() => (window.__rjAuthLink ? followMailedLink() : open())));
+
+  // A link opened in a tab that already has the page (auth-loader.js).
+  onRequest("request-mailed-link", () => {});
 
   onRequest("request-login-modal", () => {
     openAuthModal("login");
@@ -1803,72 +1808,84 @@ export function initAuthUI({ whenStyled = (open) => open() } = {}) {
     });
   }
 
-  // A reset, verification or sign-in link this page was opened from.
-  const linkTokens = takeAuthLinkTokens();
-  const resetTokenParam = linkTokens.reset_token;
-  if (resetTokenParam) {
-    if (resetTokenInput) resetTokenInput.value = resetTokenParam;
-    if (modal) openAuthModal("reset-password");
+  /* A reset, verification or sign-in link: the one this page was opened from, or
+     one opened in this tab since. */
+  function openMailedLink() {
+    const linkTokens = takeAuthLinkTokens();
+    const resetTokenParam = linkTokens.reset_token;
+    if (resetTokenParam) {
+      if (resetTokenInput) resetTokenInput.value = resetTokenParam;
+      if (modal) openAuthModal("reset-password");
+    }
+
+    const verifyTokenParam = linkTokens.verify_token;
+    if (verifyTokenParam) {
+      (async () => {
+        try {
+          const result = await verifyEmail(verifyTokenParam);
+          showToast(result?.message || "Email address confirmed.", "success");
+          if (modal) openAuthModal("login");
+        } catch (e) {
+          if (modal) openAuthModal("login");
+          if (loginError) {
+            loginError.textContent = errorMessageFor(
+              e,
+              "Couldn't confirm that email address. Request a new confirmation link.",
+            );
+          }
+        }
+      })();
+    }
+
+    const magicTokenParam = linkTokens.magic_token;
+    if (magicTokenParam) {
+      (async () => {
+        // Login CSRF: anyone can mail a link for their own account, or
+        // plant one on a page, and redeeming it on open signed this browser
+        // into the sender's account - replacing the visitor's own session -
+        // with nothing on screen to say so. Nothing is redeemed until the
+        // visitor agrees. The hint is the full address the server put in
+        // the token (domain as punycode); it is read unverified, so it only labels the choice,
+        // and confirmAction sets it as text, never markup.
+        const hint = readTokenClaim(magicTokenParam, "hint");
+        const replacing = Boolean(getAuthToken());
+        const ok = await confirmAction({
+          title: "Finish signing in?",
+          body:
+            `This link signs this browser in as ${hint || "the account it was sent for"}.` +
+            (replacing ? " You're already signed in here, and continuing replaces that session." : "") +
+            " If you didn't ask for it, choose Not now.",
+          confirmLabel: "Sign in",
+          cancelLabel: "Not now",
+          destructive: false,
+        });
+        if (!ok) return;
+        try {
+          if (modal) openAuthModal("login");
+          const result = await verifyMagicLink(magicTokenParam);
+          if (result.requires_2fa) {
+            askForTwoFactorCode(result.pre_auth_token);
+          } else {
+            closeAuthModal();
+            window.dispatchEvent(new Event("auth-changed"));
+          }
+        } catch (e) {
+          switchTab("login");
+          if (loginError)
+            loginError.textContent = errorMessageFor(e, "This sign-in link didn't work. Request a new one.");
+        }
+      })();
+    }
   }
 
-  const verifyTokenParam = linkTokens.verify_token;
-  if (verifyTokenParam) {
-    (async () => {
-      try {
-        const result = await verifyEmail(verifyTokenParam);
-        showToast(result?.message || "Email address confirmed.", "success");
-        if (modal) openAuthModal("login");
-      } catch (e) {
-        if (modal) openAuthModal("login");
-        if (loginError) {
-          loginError.textContent = errorMessageFor(
-            e,
-            "Couldn't confirm that email address. Request a new confirmation link.",
-          );
-        }
-      }
-    })();
+  /* Opening its panel would wipe recovery codes nobody has saved. */
+  async function followMailedLink() {
+    await requestAuthClose();
+    if (recoveryCodes) delete window.__rjAuthLink;
+    else openMailedLink();
   }
 
-  const magicTokenParam = linkTokens.magic_token;
-  if (magicTokenParam) {
-    (async () => {
-      // Login CSRF: anyone can mail a link for their own account, or
-      // plant one on a page, and redeeming it on open signed this browser
-      // into the sender's account - replacing the visitor's own session -
-      // with nothing on screen to say so. Nothing is redeemed until the
-      // visitor agrees. The hint is the full address the server put in
-      // the token (domain as punycode); it is read unverified, so it only labels the choice,
-      // and confirmAction sets it as text, never markup.
-      const hint = readTokenClaim(magicTokenParam, "hint");
-      const replacing = Boolean(getAuthToken());
-      const ok = await confirmAction({
-        title: "Finish signing in?",
-        body:
-          `This link signs this browser in as ${hint || "the account it was sent for"}.` +
-          (replacing ? " You're already signed in here, and continuing replaces that session." : "") +
-          " If you didn't ask for it, choose Not now.",
-        confirmLabel: "Sign in",
-        cancelLabel: "Not now",
-        destructive: false,
-      });
-      if (!ok) return;
-      try {
-        if (modal) openAuthModal("login");
-        const result = await verifyMagicLink(magicTokenParam);
-        if (result.requires_2fa) {
-          askForTwoFactorCode(result.pre_auth_token);
-        } else {
-          closeAuthModal();
-          window.dispatchEvent(new Event("auth-changed"));
-        }
-      } catch (e) {
-        switchTab("login");
-        if (loginError)
-          loginError.textContent = errorMessageFor(e, "This sign-in link didn't work. Request a new one.");
-      }
-    })();
-  }
+  openMailedLink();
 
   // Setup Navigation UI
   setupNavUI();

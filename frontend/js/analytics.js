@@ -1,3 +1,5 @@
+import { recordableHash } from "./utils.js";
+
 function getApiBaseUrl() {
   const defaultProd = "https://rjasti.com/api";
   if (typeof window === "undefined" || !window.location) {
@@ -386,7 +388,7 @@ export function trackEvent(eventType, eventData = {}) {
   const event = {
     session_id: sessionId,
     event_type: eventType,
-    page_path: window.location.pathname + window.location.hash,
+    page_path: window.location.pathname + recordableHash(),
     event_data: eventData,
     // Fixed before the event is queued, so every retry - and a restored queue
     // after a reload - resends the same key.
@@ -663,7 +665,7 @@ function attachGlobalListeners() {
 
   // Track hash changes (single page navigation)
   window.addEventListener("hashchange", () => {
-    trackEvent("page_view", { hash: window.location.hash });
+    trackEvent("page_view", { hash: recordableHash() });
   });
 
   // Track max scroll depth

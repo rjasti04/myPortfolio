@@ -407,6 +407,28 @@ describe("2FA recovery codes UI", () => {
       });
     }
 
+    it("keeps unsaved codes when a mailed link is opened, unless the visitor lets them go", async () => {
+      const openLink = async () => {
+        window.__rjAuthLink = { kind: "reset_token", token: "aaa.bbb.ccc" };
+        await settle(async () => window.dispatchEvent(new window.Event("request-mailed-link")));
+      };
+      await askForNewCodes();
+      await settle(async () => answerCodes(NEW_CODES));
+
+      await openLink();
+      assert.ok(confirmDialog(), "asks first");
+      await settle(async () => confirmButton(".confirm-modal-cancel").click());
+      assert.deepEqual(shownCodes(), NEW_CODES);
+      assert.equal(window.__rjAuthLink, undefined, "and the link does not open later, unasked");
+
+      await openLink();
+      await settle(async () => confirmButton(".confirm-modal-confirm").click());
+      assert.equal(codesBox(), null);
+      assert.ok($("auth-tab-reset-password").classList.contains("active"));
+      assert.equal($("reset-token-input").value, "aaa.bbb.ccc");
+      pressEscape();
+    });
+
     it("answers an open question with no rather than show them under it", async () => {
       const { confirmAction } = await import("../js/confirm-dialog.js");
       await askForNewCodes();
