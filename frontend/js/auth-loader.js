@@ -103,9 +103,22 @@ export function initAuthLoader({ loadLazyModule, importModule = importAccountCod
 
   const sayFailed = () => showToast("Couldn't open sign-in. Check your connection and try again.", "error");
 
+  // The dialog last asked for while the stylesheet is on its way. Three clicks on
+  // "Set up 2FA" are one request, not three.
+  let queued = null;
   const whenStyled = (open) => {
-    if (styled) open();
-    else void fetchStyles().then(open, sayFailed);
+    if (styled) {
+      open();
+      return;
+    }
+    const waiting = queued !== null;
+    queued = open;
+    if (waiting) return;
+    void fetchStyles()
+      .then(() => queued(), sayFailed)
+      .finally(() => {
+        queued = null;
+      });
   };
 
   const start = async () => {

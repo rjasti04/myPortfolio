@@ -261,8 +261,10 @@ describe("Account code: Sign in", () => {
     assert.match(page.toast(), /Couldn't open sign-in/);
 
     ask();
+    ask();
+    ask();
     await page.styles();
-    assert.equal(page.opened, 1);
+    assert.equal(page.opened, 1, "three requests in the wait are one dialog");
   });
 });
 

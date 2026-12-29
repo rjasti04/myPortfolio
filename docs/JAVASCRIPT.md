@@ -195,7 +195,7 @@ form; Escape and the close button are deliberate and still close.
 Loaded as its own esbuild entry so the account UI is available without waiting
 for `main.js`.
 
-### `auth-loader.js` (171 lines)
+### `auth-loader.js` (184 lines)
 
 `initAuthLoader({ loadLazyModule })` decides when the account code (`auth-ui.js`,
 the `auth.js` behind it, and `auth-modal.css`) is fetched, and starts it. It is in
@@ -1037,7 +1037,7 @@ lock — it used to write `document.body.style.overflow` directly, which neither
 preserves the scroll offset nor applies the `position: fixed` that is what
 actually stops iOS scroll-chaining.
 
-### `confirm-dialog.js` (129 lines)
+### `confirm-dialog.js` (135 lines)
 
 `confirmAction({title, body, confirmLabel, cancelLabel, destructive})`, which
 resolves to a boolean.
@@ -1056,8 +1056,8 @@ single conversation and revoking a device session asked nothing at all.
 Callers: `chat.js` (delete one chat, clear all history) and `auth-ui.js`
 (revoke one session, log out all other devices).
 
-One question at a time: a second one answers the first with no, and for 0.7 s ignores
-clicks on Confirm, which were aimed at the question it replaced.
+One question at a time: a second one answers the first with no. If the first
+was on screen, clicks on Confirm are ignored for 0.7 s, since they were aimed at it.
 
 ### `swipe-handler.js` (446 lines)
 

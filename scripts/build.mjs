@@ -47,9 +47,9 @@ const COPY_EXTENSIONS = new Set([
   ".woff2",
 ]);
 
-/** Binary/static files whose URLs can safely carry content hashes. */
 const VENDORED_SCRIPTS = ["vendor/purify.min.js", "vendor/marked.min.js"];
 
+/** Binary/static files whose URLs can safely carry content hashes. */
 const HASHED_COPY_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".webp", ".ico", ".svg", ".pdf"]);
 
 /* Files that also ship un-hashed, at the URL they have in frontend/.

@@ -22,6 +22,8 @@ let cancelBtn = null;
 let settle = null;
 // Until then a click on Confirm was aimed at the question this one replaced.
 let confirmFrom = 0;
+// False for a question replaced in the same task that asked it: nobody saw it.
+let onScreen = false;
 const REPLACED_GRACE_MS = 700;
 
 function build() {
@@ -104,7 +106,8 @@ export function confirmAction({
   if (!dialog) build();
   const replaced = settle;
   settle = null;
-  confirmFrom = replaced ? Date.now() + REPLACED_GRACE_MS : 0;
+  confirmFrom = replaced && onScreen ? Date.now() + REPLACED_GRACE_MS : 0;
+  onScreen = false;
   if (replaced) replaced(false);
 
   titleEl.textContent = title;
@@ -115,6 +118,9 @@ export function confirmAction({
 
   return new Promise((resolve) => {
     settle = resolve;
+    setTimeout(() => {
+      if (settle === resolve) onScreen = true;
+    });
     openModal(dialog, {
       // Cancel takes focus, not Confirm: the safe option should be the one a
       // stray Enter or Space lands on.

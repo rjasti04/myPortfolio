@@ -31,6 +31,7 @@ describe("confirmAction: a second question while one is open", () => {
 
   it("answers the first with no, and does not take a click meant for it", async () => {
     const first = confirmAction({ title: "Delete this chat?" });
+    await new Promise((resolve) => setTimeout(resolve, 5));
     let answer = "none";
     const second = confirmAction({ title: "Sign in as this account?" }).then((value) => (answer = value));
     assert.equal(await first, false);
@@ -50,6 +51,13 @@ describe("confirmAction: a second question while one is open", () => {
     const second = confirmAction({ title: "Sign in as this account?" });
     no();
     assert.deepEqual(await Promise.all([first, second]), [false, false]);
+  });
+
+  it("takes a click at once when the first was never on screen", async () => {
+    const first = confirmAction({ title: "Delete all chats?" });
+    const second = confirmAction({ title: "Delete all chats?" });
+    yes();
+    assert.deepEqual(await Promise.all([first, second]), [false, true]);
   });
 
   it("takes a click at once when nothing was replaced", async () => {
