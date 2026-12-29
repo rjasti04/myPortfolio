@@ -537,3 +537,14 @@ test("copy button reports failure when copyText rejects", async () => {
     });
   }
 });
+
+test("the address FormSubmit returns to leaves the query out", () => {
+  const form = resetContactDom();
+  window.history.replaceState(null, "", "/?verify_token=secret&ref=mail#contact");
+  try {
+    initContactForm();
+    assert.equal(form.elements._next.value, "https://rjasti.com/#contact");
+  } finally {
+    window.history.replaceState(null, "", "/#contact");
+  }
+});

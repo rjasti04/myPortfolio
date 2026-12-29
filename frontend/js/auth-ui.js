@@ -48,7 +48,9 @@ const TWO_FACTOR_CODE_HINT = "Enter the 6-digit code from your authenticator, or
    any module runs - so it never reaches the server's access log, the service
    worker's cache, or analytics' page_path, which records the hash. The query
    string is the fallback for links mailed before that change: a verification
-   link lives 24 hours. Returns `{ reset_token?, verify_token?, magic_token? }`. */
+   link lives 24 hours. It is taken out of the address bar here, before any
+   request or prompt, because it is a credential and those can take a while.
+   Returns `{ reset_token?, verify_token?, magic_token? }`. */
 export function takeAuthLinkTokens() {
   const tokens = {};
   const handed = window.__rjAuthLink;
@@ -56,10 +58,14 @@ export function takeAuthLinkTokens() {
   if (handed && typeof handed.token === "string" && handed.token) {
     tokens[handed.kind] = handed.token;
   }
-  const urlParams = new URLSearchParams(window.location.search);
+  const url = new URL(window.location.href);
   for (const kind of ["reset_token", "verify_token", "magic_token"]) {
-    const fromQuery = urlParams.get(kind);
+    const fromQuery = url.searchParams.get(kind);
     if (!tokens[kind] && fromQuery) tokens[kind] = fromQuery;
+    url.searchParams.delete(kind);
+  }
+  if (url.search !== window.location.search) {
+    window.history.replaceState(null, "", url.pathname + url.search + url.hash);
   }
   return tokens;
 }
@@ -223,7 +229,7 @@ export async function initAuthUI() {
       onClose: () => {
         modal.classList.add("hidden");
         resetPasswordVisibility();
-        clearRecoveryCodes();
+        clearSecrets();
         // renderAuthUI rebuilds #nav-auth-container with innerHTML, so
         // the button that opened the dialog may no longer be in the
         // document. modal.js would then focus a detached node and
@@ -323,6 +329,21 @@ export async function initAuthUI() {
     recoveryAnchor = null;
   }
 
+  /* Closing the dialog drops every credential in it, typed or issued. What
+     was typed used to stay, readable by whoever used this page next. The
+     `input` event lets each form's strength meter and readiness catch up. Runs
+     after resetPasswordVisibility(), which turns a shown password back into
+     type="password". */
+  function clearSecrets() {
+    clearTwoFactorEnrolment();
+    clearRecoveryCodes();
+    for (const field of modal.querySelectorAll('input[type="password"], input[type="hidden"], input[name="code"]')) {
+      if (!field.value) continue;
+      field.value = "";
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+  }
+
   /* Swaps `anchor` for the code list until dismissed, then calls `onDone`. */
   function showRecoveryCodes(anchor, codes, onDone) {
     clearRecoveryCodes();
@@ -375,6 +396,9 @@ export async function initAuthUI() {
     openAuthModal("2fa-setup");
     try {
       const data = await setup2FA();
+      // Closed or left while the server was answering: the secret would sit unseen.
+      const panel = document.getElementById("auth-tab-2fa-setup");
+      if (!modal.classList.contains("active") || !panel?.classList.contains("active")) return;
       const container = document.getElementById("2fa-setup-container");
       const qrImg = document.getElementById("2fa-qr-img");
       const secretText = document.getElementById("2fa-secret-text");
@@ -1754,8 +1778,6 @@ export async function initAuthUI() {
   if (resetTokenParam) {
     if (resetTokenInput) resetTokenInput.value = resetTokenParam;
     if (modal) openAuthModal("reset-password");
-    const cleanUrl = window.location.protocol + "//" + window.location.host + window.location.pathname;
-    window.history.replaceState({ path: cleanUrl }, "", cleanUrl);
   }
 
   const verifyTokenParam = linkTokens.verify_token;
@@ -1774,18 +1796,12 @@ export async function initAuthUI() {
           );
         }
       }
-      // Strip the token from the address bar either way: it is a
-      // single-use credential and does not belong in history or in a
-      // shared link.
-      const cleanUrl = window.location.protocol + "//" + window.location.host + window.location.pathname;
-      window.history.replaceState({ path: cleanUrl }, "", cleanUrl);
     })();
   }
 
   const magicTokenParam = linkTokens.magic_token;
   if (magicTokenParam) {
     (async () => {
-      const cleanUrl = window.location.protocol + "//" + window.location.host + window.location.pathname;
       // Login CSRF: anyone can mail a link for their own account, or
       // plant one on a page, and redeeming it on open signed this browser
       // into the sender's account - replacing the visitor's own session -
@@ -1805,11 +1821,7 @@ export async function initAuthUI() {
         cancelLabel: "Not now",
         destructive: false,
       });
-      if (!ok) {
-        // The token is single-use either way; keep it out of history.
-        window.history.replaceState({ path: cleanUrl }, "", cleanUrl);
-        return;
-      }
+      if (!ok) return;
       try {
         if (modal) openAuthModal("login");
         const result = await verifyMagicLink(magicTokenParam);
@@ -1826,7 +1838,6 @@ export async function initAuthUI() {
         if (loginError)
           loginError.textContent = errorMessageFor(e, "This sign-in link didn't work. Request a new one.");
       }
-      window.history.replaceState({ path: cleanUrl }, "", cleanUrl);
     })();
   }
 
@@ -2065,8 +2076,10 @@ async function setupNavUI() {
         changePwBtn?.addEventListener("click", menuAction("request-change-password-modal"));
         deleteAccountBtn?.addEventListener("click", menuAction("request-delete-account-modal"));
 
-        logoutBtn.addEventListener("click", async () => {
-          await logoutUser();
+        logoutBtn.addEventListener("click", () => {
+          // Not awaited: this device is signed out already, and a slow
+          // server should not hold back the toast or the focus.
+          logoutUser();
           // Same reason as the sign-in toast: the nav icon swapping
           // back is not feedback anyone hears, or reliably notices.
           showToast("Signed out.", "success");

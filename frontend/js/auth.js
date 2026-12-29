@@ -424,6 +424,21 @@ export async function deleteAccount(currentPassword, confirmationPhrase) {
   }
 }
 
+/* The refresh token is the credential being ended. `keepalive` lets the request
+   outlive the page, because nothing on screen waits for it. */
+function endSession(refreshToken) {
+  return fetch(`${API_BASE}/auth/logout`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ refresh_token: refreshToken }),
+    keepalive: true,
+  });
+}
+
+/**
+ * Signs this device out. The tokens are gone and `auth-changed` has fired by the
+ * time this returns its promise, which settles when the server has answered.
+ */
 export async function logoutUser() {
   // Ends this device's session on the server, and only this one. The refresh
   // token is the credential being ended, so it is what gets sent. This used
@@ -434,30 +449,27 @@ export async function logoutUser() {
   // token, and with neither there is nothing to end.
   const refreshToken = localStorage.getItem(REFRESH_TOKEN_KEY);
   const accessToken = getAuthToken();
-  if (refreshToken || accessToken) {
-    try {
-      await fetch(
-        `${API_BASE}/auth/logout`,
-        refreshToken
-          ? {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ refresh_token: refreshToken }),
-            }
-          : {
-              method: "POST",
-              headers: { Authorization: `Bearer ${accessToken}` },
-            },
-      );
-    } catch (e) {
-      // Offline: the sign-out below still happens here, but the server
-      // copy lives until it expires. Nothing on this device can use it.
-    }
-  }
 
+  // Before the request, not after it: a stalled connection used to leave this
+  // device signed in for as long as the server took to answer.
   clearTokens();
   // Dispatch event so other parts of the app can update
   window.dispatchEvent(new Event("auth-changed"));
+
+  try {
+    if (refreshToken) {
+      await endSession(refreshToken);
+    } else if (accessToken) {
+      await fetch(`${API_BASE}/auth/logout`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${accessToken}` },
+        keepalive: true,
+      });
+    }
+  } catch (e) {
+    // Offline: this device is signed out, but the server copy lives until it
+    // expires. Nothing on this device can use it.
+  }
 }
 
 // In-flight refresh, shared by every caller in this tab that 401s at the same
@@ -552,6 +564,13 @@ function refreshAccessTokenOnce(sentRefreshToken) {
       }
 
       const data = await refreshResponse.json();
+      // Somebody signed out, or in, while this was on its way. Keeping the pair
+      // would undo that. Signing out ended the token before this one, so the
+      // new one has to be ended here or the server keeps a session nobody holds.
+      if (localStorage.getItem(REFRESH_TOKEN_KEY) !== refreshToken) {
+        if (data.refresh_token) endSession(data.refresh_token).catch(() => {});
+        return { token: null, rejected: false };
+      }
       setTokens(data.access_token, data.refresh_token);
       return { token: data.access_token, rejected: false };
     } catch (e) {

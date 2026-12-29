@@ -18,6 +18,7 @@ export interface SentRequest {
   method: string;
   headers: Record<string, string>;
   body: Record<string, unknown> | undefined;
+  keepalive: boolean;
 }
 
 export function installBrowser(address = "https://rjasti.com/"): { authChanges: () => number } {
@@ -45,6 +46,7 @@ export function installFetch(respond: (request: SentRequest) => Response | Promi
       method: init.method ?? "GET",
       headers: { ...(init.headers as Record<string, string> | undefined) },
       body: typeof init.body === "string" ? (JSON.parse(init.body) as Record<string, unknown>) : undefined,
+      keepalive: init.keepalive === true,
     };
     sent.push(request);
     return respond(request);
