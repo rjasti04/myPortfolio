@@ -72,6 +72,11 @@ function finish(confirmed) {
   if (resolve) resolve(confirmed);
 }
 
+/** Answers an open question with no, for something that cannot wait under it. */
+export function dismissConfirm() {
+  if (settle) finish(false);
+}
+
 /**
  * @param {object} options
  * @param {string} options.title       Short question, e.g. "Delete this chat?"

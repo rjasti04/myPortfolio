@@ -276,6 +276,32 @@ describe("Chat Stop and busy state", () => {
     });
   }
 
+  it("does not send or re-tag a chat when the account changes before the turn starts", async () => {
+    signInAs("user-1");
+    const messages = [{ text: "Ann's question", sender: "user" }];
+    dom.window.localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify([{ id: "1", title: "Ann's", ownerId: "user-1", messages, createdAt: 1, updatedAt: 2 }]),
+    );
+    let answerSession;
+    handlers["/sessions"] = () => new Promise((resolve) => (answerSession = resolve));
+    handlers["/chat/stream"] = async () => ({ ok: true, status: 200, body: sseBody(["data: [DONE]"]) });
+    initChat();
+    await settle();
+    submit("a follow-up");
+    await settle();
+    assert.ok(answerSession, "precondition: waiting for a session");
+
+    // The storage event has not been delivered here yet.
+    signInAs("user-2");
+    answerSession({ ok: false, status: 503, json: async () => ({}) });
+    await settle();
+
+    assert.equal(streamCalls().length, 0);
+    assert.doesNotMatch(dom.window.localStorage.getItem(STORAGE_KEY), /Ann's/);
+    assert.equal(input().readOnly, false, "the composer is usable again");
+  });
+
   /* #11 (2026-11-08): the reply sanitizer forbids <button> and foreign
      classes, and this card - built here, not by the model - went through it,
      so a failed turn showed "Try again" as dead text. The vendored DOMPurify

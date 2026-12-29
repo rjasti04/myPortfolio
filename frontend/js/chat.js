@@ -2250,6 +2250,7 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
     currentAbortController = controller;
     const ownsTurn = () => currentAbortController === controller;
     setInputState(true);
+    const asker = isSignedIn() ? getTokenSubject() : null;
 
     if (!(await ensureSession())) {
       if (ownsTurn()) {
@@ -2264,6 +2265,11 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
       }
       return;
     }
+    // The account changed meanwhile, and its `storage` event may still be on its
+    // way: the turn stops, and the old account's chats go, before anything is
+    // tagged as the new one's.
+    if (asker && accountMovedFrom(asker) && ownsTurn()) abortGeneration();
+    followAccountIfMoved();
     // Stopped while the session was being created. abortGeneration() has
     // already reset the composer, and a new turn may own it by now.
     if (controller.signal.aborted) return;

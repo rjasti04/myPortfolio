@@ -114,7 +114,7 @@ Wires everything on `DOMContentLoaded` and owns the lazy-loading policy.
   before `register()` resolves, and a handler holding that `null` reloaded
   under the old worker while the new one stayed waiting.
 
-### `auth-ui.js` (2,188 lines)
+### `auth-ui.js` (2,192 lines)
 
 `export const REGISTER_SENT_MESSAGE` — the register panel's success copy, the
 same for a new address and one that already has an account.
@@ -137,7 +137,7 @@ the passwords, codes, link token and QR secret then in it (`clearSecrets`) - whi
 swipe-dismiss and the close button ask through `confirmAction` first
 (`requestAuthClose`) and the backdrop does nothing; codes that arrive after the
 dialog was closed or moved on open it again (`deliverRecoveryCodes`), unless
-another account is signed in by then; the verify and disable inputs
+another account is signed in by then, answering any open question with no; the verify and disable inputs
 take a TOTP or a recovery code and check it with `isTwoFactorCode` first; and
 the Regenerate form in `#2fa-regen`, password plus TOTP),
 active-session list with per-session and
@@ -426,7 +426,7 @@ reset or magic-link token, and this payload is persisted.
 
 ## Feature modules
 
-### `chat.js` (2,991 lines, lazy)
+### `chat.js` (2,997 lines, lazy)
 
 `export function initChat({ apiConfigured = isApiConfigured } = {})` — one
 large initialiser driving **two surfaces** from the same state: the floating
@@ -458,7 +458,7 @@ Internals worth knowing:
 | Persistence and the cap | `saveSessions()` serialises through a replacer that drops `hydrating` and `loadError` - per-view state; a persisted `hydrating: true` was a spinner no request would clear - and `loadSessions()` strips both from rows an older build saved. Over `MAX_SESSIONS`, unhydrated server stubs are evicted first, oldest first and never the active one, because the next sync lists them straight back while a local conversation may exist nowhere else. **Two tabs:** each tab holds the whole list and used to write it whole, so the last tab to save won and a conversation started in another tab vanished. A save now folds in anything another tab stored since this one last read or wrote the list - a three-way merge: a row one side changed takes that side, a row both changed keeps the later `updatedAt`, an added row stays, a deleted row goes unless the other side has changed it since, and a stub never replaces a transcript - and a `storage` event folds what is stored now - not the event's own value, which can be older than a save made here since - in at once, repainting the rail without writing back, then runs `dropForeignSessions()`, so a tab that missed a sign-out cannot settle an account's rows into a signed-out browser |
 | Conversation identity | Each session carries a local `id` (the `localStorage` key, still `Date.now().toString()`) **and** a `conversationId` v4 UUID sent as `conversation_id` on every turn. Without it `save_or_update_conversation` took its create branch each turn and wrote a fresh `ai_conversations` row holding the whole transcript so far - ten turns, ten rows. Two fields rather than one because stored sessions predate UUID ids, and reusing `id` would mean migrating the active-session pointer with them. `backfillConversationIds()` gives old rows one on load |
 | Server history | For a signed-in visitor `syncServerHistory()` lists `GET /chat/history` on load and on `auth-changed`, merging server-only conversations into the rail as **stubs** (`remote: true`, `messages: []`). The listing carries summaries only, so `hydrateSession()` fetches `GET /chat/history/{id}` when a stub is opened - by the visitor, or because the chat before it went - a 404 drops it (deleted from another device), and `deleteSession()` also issues `DELETE /chat/history/{id}` or the next sync brings it back. The server stores the transcript a turn sends in place of its own, so a stub takes no question until its messages are here: `refusesQuestion()` leaves the text in the composer and tells a screen reader why, and an answer without `messages` counts as a failed load. On a merge the local copy wins on title and transcript - it is the fuller one - and only `updatedAt` is reconciled. Anonymous visitors keep the pure-`localStorage` path; `POST /chat` stays deliberately anonymous |
-| One account's rows | A row is tagged `ownerId` (the token's `sub`) when `syncServerHistory()` lists it or matches it, and before the first save of a turn sent signed in. `dropForeignSessions()` runs at load and first thing on `auth-changed`: signed out, it drops every tagged row and every untagged stub (a server row from before tagging); signed in, it drops rows tagged with another account. `rj_chat_sessions` used to keep every transcript fetched from an account, so the next person on the browser saw them, and another account inherited their conversation ids. Anonymous rows carry no owner and stay. A sign-in or sign-out in another tab fires no `auth-changed` here, so a `storage` listener on the access token does the same, and so does `pageshow` on a page restored from the back/forward cache; a renewed token of the same account does nothing. A history list or transcript that answers after the account changed is discarded (`accountMovedFrom()`), a turn whose summary was still being made is not sent, and "Delete all chats" deletes nothing if the account changed while it was asking |
+| One account's rows | A row is tagged `ownerId` (the token's `sub`) when `syncServerHistory()` lists it or matches it, and before the first save of a turn sent signed in. `dropForeignSessions()` runs at load and first thing on `auth-changed`: signed out, it drops every tagged row and every untagged stub (a server row from before tagging); signed in, it drops rows tagged with another account. `rj_chat_sessions` used to keep every transcript fetched from an account, so the next person on the browser saw them, and another account inherited their conversation ids. Anonymous rows carry no owner and stay. A sign-in or sign-out in another tab fires no `auth-changed` here, so a `storage` listener on the access token does the same, and so does `pageshow` on a page restored from the back/forward cache; a renewed token of the same account does nothing. A history list or transcript that answers after the account changed is discarded (`accountMovedFrom()`), a turn still waiting for its session or its summary is not sent, and "Delete all chats" deletes nothing if the account changed while it was asking |
 | Clearing all history | **Delete all** was browser-only: it emptied `sessions` and `rj_chat_sessions` and left every `ai_conversations` row alone, so the next `syncServerHistory()` re-listed the whole account and the history reappeared. `deleteAllRemoteConversations()` now issues one `DELETE /chat/history` after the local clear. One request, not a loop over the rail: the listing is capped at 100 and `saveSessions()` truncates at `MAX_SESSIONS`, so anything older than the newest 50 is not in `sessions` to delete. A failed request paints a `renderTranscriptNotice()` alert rather than reporting a history that will come back as cleared, and a signed-out visitor calls nothing |
 | Transcript states | A conversation arriving from the server and one that failed to arrive are both distinct from an empty one. `renderTranscriptNotice()` paints a `role="status"` spinner or a `role="alert"` error with a retry into **both** surfaces, so neither reports a failure as emptiness - the defect `activity.js` was audited for in `docs/review/uiux.md` finding 19 |
 | Auth | A `401` while signed out dispatches `request-login-modal` rather than showing a raw error |
@@ -986,7 +986,7 @@ lock — it used to write `document.body.style.overflow` directly, which neither
 preserves the scroll offset nor applies the `position: fixed` that is what
 actually stops iOS scroll-chaining.
 
-### `confirm-dialog.js` (112 lines)
+### `confirm-dialog.js` (117 lines)
 
 `confirmAction({title, body, confirmLabel, cancelLabel, destructive})`, which
 resolves to a boolean.
@@ -995,7 +995,8 @@ The site's one confirmation dialog, built on `modal.js` so it inherits the
 focus trap, the reference-counted scroll lock, Escape and focus restore.
 Cancel takes initial focus, so a stray Enter is never the destructive answer,
 and dismissing by Escape or backdrop (`bindBackdropDismiss`) resolves `false`
-rather than leaving the promise pending.
+rather than leaving the promise pending. `dismissConfirm()` answers an open
+question with no, for recovery codes that have to be shown over it.
 
 It exists because destructive actions used to disagree about what
 confirmation meant: clearing all chat history called the browser's blocking

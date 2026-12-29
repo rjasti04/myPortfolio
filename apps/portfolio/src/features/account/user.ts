@@ -22,12 +22,13 @@ async function loadUser(): Promise<void> {
       const account = getTokenSubject();
       await apiReady();
       const response = await authenticatedFetch("/auth/me");
-      if (request !== latest) return;
       if (response.ok) found = (await response.json()) as User;
+      if (request !== latest) return;
+      // Another tab signed out, or somebody else in: the answer is not about who is here now.
+      if (getTokenSubject() !== account) return loadUser();
       // Only a refusal ends the session. A busy server or a lost connection says
       // nothing about it, so the tokens stay for the next load of the page.
-      // Nor does a refusal end the session of somebody who has signed in since.
-      else if (isRejectedResponse(response) && getTokenSubject() === account) clearTokens();
+      if (isRejectedResponse(response)) clearTokens();
     }
   } catch (error) {
     console.error("Failed to fetch user profile", error);

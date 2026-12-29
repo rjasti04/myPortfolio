@@ -407,6 +407,67 @@ describe("2FA recovery codes UI", () => {
       });
     }
 
+    it("answers an open question with no rather than show them under it", async () => {
+      const { confirmAction } = await import("../js/confirm-dialog.js");
+      await askForNewCodes();
+      pressEscape();
+      let answered = null;
+      confirmAction({ title: "Delete this chat?", body: "" }).then((ok) => (answered = ok));
+
+      await settle(async () => answerCodes(NEW_CODES));
+
+      assert.equal(answered, false);
+      assert.equal(confirmDialog(), null);
+      assert.deepEqual(shownCodes(), NEW_CODES);
+      await settle(async () => buttonNamed("I've saved these").click());
+    });
+
+    for (const [form, event, fields] of [
+      [
+        "change-password-form",
+        "request-change-password-modal",
+        {
+          "change-current-password": PASSWORD,
+          "change-new-password": "Str0ng-Passw0rd!",
+          "change-confirm-password": "Str0ng-Passw0rd!",
+        },
+      ],
+      ["username-form", "request-change-username-modal", { "username-input": "ann_new" }],
+    ]) {
+      it(`are not closed by a late answer to ${form}`, async () => {
+        await askForNewCodes();
+        await settle(async () => {
+          window.dispatchEvent(new window.Event(event));
+        });
+        for (const [id, value] of Object.entries(fields)) type($(id), value);
+        let answerForm;
+        const realFetch = global.fetch;
+        global.fetch = (url, options) =>
+          /\/auth\/(change-password|username)$/.test(String(url))
+            ? new Promise((resolve) => {
+                answerForm = () => resolve({ ok: true, status: 200, json: async () => ({ username: "ann_new" }) });
+              })
+            : realFetch(url, options);
+        try {
+          await submit(form);
+          assert.ok(answerForm, "precondition: the form was sent");
+          await settle(async () => answerCodes(NEW_CODES));
+          const realSetTimeout = globalThis.setTimeout;
+          // Run the form's delayed close at once.
+          globalThis.setTimeout = (fn) => realSetTimeout(fn, 0);
+          answerForm();
+          for (let i = 0; i < 5; i += 1) await new Promise((resolve) => realSetTimeout(resolve, 1));
+          globalThis.setTimeout = realSetTimeout;
+        } finally {
+          global.fetch = realFetch;
+        }
+
+        assert.equal($("auth-modal").classList.contains("active"), true);
+        assert.deepEqual(shownCodes(), NEW_CODES);
+        await settle(async () => buttonNamed("I've saved these").click());
+      });
+    }
+
     it("comes back from another panel to show them", async () => {
       await askForNewCodes();
       await settle(async () => {

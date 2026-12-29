@@ -32,7 +32,7 @@ import {
 import { API_BASE } from "./analytics.js";
 import { closeAllDropdowns } from "./navigation.js";
 import { bindBackdropDismiss, closeModal, openModal } from "./modal.js";
-import { confirmAction } from "./confirm-dialog.js";
+import { confirmAction, dismissConfirm } from "./confirm-dialog.js";
 import { copyText, escapeHTML, showToast } from "./utils.js";
 
 /* What a registration says, whether or not the address already had an
@@ -381,8 +381,10 @@ export async function initAuthUI() {
 
   /* Codes that a request made for `tabId` got back. They are sent once and the
      old set is already dead, so a dialog closed or moved on while the server
-     was answering is brought back to show them. */
+     was answering is brought back to show them. A question open by then would
+     cover them, so it is answered with no. */
   function deliverRecoveryCodes(tabId, anchor, codes, onDone) {
+    dismissConfirm();
     if (!isOnShow(tabId)) openAuthModal(tabId);
     showRecoveryCodes(anchor, codes, onDone);
   }
@@ -1375,7 +1377,8 @@ export async function initAuthUI() {
           uFeedback.textContent = "";
           uFeedback.className = "field-feedback";
         }
-        closeAuthModal();
+        // Recovery codes can have come up over this form; only the visitor closes those.
+        if (!recoveryCodes) closeAuthModal();
         showToast("Username updated.", "success");
         const navEmail = document.getElementById("nav-user-email");
         if (navEmail) navEmail.textContent = updatedUser.username || updatedUser.email;
@@ -1551,7 +1554,8 @@ export async function initAuthUI() {
         updateChangePasswordValidation();
 
         setTimeout(() => {
-          closeAuthModal();
+          // Recovery codes can have come up over this form; only the visitor closes those.
+          if (!recoveryCodes) closeAuthModal();
         }, 1500);
       } catch (err) {
         if (changePwError) {
