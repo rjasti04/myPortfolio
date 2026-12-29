@@ -9,6 +9,7 @@ import { JSDOM } from "jsdom";
 const HTML = `<!DOCTYPE html><html><body>
   <div id="chat-widget"><div id="chat-messages"></div></div>
   <div id="ai-sidebar-history"></div>
+  <div id="toast-container"></div>
   <button id="clear-all-btn" type="button">Clear all</button>
   <div id="ai-page-container"><div id="ai-page-messages"></div></div>
 </body></html>`;
@@ -339,6 +340,53 @@ describe("Chat server-history sync", () => {
     assert.ok(notice, "a history that will reappear must not report as cleared");
     assert.equal(notice.getAttribute("role"), "alert");
   });
+
+  /* "Delete all chats?" is asked about one account's chats. Another tab can
+     change the account while the question is up. */
+  for (const [label, before, after] of [
+    ["signs out", "user-1", null],
+    ["switches account", "user-1", "user-2"],
+    ["signs in", null, "user-2"],
+  ]) {
+    it(`deletes nothing when another tab ${label} before the yes`, async () => {
+      const set = (sub) =>
+        sub
+          ? dom.window.localStorage.setItem(
+              AUTH_TOKEN_KEY,
+              `h.${Buffer.from(JSON.stringify({ sub })).toString("base64url")}.s`,
+            )
+          : dom.window.localStorage.removeItem(AUTH_TOKEN_KEY);
+      set(before);
+      dom.window.localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify([
+          { id: "1", title: "Kept", messages: [{ text: "Hi", sender: "user" }], createdAt: 1, updatedAt: 2 },
+        ]),
+      );
+      const deletes = [];
+      handlers["/chat/history"] = async (url, options) => {
+        if (options.method === "DELETE") deletes.push(options.headers.Authorization);
+        return { ok: true, status: 200, json: async () => ({ conversations: [] }) };
+      };
+      initChat();
+      await settle();
+      const click = (selector) =>
+        document.querySelector(selector).dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
+      click("#clear-all-btn");
+      await settle();
+      // Its storage event has not been delivered here yet.
+      set(after);
+      click(".confirm-modal-confirm");
+      await settle();
+
+      assert.deepEqual(deletes, []);
+      assert.deepEqual(
+        stored().map((row) => row.title),
+        ["Kept"],
+      );
+      assert.match(document.body.textContent, /no chats were deleted/);
+    });
+  }
 
   /* C5: `hydrating` was persisted while still true, so after a reload the
      conversation painted "Loading this conversation…" and the hydrating guard

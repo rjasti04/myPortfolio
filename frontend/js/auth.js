@@ -534,7 +534,13 @@ function refreshAccessTokenOnce(sentRefreshToken) {
   refreshInFlight = withRefreshLock(async () => {
     const refreshToken = localStorage.getItem(REFRESH_TOKEN_KEY);
     // No refresh token at all is a genuine dead end, not a transient failure.
-    if (!refreshToken) return { token: null, rejected: true };
+    // A refusal clears the pair here, in the same step as the check that it is
+    // still the refused one: a caller resumes later, and by then another tab
+    // can have signed in.
+    if (!refreshToken) {
+      clearTokens();
+      return { token: null, rejected: true };
+    }
 
     // Rotated while this request was in flight or while waiting for the lock.
     // The pair in storage was issued moments ago, so spending it again would
@@ -560,6 +566,7 @@ function refreshAccessTokenOnce(sentRefreshToken) {
         if (stored && stored !== refreshToken) {
           return { token: getAuthToken(), rejected: false };
         }
+        clearTokens();
         return { token: null, rejected: true };
       }
 
@@ -622,7 +629,9 @@ export async function authenticatedFetch(url, options = {}) {
   if (response.status === 401 && token) {
     const { token: newAccessToken, rejected } = await refreshAccessTokenOnce(sentRefreshToken);
 
-    if (newAccessToken) {
+    // The pair can have changed because somebody else signed in. This request
+    // was the first account's, so it is not repeated as the second one.
+    if (newAccessToken && readTokenClaim(newAccessToken, "sub") === readTokenClaim(token, "sub")) {
       // Retry the original request with the refreshed credential.
       return fetch(url, {
         ...options,
@@ -634,7 +643,6 @@ export async function authenticatedFetch(url, options = {}) {
     // a dropped connection leaves the credential in place: the caller sees
     // the failure and the next attempt refreshes normally.
     if (rejected) {
-      clearTokens();
       window.dispatchEvent(new Event("auth-changed"));
     } else {
       unresolvedAuthFailures.add(response);

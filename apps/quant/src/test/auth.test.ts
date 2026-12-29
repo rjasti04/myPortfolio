@@ -30,7 +30,7 @@ describe("Quant auth token refresh & 2FA code validation (R9)", () => {
 
   it("rotates tokens once on 401 and retries with the refreshed bearer token", async () => {
     setTokens(makeJwt("old"), "refresh-1");
-    const newAccess = makeJwt("fresh");
+    const newAccess = `${makeJwt("old")}-renewed`;
     const fetchMock = vi
       .spyOn(globalThis, "fetch")
       .mockResolvedValueOnce(jsonResponse({ detail: "expired" }, 401))
@@ -101,6 +101,43 @@ describe("Quant auth token refresh & 2FA code validation (R9)", () => {
     expect([getAuthToken(), getRefreshToken()]).toEqual([access, other]);
     expect(ended).toEqual(["refresh-1", "refresh-2"]);
     expect(isRejectedResponse(res)).toBe(false);
+  });
+
+  it("never repeats a request made as one account as another", async () => {
+    setTokens(makeJwt("ann"), "refresh-ann");
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
+      setTokens(makeJwt("ben"), "refresh-ben");
+      return jsonResponse({ detail: "expired" }, 401);
+    });
+
+    const res = await authenticatedFetch("http://localhost:5173/api/quant/overview", { method: "POST" });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(isRejectedResponse(res)).toBe(false);
+    expect(getRefreshToken()).toBe("refresh-ben");
+  });
+
+  it("does not wipe a sign-in that lands right after a refused refresh", async () => {
+    // Every gap between the refusal and the caller hearing of it is tried.
+    for (let gap = 0; gap < 25; gap += 1) {
+      setTokens(makeJwt("ann"), "refresh-ann");
+      let refuse = (_: Response) => {};
+      let refreshSent = () => {};
+      const isSent = new Promise<void>((resolve) => (refreshSent = resolve));
+      vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+        if (!String(input).endsWith("/auth/refresh")) return jsonResponse({ detail: "expired" }, 401);
+        refreshSent();
+        return new Promise((resolve) => (refuse = resolve));
+      });
+      const pending = authenticatedFetch("http://localhost:5173/api/quant/overview");
+      await isSent;
+      refuse(jsonResponse({ detail: "revoked" }, 401));
+      for (let i = 0; i < gap; i += 1) await Promise.resolve();
+      setTokens(makeJwt("ben"), "refresh-ben");
+      await pending;
+
+      expect(getRefreshToken(), `wiped at gap ${gap}`).toBe("refresh-ben");
+    }
   });
 
   it("does not spend a refresh token when the initial request had no access token", async () => {

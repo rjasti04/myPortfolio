@@ -218,6 +218,64 @@ describe("Chat Stop and busy state", () => {
     assert.equal(input().readOnly, false, "the composer is usable again");
   });
 
+  const jwt = (sub) => `h.${Buffer.from(JSON.stringify({ sub })).toString("base64url")}.s`;
+  const signInAs = (sub) => dom.window.localStorage.setItem("rj_access_token", jwt(sub));
+  const stored = () => JSON.parse(dom.window.localStorage.getItem(STORAGE_KEY));
+
+  it("a chat is the account's from its first save, not from its first reply", async () => {
+    signInAs("user-1");
+    handlers["/chat/stream"] = async (_url, options) => pendingUntilAborted(options);
+    initChat();
+    await settle();
+
+    submit("something private");
+    await settle();
+
+    const [row] = stored().filter((session) => session.messages.length);
+    assert.equal(row.messages[0].text, "something private");
+    assert.equal(row.ownerId, "user-1", "closing the tab now must not leave it to the next account");
+    pressStop();
+    await settle();
+  });
+
+  for (const [label, move] of [
+    ["signs out", () => dom.window.localStorage.removeItem("rj_access_token")],
+    ["switches account", () => signInAs("user-2")],
+  ]) {
+    it(`does not send a chat that was being summarised when another tab ${label}`, async () => {
+      signInAs("user-1");
+      const long = "word ".repeat(8000);
+      const messages = [
+        { text: long, sender: "user" },
+        { text: long, sender: "bot" },
+      ];
+      dom.window.localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify([{ id: "1", title: "Long", messages, createdAt: 1, updatedAt: 2 }]),
+      );
+      let answerSummary;
+      handlers["/chat/summarize"] = () => new Promise((resolve) => (answerSummary = resolve));
+      handlers["/chat/stream"] = async () => ({
+        ok: true,
+        status: 200,
+        body: sseBody(['data: {"text":"should never stream"}', "data: [DONE]"]),
+      });
+      initChat();
+      await settle();
+      submit("one more question");
+      await settle();
+
+      // The storage event has not been delivered here yet.
+      move();
+      answerSummary({ ok: true, status: 200, json: async () => ({ summary: "A private summary" }) });
+      await settle();
+
+      assert.equal(streamCalls().length, 0);
+      assert.equal(stored()[0].ownerId, "user-1");
+      assert.equal(input().readOnly, false, "the composer is usable again");
+    });
+  }
+
   /* #11 (2026-11-08): the reply sanitizer forbids <button> and foreign
      classes, and this card - built here, not by the model - went through it,
      so a failed turn showed "Try again" as dead text. The vendored DOMPurify

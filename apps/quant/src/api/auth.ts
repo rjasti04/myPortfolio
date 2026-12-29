@@ -135,7 +135,12 @@ function refreshAccessTokenOnce(sentRefreshToken: string | null): Promise<Refres
 
   refreshInFlight = withRefreshLock(async () => {
     const refreshToken = getRefreshToken();
-    if (!refreshToken) return { token: null, rejected: true };
+    // A refusal clears the pair here, in the same step as the check that it is still the
+    // refused one: a caller resumes later, and by then another tab can have signed in.
+    if (!refreshToken) {
+      clearTokens();
+      return { token: null, rejected: true };
+    }
 
     if (sentRefreshToken && refreshToken !== sentRefreshToken) {
       return { token: getAuthToken(), rejected: false };
@@ -156,6 +161,7 @@ function refreshAccessTokenOnce(sentRefreshToken: string | null): Promise<Refres
         if (stored && stored !== refreshToken) {
           return { token: getAuthToken(), rejected: false };
         }
+        clearTokens();
         return { token: null, rejected: true };
       }
 
@@ -203,13 +209,14 @@ export async function authenticatedFetch(url: string, init: RequestInit = {}): P
   if (response.status !== 401 || !accessToken) return response;
 
   const refreshed = await refreshAccessTokenOnce(initialRefresh);
-  if (refreshed.token) {
+  // The pair can have changed because somebody else signed in. This request was the
+  // first account's, so it is not repeated as the second one.
+  if (refreshed.token && getTokenSubject(refreshed.token) === getTokenSubject(accessToken)) {
     response = await fetch(url, withBearer(refreshed.token));
     return response;
   }
 
   if (refreshed.rejected) {
-    clearTokens();
     if (typeof window !== "undefined") {
       window.dispatchEvent(new Event(QUANT_AUTH_CHANGED_EVENT));
     }

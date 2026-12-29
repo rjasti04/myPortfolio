@@ -440,6 +440,51 @@ for (const [event, leaves] of Object.entries({
   });
 }
 
+const jwt = (sub, use = "a") => `h.${Buffer.from(JSON.stringify({ sub })).toString("base64url")}.${use}`;
+
+test("a request made as one account is never repeated as another", async () => {
+  auth.setTokens(jwt("ann"), "refresh-ann");
+  const bearers = [];
+  global.fetch = async (url, options = {}) => {
+    bearers.push(options.headers.Authorization);
+    // Another tab switched account while the request was out.
+    auth.setTokens(jwt("ben"), "refresh-ben");
+    return { ok: false, status: 401, json: async () => ({}) };
+  };
+
+  const response = await auth.authenticatedFetch("https://rjasti.com/api/chat/history", { method: "DELETE" });
+
+  assert.deepEqual(bearers, [`Bearer ${jwt("ann")}`]);
+  assert.equal(response.status, 401);
+  assert.equal(auth.isRejectedResponse(response), false);
+  assert.equal(localStorage.getItem("rj_refresh_token"), "refresh-ben");
+  assert.equal(authChangedEvents, 0);
+});
+
+/* The refusal and the clearing used to be separate steps, a few microtasks
+   apart, and a pair stored between them was wiped. Every gap is tried. */
+test("a refused refresh does not wipe a sign-in that lands right after it", async () => {
+  for (let gap = 0; gap < 25; gap += 1) {
+    auth.setTokens(jwt("ann"), "refresh-ann");
+    let refuse;
+    let refreshSent;
+    const sent = new Promise((resolve) => (refreshSent = resolve));
+    global.fetch = async (url) => {
+      if (!String(url).endsWith("/auth/refresh")) return { ok: false, status: 401, json: async () => ({}) };
+      refreshSent();
+      return new Promise((resolve) => (refuse = resolve));
+    };
+    const pending = auth.authenticatedFetch("https://rjasti.com/api/auth/me");
+    await sent;
+    refuse({ ok: false, status: 401, json: async () => ({}) });
+    for (let i = 0; i < gap; i += 1) await Promise.resolve();
+    auth.setTokens(jwt("ben"), "refresh-ben");
+    await pending;
+
+    assert.equal(localStorage.getItem("rj_refresh_token"), "refresh-ben", `wiped at gap ${gap}`);
+  }
+});
+
 test("logout still signs this device out when the request cannot be sent", async () => {
   global.fetch = async () => {
     throw new TypeError("Failed to fetch");

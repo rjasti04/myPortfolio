@@ -98,6 +98,8 @@ describe("2FA recovery codes UI", () => {
   let dom;
   let auth;
   let calls = [];
+  // Set by a test that answers the next request for codes itself.
+  let holdCodes = null;
 
   before(async () => {
     dom = installDom(fs.readFileSync(path.join(repoRoot, "frontend", "index.html"), "utf8"), "https://rjasti.com/");
@@ -107,6 +109,7 @@ describe("2FA recovery codes UI", () => {
       const route = pathOf(url);
       calls.push({ route, options });
       const body = (data) => ({ ok: true, status: 200, json: async () => data });
+      if (holdCodes && /^\/auth\/2fa\/(enable|recovery-codes)$/.test(route)) return holdCodes(body);
       if (route === "/auth/me") {
         return body({
           id: "u1",
@@ -348,5 +351,73 @@ describe("2FA recovery codes UI", () => {
     assert.ok(codesBox());
     window.dispatchEvent(new window.Event("request-sessions-modal"));
     assert.equal(codesBox(), null);
+  });
+
+  /* The codes are sent once, and by then the old set is dead. They used to be
+     put into the closed dialog, and wiped when it was next opened. */
+  describe("codes that arrive after the dialog was left", () => {
+    const jwt = (sub) => `h.${Buffer.from(JSON.stringify({ sub })).toString("base64url")}.s`;
+    let answerCodes;
+
+    beforeEach(() => {
+      localStorage.setItem("rj_access_token", jwt("ann"));
+      holdCodes = (body) => {
+        holdCodes = null;
+        return new Promise((resolve) => (answerCodes = (codes) => resolve(body({ recovery_codes: [...codes] }))));
+      };
+    });
+
+    async function askForNewCodes() {
+      await settle(async () => {
+        window.dispatchEvent(new window.Event("request-2fa-manage-modal"));
+      });
+      if ($("2fa-regen-form").hidden) $("2fa-regen-toggle").click();
+      type($("2fa-regen-password"), PASSWORD);
+      type($("2fa-regen-code"), "654321");
+      await submit("2fa-regen-form");
+    }
+
+    for (const [name, ask, codes, panel] of [
+      ["turning 2FA on", enable, CODES, "auth-tab-2fa-setup"],
+      ["making a new set", askForNewCodes, NEW_CODES, "auth-tab-2fa-manage"],
+    ]) {
+      it(`opens the dialog again to show them after ${name}`, async () => {
+        await ask();
+        pressEscape();
+        assert.equal($("auth-modal").classList.contains("active"), false, "precondition: closed");
+
+        await settle(async () => answerCodes(codes));
+
+        assert.equal($("auth-modal").classList.contains("active"), true);
+        assert.equal($(panel).classList.contains("active"), true);
+        assert.deepEqual(shownCodes(), codes);
+        assert.equal(document.activeElement, codesBox().querySelector("h4"));
+        await settle(async () => buttonNamed("I've saved these").click());
+      });
+
+      it(`does not show them to another account after ${name}`, async () => {
+        await ask();
+        pressEscape();
+        localStorage.setItem("rj_access_token", jwt("ben"));
+
+        await settle(async () => answerCodes(codes));
+
+        assert.equal(codesBox(), null);
+        assert.equal(document.querySelectorAll(".twofa-codes-list code").length, 0);
+      });
+    }
+
+    it("comes back from another panel to show them", async () => {
+      await askForNewCodes();
+      await settle(async () => {
+        window.dispatchEvent(new window.Event("request-sessions-modal"));
+      });
+
+      await settle(async () => answerCodes(NEW_CODES));
+
+      assert.equal($("auth-tab-2fa-manage").classList.contains("active"), true);
+      assert.deepEqual(shownCodes(), NEW_CODES);
+      await settle(async () => buttonNamed("I've saved these").click());
+    });
   });
 });

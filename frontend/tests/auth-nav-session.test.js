@@ -72,8 +72,11 @@ function teardownDom(dom) {
    macrotask turns is enough for both mocked round trips to settle. */
 async function renderHeader() {
   window.dispatchEvent(new window.Event("auth-changed"));
-  for (let i = 0; i < 5; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+  await renderHeader.settle();
 }
+renderHeader.settle = async () => {
+  for (let i = 0; i < 5; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+};
 
 const pathOf = (url) => String(url).replace(/^.*\/api/, "");
 
@@ -83,6 +86,8 @@ describe("Header session handling", () => {
   let refreshStatus = 429;
   let signedIn = false;
   let username = "owner";
+  // Set by a test that holds the next /auth/me open; called with its answer.
+  let holdMe = null;
   let role = "user";
   // What /auth/me reports; null means "by role": the admin all five, others none.
   let permissions = null;
@@ -96,6 +101,7 @@ describe("Header session handling", () => {
       if (route === "/auth/refresh") {
         return { ok: false, status: refreshStatus, json: async () => ({}) };
       }
+      if (route === "/auth/me" && holdMe) return holdMe();
       if (route === "/auth/me") {
         if (!signedIn) return { ok: false, status: 401, json: async () => ({}) };
         return {
@@ -145,6 +151,50 @@ describe("Header session handling", () => {
       );
     });
   }
+
+  const jwt = (sub) => `h.${Buffer.from(JSON.stringify({ sub })).toString("base64url")}.s`;
+  const profile = (name) => ({
+    ok: true,
+    status: 200,
+    json: async () => ({ id: name, email: `${name}@example.com`, username: name, role: "user", permissions: [] }),
+  });
+  const held = () => {
+    let respond;
+    holdMe = () => {
+      holdMe = null;
+      return new Promise((resolve) => (respond = resolve));
+    };
+    return (answer) => respond(answer);
+  };
+
+  it("does not put the account menu back when /auth/me answers after a sign-out", async () => {
+    localStorage.setItem("rj_access_token", jwt("ann"));
+    const respond = held();
+    await renderHeader();
+    localStorage.clear();
+    await renderHeader();
+    assert.ok(document.getElementById("nav-login-btn"));
+
+    respond(profile("ann"));
+    await renderHeader.settle();
+
+    assert.equal(document.getElementById("nav-user-btn"), null);
+    assert.ok(document.getElementById("nav-login-btn"));
+  });
+
+  it("shows the account that is here now, not the one /auth/me was asked about", async () => {
+    localStorage.setItem("rj_access_token", jwt("ann"));
+    const respond = held();
+    await renderHeader();
+    // Another tab switched account, which fires no auth-changed here.
+    localStorage.setItem("rj_access_token", jwt("ben"));
+    signedIn = true;
+    username = "ben";
+    respond(profile("ann"));
+    await renderHeader.settle();
+
+    assert.equal(document.getElementById("nav-user-btn").title, "Account menu for ben");
+  });
 
   it("still clears the tokens when the server refuses the refresh token", async () => {
     refreshStatus = 401;

@@ -4,6 +4,7 @@ import {
   registerUser,
   logoutUser,
   getAuthToken,
+  getTokenSubject,
   authenticatedFetch,
   isRejectedResponse,
   requestPasswordReset,
@@ -243,6 +244,22 @@ export async function initAuthUI() {
     });
   }
 
+  /* Whether the dialog is open at this panel. An answer can arrive after the
+     visitor closed the dialog or went to another panel. */
+  function isOnShow(tabId) {
+    const panel = document.getElementById(`auth-tab-${tabId}`);
+    return Boolean(modal?.classList.contains("active") && panel?.classList.contains("active"));
+  }
+
+  /* The code step of a sign-in. Its token is dropped if the visitor left the
+     sign-in form first: it would sit in a field of a closed dialog. */
+  function askForTwoFactorCode(preAuthToken) {
+    if (!isOnShow("login")) return;
+    const preInput = document.getElementById("2fa-pre-auth-token-input");
+    if (preInput) preInput.value = preAuthToken;
+    switchTab("2fa-verify");
+  }
+
   function closeAuthModal() {
     // closeModal fires the onClose above, which restores `hidden`.
     closeModal(modal);
@@ -362,6 +379,14 @@ export async function initAuthUI() {
     document.getElementById("2fa-codes-title").focus();
   }
 
+  /* Codes that a request made for `tabId` got back. They are sent once and the
+     old set is already dead, so a dialog closed or moved on while the server
+     was answering is brought back to show them. */
+  function deliverRecoveryCodes(tabId, anchor, codes, onDone) {
+    if (!isOnShow(tabId)) openAuthModal(tabId);
+    showRecoveryCodes(anchor, codes, onDone);
+  }
+
   const codesText = () => `rjasti.com recovery codes. Each works once.\n\n${recoveryCodes.join("\n")}\n`;
   document.getElementById("2fa-codes-copy")?.addEventListener("click", () => {
     Promise.resolve()
@@ -397,8 +422,7 @@ export async function initAuthUI() {
     try {
       const data = await setup2FA();
       // Closed or left while the server was answering: the secret would sit unseen.
-      const panel = document.getElementById("auth-tab-2fa-setup");
-      if (!modal.classList.contains("active") || !panel?.classList.contains("active")) return;
+      if (!isOnShow("2fa-setup")) return;
       const container = document.getElementById("2fa-setup-container");
       const qrImg = document.getElementById("2fa-qr-img");
       const secretText = document.getElementById("2fa-secret-text");
@@ -735,9 +759,7 @@ export async function initAuthUI() {
       const res = await loginUser(identifier, password);
 
       if (res && res.requires_2fa) {
-        const preInput = document.getElementById("2fa-pre-auth-token-input");
-        if (preInput) preInput.value = res.pre_auth_token;
-        switchTab("2fa-verify");
+        askForTwoFactorCode(res.pre_auth_token);
         return;
       }
 
@@ -929,7 +951,10 @@ export async function initAuthUI() {
           enableSuccess.style.display = "none";
         }
 
+        const account = getTokenSubject();
         const result = await enable2FA(currentPassword, code);
+        // Somebody else is here now: the codes are not theirs to see.
+        if (getTokenSubject() !== account) return;
         const codes = result?.recovery_codes;
         if (Array.isArray(codes) && codes.length) {
           // The secret is spent; the codes take its place, once.
@@ -938,7 +963,7 @@ export async function initAuthUI() {
           clearTwoFactorEnrolment();
           showToast("Two-factor authentication is on.", "success");
           window.dispatchEvent(new Event("auth-changed"));
-          showRecoveryCodes(twoFactorEnableForm, codes, closeAuthModal);
+          deliverRecoveryCodes("2fa-setup", twoFactorEnableForm, codes, closeAuthModal);
           return;
         }
 
@@ -1060,12 +1085,15 @@ export async function initAuthUI() {
       btn.disabled = true;
       regenError.textContent = "";
       try {
+        const account = getTokenSubject();
         const codes = (await regenerateRecoveryCodes(password.value, code))?.recovery_codes;
+        // Somebody else is here now: the codes are not theirs to see.
+        if (getTokenSubject() !== account) return;
         if (!Array.isArray(codes) || !codes.length) throw new Error("");
         regenForm.reset();
         regenForm.hidden = true;
         regenToggle.setAttribute("aria-expanded", "false");
-        showRecoveryCodes(regenWrap, codes, () => regenToggle.focus());
+        deliverRecoveryCodes("2fa-manage", regenWrap, codes, () => regenToggle.focus());
       } catch (err) {
         regenError.textContent = errorMessageFor(err, "Couldn't make new recovery codes. Try again.");
       } finally {
@@ -1826,9 +1854,7 @@ export async function initAuthUI() {
         if (modal) openAuthModal("login");
         const result = await verifyMagicLink(magicTokenParam);
         if (result.requires_2fa) {
-          const preInput = document.getElementById("2fa-pre-auth-token-input");
-          if (preInput) preInput.value = result.pre_auth_token;
-          switchTab("2fa-verify");
+          askForTwoFactorCode(result.pre_auth_token);
         } else {
           closeAuthModal();
           window.dispatchEvent(new Event("auth-changed"));
@@ -1852,8 +1878,10 @@ export async function initAuthUI() {
    each one holding the dropdown that render had just thrown away. Aborting
    the previous controller removes them. */
 let navUserMenuListeners = null;
+let latestNavRender = 0;
 
 async function setupNavUI() {
+  const render = ++latestNavRender;
   navUserMenuListeners?.abort();
   navUserMenuListeners = null;
 
@@ -1874,11 +1902,16 @@ async function setupNavUI() {
   }
 
   if (getAuthToken()) {
+    const account = getTokenSubject();
     try {
       // Fetch user info
       const res = await authenticatedFetch(`${API_BASE}/auth/me`);
-      if (res.ok) {
-        const user = await res.json();
+      const user = res.ok ? await res.json() : null;
+      // Somebody signed out, or in, since: this answer is about whoever was
+      // here before. A later render has the header, or is started here.
+      if (render !== latestNavRender) return;
+      if (getTokenSubject() !== account) return setupNavUI();
+      if (user) {
         const initial = (user.username || user.email).charAt(0).toUpperCase();
 
         /* A disclosure button: it opens a panel of ordinary buttons,
@@ -2122,6 +2155,7 @@ async function setupNavUI() {
       // The request never completed. Same reasoning: not a signal about
       // the credential, so it survives to be retried.
       console.error("Failed to fetch user profile", e);
+      if (render !== latestNavRender) return;
     }
   }
 

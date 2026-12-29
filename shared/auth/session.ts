@@ -7,7 +7,14 @@
  */
 import { apiUrl } from "../api-client/base.ts";
 import type { TokenPair } from "../types/auth.ts";
-import { announceAuthChange, clearTokens, getAccessToken, getRefreshToken, setTokens } from "./tokens.ts";
+import {
+  announceAuthChange,
+  clearTokens,
+  getAccessToken,
+  getRefreshToken,
+  readTokenClaim,
+  setTokens,
+} from "./tokens.ts";
 
 /** Shared with `frontend/` and `apps/quant/`; a different name is no lock at all. */
 export const REFRESH_LOCK = "rj-auth-refresh";
@@ -53,7 +60,13 @@ export function endSession(refreshToken: string): Promise<Response> {
 
 async function refresh(sentRefreshToken: string | null): Promise<RefreshOutcome> {
   const refreshToken = getRefreshToken();
-  if (!refreshToken) return { token: null, rejected: true };
+  // A refusal clears the pair here, in the same step as the check that it is
+  // still the refused one: a caller resumes later, and by then another tab can
+  // have signed in.
+  if (!refreshToken) {
+    clearTokens();
+    return { token: null, rejected: true };
+  }
 
   // Rotated while the request was in flight or while waiting for the lock.
   // Spending the new pair again would revoke it under the tab that holds it.
@@ -73,6 +86,7 @@ async function refresh(sentRefreshToken: string | null): Promise<RefreshOutcome>
       // stored by now, this refusal is about the token it already replaced.
       const stored = getRefreshToken();
       if (stored && stored !== refreshToken) return { token: getAccessToken(), rejected: false };
+      clearTokens();
       return { token: null, rejected: true };
     }
     const pair = (await response.json()) as TokenPair;
@@ -129,9 +143,10 @@ export async function authenticatedFetch(path: string, options: AuthenticatedIni
   if (response.status !== 401 || !token) return response;
 
   const { token: renewed, rejected } = await refreshOnce(sentRefreshToken);
-  if (renewed) return send(renewed);
+  // The pair can have changed because somebody else signed in. This request was
+  // the first account's, so it is not repeated as the second one.
+  if (renewed && readTokenClaim(renewed, "sub") === readTokenClaim(token, "sub")) return send(renewed);
   if (rejected) {
-    clearTokens();
     announceAuthChange();
   } else {
     unresolved.add(response);
