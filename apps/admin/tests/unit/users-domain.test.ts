@@ -8,7 +8,6 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
-  accessLabel,
   afterSave,
   canonical,
   COLUMNS,
@@ -46,11 +45,15 @@ describe("the list", () => {
     expect(usersPath({ ...NO_FILTERS, search: "a&b=c" }, 0)).toBe("/admin/users?offset=0&limit=50&search=a%26b%3Dc");
   });
 
-  it("has the old page's six columns, key and label", () => {
+  it("has the old page's columns, its Access as one per permission", () => {
     expect(COLUMNS.map(({ key, label }) => [key, label])).toEqual([
       ["account", "Account"],
       ["role", "Role"],
-      ["access", "Access"],
+      ["owner_analytics", "Analytics"],
+      ["client_errors", "Errors"],
+      ["visitor_ips", "IPs"],
+      ["hunter", "Hunter"],
+      ["quant", "Quant"],
       ["status", "Status"],
       ["security", "2FA"],
       ["last", "Last sign-in"],
@@ -85,8 +88,7 @@ describe("the list", () => {
     expect(stepBack({ items: [account()], total: 51 }, 50)).toBeNull();
   });
 
-  it("names the chips' list by every permission held, canonical order", () => {
-    expect(accessLabel(["visitor_ips", "hunter"])).toBe("Access: Visitor IP activity, Hunter");
+  it("puts permissions in the canonical order", () => {
     expect(canonical(["quant", "owner_analytics", "hunter"])).toEqual(["owner_analytics", "hunter", "quant"]);
   });
 

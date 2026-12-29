@@ -3,7 +3,7 @@
 The new admin page, served at `/admin/` (ADR-039). The deploy builds it and stages it
 as `dist/admin/`. The old `frontend/admin.html` is gone, and its addresses lead here. What
 is there: section 4 of [the original spec](../../.claude/specs/2026-12-24-admin-react.md)
-and the visual redesign in [the redesign spec](../../.claude/specs/2026-12-24-admin-redesign.md).
+and its look in [the Instrument spec](../../.claude/specs/2026-12-29-admin-instrument.md).
 
 ```bash
 npm ci
@@ -23,6 +23,8 @@ Vitest's optional peers. `npm ci` works with both.
 
 ## How it fits together
 
+The R-numbers here and in the code are the original spec's.
+
 - **`src/app/session.tsx`** asks `/auth/me` before anything else (R6). All that the page
   shows, the window and the notices included, is one part with its own store of answers.
   When the session ends or changes, that part is thrown away whole (R7).
@@ -39,29 +41,39 @@ Vitest's optional peers. `npm ci` works with both.
 - **`src/ui/`** has the parts tabs are built from, and **`src/tabs/`** one folder per tab,
   loaded when it is first opened.
 
-## The design — Broadcast Control / Signal Desk
+## The design — Instrument
 
-A broadcast master-control desk: warm stone light mode and matte charcoal dark mode,
-elevated matte panels, recessed instrument wells, a dark instrument chassis for navigation
-in both themes (fixed left rail from 1024 px, compact top bar and bottom bar with a "More"
-dialog below), and disciplined colour where every hue means one thing. Every colour is a
-token in `src/styles/tokens.css`, in a light and a dark set, and named in Tailwind by
-`src/styles/app.css`; no other file writes a colour (R24).
+The look of the main site (ADR-040), for a tool: a dotted grey ground, solid cards with one
+hairline round them, black ink and one loud colour. What a screen is held to:
+
+1. A card holds no card. Its title, its count and its controls share one line (`ui/Panel.tsx`).
+2. Orange means here, now or press: the open tab, the picked choice, the main action, the
+   busiest day, what is live. A solid fill is for one thing at a time; what is merely on is a
+   tint. A switch that is on is solid, and so is the picked reporting window. Data is ink and
+   greys.
+3. A state is a dot and its word (`ui/Tag.tsx`). Only one that needs attention is coloured text.
+4. A mark never stands alone where a word fits, and an icon button has a name and a tooltip.
+5. Sentence case, 14 px text, nothing under 12 px.
+
+The tabs run across the top from 1024 px. Below that all of them are in the bar at the foot of
+the page, and a table wider than its card scrolls under its first column. Every colour is a
+token in `src/styles/tokens.css`, in a light and a dark set with the contrast each was measured
+at, and named in Tailwind by `src/styles/app.css`; no other file writes a colour.
 
 | Token | Tailwind | For |
 | :--- | :--- | :--- |
-| `--canvas`, `--surface`, `--sunken`, `--hover` | `bg-canvas` … | The page, a raised panel, a recessed well, a hovered row |
-| `--line`, `--edge` | `border-line`, `border-edge` | A hairline between parts; the border of a control (3:1+) |
-| `--fg`, `--fg-soft`, `--fg-faint` | `text-fg` … | Text, quieter text, the quietest (all 4.5:1+) |
-| `--accent`, `--accent-strong`, `--accent-fg`, `--accent-tint`, `--on-accent` | `bg-accent` … | Signal Teal: active navigation, focus, primary actions |
-| `--good`, `--warn`, `--bad` with `-fg` and `-tint` (and `--bad-strong`) | `text-good-fg` … | Status only (emerald live/good, amber warn, vermilion bad) |
-| `--rail`, `--rail-lit`, `--rail-line`, `--on-rail`, `--rail-soft`, `--rail-accent` | `bg-rail` … | Dark instrument chassis for the desktop rail and mobile frame |
-| `--series-1` … `--series-4` | `bg-series-1` … | Chart data: Signal Teal, Steel Cobalt, Burnished Amber, Slate Pewter |
-| `--scrim`, `--lift`, `--panel-shadow`, `--card-shadow`, `--card-hover`, `--raise` | `shadow-panel` … | Elevation for panels, KPI cards, dialogs, sheets and controls |
+| `--canvas`, `--dot`, `--surface`, `--sunken`, `--hover` | `bg-canvas` … | The ground and its dots, a card, a table's head, a hovered row |
+| `--line`, `--edge` | `border-line`, `border-edge` | A hairline between parts; the border of a control (3:1) |
+| `--fg`, `--fg-soft` | `text-fg` … | Text, and quieter text (both 4.5:1) |
+| `--accent`, `--accent-strong`, `--accent-fg`, `--accent-tint`, `--on-accent` | `bg-accent` … | Orange: its fill, hovered fill, text, tint, and the ink on it |
+| `--good`, `--warn`, `--bad`, with `--warn-tint` and `--bad-strong`, `-fg`, `-tint` | `text-warn` … | States only; `--on-bad` is the ink on a red button |
+| `--bar`, `--series-1` … `--series-4` | `bg-bar` … | Chart marks |
+| `--scrim`, `--lift`, `--card-shadow` | `shadow-lift` … | What lies over the page |
 
-Type is self-hosted latin-subset **IBM Plex Sans** (400, 500, 600, 700) and **IBM Plex Mono**
-(400, 500) under `src/assets/fonts/` (`font-display: swap`), with tabular numerals throughout.
-Micro-transitions and the live-now heartbeat pulse are disabled under `prefers-reduced-motion`.
+The Traffic card wears the dark set in both themes: it sets `data-theme="dark"` on itself. The
+typeface is the site's own **Geist**, one variable latin file under `src/assets/fonts/`, with
+tabular figures throughout; addresses, stacks and log lines are in the system's fixed-width
+font. Nothing moves under `prefers-reduced-motion`.
 
 ## Rules
 

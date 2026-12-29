@@ -1,7 +1,7 @@
 # Technical Specification: Admin React Visual Redesign ("Broadcast Control / Signal Desk")
 
 **Date**: 2026-12-24
-**Status**: Approved (owner, 2026-12-24)
+**Status**: Superseded by `.claude/specs/2026-12-29-admin-instrument.md`
 **Related Intent**: `.claude/intents/2026-12-24-admin-redesign.md`
 **Target Audience**: Owner, Work Sample
 

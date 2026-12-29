@@ -83,7 +83,7 @@ describe("the files", () => {
     for (const name of assets) expect(name).toMatch(/-[\w-]{8}\.(css|js|woff2)$/);
   });
 
-  // Self-hosted latin-subset IBM Plex fonts only: every url() points inside /admin/assets/.
+  // The self-hosted latin Geist only: every url() points inside /admin/assets/.
   it("load nothing from another site, and only self-hosted woff2 fonts", () => {
     const sheets = files.filter((file) => file.endsWith(".css"));
     expect(sheets).toHaveLength(1);

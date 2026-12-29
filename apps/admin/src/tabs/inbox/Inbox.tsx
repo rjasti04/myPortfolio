@@ -1,19 +1,10 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-  ChevronRight,
-  CircleCheck,
-  Eye,
-  EyeOff,
-  type LucideIcon,
-  RotateCcw,
-  Send,
-  Trash2,
-  TriangleAlert,
-} from "lucide-react";
+import { Archive, ChevronRight, Reply, RotateCcw, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { AdminError, request } from "@/api/client";
 import { tabKey } from "@/api/queries";
 import { useNotify } from "@/app/notices";
+import { PageHead } from "@/app/PageHead";
 import { useAsk } from "@/app/questions";
 import { formatDate, plural } from "@/domain/format";
 import {
@@ -32,9 +23,9 @@ import { INBOX_STATUSES } from "@/domain/labels/inbox";
 import type { Tone } from "@/domain/labels/shell";
 import { Button, ButtonAnchor } from "@/ui/Button";
 import { Pager, Time } from "@/ui/Figures";
-import { PageHead, Panel } from "@/ui/Layout";
+import { Panel } from "@/ui/Panel";
 import { Arrived, Empty, Failure, Loading } from "@/ui/States";
-import { Tag } from "@/ui/Tag";
+import { Status, Tag } from "@/ui/Tag";
 
 type Action = "archive" | "delete";
 
@@ -45,7 +36,6 @@ interface Write {
   archived?: boolean;
 }
 
-const STATUS_ICONS: Record<string, LucideIcon> = { sent: CircleCheck, failed: TriangleAlert };
 const UNKNOWN_STATUS = INBOX_STATUSES.pending as readonly [string, Tone];
 
 /** One message's control: found again after a repaint by the message and what it does. */
@@ -176,68 +166,69 @@ export default function Inbox() {
   const shown = query.data;
   return (
     <>
-      <PageHead
-        title="Inbox"
-        actions={
-          <Button
-            look="secondary"
-            icon={Eye}
-            aria-pressed={isArchivedShown}
-            className="aria-pressed:border-accent aria-pressed:bg-accent-tint aria-pressed:text-accent-fg"
-            onClick={() => {
-              setIsArchivedShown((before) => !before);
-              setOffset(0);
-            }}
-          >
-            Show archived
-          </Button>
-        }
-      />
+      <PageHead title="Inbox" />
       <Arrived isBusy={query.isFetching} text={shown && !query.isError ? plural(shown.total, "message") : ""} />
       <div ref={results} aria-busy={query.isFetching || undefined}>
-        {query.isPending ? (
-          <Loading rows={5} />
-        ) : query.isError ? (
-          <Panel title="Contact messages">
-            <Failure onRetry={() => void query.refetch()} />
-          </Panel>
-        ) : (
-          <Panel title={INBOX_WORDS.title(isArchivedShown)} meta={plural(Number(shown?.total) || 0, "message")} isFlush>
-            {shown?.items?.length ? (
-              <>
-                <ul aria-label="Contact messages, newest first">
-                  {shown.items.map((message) => (
-                    <Row
-                      key={message.id}
-                      message={message}
-                      isOpen={open.has(String(message.id))}
-                      busy={busy}
-                      onToggle={toggle}
-                      onArchive={setArchived}
-                      onDelete={remove}
-                    />
-                  ))}
-                </ul>
-                {shown.total > PAGE_SIZE && (
-                  <div className="border-t border-line bg-sunken/50 px-4 pb-3">
-                    <Pager
-                      isCompact
-                      offset={offset}
-                      limit={PAGE_SIZE}
-                      total={shown.total}
-                      noun="messages"
-                      onChange={setOffset}
-                    />
-                  </div>
-                )}
-              </>
-            ) : (
-              <div className="px-4">
-                <Empty>{INBOX_WORDS.empty(isArchivedShown)}</Empty>
-              </div>
-            )}
-          </Panel>
-        )}
+        <Panel
+          title={shown && !query.isError ? INBOX_WORDS.title(isArchivedShown) : "Contact messages"}
+          meta={shown && !query.isError ? plural(Number(shown.total) || 0, "message") : undefined}
+          isFlush
+          actions={
+            <Button
+              aria-pressed={isArchivedShown}
+              icon={Archive}
+              className="aria-pressed:border-accent aria-pressed:bg-accent-tint aria-pressed:text-accent-fg"
+              onClick={() => {
+                setIsArchivedShown((before) => !before);
+                setOffset(0);
+              }}
+            >
+              Show archived
+            </Button>
+          }
+        >
+          {query.isPending ? (
+            <div className="px-5 py-4">
+              <Loading rows={5} />
+            </div>
+          ) : query.isError ? (
+            <div className="p-4">
+              <Failure onRetry={() => void query.refetch()} />
+            </div>
+          ) : shown?.items?.length ? (
+            <>
+              <ul aria-label="Contact messages, newest first" className="divide-y divide-line">
+                {shown.items.map((message) => (
+                  <Row
+                    key={message.id}
+                    message={message}
+                    isOpen={open.has(String(message.id))}
+                    busy={busy}
+                    onToggle={toggle}
+                    onArchive={setArchived}
+                    onDelete={remove}
+                  />
+                ))}
+              </ul>
+              {shown.total > PAGE_SIZE && (
+                <div className="border-t border-line px-4 py-3 sm:px-5">
+                  <Pager
+                    isCompact
+                    offset={offset}
+                    limit={PAGE_SIZE}
+                    total={shown.total}
+                    noun="messages"
+                    onChange={setOffset}
+                  />
+                </div>
+              )}
+            </>
+          ) : (
+            <div className="px-4 py-4 sm:px-5">
+              <Empty>{INBOX_WORDS.empty(isArchivedShown)}</Empty>
+            </div>
+          )}
+        </Panel>
       </div>
     </>
   );
@@ -253,72 +244,61 @@ interface RowProps {
   onDelete: (message: ContactMessage) => void;
 }
 
+/** One message in columns: who and when, what became of its email, what they wrote, what to do. */
 function Row({ message, isOpen, busy, onToggle, onArchive, onDelete }: RowProps) {
   const id = String(message.id);
   const who = senderName(message);
   const isArchived = Boolean(message.archived_at);
   const [label, tone] = INBOX_STATUSES[message.status] ?? UNKNOWN_STATUS;
   const text = String(message.message ?? "");
-  const stripe =
-    tone === "bad"
-      ? "border-l-bad"
-      : tone === "warn"
-        ? "border-l-warn"
-        : isArchived
-          ? "border-l-line"
-          : "border-l-accent";
   return (
     <li
-      className={`border-b border-line border-l-[3px] px-4 py-3.5 transition-colors duration-150 last:border-b-0 hover:bg-hover ${stripe}`}
+      className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-4 px-4 py-3 sm:px-5 lg:grid-cols-[13rem_7.5rem_minmax(0,1fr)_17rem] lg:gap-x-5"
       data-archived={isArchived || undefined}
     >
-      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1.5">
-        <div className="min-w-0">
-          <h3 className="text-sm font-semibold break-words text-fg">{who}</h3>
-          <span className="block font-mono text-xs break-all text-fg-soft" title={message.email || undefined}>
-            {message.email}
-          </span>
-        </div>
-        <div className="flex flex-wrap items-center gap-1.5 text-xs text-fg-soft">
-          <Time value={message.created_at} />
-          <Tag tone={tone} icon={STATUS_ICONS[message.status]}>
-            {label}
-          </Tag>
-          {isArchived && (
-            <span title={`Archived ${formatDate(message.archived_at)}`}>
-              <Tag>Archived</Tag>
-            </span>
-          )}
-        </div>
+      <div className="min-w-0">
+        <h3 className="font-semibold [overflow-wrap:anywhere] text-fg">{who}</h3>
+        <span className="block truncate text-sm text-fg-soft" title={message.email || undefined}>
+          {message.email}
+        </span>
       </div>
-      <details className="group mt-2" open={isOpen} onToggle={(event) => onToggle(id, event.currentTarget.open)}>
-        <summary className="flex min-h-8 min-w-0 cursor-pointer list-none items-center gap-1.5 rounded-md text-sm pointer-coarse:min-h-11 [&::-webkit-details-marker]:hidden">
+      <div className="flex flex-col items-end text-sm text-fg-soft lg:items-start">
+        <span className="text-base">
+          <Time value={message.created_at} />
+        </span>
+        <Status tone={tone}>{label}</Status>
+        {isArchived && (
+          <span title={`Archived ${formatDate(message.archived_at)}`} className="mt-0.5 flex">
+            <Tag>Archived</Tag>
+          </span>
+        )}
+      </div>
+      <details
+        className="group min-w-0 max-lg:col-span-2 max-lg:mt-1"
+        open={isOpen}
+        onToggle={(event) => onToggle(id, event.currentTarget.open)}
+      >
+        <summary className="relative flex min-h-8 min-w-0 list-none items-center gap-1.5 rounded-md hover:underline pointer-coarse:min-h-11 [&::-webkit-details-marker]:hidden">
           <ChevronRight
             aria-hidden
-            size={15}
-            className="shrink-0 text-fg-faint transition-transform duration-150 group-open:rotate-90"
+            size={16}
+            className="shrink-0 text-accent-fg transition-transform duration-150 group-open:rotate-90"
           />
-          <span className="shrink-0 font-medium text-fg">Message</span>
-          <span className="min-w-0 truncate text-fg-soft">{preview(text)}</span>
+          {/* Closed, the first words say it is the message; open, they are in full below. */}
+          <span className="sr-only font-medium group-open:not-sr-only">Message</span>
+          <span className="min-w-0 truncate group-open:hidden">{preview(text)}</span>
         </summary>
-        <p className="mt-2 mb-1 rounded-lg border border-line bg-sunken/50 px-3.5 py-3 text-sm break-words whitespace-pre-wrap">
-          {text}
-        </p>
+        <p className="mb-1 max-w-prose pl-5.5 [overflow-wrap:anywhere] whitespace-pre-wrap">{text}</p>
       </details>
-      <div className="mt-2.5 flex flex-wrap gap-2">
+      <div className="flex flex-wrap gap-1.5 max-lg:col-span-2 max-lg:mt-1.5 lg:justify-end">
         {message.email && (
-          <ButtonAnchor
-            href={replyHref(message.email)}
-            look="primary"
-            icon={Send}
-            aria-label={`Reply to ${who} by email`}
-          >
+          <ButtonAnchor isSmall href={replyHref(message.email)} icon={Reply} aria-label={`Reply to ${who} by email`}>
             Reply
           </ButtonAnchor>
         )}
         {isArchived ? (
           <Button
-            look="secondary"
+            isSmall
             icon={RotateCcw}
             data-action="archive"
             data-message-id={id}
@@ -330,8 +310,8 @@ function Row({ message, isOpen, busy, onToggle, onArchive, onDelete }: RowProps)
           </Button>
         ) : (
           <Button
-            look="secondary"
-            icon={EyeOff}
+            isSmall
+            icon={Archive}
             data-action="archive"
             data-message-id={id}
             isBusy={busy === `${id}:archive`}
@@ -342,6 +322,7 @@ function Row({ message, isOpen, busy, onToggle, onArchive, onDelete }: RowProps)
           </Button>
         )}
         <Button
+          isSmall
           look="quiet"
           icon={Trash2}
           data-action="delete"

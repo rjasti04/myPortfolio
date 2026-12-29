@@ -6,7 +6,7 @@
  *   - zero console/page errors or failed asset loads
  *   - zero injected `<style>` elements (CSP compliance)
  *   - zero horizontal page overflow (`scrollX === 0`)
- *   - self-hosted IBM Plex web fonts loaded
+ *   - the self-hosted Geist web font loaded
  *   - zero serious/critical WCAG 2.2 AA axe violations
  *
  * Run `npm run build` first. No request leaves this machine.
@@ -668,8 +668,8 @@ try {
         if (checks.theme !== theme) viewErrors.push(`theme=${checks.theme} (expected ${theme})`);
         if (checks.overflowX > 0) viewErrors.push(`horizontal overflow ${checks.overflowX}px`);
         if (checks.styles > 0) viewErrors.push(`${checks.styles} <style> element(s)`);
-        if (!checks.loadedFonts.includes("IBM Plex Sans")) {
-          viewErrors.push(`IBM Plex Sans not loaded (${checks.loadedFonts.join(", ") || "none"})`);
+        if (!checks.loadedFonts.includes("Geist")) {
+          viewErrors.push(`Geist not loaded (${checks.loadedFonts.join(", ") || "none"})`);
         }
         if (serious.length) viewErrors.push(`axe: ${serious.join(" | ")}`);
         if (problems.length) viewErrors.push(`console/net: ${problems.join(" | ")}`);

@@ -1,10 +1,8 @@
 import { clsx } from "clsx";
 import { ChevronDown, Search } from "lucide-react";
 import { type FormEvent, useId, useRef } from "react";
+import { FIELD } from "./box";
 import { Button } from "./Button";
-
-const box =
-  "min-h-9 rounded-lg border border-edge bg-surface text-sm text-fg shadow-raise transition-colors duration-150 pointer-coarse:min-h-11 placeholder:text-fg-faint";
 
 interface SelectProps {
   label: string;
@@ -12,28 +10,23 @@ interface SelectProps {
   /** `[value, label]`, as the old page's modules listed them. */
   options: readonly (readonly [string, string])[];
   onChange: (value: string) => void;
-  /** The label is read out but not shown: for a toolbar whose options say what they are. */
-  isLabelHidden?: boolean;
   className?: string;
 }
 
 /** The browser's own select, drawn in the design: the keyboard and the phone's picker work as always. */
-export function Select({ label, value, options, onChange, isLabelHidden = false, className }: SelectProps) {
+export function Select({ label, value, options, onChange, className }: SelectProps) {
   const id = useId();
   return (
-    <div className={clsx("flex min-w-0 flex-col gap-1", className)}>
-      <label
-        htmlFor={id}
-        className={isLabelHidden ? "sr-only" : "text-[11px] font-semibold tracking-wider text-fg-soft uppercase"}
-      >
+    <div className={clsx("flex min-w-0 flex-col gap-1 sm:flex-row sm:items-center sm:gap-2", className)}>
+      <label htmlFor={id} className="shrink-0 text-sm text-fg-soft">
         {label}
       </label>
-      <span className="relative">
+      <span className="relative min-w-0">
         <select
           id={id}
           value={value}
           onChange={(event) => onChange(event.target.value)}
-          className={clsx(box, "w-full appearance-none truncate pr-8 pl-3")}
+          className={clsx(FIELD, "appearance-none truncate pr-8")}
         >
           {options.map(([key, text]) => (
             <option key={key} value={key}>
@@ -44,7 +37,7 @@ export function Select({ label, value, options, onChange, isLabelHidden = false,
         <ChevronDown
           aria-hidden
           size={15}
-          className="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 text-fg-faint"
+          className="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 text-fg-soft"
         />
       </span>
     </div>
@@ -100,7 +93,7 @@ export function SearchField({
         <Search
           aria-hidden
           size={15}
-          className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-fg-faint"
+          className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-fg-soft"
         />
         <input
           ref={input}
@@ -114,14 +107,10 @@ export function SearchField({
           autoComplete="off"
           spellCheck={false}
           onChange={onInput && ((event) => onInput(event.target.value))}
-          className={clsx(box, "w-full pr-3 pl-9")}
+          className={clsx(FIELD, "pl-9")}
         />
       </span>
-      {!isLive && (
-        <Button type="submit" look="primary" className="min-h-9">
-          Search
-        </Button>
-      )}
+      {!isLive && <Button type="submit">Search</Button>}
     </form>
   );
 }

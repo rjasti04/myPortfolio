@@ -1952,4 +1952,7 @@ fill. The owner chose this look from three mock-ups.
   decoration.
 - The standalone apps, the e-mails, the install icons and the social cards keep the older
   colours. Changing them is a separate decision.
+- **Amended 2026-12-29 — Admin.** The owner chose this look for Admin too
+  (`apps/admin/`, `.claude/specs/2026-12-29-admin-instrument.md`). It has tokens of its
+  own, since the apps share no UI (ADR-039). Hunter and Quant keep theirs.
 - `site-backdrop.*` and the two scripts for it are unused and still in the tree.

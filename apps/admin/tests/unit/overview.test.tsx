@@ -148,11 +148,11 @@ describe("Overview", () => {
     const titles = screen.getAllByRole("heading", { level: 2 }).map((node) => node.firstChild?.textContent);
     expect(titles).toEqual([
       "Traffic",
-      "Devices",
+      "Client errors",
       "Event mix",
+      "Devices",
       "Where visitors go",
       "Visitors by city",
-      "Client errors",
       "AI usage",
     ]);
     expect(within(figure("Sessions")).getByText("12")).toBeInTheDocument();
@@ -503,7 +503,10 @@ describe("Overview", () => {
     await within(ai).findByText("model-1");
     expect(within(ai).getByText("model-1")).toHaveAttribute("title", "us.anthropic.model-1-v1:0");
     expect(within(ai).getByText("model-6")).toBeInTheDocument();
-    expect(within(ai).getAllByText("100 in · 50 out")).toHaveLength(6);
+    const rows = within(ai).getAllByRole("row").slice(1, -1);
+    expect(rows).toHaveLength(6);
+    const cells = rows.map((row) => [...row.querySelectorAll("td")].map((cell) => cell.textContent));
+    expect(cells).toEqual(byModel.map(({ turns }) => [String(turns), "100", "50"]));
     expect(within(ai).queryByRole("navigation")).toBeNull();
     expect(ai).toHaveTextContent("Input tokens");
     expect(ai).toHaveTextContent("5,000");

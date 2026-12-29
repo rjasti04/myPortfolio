@@ -1,6 +1,6 @@
 /**
  * Users (R16), ported from `frontend/tests/admin-users.test.js` and the sheet's part of
- * `admin-layout.test.js`: every account with its access as named chips, the filters through
+ * `admin-layout.test.js`: every account with one column per permission, the filters through
  * the API, the panel with five switches, the whole set sent, the configured admin and blocked
  * accounts held with their reason, a 409 and a failure, the sheet at 1024 px and below, and
  * nothing of one session painted in the next.
@@ -73,25 +73,45 @@ const cell = (id: string, column: string) => {
   const headers = [...document.querySelectorAll("thead th")].map((th) => th.textContent);
   return row(id).children[headers.indexOf(column)] as HTMLElement;
 };
+/** What the five permission columns say of an account to a screen reader, in order. */
+const access = (id: string) =>
+  ["Analytics", "Errors", "IPs", "Hunter", "Quant"].map(
+    (column) => cell(id, column).querySelector(".sr-only")?.textContent,
+  );
+/** The permissions whose mark an account's row shows. */
+const held = (id: string) =>
+  [...row(id).querySelectorAll<HTMLElement>("[data-permission]")].map((mark) => mark.dataset.permission);
 
 describe("Users", () => {
-  it("lists accounts in six columns, with access as named chips", async () => {
+  it("lists accounts with one column per permission, each named in full and answered in words", async () => {
     const { to } = await users();
     expect(to(LIST)[0]?.query.toString()).toBe("offset=0&limit=50");
     expect([...document.querySelectorAll("thead th")].map((th) => th.textContent)).toEqual([
       "Account",
       "Role",
-      "Access",
+      "Analytics",
+      "Errors",
+      "IPs",
+      "Hunter",
+      "Quant",
       "Status",
       "2FA",
       "Last sign-in",
     ]);
-    expect(cell(ID.admin, "Access")).toHaveTextContent(/^All access$/);
-    expect(cell(ID.user, "Access")).toHaveTextContent(/^None$/);
-    const chips = [...cell(ID.su, "Access").querySelectorAll("li")];
-    expect(chips.map((chip) => chip.dataset.permission)).toEqual(["visitor_ips", "hunter"]);
-    expect(chips.map((chip) => chip.textContent)).toEqual(["Visitor IP activity", "Hunter"]);
-    expect(within(cell(ID.su, "Access")).getByRole("list")).toHaveAccessibleName("Access: Visitor IP activity, Hunter");
+    // The heads are short; the permission's own label is on each, and on every cell below it.
+    const named = [...document.querySelectorAll("thead th[title]")].map((th) => th.getAttribute("title"));
+    expect(named).toEqual([
+      "Owner analytics",
+      "Client error report",
+      "Visitor IP activity",
+      "Hunter",
+      "Quant (research)",
+    ]);
+    expect(access(ID.admin)).toEqual(["Yes", "Yes", "Yes", "Yes", "Yes"]);
+    expect(access(ID.user)).toEqual(["No", "No", "No", "No", "No"]);
+    expect(access(ID.su)).toEqual(["No", "No", "Yes", "Yes", "No"]);
+    expect(held(ID.su)).toEqual(["visitor_ips", "hunter"]);
+    expect(cell(ID.su, "IPs").querySelector("[title]")).toHaveAttribute("title", "Visitor IP activity");
     expect(cell(ID.deleted, "Status")).toHaveTextContent(/Deleted/);
     expect(cell(ID.unverified, "Account")).toHaveTextContent("No display name");
     expect(cell(ID.admin, "2FA")).toHaveTextContent("On");
@@ -264,7 +284,7 @@ describe("Users", () => {
     expect(to(put(ID.user))[0]?.json).toEqual({ permissions: ["visitor_ips", "hunter"] });
     await waitFor(() => expect(notice()).toHaveTextContent("delegate@example.com is now a superuser."));
     await waitFor(() => expect(to(LIST).length).toBe(before + 1));
-    await waitFor(() => expect(row(ID.user).querySelectorAll("li")).toHaveLength(2));
+    await waitFor(() => expect(held(ID.user)).toEqual(["visitor_ips", "hunter"]));
     expect(row(ID.user)).toHaveTextContent(/Superuser/);
     expect(onNames()).toEqual(["visitor_ips", "hunter"]);
     expect(saveButton()).toHaveTextContent("Save access");

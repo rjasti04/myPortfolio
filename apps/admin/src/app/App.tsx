@@ -51,7 +51,13 @@ function TabPage({ tab }: { tab: Tab }) {
   const Page = TAB_PAGES[tab];
   return (
     <ErrorBoundary key={tab}>
-      <Suspense fallback={<Loading />}>
+      <Suspense
+        fallback={
+          <div className="card p-5">
+            <Loading />
+          </div>
+        }
+      >
         <Page />
       </Suspense>
     </ErrorBoundary>

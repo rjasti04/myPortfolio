@@ -1,24 +1,24 @@
 import { clsx } from "clsx";
 import { LoaderCircle, type LucideIcon } from "lucide-react";
 import type { AnchorHTMLAttributes, ButtonHTMLAttributes, MouseEvent, Ref } from "react";
-import { Link, type LinkProps } from "react-router-dom";
 
-export type Look = "primary" | "secondary" | "quiet" | "danger" | "onRail";
+export type Look = "primary" | "secondary" | "quiet" | "danger";
 
 const LOOKS: Record<Look, string> = {
-  primary: "bg-accent text-on-accent shadow-raise hover:bg-accent-strong",
-  secondary: "border border-edge bg-surface text-fg shadow-raise hover:bg-hover",
-  quiet: "text-fg-soft hover:bg-hover hover:text-fg",
-  danger: "bg-bad text-on-accent shadow-raise hover:bg-bad-strong",
-  onRail: "text-rail-soft hover:bg-rail-lit hover:text-on-rail",
+  // The one thing to do here. A view, a panel or a question has one at most.
+  primary: "border-transparent bg-accent font-semibold text-on-accent hover:bg-accent-strong",
+  secondary: "border-edge bg-surface font-medium text-fg hover:bg-hover",
+  quiet: "border-transparent font-medium text-fg-soft hover:bg-hover hover:text-fg",
+  danger: "border-transparent bg-bad font-semibold text-on-bad hover:bg-bad-strong",
 };
 
-/** 32 px to a mouse, 44 px to a finger. */
-export const control = (look: Look, isIcon = false, className?: string) =>
+/** 36 px to a mouse, or 30 in a row of a list, and 44 px to a finger. */
+export const control = (look: Look, { isIcon = false, isSmall = false } = {}, className?: string) =>
   clsx(
-    "inline-flex min-h-8 shrink-0 items-center justify-center gap-1.5 rounded-md text-sm font-medium whitespace-nowrap transition-colors duration-150",
-    "pointer-coarse:min-h-11 aria-disabled:cursor-default aria-disabled:opacity-65 disabled:pointer-events-none disabled:opacity-50",
-    isIcon ? "w-8 pointer-coarse:w-11" : "px-3",
+    "inline-flex shrink-0 items-center justify-center gap-1.5 rounded-md border text-sm whitespace-nowrap transition-colors duration-150",
+    "pointer-coarse:min-h-11 aria-disabled:cursor-default aria-disabled:opacity-60 disabled:pointer-events-none disabled:opacity-45",
+    isSmall ? "min-h-7.5" : "min-h-9",
+    isIcon ? clsx("pointer-coarse:w-11", isSmall ? "w-7.5" : "w-9") : isSmall ? "px-2.5" : "px-3.5",
     LOOKS[look],
     className,
   );
@@ -26,6 +26,8 @@ export const control = (look: Look, isIcon = false, className?: string) =>
 interface Shared {
   look?: Look;
   icon?: LucideIcon;
+  /** For a row of a list: 30 px to a mouse. */
+  isSmall?: boolean;
 }
 
 interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement>, Shared {
@@ -41,6 +43,7 @@ export function Button({
   icon: Icon,
   isBusy = false,
   isIcon = false,
+  isSmall = false,
   className,
   children,
   onClick,
@@ -53,26 +56,18 @@ export function Button({
   return (
     <button
       type={type}
-      className={control(look, isIcon, className)}
+      className={control(look, { isIcon, isSmall }, className)}
       aria-busy={isBusy || undefined}
       aria-disabled={isBusy || undefined}
       title={isIcon ? rest["aria-label"] : undefined}
       onClick={press}
       {...rest}
     >
-      {Glyph && <Glyph aria-hidden size={isIcon ? 17 : 15} className={isBusy ? "animate-spin" : undefined} />}
+      {Glyph && (
+        <Glyph aria-hidden size={isIcon && !isSmall ? 17 : 15} className={isBusy ? "animate-spin" : undefined} />
+      )}
       {children}
     </button>
-  );
-}
-
-/** A link inside the app that looks like a button. */
-export function ButtonLink({ look = "secondary", icon: Icon, className, children, ...rest }: LinkProps & Shared) {
-  return (
-    <Link className={control(look, false, className)} {...rest}>
-      {Icon && <Icon aria-hidden size={15} />}
-      {children}
-    </Link>
   );
 }
 
@@ -80,12 +75,13 @@ export function ButtonLink({ look = "secondary", icon: Icon, className, children
 export function ButtonAnchor({
   look = "secondary",
   icon: Icon,
+  isSmall,
   className,
   children,
   ...rest
 }: AnchorHTMLAttributes<HTMLAnchorElement> & Shared) {
   return (
-    <a className={control(look, false, className)} {...rest}>
+    <a className={control(look, { isSmall }, className)} {...rest}>
       {Icon && <Icon aria-hidden size={15} />}
       {children}
     </a>

@@ -43,7 +43,9 @@ export function Menu({
           className="z-40 max-h-[var(--radix-dropdown-menu-content-available-height)] min-w-56 overflow-y-auto rounded-xl border border-line bg-surface p-1.5 text-fg shadow-lift"
         >
           {label && (
-            <Radix.Label className="border-b border-line px-2.5 pt-1.5 pb-2 text-xs text-fg-faint">{label}</Radix.Label>
+            <Radix.Label className="mb-1.5 border-b border-line px-2.5 pt-1.5 pb-2 text-sm text-fg-soft">
+              {label}
+            </Radix.Label>
           )}
           <ChoiceContext value={(run) => void (chosen.current = run)}>{children}</ChoiceContext>
         </Radix.Content>
@@ -53,7 +55,7 @@ export function Menu({
 }
 
 const item =
-  "flex min-h-8 w-full items-center gap-2 rounded-md px-2.5 text-sm outline-none select-none transition-colors duration-150 pointer-coarse:min-h-11 data-[highlighted]:bg-hover aria-[current=page]:font-semibold aria-[current=page]:text-accent-fg";
+  "flex min-h-9 w-full items-center gap-2 rounded-md px-2.5 outline-none select-none transition-colors duration-150 pointer-coarse:min-h-11 data-[highlighted]:bg-hover aria-[current=page]:font-semibold aria-[current=page]:text-accent-fg";
 
 export function MenuItem({
   onSelect,

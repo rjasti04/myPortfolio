@@ -4,11 +4,10 @@ import type { ReactNode } from "react";
 export interface Column<Row> {
   key: string;
   label: string;
-  /** Figures line up on the right. */
-  align?: "start" | "end";
-  /** Identifiers (addresses, paths, request ids) in the code face. */
-  isMono?: boolean;
-  className?: string;
+  /** What a short label stands for, on hover: "Owner analytics" for "Analytics". */
+  title?: string;
+  /** Figures line up on the right, marks in the middle. */
+  align?: "start" | "end" | "center";
   cell: (row: Row) => ReactNode;
 }
 
@@ -20,32 +19,38 @@ interface TableProps<Row> {
   rowKey: (row: Row) => string;
   /** A row that is open, or picked. */
   isRowCurrent?: (row: Row) => boolean;
-  className?: string;
 }
+
+const ALIGN = { start: "text-left", end: "text-right", center: "text-center" };
+
+/** Below 1024 px the first column stays while the rest scrolls, so a row keeps its name. */
+const HELD = "max-lg:sticky max-lg:left-0 max-lg:z-1 max-lg:border-r max-lg:border-line";
 
 /**
  * A scannable table in its own scroll region: a wide one scrolls sideways inside its panel,
- * never the page (R22). The region takes the focus, so that the keyboard can scroll it too.
+ * never the page. The region takes the focus, so that the keyboard can scroll it too.
  */
-export function Table<Row>({ caption, columns, rows, rowKey, isRowCurrent, className }: TableProps<Row>) {
+export function Table<Row>({ caption, columns, rows, rowKey, isRowCurrent }: TableProps<Row>) {
   return (
     <div
       role="region"
       aria-label={caption}
       tabIndex={0}
-      className={clsx("overflow-x-auto overscroll-x-contain focus-visible:-outline-offset-2", className)}
+      className="overflow-x-auto overscroll-x-contain focus-visible:-outline-offset-2 max-lg:more-to-the-right"
     >
-      <table className="w-full border-collapse text-sm">
+      <table className="w-full border-separate border-spacing-0">
         <caption className="sr-only">{caption}</caption>
         <thead>
-          <tr className="border-b border-line bg-sunken">
-            {columns.map((column) => (
+          <tr className="bg-sunken">
+            {columns.map((column, index) => (
               <th
                 key={column.key}
                 scope="col"
+                title={column.title}
                 className={clsx(
-                  "px-4 py-2.5 text-[11px] font-semibold tracking-wider whitespace-nowrap text-fg-soft uppercase",
-                  column.align === "end" ? "text-right" : "text-left",
+                  "px-2.5 py-2 text-sm font-medium whitespace-nowrap text-fg-soft first:pl-4 last:pr-4 sm:first:pl-5 sm:last:pr-5",
+                  ALIGN[column.align ?? "start"],
+                  index === 0 && [HELD, "max-lg:bg-sunken"],
                 )}
               >
                 {column.label}
@@ -60,20 +65,19 @@ export function Table<Row>({ caption, columns, rows, rowKey, isRowCurrent, class
               <tr
                 key={rowKey(row)}
                 aria-current={isCurrent || undefined}
-                className={clsx(
-                  "border-b border-line transition-colors duration-150 last:border-b-0",
-                  isCurrent ? "bg-accent-tint" : "odd:bg-surface even:bg-sunken/50 hover:bg-hover",
-                )}
+                className={clsx("group", isCurrent ? "bg-accent-tint" : "hover:bg-hover")}
               >
-                {columns.map((column, colIndex) => (
+                {columns.map((column, index) => (
                   <td
                     key={column.key}
                     className={clsx(
-                      "px-4 py-2.5 align-top",
-                      colIndex === 0 && isCurrent && "border-l-[3px] border-l-accent pl-[13px]",
-                      column.align === "end" && "text-right font-mono text-xs whitespace-nowrap",
-                      column.isMono && "font-mono text-xs",
-                      column.className,
+                      "h-11 border-t border-line px-2.5 py-1.5 whitespace-nowrap first:pl-4 last:pr-4 sm:first:pl-5 sm:last:pr-5",
+                      ALIGN[column.align ?? "start"],
+                      index === 0 && HELD,
+                      index === 0 &&
+                        (isCurrent
+                          ? "current-mark max-lg:bg-accent-tint"
+                          : "max-lg:bg-surface max-lg:group-hover:bg-hover"),
                     )}
                   >
                     {column.cell(row) ?? "—"}
