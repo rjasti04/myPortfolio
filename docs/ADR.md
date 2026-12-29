@@ -57,6 +57,7 @@ superseded` section, and cut the body back to a summary.
 | 037 | Superuser access is an explicit set of per-area permissions | Accepted |
 | 038 | Quant uses an independent React, TypeScript, and Vite frontend isolated in `quant/` | Accepted |
 | 039 | Four React applications on one backend, migrated page by page | Amended (the Portfolio stays in `frontend/`) |
+| 040 | One look for the portfolio, Instrument: solid grey panels, one loud colour, neutral grounds | Accepted |
 
 ---
 
@@ -1910,3 +1911,45 @@ them in place would put half-finished pages in front of visitors.
 **Note (2026-12-25)**: Quant's frontend moved from `quant/` to `apps/quant/` (Phase 6,
 step 5 of `docs/MIGRATION.md`). Nothing about `/quant/`, its isolation, budgets, CSP or
 RBAC changed.
+
+---
+
+## ADR-040: One look for the portfolio, Instrument: solid grey panels, one loud colour, neutral grounds
+
+**Status**: Accepted
+
+### Context
+The portfolio wore three layers of decoration at once: a circuit drawing behind
+every section, translucent blurred panels over it, and an amber, emerald and violet
+triad in gradients and glows. Keeping text readable over that took a scrim, a tint, a
+saturation pass and per-pixel measurements, and each fallback (reduced transparency, no
+`backdrop-filter`, high contrast) had to be written again. The theme customiser could
+still produce text below AA, because a palette's text shade was a fixed step from its
+fill. The owner chose this look from three mock-ups.
+
+### Decision
+- **Panels are opaque** and the ground is a dot grid in CSS. The token names stay
+  (`--glass-*`), because every surface already names them.
+- **One loud colour by default**: orange, with ink and grey as the other two fills. The
+  customiser still takes three colours.
+- **Grounds never follow the palette.** `--bg-gradient` and `--skill-bg` leave it.
+- **Text shades are derived by measurement**: moved in lightness until each clears 4.5:1 on
+  the grounds it can land on. Saved palettes are derived again (`version: 2`).
+- **Geist** sets the portfolio and `/privacy`. The app shelf keeps Plus Jakarta Sans.
+- **The header has the corners of the cards**, and is light in the light theme.
+
+### Rationale
+| Decision | Alternative rejected | Why |
+| :--- | :--- | :--- |
+| Change what the tokens hold | New token names | About 150 references would move for no visible gain, and the old names would live on in specs and tests |
+| Neutral grounds | A tint of the picked colour, as before | A ground that moves cannot be measured once |
+| Move the text shade, keep the fill | Reject or alter a picked colour | The colour a visitor picks is the one they see |
+| Mirror a neutral that would vanish in the dark | A second set of picks for the dark theme | The customiser stays three colours |
+
+### Consequences
+- About 1,300 lines of CSS went, with the fallbacks that translucency needed.
+- A palette shows less of its secondary and highlight colours: they mark data, not
+  decoration.
+- The standalone apps, the e-mails, the install icons and the social cards keep the older
+  colours. Changing them is a separate decision.
+- `site-backdrop.*` and the two scripts for it are unused and still in the tree.

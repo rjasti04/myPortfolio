@@ -87,9 +87,9 @@ function hslToHex(h, s, l) {
 // / --data-fill tokens in styles.css, which are what the page paints when no
 // custom palette is stored; the picker reports these, so the two have to agree.
 export const DEFAULT_COLORS = {
-  primary: "#D88D31",
-  secondary: "#36C987",
-  accent: "#9442D7",
+  primary: "#FF4F00",
+  secondary: "#111214",
+  accent: "#8B9098",
 };
 
 // ── Randomiser ──
@@ -153,6 +153,32 @@ export function randomPalette(currentPrimaryHex) {
   return { primary, secondary, accent };
 }
 
+// The grounds text has least contrast against, per theme: the page's grey in the
+// light one, the raised chips' in the dark one (--bg and --skill-bg in
+// styles.css), plain and under the colour's own --*-soft wash, which is what a
+// chosen filter sits on. Text that reads here reads everywhere.
+const LIGHT_PAGE = "#DFE1E4";
+const DARK_CHIP = "#2A2C30";
+const DARK_CARD = "#1F2124";
+const TEXT_CONTRAST = 4.5;
+const SOFT = 0.15;
+
+/** The colour the --*-soft wash of `hex` leaves on `ground`. */
+function washed(hex, ground) {
+  const under = hexToRgb(ground);
+  const mixed = hexToRgb(hex).map((c, i) => Math.round(c * SOFT + under[i] * (1 - SOFT)));
+  return `#${mixed.map((c) => c.toString(16).padStart(2, "0")).join("")}`;
+}
+
+/**
+ * A near-grey secondary or highlight - black ink, say - cannot be seen on a dark
+ * card, so there it takes the mirrored lightness. A real colour stays as picked.
+ */
+function visibleOn(hex, isDark) {
+  const [h, s, l] = hexToHsl(hex);
+  return isDark && s <= 15 && getContrast(hex, DARK_CARD) < 3 ? hslToHex(h, s, 97 - l) : hex;
+}
+
 export function generateVariants(primaryHex, isDark) {
   const [h, s, l] = hexToHsl(primaryHex);
 
@@ -170,6 +196,8 @@ export function generateVariants(primaryHex, isDark) {
   // judged against the hover itself, the way onColor is against the fill.
   const hoverHex = hslToHex(h, s, hoverL);
   const onHoverColor = getContrast(hoverHex, "#ffffff") > getContrast(hoverHex, "#000000") ? "#ffffff" : "#000000";
+  const grounds = isDark ? [DARK_CHIP, washed(primaryHex, DARK_CHIP)] : [LIGHT_PAGE, washed(primaryHex, LIGHT_PAGE)];
+  while (grounds.some((ground) => getContrast(hslToHex(h, s, textL), ground) < TEXT_CONTRAST)) textL += isDark ? 1 : -1;
   const textHex = hslToHex(h, s, textL);
 
   return {
@@ -177,12 +205,16 @@ export function generateVariants(primaryHex, isDark) {
     text: `hsl(${h}, ${s}%, ${textL}%)`,
     textHex,
     hover: `hsl(${h}, ${s}%, ${hoverL}%)`,
-    soft: `hsla(${h}, ${s}%, ${fillL}%, 0.15)`,
+    soft: `hsla(${h}, ${s}%, ${fillL}%, ${SOFT})`,
     mild: `hsla(${h}, ${s}%, ${fillL}%, 0.58)`,
     on: onColor,
     onHover: onHoverColor,
   };
 }
+
+// Bumped when the derivation changes: readSavedPalette derives an older saved
+// palette again. 2: text is held to 4.5:1, and grounds are no longer derived.
+const PALETTE_VERSION = 2;
 
 /**
  * The full CSS-custom-property set for one primary/secondary/highlight triple,
@@ -199,17 +231,8 @@ export function generateVariants(primaryHex, isDark) {
 export function getDerivedPalette(rawPrimary, rawSecondary, rawAccent) {
   const buildMode = (isDark) => {
     const primary = generateVariants(rawPrimary, isDark);
-    const secondary = generateVariants(rawSecondary, isDark);
-    const accent = generateVariants(rawAccent, isDark);
-
-    const [ph, ps] = hexToHsl(rawPrimary);
-    const [sh, ss] = hexToHsl(rawSecondary);
-
-    const bgGradient = isDark
-      ? `radial-gradient(ellipse at 20% 40%, hsl(${ph}, 25%, 7%) 0%, #0a0e14 50%, hsl(${sh}, 25%, 8%) 100%)`
-      : `radial-gradient(ellipse at top left, #ffffff, hsl(${ph}, ${Math.min(ps, 55)}%, 95%) 35%, hsl(${sh}, ${Math.min(ss, 50)}%, 96%) 70%, #fdfdfd)`;
-
-    const skillBg = isDark ? `hsl(${ph}, 20%, 14%, 0.72)` : `hsl(${ph}, 40%, 97%, 0.85)`;
+    const secondary = generateVariants(visibleOn(rawSecondary, isDark), isDark);
+    const accent = generateVariants(visibleOn(rawAccent, isDark), isDark);
 
     return {
       "--accent-fill": primary.fill,
@@ -223,13 +246,11 @@ export function getDerivedPalette(rawPrimary, rawSecondary, rawAccent) {
       "--secondary-text": secondary.text,
       "--data-fill": accent.fill,
       "--data-text": accent.text,
-      "--bg-gradient": bgGradient,
-      "--skill-bg": skillBg,
     };
   };
 
   return {
-    version: 1,
+    version: PALETTE_VERSION,
     raw: { primary: rawPrimary, secondary: rawSecondary, accent: rawAccent },
     light: buildMode(false),
     dark: buildMode(true),
@@ -270,7 +291,17 @@ export function readSavedPalette() {
   try {
     const saved = localStorage.getItem("rj_theme_palette");
     if (!saved) return null;
-    return JSON.parse(saved);
+    const palette = JSON.parse(saved);
+    const raw = palette?.raw;
+    if (!raw || palette.version === PALETTE_VERSION) return palette;
+    if (![raw.primary, raw.secondary, raw.accent].every(isHexColor)) return palette;
+    const derived = getDerivedPalette(raw.primary, raw.secondary, raw.accent);
+    try {
+      localStorage.setItem("rj_theme_palette", JSON.stringify(derived));
+    } catch (e) {
+      // Storage that reads but refuses writes: derived again on the next load.
+    }
+    return derived;
   } catch (e) {
     return null;
   }
@@ -336,7 +367,7 @@ export function syncThemeColorMeta(isDark = document.body.classList.contains("da
   // `body.dark-theme` and the customizer sets its inline properties there too,
   // so the root still resolves to the LIGHT accent on a dark page.
   const accentColor = getComputedStyle(document.body).getPropertyValue("--accent-fill").trim();
-  meta.setAttribute("content", accentColor || (isDark ? "#0a0a0b" : "#D88D31"));
+  meta.setAttribute("content", accentColor || (isDark ? "#141517" : DEFAULT_COLORS.primary));
 }
 
 let activeContrastUpdater = null;
@@ -382,7 +413,7 @@ function cssColorToHex(value, fallback) {
 }
 
 export function resolveBackgroundHex(isDark) {
-  const fallback = isDark ? "#0a0e14" : "#f8fafb";
+  const fallback = isDark ? "#141517" : "#dfe1e4";
   try {
     const bgValue =
       typeof getComputedStyle === "function" ? getComputedStyle(document.body).getPropertyValue("--bg") : "";
@@ -398,20 +429,18 @@ const ALLOWED_PALETTE_KEYS = new Set([
   "--accent-hover",
   "--accent-mild",
   "--accent-soft",
-  "--bg-gradient",
   "--data-fill",
   "--data-text",
   "--on-accent",
   "--on-accent-hover",
   "--secondary-fill",
   "--secondary-text",
-  "--skill-bg",
 ]);
 const SAFE_PALETTE_VALUE = /^[#a-zA-Z0-9%(),.\s-]+$/;
 
 function isSafePaletteValue(value) {
   if (typeof value !== "string" || !SAFE_PALETTE_VALUE.test(value)) return false;
-  return !value.replace(/\b(?:hsla?|radial-gradient)\(/g, "").includes("(");
+  return !value.replace(/\bhsla?\(/g, "").includes("(");
 }
 
 export function applyPaletteVariables(palette, isDark) {
@@ -447,12 +476,6 @@ export function clearCustomPalette() {
     "--data-fill",
     "--data-text",
     "--text",
-    "--bg",
-    "--surface",
-    "--card-bg",
-    "--skill-bg",
-    "--border",
-    "--bg-gradient",
   ];
   vars.forEach((v) => document.body.style.removeProperty(v));
   syncThemeColorMeta();

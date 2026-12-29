@@ -19,7 +19,7 @@ import { JSDOM } from "jsdom";
 const ROOT = new URL("../js/", import.meta.url);
 
 const FIXTURE = `<!DOCTYPE html><html><head>
-  <meta name="theme-color" content="#D88D31">
+  <meta name="theme-color" content="#FF4F00">
 </head><body>
   <button type="button" id="home-theme-shuffle">Randomize</button>
   <p id="home-theme-status"></p>
@@ -37,14 +37,14 @@ const FIXTURE = `<!DOCTYPE html><html><head>
         <div id="theme-chips"></div>
         <button type="button" id="theme-customizer-shuffle"></button>
         <p id="theme-customizer-status"></p>
-        <button type="button" id="color-primary" data-color-value="#D88D31" aria-expanded="false">
-          <span id="hex-primary">#D88D31</span>
+        <button type="button" id="color-primary" data-color-value="#FF4F00" aria-expanded="false">
+          <span id="hex-primary">#FF4F00</span>
         </button>
-        <button type="button" id="color-secondary" data-color-value="#36C987" aria-expanded="false">
-          <span id="hex-secondary">#36C987</span>
+        <button type="button" id="color-secondary" data-color-value="#111214" aria-expanded="false">
+          <span id="hex-secondary">#111214</span>
         </button>
-        <button type="button" id="color-accent" data-color-value="#9442D7" aria-expanded="false">
-          <span id="hex-accent">#9442D7</span>
+        <button type="button" id="color-accent" data-color-value="#8B9098" aria-expanded="false">
+          <span id="hex-accent">#8B9098</span>
         </button>
         <div id="theme-color-popover" hidden>
           <span id="color-popover-title"></span>

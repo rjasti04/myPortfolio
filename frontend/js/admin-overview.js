@@ -230,6 +230,7 @@ function trendCard(data, windowParam) {
   const { node, body } = card({
     title: "Traffic",
     iconName: "chart-line",
+    className: "admin-card--traffic",
     meta: weekly ? "Events per week" : "Events per day",
   });
   const total = points.reduce((sum, point) => sum + point.count, 0);

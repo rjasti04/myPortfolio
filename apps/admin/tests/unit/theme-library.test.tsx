@@ -29,8 +29,8 @@ const preset = (id: string, name: string, patch: Record<string, unknown> = {}) =
   name,
   mode: "dark",
   primary: "#c02645",
-  secondary: "#36c987",
-  accent: "#9442d7",
+  secondary: "#111214",
+  accent: "#8b9098",
   created_at: "2026-11-03T10:00:00Z",
   updated_at: "2026-11-03T10:00:00Z",
   ...patch,
@@ -109,9 +109,9 @@ describe("Saved themes", () => {
     expect(names()).toEqual(["Ocean", "Ember", "Moss"]);
 
     const ember = rowOf("Ember");
-    expect(swatches(ember)).toEqual(["#c02645", "#36c987", "#9442d7"]);
+    expect(swatches(ember)).toEqual(["#c02645", "#111214", "#8b9098"]);
     expect(ember).toHaveTextContent("Dark");
-    expect(ember).toHaveTextContent("Primary #c02645, secondary #36c987, accent #9442d7.");
+    expect(ember).toHaveTextContent("Primary #c02645, secondary #111214, accent #8b9098.");
     expect(rowOf("Ocean")).toHaveTextContent("Light");
     expect(rowOf("Moss")).toHaveTextContent("System");
   });
@@ -133,7 +133,7 @@ describe("Saved themes", () => {
   it("marks Live again after Reset to built-in", async () => {
     const presets = [
       ...startingPresets(),
-      preset("p-4", "Built-in", { mode: null, primary: "#d88d31", secondary: "#36c987", accent: "#9442d7" }),
+      preset("p-4", "Built-in", { mode: null, primary: "#ff4f00", secondary: "#111214", accent: "#8b9098" }),
     ];
     const { user } = await library(libraryServer(presets).answers);
     await waitFor(() => expect(rows()).toHaveLength(4));
@@ -365,8 +365,8 @@ describe("Load", () => {
 
     expect(screen.getByLabelText("Mode")).toHaveValue("dark");
     expect(hex("primary")).toHaveValue("#C02645");
-    expect(hex("secondary")).toHaveValue("#36C987");
-    expect(hex("accent")).toHaveValue("#9442D7");
+    expect(hex("secondary")).toHaveValue("#111214");
+    expect(hex("accent")).toHaveValue("#8B9098");
     expect(document.getElementById("admin-theme-primary-picker")).toHaveValue("#c02645");
     expect(hex("secondary")).not.toHaveAttribute("aria-invalid");
     const preview = screen.getByRole("region", { name: "Preview" });

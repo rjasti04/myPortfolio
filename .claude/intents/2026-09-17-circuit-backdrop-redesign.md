@@ -1,5 +1,7 @@
 # Intent: Bespoke Data-Engineering Circuit Schematic Backdrop Redesign
 
+> **Superseded on 2026-12-29** by `2026-12-29-instrument-look.md` (ADR-040). Kept for its reasoning.
+
 ## 1. Problem & Persona Context
 
 - **Target Persona Priority**:

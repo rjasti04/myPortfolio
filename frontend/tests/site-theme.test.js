@@ -9,7 +9,7 @@ import { JSDOM } from "jsdom";
 
 const KEY = "rj_theme_default";
 const FIXTURE = `<!DOCTYPE html><html><head>
-  <meta name="theme-color" content="#D88D31" />
+  <meta name="theme-color" content="#FF4F00" />
 </head><body>
   <div id="toast-container"></div>
   <div class="header-dropdown" id="theme-customizer-dropdown">
@@ -25,9 +25,9 @@ const FIXTURE = `<!DOCTYPE html><html><head>
         <div id="theme-chips"></div>
         <button type="button" id="theme-customizer-shuffle"></button>
         <p id="theme-customizer-status"></p>
-        <button type="button" id="color-primary" data-color-value="#D88D31"><span id="hex-primary"></span></button>
-        <button type="button" id="color-secondary" data-color-value="#36C987"><span id="hex-secondary"></span></button>
-        <button type="button" id="color-accent" data-color-value="#9442D7"><span id="hex-accent"></span></button>
+        <button type="button" id="color-primary" data-color-value="#FF4F00"><span id="hex-primary"></span></button>
+        <button type="button" id="color-secondary" data-color-value="#111214"><span id="hex-secondary"></span></button>
+        <button type="button" id="color-accent" data-color-value="#8B9098"><span id="hex-accent"></span></button>
         <div id="theme-color-popover" hidden>
           <span id="color-popover-title"></span>
           <span id="color-popover-preview"></span>
@@ -122,7 +122,7 @@ describe("site default theme", () => {
     document.body.className = "";
     document.body.removeAttribute("style");
     document.documentElement.removeAttribute("style");
-    document.querySelector('meta[name="theme-color"]').setAttribute("content", "#D88D31");
+    document.querySelector('meta[name="theme-color"]').setAttribute("content", "#FF4F00");
   });
 
   describe("loadSiteTheme (R8)", () => {
@@ -341,7 +341,7 @@ describe("site default theme", () => {
       await runBootstrap();
 
       assert.equal(accentFill(), "");
-      assert.equal(themeColor(), "#D88D31");
+      assert.equal(themeColor(), "#FF4F00");
       assert.equal(document.body.style.getPropertyValue("--data-fill"), "hsl(1, 2%, 3%)");
     });
 
@@ -368,7 +368,7 @@ describe("site default theme", () => {
       assert.equal(document.body.style.getPropertyValue("--bg-gradient"), "");
       assert.equal(document.body.style.getPropertyValue("--skill-bg"), "");
       assert.equal(document.body.style.getPropertyValue("--text"), "");
-      assert.match(document.body.style.getPropertyValue("--data-text"), /^radial-gradient\(/);
+      assert.equal(document.body.style.getPropertyValue("--data-text"), "", "a gradient is not a colour");
     });
 
     it("bootstrap ignores a cache whose raw colours fail the hex check", async () => {

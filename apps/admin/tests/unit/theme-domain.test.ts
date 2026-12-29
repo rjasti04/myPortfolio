@@ -59,7 +59,7 @@ function seeded(seed: number): () => number {
 
 describe("the colour check", () => {
   it("passes exactly #rrggbb, in either case, and nothing else", () => {
-    for (const good of ["#0ea5e9", "#D88D31", "#000000", "#FFFFFF"]) expect(isHexColor(good), good).toBe(true);
+    for (const good of ["#0ea5e9", "#FF4F00", "#000000", "#FFFFFF"]) expect(isHexColor(good), good).toBe(true);
     for (const bad of ["red", "#12345", "#1234567", "#12345g", "0ea5e9", " #0ea5e9", "#fff", "", null, 7]) {
       expect(isHexColor(bad), String(bad)).toBe(false);
     }
@@ -68,7 +68,7 @@ describe("the colour check", () => {
   it("is the server's pattern and the old page's message", () => {
     expect(read("server/schemas/theme.py")).toContain('pattern=r"^#[0-9a-fA-F]{6}$"');
     // `frontend/js/admin-theme.js`'s HEX_ERROR, word for word.
-    expect(THEME_WORDS.hexError).toBe("Enter # and six hex digits, for example #D88D31.");
+    expect(THEME_WORDS.hexError).toBe("Enter # and six hex digits, for example #FF4F00.");
   });
 
   it("starts from the site's built-in palette", () => {
@@ -123,8 +123,8 @@ describe("saved themes", () => {
     name: "Ocean",
     mode: "dark",
     primary: "#c02645",
-    secondary: "#36c987",
-    accent: "#9442d7",
+    secondary: "#111214",
+    accent: "#8b9098",
   };
 
   it("keeps a usable one, and drops one whose colours fail the check", () => {
@@ -190,7 +190,7 @@ describe("the editor's draft", () => {
 
   it("writes the mode, System as null, and the colours trimmed and lower-cased", () => {
     const draft = { ...withTyped(draftOf(null), "primary", " #C02645 "), mode: "dark" as const };
-    expect(bodyOf(draft)).toEqual({ mode: "dark", primary: "#c02645", secondary: "#36c987", accent: "#9442d7" });
+    expect(bodyOf(draft)).toEqual({ mode: "dark", primary: "#c02645", secondary: "#111214", accent: "#8b9098" });
     expect(bodyOf(draftOf(null))?.mode).toBeNull();
     expect(bodyOf(withTyped(draft, "accent", "#12"))).toBeNull();
   });
@@ -202,11 +202,11 @@ describe("the editor's draft", () => {
       name: "Moss",
       mode: null,
       primary: "#2f855a",
-      secondary: "#36c987",
-      accent: "#9442d7",
+      secondary: "#111214",
+      accent: "#8b9098",
     });
     expect(loaded.mode).toBe("");
-    expect(loaded.typed).toEqual({ primary: "#2F855A", secondary: "#36C987", accent: "#9442D7" });
+    expect(loaded.typed).toEqual({ primary: "#2F855A", secondary: "#111214", accent: "#8B9098" });
     expect(invalidColours(loaded)).toEqual([]);
   });
 });
@@ -224,7 +224,7 @@ describe("Randomize", () => {
 
 describe("the preview's ink", () => {
   it("reads at 4.5:1 or better on any colour", () => {
-    for (const fill of ["#000000", "#ffffff", "#777777", "#d88d31", "#36c987", "#9442d7", "#0ea5e9", "#ffff00"]) {
+    for (const fill of ["#000000", "#ffffff", "#777777", "#ff4f00", "#111214", "#8b9098", "#0ea5e9", "#ffff00"]) {
       const ink = inkFor(fill) === "pale" ? "#000000" : "#ffffff";
       expect(contrast(fill, ink), fill).toBeGreaterThanOrEqual(4.5);
     }

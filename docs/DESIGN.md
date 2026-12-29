@@ -5,7 +5,7 @@ stylesheet is written against. This document is its specification: what the
 tokens are, the rules that govern adding one, and which values are deliberately
 *not* on a scale.
 
-Decided in ADR-024 and ADR-025 (`docs/ADR.md`). For where the styles live and
+Decided in ADR-024, ADR-025 and, for the look, ADR-040 (`docs/ADR.md`). For where the styles live and
 how they build, read `FRONTEND.md#styling` first — this file is about the
 vocabulary, not the plumbing.
 
@@ -16,7 +16,7 @@ vocabulary, not the plumbing.
 | Primitives, light theme | `styles.css` `:root` | The scales, and the light palette |
 | Dark theme | `styles.css` `body.dark-theme` | Redefines colour and elevation only |
 | Accent-derived aliases | `styles.css` `body` | Anything built from `var(--accent-*)` |
-| Runtime palettes | `js/theme-customizer.js` | Writes 18 colour tokens onto `body.style` |
+| Runtime palettes | `js/theme-customizer.js` | Writes 11 colour tokens onto `body.style` |
 
 The split between `:root` and `body` is not cosmetic. A `var()` inside a custom
 property substitutes where the property is **declared**, so an accent-derived
@@ -26,12 +26,14 @@ token declared on `:root` freezes at the light accent and ignores both
 
 ## The four rules
 
-1. **Three-hue separation.** The palette is three hues, no two closer than 60°
-   on the wheel — currently amber 33, emerald 153, violet 273. Saturation travels
-   with the hue, which is why `--accent-sat` is a token and not a literal.
+1. **One loud colour.** The shipped palette is one hue, orange 19, with ink and
+   grey as the other two fills. A colour that carries no meaning is not added. A
+   visitor can still pick three hues, so no rule may assume the last two are neutral.
 2. **Contrast is measured, not estimated.** Every `-text` variant is chosen
-   against a computed ratio and clears WCAG AA for normal text on `--bg`, not
-   the 3:1 large-text allowance. Record the measured ratio in a comment.
+   against a computed ratio and clears WCAG AA for normal text on `--bg`,
+   `--card-bg` and `--skill-bg`, not the 3:1 large-text allowance.
+   `frontend/tests/theme-palette-contrast.test.js` holds the shipped inks and every
+   derived palette to it.
 3. **Every visual dimension is a scale.** A new value joins an existing ramp, or
    becomes a named token with a comment saying what it is for. It does not
    become another literal.
@@ -74,158 +76,55 @@ move pixels to buy nothing. New CSS uses the ramp.
 
 ### Radius, elevation, blur, sheen
 
-- **Radius** — `--radius-2xs` 2px through `--radius-xl` 20px, plus `--radius-2xl`
-  28px and `--radius-full`. The 2xl rung serves exactly one surface, the landing
-  hero's glass frame: corner radius has to grow with the box it rounds, and 20px
-  on a ~1050×560 panel is a rectangle with the corners filed off.
-- **Elevation** — `--elev-1` to `--elev-4`, each one hairline ring plus one
-  ambient shadow. `--shadow-ring` and `--shadow-ambient` are redefined in the
-  dark theme, so every step adapts with it.
-- **Blur** — four steps, `--blur-sm` 8px to `--blur-xl` 24px, down from nine
-  ad-hoc radii. One surface sits off the ramp: the landing hero's glass frame
-  carries its own `--hero-frame-blur` at 2px, because the backdrop behind it is
-  1px hairlines and every rung on the ramp erases them — the same signature-
-  surface argument the frame's other five tokens are here on.
-- **Sheen** — the lit edge that makes a floating surface read as glass. White is
-  specular only on a *darker* ground, so the rule ("the edge is lighter than the
-  surface behind it") holds in both themes but the sign flips; the two themes
-  carry different values rather than one.
+- **Radius** — 2px, 6px, 8px and 10px. Several names share a value: `--radius-xs`,
+  `-sm` and `-md` are 6px and `-lg`, `-xl` and `-2xl` are 10px, so a rule keeps
+  saying which size it meant. See [Surfaces](#surfaces).
+- **Elevation** — `--elev-1` to `--elev-4`, all shadow: the hairline is the
+  surface's own border. The dark theme redefines them.
+- **Blur** — only the overlays behind a dialog or a menu blur, with `--blur-sm` and
+  `--blur-lg`. No panel does.
+- **Sheen** — `--sheen-edge` and the washes flip sign between the themes: an edge is
+  lighter than the surface behind it in both.
 
-### Liquid Glass
+### Surfaces
 
-The material of the floating layer, modelled on Apple's
-[Liquid Glass](https://developer.apple.com/documentation/technologyoverviews/liquid-glass)
-and used where Apple's HIG uses it: on the functional layer above content. That
-means the header, its menus and sheets, the account dropdown, the colour
-popover, the chat window, the three modal sheets and the two floating discs.
-Content cards (`.item`, `.stat-card`, `.skill-group`, `.hobby-card`,
-`.app-tile`, `.contact-section`, the activity and admin cards, the AI page's
-`.ai-container` and the privacy card) borrow the rim and the top glint, but
-never the blur. They keep the measured dense fill (`var(--card-bg)`) that
-protects their text over the circuit backdrop, and the `--border` hairline.
-Behind 0.92 only 8% of a blurred backdrop reaches the eye, and with the
-backdrop fixed that blur is redone on every scrolled frame, under every card
-on screen. `isolation: isolate` keeps the stacking context the blur used to
-give them.
+The look is **Instrument** (ADR-040): solid grey panels on a dotted grey ground,
+one loud colour, tight corners. Nothing is translucent, so nothing under a panel
+can reach its text. The tokens keep the names they had as Liquid Glass, because
+every surface already names them.
 
 | Token | Light | Dark | For |
 | :--- | :--- | :--- | :--- |
-| `--glass-filter` | `blur(var(--blur-lg)) saturate(var(--glass-saturate))` | same | The one material filter. `--glass-saturate` is 180% |
-| `--glass-fill` | white 0.65 | slate-900 0.72 | Regular: the header at rest |
-| `--glass-dense` | `var(--surface)`, white 0.92 | slate-900 0.92 | Dense: menus, sheets, the header once content scrolls under it |
-| `--glass-solid` | `#fff` | `#0f172a` | The opaque stand-in every fallback reaches for |
-| `--glass-rim` | white inset along the top, slate inset along the bottom | white at both, steep falloff | The lit edge |
-| `--glass-sheen` | white 0.6 → transparent over `--space-lg` | white 0.1 → transparent | The specular glint along the top edge |
-| `--glass-rim-dark`, `--glass-sheen-dark` | the dark values | same; the dark theme aliases `--glass-rim` and `--glass-sheen` to them | Surfaces that are dark in both themes: the terminal, its chips and the command palette |
+| `--bg`, `--bg-dot` | `#dfe1e4`, `#b4b8be` | `#141517`, `#2c2f33` | The ground and the dot grid `.site-backdrop` paints on it |
+| `--card-bg` (`--surface`) | `#f2f3f4` | `#1f2124` | Cards and sheets |
+| `--skill-bg` (`--surface-soft`) | `#e6e8ea` | `#2a2c30` | Chips, table heads, controls inside a card |
+| `--glass-fill`, `--glass-dense` | `var(--surface)` | `#2a2c30` | What floats: the header, menus, popovers. A step lighter than the cards in the dark |
+| `--glass-dark-bg` | `#17181a` | `#0a0b0c` | Screens, dark in both themes: the terminal, the command palette, the traffic chart |
+| `--glass-rim` | white, one inset line along the top | white at low alpha | The lit edge |
+| `--glass-filter`, `--glass-sheen` | `none` | `none` | Kept so that a surface can still name them; both paint nothing |
 
-A surface **names** the material and never restates it:
-`background: var(--glass-sheen), var(--glass-fill | --glass-dense)`, then
-`backdrop-filter` and `-webkit-backdrop-filter: var(--glass-filter)`, then
-`box-shadow: var(--glass-rim), var(--elev-N)`. That is what lets the fallbacks
-answer once (see [Accessibility obligations](#accessibility-obligations)), and
-`frontend/tests/liquid-glass.test.js` fails the build when a surface drifts back
-to a literal.
+A surface names `background`, `border: 1px solid var(--border)` and
+`box-shadow: var(--glass-rim), var(--elev-N)` through these tokens and never
+restates one. `frontend/tests/liquid-glass.test.js` fails the build when one drifts
+back to a literal or a fill stops being opaque.
 
-- **Both fills are values that were already measured.** 0.65 is what the header
-  always wore at rest, and 0.92 is what holds its active label above AA over a
-  heading passing beneath. Moving either one is a contrast change, so re-measure
-  first.
-- **The rim is two inset shadows, not a masked pseudo-element.** It follows
-  `border-radius`, needs no free `::before` (most hosts use theirs), and costs
-  about 20 bytes a surface. It lights the top edge rather than the top-left
-  corner: offset `1px 1px`, it drew a diagonal crescent on every capsule that
-  read as a bevel. On the light theme the bottom return is slate, for the
-  `--sheen-edge` reason: a white line on near-white paints nothing.
-- **The glint never sits under type.** It is gone within `--space-lg`, before any
-  surface's padding ends. The first draft was a 135° wash across the top-left
-  45% of each surface, and measured per pixel it cost the dark theme 10–22%
-  under the logo, the menu titles and the active pill. The dark fills stayed
-  on slate for the same reason: moving them onto `--surface`'s lighter hue cost
-  up to 5% for a tint shift nobody would see.
-- **No glass on glass.** Modal sheets carry no `backdrop-filter`, because their
-  overlay already blurs and a second pass behind the sheet shows nothing. The
-  same goes one level down: a pill inside a card (`.act-fam`, `.act-session`,
-  `.act-chain`) would only blur that card's 0.92 fill. Pills that
-  sit on the page itself (`.app-filter-chip`, `.exp-toggle-all`, the admin
-  window and refresh capsules) keep the filter, and so does `.ai-jump-btn`,
-  which floats over the transcript.
-- **Pills: fill, hairline, full radius, rim, and no glint.** A pill is
-  `--radius-full`, a `--wash-raise` fill (`--surface-soft` for the admin
-  capsules), `1px solid var(--border)` and `--glass-rim`, with `--elev-1` added on
-  hover. It never takes the glint: its padding is shorter than `--space-lg`, so
-  the band would sit under its label. The same holds for any other single-line
-  floating capsule, such as the jump button or the trend tooltip. Text fields
-  keep their field fills and only take the rim.
-- **Ghosts get a rim only when they paint.** A control that is transparent at
-  rest (the header icons, the desktop nav links, the avatar, tabs) has no rim at
-  rest. Every state that paints a fill wears one: hover, active, the active nav
-  pill. A state that paints no fill, like the selected underline tab, does not,
-  because a lit edge belongs to a surface.
+- **Three corner sizes.** `--radius` (10px) for cards, sheets, menus and the
+  header, which has the corners of the cards at every width; `--radius-pill` (8px)
+  for buttons, chips and the active menu item; `--radius-md` (6px) for what sits
+  inside those. `--radius-full` is for things that are round: dots, meters, discs.
 - **A hover never drops the fill.** The hover wash is layered over the resting
   fill (`linear-gradient(var(--sheen-wash) 0 0), var(--card-bg)`), never set as
-  the whole background. As the whole background it left a 0.92 tile at a 10% wash.
-  On the dark theme the stat and skill tiles take no wash at all, because any lift
-  of the slate ground costs the amber skill label.
+  the whole background.
+- **Ghosts get a rim only when they paint.** A control that is transparent at
+  rest has no rim at rest. Every state that paints a fill wears one.
 - **Dark-in-both-themes surfaces name the `-dark` pair**, and take terminal ink
-  (`--terminal-*`), never `--accent-text`. Through the theme's tokens they
-  painted the light theme's 0.6-white glint across a dark title bar, and a dark
-  amber hover label on a dark chip (1.42:1). Two theme-following tokens stay on
-  purpose. The resting `--wash-raise` on the title bar and chips follows the
-  theme: white in dark, black in light. Making it theme-invariant either
-  lightens the light theme's panel under its light ink or recolours the tuned
-  dark one. The hover edge and fill are the visitor's own accent
-  (`--accent-fill`, `--accent-soft`), which reads on dark in both themes.
-- **Motion adds no curve.** Controls spring on `--ease-press`, which overshoots,
-  and card lift decelerates on `--ease-enter`. The usual "Apple" curves,
-  `(0.25, 1, 0.5, 1)` and `(0.16, 1, 0.3, 1)`, are drift of `--ease-enter`.
-
-Contrast was measured per pixel, before and after on the same harness, in both
-themes at 1440×900 and 390×844, with the header scored at eight scroll
-positions. Each figure is the worst ratio between the ink and a pixel its glyphs
-cover:
-
-| Text | Light before → after | Dark before → after |
-| :--- | :--- | :--- |
-| Nav label, header at rest | 8.56 → 8.64 | 12.16 → 12.17 |
-| Active nav pill, header scrolled | 5.81 → 5.81 | 6.31 → 6.43 |
-| Logo, header scrolled | 6.66 → 6.66 | 8.72 → 8.78 |
-| Dropdown subtitle | 7.99 → 7.99 | 12.24 → 12.24 |
-| Nav sheet, active row (390px) | 5.30 → 5.30 | 6.51 → 6.51 |
-| Auth modal tab | 5.95 → 5.95 | 8.48 → 8.48 |
-| Stat label / skill label | 8.33 / 6.19 → 8.33 / 6.24 | 11.51 / 8.33 → 11.51 / 8.46 |
-| Résumé date (the floor) | 5.22 → 5.22 | 7.49 → 7.49 |
-
-No row moved more than 2%: the largest gain is +1.9% and the largest drop
-−1.1%. Scored the
-[hero-frame way](FRONTEND.md#the-hero-glass-frame), as the worst pixel in each
-line's box, one row moved further: the dark mobile logo, 8.62 → 8.06. Its 45px
-line box reaches 3px into the 52px header's lit edge, so that metric is scoring
-the rim. The glyphs themselves measure 8.68 → 8.71.
-
-The consistency audit (2026-10-02) was measured on the same kind of harness:
-1440×900, both themes, at rest and under emulated
-`prefers-reduced-transparency` ("RT"), glyph-mask worst, before → after:
-
-| Text | Light | Dark | Light, RT | Dark, RT |
-| :--- | :--- | :--- | :--- | :--- |
-| Terminal title | 8.37 → 8.37 | 10.87 → 10.87 | **1.33 → 12.47** | 10.69 → 10.69 |
-| Terminal chip | 8.37 → 8.37 | 10.86 → 10.86 | **1.33 → 12.47** | 10.69 → 10.69 |
-| Terminal chip, hovered | **1.42 → 6.35** | 6.45 → 8.81 | 5.81 → 9.78 | 6.35 → 8.67 |
-| Palette input | 10.69 → 10.69 | 12.57 → 12.57 | **1.45 → 12.34** | 12.34 → 12.34 |
-| Palette row | 8.14 → 8.14 | 9.01 → 9.01 | **1.33 → 9.63** | 9.63 → 9.63 |
-| Stat label, hovered | 6.49 → 7.31 | 9.53 → 10.69 | 6.09 → 7.31 | 9.16 → 10.49 |
-| Skill label, hovered | 4.73 → 4.97 | 5.08 → 5.64 | 4.61 → 4.93 | 5.07 → 5.56 |
-| Nav label, hovered | 15.78 → 16.06 | 12.83 → 14.39 | 16.09 → 16.38 | 12.44 → 13.99 |
-| Toast | 17.05 → 17.70 | 17.50 → 16.11 | 17.05 → 17.85 | 17.50 → 16.15 |
-| Activity session label | 8.36 → 8.36 | 11.14 → 11.09 | 8.43 → 8.43 | 11.08 → 11.08 |
-| Activity family chip | 15.59 → 15.59 | 11.71 → 11.84 | 15.59 → 15.59 | 11.67 → 11.67 |
-| Admin window button | 8.71 → 8.71 | 11.94 → 12.37 | 8.73 → 8.73 | 12.39 → 12.39 |
-
-The toast is the one deliberate drop: it moved from opaque `--bg` onto the
-dense material, and it stays far above AAA. Every other row held within 2%
-(the largest drop is −0.4%) or rose, and the lowest figure is 4.93. The pills
-that lost their blur (the family chip and session label) and their glint (the
-admin window) did not move, because what was behind them was a dense fill.
+  (`--terminal-*`) or `--accent-on-dark`, never `--accent-text`: that one is tuned
+  for the theme's own ground. `.admin-card--traffic` redeclares the card tokens
+  instead, so everything inside it follows.
+- **`--accent-on-dark` has a floor.** It is the visitor's accent with its lightness
+  held at 0.74 (OKLCH) or above, because a picked accent can be as dark as the screen.
+- **No glow.** Colour marks state, never height or decoration. `--glow-*` is for
+  focus and hover on the filled controls.
 
 ### Motion
 
@@ -270,43 +169,26 @@ Three fills and their derived variants, in both themes:
 
 | Family | Fill | Text variant | Role |
 | :--- | :--- | :--- | :--- |
-| accent | `--accent-fill` | `--accent-text` | primary action, amber |
-| secondary | `--secondary-fill` | `--secondary-text` | emerald |
-| data | `--data-fill` | `--data-text` | violet — **never a text ground** |
+| accent | `--accent-fill` `#ff4f00` / `#ff5a14` | `--accent-text` `#a53000` / `#ff8a52` | primary action, active state, the main series |
+| secondary | `--secondary-fill` `#111214` / `#e4e6e9` | `--secondary-text` | the second series |
+| data | `--data-fill` `#8b9098` / `#868c95` | `--data-text` | the third series, **never a text ground** |
 
-Fills are hex and variants are `hsl()`, and that split is deliberate: the
-customiser's colour picker reports fills as hex, and "the value the picker shows
-is the value the page paints" is either true of every control or it is not a
-property anyone can rely on. The variants stay `hsl()` because their whole
-content is "the fill's hue and saturation, darker".
+The fill is what was picked and is painted as picked. The text variant is moved in
+lightness until it reads. `getDerivedPalette` in `js/theme-palette.js` does this for
+every palette, on the ground text has least contrast against, the page (light) or a
+raised chip (dark), both plain and under the colour's own `--*-soft` wash. A neutral
+secondary or highlight that would vanish on a dark card is mirrored to the other end
+of the scale there, which is how the shipped ink becomes near-white.
 
-`--on-accent` is dark ink (7.0:1 on amber, 8.9:1 on emerald) because `#fff`
-failed WCAG AA sitewide before the token existed. `--on-accent-hover` is the
-ink on `--accent-hover`: white on the light theme (4.73:1), whose hover is dark
-enough to clear 4.5:1 against `--bg` and therefore too dark for dark ink
-(4.00:1), and `--on-accent` on the dark theme (5.50:1). The two gradient icon
-buttons keep `--on-accent`, because white fails their emerald end (2.62:1).
-`--data-fill` is the one fill dark ink cannot sit on (3.6:1), which is why
-violet appears only inside decorative gradients.
+`--on-accent` is dark ink on the orange (5.7:1 light, 6.0:1 dark); white reaches 3.3:1
+there. A derived palette picks whichever of the two reads better.
+
+Grounds do not follow the palette. Until ADR-040 a palette also tinted the page and
+the chips; a grey that never moves is what makes one measured set of grounds enough.
 
 Beyond those: five **event-family** hues for the activity log — five rather than
 ten, because five are learnable at a glance and ten need a legend — and the
 status colours.
-
-Two tokens serve the site backdrop. `--backdrop-tint` is mixed mostly out of
-neutral slate with roughly a third of `--accent-text`, and is blended under the
-image in `luminosity` mode so the drawing takes the theme's hue at a fraction
-of its saturation — related to the accent, clearly subordinate to it, and
-carried along by the customiser for free.
-
-`--backdrop-scrim` is the odd one out: not a colour but a *wash of one*,
-`color-mix(in srgb, var(--bg) 80%, transparent)` in the light theme and 85% in
-the dark. It sits over the site backdrop image and is the only thing standing
-between a technical drawing and every piece of body copy on the site, so it is
-a contrast control rather than a decorative choice — lower it and the drawing's
-hairlines start winning against secondary text. It follows `--bg`, so a rolled
-palette takes the wash with it. See
-[Static assets](FRONTEND.md#static-assets).
 
 ### Renaming a colour token is a two-file change
 
@@ -347,16 +229,12 @@ on `body` permanently.
   instant 4px jump is still motion. The rule is a
   `:where()` so that the phone skills carousel's own `!important` translateX
   (layout, not feedback) still wins.
-- **Less glass is a token change, not a rule per surface.** One block,
-  `prefers-reduced-transparency: reduce` or `prefers-contrast: more`, sets
-  `--surface`, `--glass-fill` and `--glass-dense` to `--glass-solid`, and
-  `--glass-filter` and both glints to `none`. `--glass-dark-bg` goes to `#0f172a`,
-  not `--glass-solid`: that one follows the page theme, and as white under the
-  terminal's light ink it measured 1.33:1. Increase Contrast turns Liquid
-  Glass opaque on Apple's own platforms too. `@supports not (backdrop-filter)`
-  redefines `--glass-fill` the same way. A new glass surface that names the
-  tokens inherits all three for free, and one that restates a literal
-  inherits none of them.
+- **Reduced transparency needs no rule.** Every panel is opaque already, and with
+  no `backdrop-filter` there is no fallback to write for a browser without it.
+  `prefers-contrast: more` still darkens the inks and the borders.
+- **Forced colours drop every background.** Where a background *is* the data (the
+  bars of the activity charts) the rule opts out with `forced-color-adjust: none` and
+  paints system colours.
 - `color-scheme` on the root element must track the theme, or the viewport
   scrollbars and form controls stay light on a dark page.
 

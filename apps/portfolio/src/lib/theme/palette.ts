@@ -8,7 +8,7 @@
  */
 import { matches } from "@/lib/media";
 import { readStorage, writeStorage } from "@/lib/storage";
-import { contrast, hexToHsl, hslToHex, isHexColor, normalizeHex } from "./color";
+import { contrast, hexToHsl, hslToHex, isHexColor, mixHex, normalizeHex } from "./color";
 
 export const COLOR_NAMES = ["primary", "secondary", "accent"] as const;
 export type ColorName = (typeof COLOR_NAMES)[number];
@@ -18,14 +18,14 @@ export type ThemeMode = "light" | "dark";
 type Properties = Record<string, string>;
 
 export interface Palette {
-  version: 1;
+  version: 2;
   raw: Colors;
   light: Properties;
   dark: Properties;
 }
 
 /** What the stylesheet paints: its --accent-fill, --secondary-fill and --data-fill. */
-export const SHIPPED_COLORS: Colors = { primary: "#D88D31", secondary: "#36C987", accent: "#9442D7" };
+export const SHIPPED_COLORS: Colors = { primary: "#FF4F00", secondary: "#111214", accent: "#8B9098" };
 
 const SAVED_KEY = "rj_theme_palette";
 /** The live admin page writes this one too. */
@@ -42,17 +42,30 @@ export function readColors(value: unknown): Colors | null {
 const strongerInk = (hex: string): string =>
   contrast(hex, "#ffffff") > contrast(hex, "#000000") ? "#ffffff" : "#000000";
 
+/** The ground text has least contrast against, plain or tinted: the page in light, a raised chip in dark. */
+const TEXT_GROUND: Record<ThemeMode, string> = { light: "#DFE1E4", dark: "#2A2C30" };
+const SOFT = 0.15;
+const DARK_CARD = "#1F2124";
+
+/** A near-grey, such as black ink, cannot be seen on a dark card: there it is mirrored. */
+function visibleOn(hex: string, mode: ThemeMode): string {
+  const [h, s, l] = hexToHsl(hex);
+  return mode === "dark" && s <= 15 && contrast(hex, DARK_CARD) < 3 ? hslToHex(h, s, 97 - l) : hex;
+}
+
 function variants(hex: string, mode: ThemeMode) {
   const [h, s, l] = hexToHsl(hex);
   // Text has to stand off the background, and more so off the light one.
-  const textL = mode === "dark" ? Math.min(l + 5, 80) : Math.max(l - 15, 10);
+  let textL = mode === "dark" ? Math.min(l + 5, 80) : Math.max(l - 15, 10);
+  const grounds = [TEXT_GROUND[mode], mixHex(hex, TEXT_GROUND[mode], SOFT)];
+  while (grounds.some((ground) => contrast(hslToHex(h, s, textL), ground) < 4.5)) textL += mode === "dark" ? 1 : -1;
   const hoverL = Math.max(l - 10, 10);
   return {
     fill: `hsl(${h}, ${s}%, ${l}%)`,
     text: `hsl(${h}, ${s}%, ${textL}%)`,
     textHex: hslToHex(h, s, textL),
     hover: `hsl(${h}, ${s}%, ${hoverL}%)`,
-    soft: `hsla(${h}, ${s}%, ${l}%, 0.15)`,
+    soft: `hsla(${h}, ${s}%, ${l}%, ${SOFT})`,
     mild: `hsla(${h}, ${s}%, ${l}%, 0.58)`,
     ink: strongerInk(hex),
     hoverInk: strongerInk(hslToHex(h, s, hoverL)),
@@ -61,11 +74,8 @@ function variants(hex: string, mode: ThemeMode) {
 
 function properties(raw: Colors, mode: ThemeMode): Properties {
   const primary = variants(raw.primary, mode);
-  const secondary = variants(raw.secondary, mode);
-  const accent = variants(raw.accent, mode);
-  const [ph, ps] = hexToHsl(raw.primary);
-  const [sh, ss] = hexToHsl(raw.secondary);
-  const isDark = mode === "dark";
+  const secondary = variants(visibleOn(raw.secondary, mode), mode);
+  const accent = variants(visibleOn(raw.accent, mode), mode);
   return {
     "--accent-fill": primary.fill,
     "--accent-text": primary.text,
@@ -78,15 +88,11 @@ function properties(raw: Colors, mode: ThemeMode): Properties {
     "--secondary-text": secondary.text,
     "--data-fill": accent.fill,
     "--data-text": accent.text,
-    "--bg-gradient": isDark
-      ? `radial-gradient(ellipse at 20% 40%, hsl(${ph}, 25%, 7%) 0%, #0a0e14 50%, hsl(${sh}, 25%, 8%) 100%)`
-      : `radial-gradient(ellipse at top left, #ffffff, hsl(${ph}, ${Math.min(ps, 55)}%, 95%) 35%, hsl(${sh}, ${Math.min(ss, 50)}%, 96%) 70%, #fdfdfd)`,
-    "--skill-bg": isDark ? `hsl(${ph}, 20%, 14%, 0.72)` : `hsl(${ph}, 40%, 97%, 0.85)`,
   };
 }
 
 export const derivePalette = (raw: Colors): Palette => ({
-  version: 1,
+  version: 2,
   raw,
   light: properties(raw, "light"),
   dark: properties(raw, "dark"),
@@ -95,14 +101,12 @@ export const derivePalette = (raw: Colors): Palette => ({
 const PROPERTIES = Object.keys(properties(SHIPPED_COLORS, "light"));
 
 /**
- * Only what `properties` writes: hex, numbers and hsl(), hsla() or
- * radial-gradient(). A stored palette that was edited can then not fetch
- * anything with url(), or read past the palette with var().
+ * Only what `properties` writes: hex, numbers and hsl() or hsla(). A stored
+ * palette that was edited can then not fetch anything with url(), or read past
+ * the palette with var().
  */
 const isSafeValue = (value: unknown): value is string =>
-  typeof value === "string" &&
-  /^[#a-zA-Z0-9%(),.\s-]+$/.test(value) &&
-  !value.replace(/\b(?:hsla?|radial-gradient)\(/g, "").includes("(");
+  typeof value === "string" && /^[#a-zA-Z0-9%(),.\s-]+$/.test(value) && !value.replace(/\bhsla?\(/g, "").includes("(");
 
 function parse(key: string): Record<string, unknown> | null {
   try {
@@ -122,6 +126,16 @@ export function readSiteDefault(): { mode: ThemeMode | null; palette: Palette } 
   return { mode: mode === "light" || mode === "dark" ? mode : null, palette: derivePalette(raw) };
 }
 
+/** The visitor's own. One saved by an older derivation is derived and stored again. */
+function readSaved(): Record<string, unknown> | null {
+  const saved = parse(SAVED_KEY);
+  const raw = readColors(saved?.raw);
+  if (!saved || !raw || saved.version === 2) return saved;
+  const palette = derivePalette(raw);
+  writeStorage(SAVED_KEY, JSON.stringify(palette));
+  return { ...palette };
+}
+
 /** The palette on trial. It outlives a change between light and dark, but not a reload. */
 let trial: Colors | null = null;
 
@@ -136,7 +150,7 @@ export function currentColors(): Colors {
 export function paintPalette(): void {
   const { body } = document;
   const mode = body.classList.contains("dark-theme") ? "dark" : "light";
-  const palette = trial ? derivePalette(trial) : (parse(SAVED_KEY) ?? readSiteDefault()?.palette);
+  const palette = trial ? derivePalette(trial) : (readSaved() ?? readSiteDefault()?.palette);
   const values = palette?.[mode] as Record<string, unknown> | undefined;
   for (const name of PROPERTIES) {
     const value = values?.[name];
@@ -147,7 +161,7 @@ export function paintPalette(): void {
   }
   // The browser's own bar. It is on <body> because that is where the dark theme is.
   const accent = getComputedStyle(body).getPropertyValue("--accent-fill").trim();
-  const color = accent || (mode === "dark" ? "#0a0a0b" : SHIPPED_COLORS.primary);
+  const color = accent || (mode === "dark" ? "#141517" : SHIPPED_COLORS.primary);
   document.querySelector('meta[name="theme-color"]')?.setAttribute("content", color);
 }
 
@@ -171,5 +185,5 @@ export function resetColors(): void {
 /** How well text in this colour reads on the page's background. */
 export function textContrast(hex: string, mode: ThemeMode): number {
   const background = normalizeHex(getComputedStyle(document.body).getPropertyValue("--bg"));
-  return contrast(variants(hex, mode).textHex, background ?? (mode === "dark" ? "#0A0E14" : "#F8FAFB"));
+  return contrast(variants(hex, mode).textHex, background ?? (mode === "dark" ? "#141517" : "#DFE1E4"));
 }

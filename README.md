@@ -684,7 +684,7 @@ All scripts live in `scripts/` and are maintenance steps, not part of the build.
 | `check_quant_worker_grants.py` | Verify the `quant_worker` role holds exactly the matrix in `server/db/quant_worker_grants.py`, and prove the guard triggers and the single-worker lock (CI `migration-check`) | asyncpg, a migrated PostgreSQL with the `quant_worker` role |
 | `check_ui_standards.py` | Verify modern UI templates and CSS/JS adhere to design-system rules | stdlib only |
 | `check_backdrop_traces.py` | Verify SVG backdrop path traces against canvas boundaries (invoked by `npm run check:traces`) | stdlib only |
-| `vendor_fonts.py` | Re-subset and re-vendor Plus Jakarta Sans + Sniglet + Font Awesome | `fonttools[woff]`, network, `@fortawesome/fontawesome-free` |
+| `vendor_fonts.py` | Re-subset and re-vendor Geist + Plus Jakarta Sans + Sniglet + Font Awesome | `fonttools[woff]`, network, `@fortawesome/fontawesome-free` |
 | `optimize_images.py` | Recompress icons/profile images, with timestamped backups under `backups/` | Pillow |
 | `verify_images.py` | Report dimensions and sizes of the optimised images | Pillow |
 | `generate_profile_pics.py` | Regenerate the 725-wide JPEG headshot the JSON-LD `Person` image points at | Pillow |

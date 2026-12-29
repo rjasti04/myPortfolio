@@ -22,7 +22,7 @@ for (const theme of ["light", "dark"]) {
 
     await primary(page).fill("#12");
     await expect(primary(page)).toHaveAttribute("aria-invalid", "true");
-    await expect(page.getByText("Enter # and six hex digits, for example #D88D31.")).toBeVisible();
+    await expect(page.getByText("Enter # and six hex digits, for example #FF4F00.")).toBeVisible();
     expect(await accessibilityProblems(page), "marked").toEqual([]);
     await primary(page).fill("#C02645");
 

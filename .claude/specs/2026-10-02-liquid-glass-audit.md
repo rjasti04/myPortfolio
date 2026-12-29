@@ -1,5 +1,7 @@
 # Technical Specification: Liquid Glass Consistency Audit
 
+> **Superseded on 2026-12-29** by `2026-12-29-instrument-look.md` (ADR-040): the token names stay, the translucency goes. Kept for its reasoning.
+
 **Related Intent**: [`.claude/intents/2026-10-02-liquid-glass-audit.md`](../intents/2026-10-02-liquid-glass-audit.md)
 **Target Audience**: Visitor / Recruiter, Work Sample, Owner
 

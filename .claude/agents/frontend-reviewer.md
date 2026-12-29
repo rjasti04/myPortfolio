@@ -58,8 +58,8 @@ Preloaded skills: `frontend-module`, `testing`, `accessibility`.
 - **Quant's roles (ADR-037)**: a trading control a research-only superuser can see is
   **Security (High)**, even though the API refuses the call.
 - **Component & Design Standards, SPA only (`.claude/rules/design-system.md`)**:
-  - Flag any bare native `<select>` dropdown lacking the custom Liquid Glass combobox wrapper as **Defect (High)**.
-  - Flag any container or card with hardcoded hex/rgba colors, raw pixel drop-shadows, or missing glass rims as **Defect (Medium)**.
+  - Flag any bare native `<select>` dropdown lacking the custom combobox wrapper as **Defect (High)**.
+  - Flag any container or card with hardcoded hex/rgba colors, raw pixel drop-shadows, or a missing `--glass-rim` as **Defect (Medium)**.
   - Flag any interactive button or input with touch target < 44px as **Defect (Medium)**.
 
 ## Output Format

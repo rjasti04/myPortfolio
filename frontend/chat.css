@@ -25,7 +25,7 @@ pre code.highlighted-code {
 }
 
 .token-comment {
-  color: #6272a4;
+  color: #9aa3b5;
   font-style: italic;
 }
 
@@ -38,25 +38,25 @@ pre code.highlighted-code {
 }
 
 body:not(.dark-theme) .token-keyword {
-  color: #d97706;
+  color: #974307;
   font-weight: 600;
 }
 
 body:not(.dark-theme) .token-string {
-  color: #059669;
+  color: #03664a;
 }
 
 body:not(.dark-theme) .token-comment {
-  color: #64748b;
+  color: #494c52;
   font-style: italic;
 }
 
 body:not(.dark-theme) .token-function {
-  color: #2563eb;
+  color: #1d4ed8;
 }
 
 body:not(.dark-theme) .token-number {
-  color: #7c3aed;
+  color: #6d28d9;
 }
 
 .code-copy-btn {
@@ -268,7 +268,7 @@ body:not(.dark-theme) .token-number {
 .chat-message.bot pre {
   background: var(--bg);
   padding: 10px 12px;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   overflow-x: auto;
   margin: 12px 0;
   border: 1px solid var(--border);
@@ -326,7 +326,7 @@ body:not(.dark-theme) .token-number {
   gap: 6px;
   margin-top: 8px;
   padding: 4px 6px;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   font-size: var(--text-xs);
   opacity: 0.85;
   user-select: none;
@@ -395,7 +395,7 @@ body.dark-theme .chat-message.bot .msg-actions {
   align-items: center;
   justify-content: center;
   font-size: var(--text-sm);
-  border-radius: 6px;
+  border-radius: var(--radius-xs);
   opacity: 0.9;
 
   /* .copy-tooltip is position: absolute with top: -32px; left: 50%. Without a
@@ -530,7 +530,7 @@ body.dark-theme .chat-message.bot .msg-action-btn:focus-visible {
   padding: var(--space-xs) var(--space-md);
   background: var(--wash-raise);
   border: 1px solid var(--border);
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-pill);
   color: var(--text);
   font-family: inherit;
   font-size: var(--text-xs);
@@ -698,7 +698,7 @@ body.dark-theme .chat-message.bot .msg-action-btn:focus-visible {
      actions that ignored it. */
   min-height: var(--min-touch-target);
   border: 1px solid var(--border);
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-pill);
   background: transparent;
   color: inherit;
   font: inherit;
@@ -849,9 +849,8 @@ body.dark-theme .chat-message.bot .msg-action-btn:focus-visible {
   background: var(--glass-sheen), var(--card-bg);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  /* The page's shell, not chrome over it: --card-bg's 0.92 and no blur (see
-     the Liquid Glass note in :root). The rail, its scrim and the session
-     menu are z-indexed against this box, so it keeps a stacking context. */
+  /* The rail, its scrim and the session menu are z-indexed against this box,
+     so it keeps a stacking context. */
   isolation: isolate;
   overflow: hidden;
   box-shadow: var(--glass-rim), var(--elev-3);
@@ -1374,7 +1373,7 @@ body.dark-theme .chat-message.bot .msg-action-btn:focus-visible {
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: var(--text-sm);
-  font-weight: var(--weight-bold);
+  font-weight: var(--weight-semibold);
   letter-spacing: var(--tracking-tight);
   color: var(--text);
 }
@@ -1449,7 +1448,7 @@ body.dark-theme .chat-message.bot .msg-action-btn:focus-visible {
   padding: var(--space-xs) var(--space-md);
   background: var(--wash-raise);
   border: 1px solid var(--border);
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-pill);
   color: var(--muted);
   font-size: var(--text-2xs);
   font-weight: var(--weight-bold);
@@ -1805,7 +1804,7 @@ body.dark-theme .chat-message.bot .msg-action-btn:focus-visible {
   background: var(--accent-soft);
   padding: 8px 14px;
   margin: 12px 0;
-  border-radius: 0 8px 8px 0;
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
   font-style: italic;
   color: var(--muted);
 }
@@ -2041,7 +2040,7 @@ body.dark-theme .chat-message.bot tr:nth-child(even) {
      glint - its 8px padding would put the band under the label. */
   background: var(--card-bg);
   border: 1px solid var(--border);
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-pill);
   box-shadow: var(--glass-rim), var(--elev-2);
   color: var(--text);
   font-family: inherit;
@@ -2826,7 +2825,7 @@ body.dark-theme .chat-message.bot tr:nth-child(even) {
   background: var(--accent-soft);
   border: 1px solid var(--accent-mild);
   padding: 12px 16px;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   color: var(--text);
   font-size: var(--text-body-sm);
 }

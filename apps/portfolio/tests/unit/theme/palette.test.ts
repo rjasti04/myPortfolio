@@ -22,7 +22,7 @@ describe("before the first paint", () => {
   }
 
   beforeEach(() => {
-    document.head.innerHTML = '<meta name="theme-color" content="#D88D31"><meta name="color-scheme" content="light">';
+    document.head.innerHTML = '<meta name="theme-color" content="#FF4F00"><meta name="color-scheme" content="light">';
     document.body.removeAttribute("style");
   });
 
@@ -69,14 +69,15 @@ describe("before the first paint", () => {
       "--bg-gradient": "url(logout)",
       "--skill-bg": "var(--x)",
       "--text": "hsl(1, 2%, 3%)",
-      "--data-text": "radial-gradient(ellipse at top, hsl(1, 2%, 3%) 0%, #ffffff 100%)",
+      "--data-text": "hsl(1, 2%, 3%)",
+      "--secondary-text": "radial-gradient(ellipse at top, hsl(1, 2%, 3%) 0%, #ffffff 100%)",
       "--data-fill": 5,
     };
     localStorage.setItem("rj_theme_palette", JSON.stringify({ light }));
     await runBootstrap();
     expect(document.body.style).toHaveLength(1);
     expect(painted("--data-text")).toBe(light["--data-text"]);
-    expect(barColor()).toBe("#D88D31");
+    expect(barColor()).toBe("#FF4F00");
   });
 
   it.each(["not json", '"text"', "[]", "5", '{"light":"x"}'])("ignores broken storage: %s", async (stored) => {
@@ -104,8 +105,8 @@ describe("before the first paint", () => {
 
 describe("the browser's own bar without a stylesheet to read", () => {
   it.each([
-    ["light", "#D88D31"],
-    ["dark", "#0a0a0b"],
+    ["light", "#FF4F00"],
+    ["dark", "#141517"],
   ])("goes back to the %s page's own colour once a trial ends", (mode, color) => {
     document.head.innerHTML = '<meta name="theme-color" content="#123456">';
     document.body.classList.toggle("dark-theme", mode === "dark");
@@ -126,15 +127,13 @@ describe("derived colours", () => {
           "--accent-hover": "hsl(220, 98%, 42%)",
           "--accent-mild": "hsla(220, 98%, 52%, 0.58)",
           "--accent-soft": "hsla(220, 98%, 52%, 0.15)",
-          "--accent-text": "hsl(220, 98%, 57%)",
-          "--bg-gradient": "radial-gradient(ellipse at 20% 40%, hsl(220, 25%, 7%) 0%, #0a0e14 50%, hsl(133, 25%, 8%) 100%)",
+          "--accent-text": "hsl(220, 98%, 70%)",
           "--data-fill": "hsl(14, 62%, 31%)",
-          "--data-text": "hsl(14, 62%, 36%)",
+          "--data-text": "hsl(14, 62%, 62%)",
           "--on-accent": "#ffffff",
           "--on-accent-hover": "#ffffff",
           "--secondary-fill": "hsl(133, 93%, 24%)",
-          "--secondary-text": "hsl(133, 93%, 29%)",
-          "--skill-bg": "hsl(220, 20%, 14%, 0.72)",
+          "--secondary-text": "hsl(133, 93%, 37%)",
         },
         "light": {
           "--accent-fill": "hsl(220, 98%, 52%)",
@@ -142,17 +141,34 @@ describe("derived colours", () => {
           "--accent-mild": "hsla(220, 98%, 52%, 0.58)",
           "--accent-soft": "hsla(220, 98%, 52%, 0.15)",
           "--accent-text": "hsl(220, 98%, 37%)",
-          "--bg-gradient": "radial-gradient(ellipse at top left, #ffffff, hsl(220, 55%, 95%) 35%, hsl(133, 50%, 96%) 70%, #fdfdfd)",
           "--data-fill": "hsl(14, 62%, 31%)",
           "--data-text": "hsl(14, 62%, 16%)",
           "--on-accent": "#ffffff",
           "--on-accent-hover": "#ffffff",
           "--secondary-fill": "hsl(133, 93%, 24%)",
           "--secondary-text": "hsl(133, 93%, 10%)",
-          "--skill-bg": "hsl(220, 40%, 97%, 0.85)",
         },
       }
     `);
+  });
+
+  const luminous = { primary: "#88C0D0", secondary: "#111214", accent: "#50FA7B" };
+
+  it("move text in lightness until it reads on the page and on its own tint", () => {
+    const { light, dark } = derivePalette(luminous);
+    expect(light["--accent-text"]).toMatch(/^hsl\(193, 4\d%, [23]\d%\)$/);
+    expect(light["--accent-fill"]).toBe(dark["--accent-fill"]);
+    // Black ink is mirrored where it would vanish, and only there.
+    expect(light["--secondary-fill"]).toBe("hsl(220, 8%, 7%)");
+    expect(dark["--secondary-fill"]).toMatch(/^hsl\(2\d\d, \d+%, 90%\)$/);
+  });
+
+  it("replace a palette saved by an older derivation", () => {
+    const old = { version: 1, raw: luminous, light: { "--accent-text": "hsl(193, 43%, 52%)" } };
+    localStorage.setItem("rj_theme_palette", JSON.stringify(old));
+    tryColors(null);
+    expect(JSON.parse(localStorage.getItem("rj_theme_palette") ?? "")).toEqual(derivePalette(luminous));
+    expect(painted("--accent-text")).toBe(derivePalette(luminous).light["--accent-text"]);
   });
 
   it.each([

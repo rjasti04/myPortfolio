@@ -871,10 +871,12 @@ describe("Phase 3b Customizer & High Contrast (R8, A11Y-6)", () => {
     assert.equal(status.dataset.contrast, "pass");
     assert.match(status.textContent, /AA text/i);
 
+    // Near-white: its text shade is moved until it reads, so this passes too.
     hexInput.value = "#f5f5f5";
     hexInput.dispatchEvent(new window.Event("input", { bubbles: true }));
-    assert.equal(status.dataset.contrast, "warn");
-    assert.match(status.textContent, /Low contrast.*< 4\.5:1/i);
+    assert.equal(status.dataset.contrast, "pass");
+    const onLight = status.textContent;
+    assert.match(onLight, /AA text (4\.[5-9]|[5-9]\.\d):1 · Pass/);
 
     hexInput.value = "#1d4ed8";
     hexInput.dispatchEvent(new window.Event("input", { bubbles: true }));
@@ -884,11 +886,12 @@ describe("Phase 3b Customizer & High Contrast (R8, A11Y-6)", () => {
     // Switching to dark mode while #f5f5f5 is selected recalculates against dark background
     hexInput.value = "#f5f5f5";
     hexInput.dispatchEvent(new window.Event("input", { bubbles: true }));
-    assert.equal(status.dataset.contrast, "warn");
+    assert.equal(status.textContent, onLight);
 
     doc.body.classList.add("dark-theme");
     await settle();
     assert.equal(status.dataset.contrast, "pass");
+    assert.notEqual(status.textContent, onLight);
   });
 
   it("omits and removes inline --accent-text while keeping --accent-fill when prefers-contrast is high/more (A11Y-6)", async () => {

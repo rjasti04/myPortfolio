@@ -48,10 +48,11 @@ describe("the panel", () => {
     await user.click(button("Randomize colors"));
     await waitFor(() => expect(document.getElementById("home-theme-status")).toHaveTextContent(/^Theme randomized\. /));
     const rolled = painted();
+    const lightText = painted("--accent-text");
     expect(rolled).not.toBe("");
     expect(localStorage.getItem("rj_theme_palette")).toBeNull();
     await user.click(await themeToggle());
-    expect(painted("--bg-gradient")).toContain("#0a0e14");
+    expect(painted("--accent-text")).not.toBe(lightText);
 
     await user.click(trigger());
     const primary = hexOf("primary");
@@ -77,7 +78,7 @@ describe("the panel", () => {
     expect(savedPalette()).toBeNull();
 
     await user.click(trigger());
-    expect(hexOf("primary")).toBe("#D88D31");
+    expect(hexOf("primary")).toBe("#FF4F00");
     await user.click(button("Matrix"));
     await user.click(button("Apply"));
     expect(savedPalette()).toEqual(derivePalette(MATRIX));
@@ -114,7 +115,7 @@ describe("the panel", () => {
     expect(painted()).toBe(derivePalette(MATRIX).light["--accent-fill"]);
     expect(status()).toHaveTextContent("Undid color change. Primary #03A062, secondary #10B981, highlight #14B8A6.");
     await user.click(button("Undo last color change"));
-    expect(hexOf("primary")).toBe("#D88D31");
+    expect(hexOf("primary")).toBe("#FF4F00");
     expect(button("Undo last color change")).toBeDisabled();
     expect(badge()).not.toBeVisible();
   });
@@ -123,7 +124,7 @@ describe("the panel", () => {
     const user = await openPanel();
     const menu = document.getElementById("theme-customizer-menu") as HTMLElement;
     await user.click(within(menu).getByRole("button", { name: "Randomize colors" }));
-    expect(hexOf("primary")).not.toBe("#D88D31");
+    expect(hexOf("primary")).not.toBe("#FF4F00");
     expect(status()).toHaveTextContent(`Random colors applied. Primary ${hexOf("primary")},`);
     expect(painted()).not.toBe("");
   });
@@ -138,7 +139,7 @@ describe("the panel", () => {
       expect(editor()).toBeVisible();
       expect(button("Primary color")).toHaveAttribute("aria-expanded", "true");
       expect(hexField()).toHaveFocus();
-      expect(hexField()).toHaveValue("#D88D31");
+      expect(hexField()).toHaveValue("#FF4F00");
       await user.keyboard("{Escape}");
       expect(editor()).toBeNull();
       expect(button("Primary color")).toHaveFocus();
@@ -186,8 +187,8 @@ describe("the panel", () => {
       await user.clear(hexField());
       expect(hexField()).toBeValid();
       fireEvent.blur(hexField());
-      expect(hexField()).toHaveValue("#D88D31");
-      expect(hexOf("primary")).toBe("#D88D31");
+      expect(hexField()).toHaveValue("#FF4F00");
+      expect(hexOf("primary")).toBe("#FF4F00");
     });
 
     it("offers swatches and says whether text in the colour can be read", async () => {
@@ -202,8 +203,9 @@ describe("the panel", () => {
       expect(contrast).toHaveTextContent(/^AA text \d+\.\d:1 · Pass$/);
       expect(contrast).toHaveAttribute("data-contrast", "pass");
       await user.click(button("#84CC16"));
-      expect(contrast).toHaveTextContent(/^Low contrast \d\.\d:1 \(< 4\.5:1\)$/);
-      expect(contrast).toHaveAttribute("data-contrast", "warn");
+      // Its text shade is moved until it can be read, so a light green passes too.
+      expect(contrast).toHaveTextContent(/^AA text (4\.[5-9]|[5-9]\.\d):1 · Pass$/);
+      expect(contrast).toHaveAttribute("data-contrast", "pass");
       await user.click(button("Undo last color change"));
       expect(hexField()).toHaveValue("#0F172A");
     });

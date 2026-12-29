@@ -19,7 +19,7 @@ export function TrafficCard({ daily, period }: { daily: Overview["daily_events"]
     [`Busiest ${unit}`, `${count(busiest.count)} · ${columnLabel(busiest)}`],
   ];
   return (
-    <Card title="Traffic" icon="chart-line" meta={`Events per ${unit}`}>
+    <Card title="Traffic" icon="chart-line" className="admin-card--traffic" meta={`Events per ${unit}`}>
       {total ? (
         <>
           <dl className="admin-trend-stats">

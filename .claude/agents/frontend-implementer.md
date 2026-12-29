@@ -68,9 +68,9 @@ evidence. You do not decide what the task is, and you do not decide whether it i
   inline `<script>` edit in `index.html` changes a pinned CSP hash, and `npm run format`
   breaks all three.
 - Design Standards for the SPA: All UI elements must follow `.claude/rules/design-system.md`. Never
-  render an unstyled native `<select>` dropdown in user-facing UI (use the Liquid Glass
+  render an unstyled native `<select>` dropdown in user-facing UI (use the
   combobox helper `selectField()` in `admin-ui.js`, with
   an accessible `.sr-only` native select). Always use canonical design tokens for surfaces
-  (`--card-bg`, `--surface-soft`, `--glass-dense`, `--glass-solid`), hover washes
+  (`--card-bg`, `--surface-soft`, `--glass-dense`), hover washes
   (`--wash-raise`), rims (`box-shadow: var(--glass-rim), var(--elev-*)`), and minimum 44px
   (`--min-touch-target`) touch targets.

@@ -1,13 +1,12 @@
-// Cover for the Liquid Glass material (spec .claude/specs/2026-10-02-liquid-glass.md)
-// and its consistency audit (.claude/specs/2026-10-02-liquid-glass-audit.md, A1-A12).
+// Cover for the material every surface names: its tokens, and the consistency
+// audit of who names them (A1-A12). It began as Liquid Glass
+// (.claude/specs/2026-10-02-liquid-glass.md) and went solid with the Instrument
+// look (.claude/specs/2026-12-29-instrument-look.md), which kept the names.
 //
-// The material is a handful of tokens that every floating surface names
-// instead of restating, and that is the whole reason the fallbacks work: the
-// reduced-transparency, increased-contrast and no-backdrop-filter answers
-// redefine the tokens once rather than overriding each surface. So the
-// failure mode worth guarding is drift - a surface that goes back to a
-// literal fill or filter keeps rendering fine and silently stops obeying all
-// three. These tests read the stylesheet source the way the cascade does:
+// The material is a handful of tokens that surfaces name instead of restating,
+// which is what let one edit change all of them. So the failure mode worth
+// guarding is drift - a surface that goes back to a literal fill or filter
+// keeps rendering fine and silently stops following. These tests read the stylesheet source the way the cascade does:
 // rule by rule, inside the at-rule that holds it.
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -117,7 +116,7 @@ function value(selector, prop, at = "") {
 }
 
 const DARK = "body.dark-theme";
-const MATERIAL = ["--glass-fill", "--glass-dense", "--glass-solid", "--glass-rim", "--glass-sheen"];
+const MATERIAL = ["--glass-fill", "--glass-dense", "--glass-rim", "--glass-sheen"];
 
 test("R1: the material is declared on :root and redeclared for the dark theme", () => {
   for (const token of ["--glass-filter", ...MATERIAL]) {
@@ -127,16 +126,15 @@ test("R1: the material is declared on :root and redeclared for the dark theme", 
     assert.ok(value(DARK, token), `${DARK} is missing ${token}`);
   }
   assert.equal(value(DARK, "--glass-filter"), undefined, "the filter does not change with the theme");
-  assert.equal(value(":root", "--glass-filter"), "blur(var(--blur-lg)) saturate(var(--glass-saturate))");
+  assert.equal(value(":root", "--glass-filter"), "none", "panels are solid");
 });
 
-test("R2: one saturation, as a token - no literal saturate(N%) left", () => {
-  assert.equal(value(":root", "--glass-saturate"), "180%");
+test("R2: no surface saturates what is behind it", () => {
   for (const [name, css] of [
     ["styles.css", STYLES],
     ["auth-modal.css", AUTH],
   ]) {
-    assert.doesNotMatch(css, /saturate\(\d+(\.\d+)?%\)/, `${name} still writes a literal saturate()`);
+    assert.doesNotMatch(css, /saturate\(/, `${name} still writes a saturate()`);
   }
 });
 
@@ -223,17 +221,21 @@ test("R7: controls spring on --ease-press and compress under a press", () => {
   }
 });
 
-const LESS_GLASS = /prefers-reduced-transparency: reduce.*prefers-contrast: more/;
-
-test("R8: reduced transparency and increased contrast turn the material solid", () => {
+// Reduced transparency and "no backdrop-filter" need no rule of their own
+// while the material is opaque; these hold it so (R10 of the Instrument spec).
+test("R8 and R10: every fill of the material is opaque, in both themes", () => {
+  const PANELS = ["--surface", "--surface-soft", "--glass-fill", "--glass-dense", "--glass-dark-bg", "--bg"];
   for (const sel of [":root", DARK]) {
-    assert.equal(value(sel, "--glass-filter", LESS_GLASS), "none", `${sel} keeps its blur`);
-    for (const token of ["--surface", "--glass-fill", "--glass-dense"]) {
-      assert.equal(value(sel, token, LESS_GLASS), "var(--glass-solid)", `${sel} ${token}`);
+    for (const token of PANELS) {
+      let found = value(sel, token);
+      while (found?.startsWith("var(")) found = value(sel, found.slice(4, -1));
+      assert.match(found ?? "", /^#[0-9a-f]{6}$/, `${sel} ${token}`);
     }
   }
-  assert.equal(value(".home-hero", "background", LESS_GLASS), "var(--surface)");
-  assert.equal(value(".home-hero", "backdrop-filter", LESS_GLASS), "none");
+  for (const sel of ["--card-bg", "--skill-bg"]) {
+    assert.ok(value(DARK, sel), `${sel} would keep the light value :root resolved it to`);
+  }
+  assert.match(value(".home-hero", "background", /width >=901px/) ?? "", /^var\(--card-bg\)$/);
 });
 
 test("R9: reduced motion flattens the spring transforms, not just their timing", () => {
@@ -262,26 +264,17 @@ test("R9: reduced motion flattens the spring transforms, not just their timing",
   assert.match(sel, /^:where\(/);
 });
 
-test("R10: no backdrop-filter is answered by the tokens, not per surface", () => {
-  const NO_BLUR = /^@supports not/;
-  for (const sel of [":root", DARK]) {
-    assert.equal(value(sel, "--glass-fill", NO_BLUR), "var(--glass-solid)", `${sel} --glass-fill`);
-  }
-  for (const sel of ["header", "header.scrolled", `${DARK} header`, ".mobile-bottom-nav"]) {
-    assert.equal(rulesFor(sel, NO_BLUR).length, 0, `${sel} still has its own fallback`);
-  }
-});
-
 // ---- The consistency audit (spec 2026-10-02-liquid-glass-audit) -----------
 
 const RIM = /^var\(--glass-rim\)(, |$)/;
 const THEME_MATERIAL = /var\(--glass-(rim|sheen)\)/;
 
-test("A1: less glass keeps the always-dark surfaces dark", () => {
-  for (const sel of [":root", DARK]) {
-    // --glass-solid follows the page theme: white under light terminal ink.
-    assert.equal(value(sel, "--glass-dark-bg", LESS_GLASS), "#0f172a", `${sel} --glass-dark-bg`);
-    assert.equal(value(sel, "--glass-sheen-dark", LESS_GLASS), "none", `${sel} --glass-sheen-dark`);
+test("A1: what is dark in both themes stays dark", () => {
+  assert.equal(value(":root", "--glass-dark-bg"), "#17181a");
+  assert.equal(value(DARK, "--glass-dark-bg"), "#0a0b0c");
+  assert.equal(value("body", "--terminal-green"), "var(--accent-on-dark)", "the prompt follows the palette");
+  for (const token of ["--card-bg", "--border", "--text", "--muted", "--accent-text"]) {
+    assert.match(value(".admin-card--traffic", token) ?? "", /^var\(--(glass-dark|terminal|accent-on-dark)/, token);
   }
 });
 
@@ -309,12 +302,8 @@ test("A2: always-dark surfaces wear the dark material and the terminal's own ink
 
 test("A3: a hover layers its wash over the resting fill instead of replacing it", () => {
   for (const sel of [".stat-card:hover", ".skill-group:hover"]) {
-    assert.equal(
-      value(sel, "background"),
-      "var(--glass-sheen), linear-gradient(var(--sheen-wash) 0 0), var(--card-bg)",
-      `${sel} background`,
-    );
-    assert.equal(value(`${DARK} ${sel}`, "background"), "var(--glass-sheen), var(--card-bg)", `dark ${sel}`);
+    assert.equal(value(sel, "background"), "linear-gradient(var(--sheen-wash) 0 0), var(--card-bg)", sel);
+    assert.equal(value(`${DARK} ${sel}`, "background"), undefined, `dark ${sel} replaces the fill`);
   }
   assert.match(value(".admin-refresh:hover", "background") ?? "", /, var\(--surface-soft\)$/);
 });
@@ -354,18 +343,18 @@ test("A5: no glint under a single-line label", () => {
   }
 });
 
-test("A6: every pill is the recipe - fill, hairline, full radius, lit rim", () => {
+test("A6: every pill is the recipe - fill, hairline, pill radius, lit rim", () => {
   for (const [sel, fill] of Object.entries(PILLS)) {
     assert.equal(value(sel, "background"), fill, `${sel} fill`);
     assert.equal(value(sel, "border"), "1px solid var(--border)", `${sel} border`);
-    assert.equal(value(sel, "border-radius"), "var(--radius-full)", `${sel} radius`);
+    assert.equal(value(sel, "border-radius"), "var(--radius-pill)", `${sel} radius`);
     assert.match(value(sel, "box-shadow") ?? "", RIM, `${sel} rim`);
   }
   for (const sel of [".admin-btn", ".admin-field", ".admin-search-input", ".admin-badge"]) {
-    assert.equal(value(sel, "border-radius"), "var(--radius-full)", `${sel} radius`);
+    assert.equal(value(sel, "border-radius"), "var(--radius-pill)", `${sel} radius`);
     assert.match(value(sel, "box-shadow") ?? "", RIM, `${sel} rim`);
   }
-  assert.equal(value("#nav-menu a", "border-radius"), "var(--radius-full)");
+  assert.equal(value("#nav-menu a", "border-radius"), "var(--radius-pill)");
 });
 
 test("A7: toasts and the pull-to-refresh disc float on the material", () => {
@@ -416,7 +405,7 @@ test("A9: every control state that paints a fill wears the rim; one without a fi
 
 test("A10: token hygiene - radii are tokens, and no dead var() fallback is left", () => {
   assert.equal(value(".custom-color-popover", "border-radius"), "var(--radius-lg)");
-  assert.equal(value(".terminal-tags span", "border-radius"), "var(--radius-full)");
+  assert.equal(value(".terminal-tags span", "border-radius"), "var(--radius-pill)");
   // --header-action-size is declared only under a media query, so its
   // fallback is the live value everywhere else.
   const fallbacksIn = (css) => new Set([...css.matchAll(/var\((--[a-z0-9-]+),/g)].map((m) => m[1]));
@@ -551,14 +540,14 @@ test("R15: content cards carry no backdrop-filter, and keep their stacking conte
   }
 });
 
-test("R16: the rim lights the top edge, with a return along the bottom", () => {
+test("R16: the rim is one lit line along the top edge", () => {
   // Offset 1px 1px, it drew a diagonal crescent on every capsule.
   for (const token of ["--glass-rim", "--glass-rim-dark"]) {
-    assert.match(value(":root", token) ?? "", /^inset 0 1px 0 .+, inset 0 -1px 0 .+$/, `:root ${token}`);
+    assert.match(value(":root", token) ?? "", /^inset 0 1px 0 [^,]+$/, `:root ${token}`);
   }
 });
 
-test("R17: the privacy back link goes denser on hover, and the résumé action is a capsule", () => {
+test("R17: the privacy back link goes denser on hover, and the résumé action is a pill", () => {
   let hover;
   for (const r of parse(PRIVACY)) {
     if (r.at === "" && r.selectors.includes(".privacy-back:hover") && r.decls.has("background"))
@@ -567,13 +556,12 @@ test("R17: the privacy back link goes denser on hover, and the résumé action i
   // Its rest is the 4% wash, so the same wash on hover changed nothing but the
   // shadow. A3's pattern: the wash over a denser fill, and no glint under the label.
   assert.equal(hover, "linear-gradient(var(--wash-raise) 0 0), var(--surface-soft)");
-  assert.equal(value(".section-actions .btn", "border-radius"), "var(--radius-full)");
+  assert.equal(value(".section-actions .btn", "border-radius"), "var(--radius-pill)");
 });
 
 test("R18: token placement, code-copy pill, update-refresh contrast, and forced-colors focus rings", () => {
   for (const token of [
     "--accent",
-    "--backdrop-tint",
     "--shadow-sm",
     "--shadow-md",
     "--shadow-xl",
@@ -611,9 +599,16 @@ test("R18: token placement, code-copy pill, update-refresh contrast, and forced-
   assert.equal(value(".ai-input-form:focus-within", "outline"), "2px solid transparent");
   assert.equal(value(".auth-form .floating-label-group input:focus", "outline"), "2px solid transparent");
 
-  // Admin popovers use canonical Liquid Glass tokens.
+  // Admin popovers use the material's own tokens.
   assert.equal(value(".admin-calendar-popover", "background"), "var(--glass-sheen), var(--glass-dense)");
   assert.equal(value(".admin-calendar-popover", "backdrop-filter"), "var(--glass-filter)");
   assert.equal(value(".admin-combo-menu", "background"), "var(--glass-sheen), var(--glass-dense)");
   assert.equal(value(".admin-combo-menu", "backdrop-filter"), "var(--glass-filter)");
+});
+
+test("the header has the corners of the cards, at every width", () => {
+  const radii = RULES.filter((r) => r.selectors.includes("header") && r.decls.has("border-radius"));
+  assert.ok(radii.length > 0);
+  for (const { decls, at } of radii) assert.equal(decls.get("border-radius"), "var(--radius)", at || "top level");
+  assert.equal(value(".app-tile", "border-radius"), "var(--radius)");
 });

@@ -1,5 +1,7 @@
 # Intent: Liquid Glass Material System
 
+> **Superseded on 2026-12-29** by `2026-12-29-instrument-look.md` (ADR-040): the token names stay, the translucency goes. Kept for its reasoning.
+
 Status: Implemented — awaiting verification
 
 ## Goal

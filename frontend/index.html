@@ -8,7 +8,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
   <meta name="author" content="Rajeev Jasti" />
-  <meta name="theme-color" content="#D88D31" />
+  <meta name="theme-color" content="#FF4F00" />
   <meta name="color-scheme" content="light dark" />
   <meta name="description"
     content="Portfolio of Rajeev Jasti, Principal Data Engineer specializing in enterprise data platforms, backend services, and AI-enabled web applications." />
@@ -216,7 +216,7 @@
        an icon. -->
   <link rel="stylesheet" href="fonts.css" />
   <link rel="preload" as="font" type="font/woff2" crossorigin="anonymous"
-    href="fonts/plus-jakarta-sans-latin-153fc85b.woff2" />
+    href="fonts/geist-latin-19f9c925.woff2" />
   <link rel="preload" as="font" type="font/woff2" crossorigin="anonymous" href="fonts/fa-solid-900-subset.woff2" />
 </head>
 
@@ -430,10 +430,8 @@
     </div>
   </noscript>
 
-  <!-- The site's ground: a static technical drawing behind every section.
-       Deliberately NOT `.js-only`, unlike the animated canvas it replaces -
-       this paints with no script running, so hiding it until `.js-enabled`
-       lands would blank the page's background for the whole boot. -->
+  <!-- The site's ground: a dot grid behind every section. Deliberately NOT
+       `.js-only`: it paints with no script running. -->
   <div class="site-backdrop" aria-hidden="true"></div>
   <div class="toast-container js-only" id="toast-container" aria-live="polite" aria-atomic="false"></div>
 
@@ -626,28 +624,28 @@
                 <div class="color-picker-group">
                   <span class="color-picker-label">Primary</span>
                   <button type="button" class="color-input-wrapper" id="color-primary"
-                    aria-label="Primary color" data-color-value="#D88D31" style="--selected-color: #D88D31;"
+                    aria-label="Primary color" data-color-value="#FF4F00" style="--selected-color: #FF4F00;"
                     aria-haspopup="dialog" aria-expanded="false" aria-controls="theme-color-popover">
                     <span class="color-preview" aria-hidden="true"></span>
-                    <span class="color-hex-display" id="hex-primary">#D88D31</span>
+                    <span class="color-hex-display" id="hex-primary">#FF4F00</span>
                   </button>
                 </div>
                 <div class="color-picker-group">
                   <span class="color-picker-label">Secondary</span>
                   <button type="button" class="color-input-wrapper" id="color-secondary"
-                    aria-label="Secondary color" data-color-value="#36C987" style="--selected-color: #36C987;"
+                    aria-label="Secondary color" data-color-value="#111214" style="--selected-color: #111214;"
                     aria-haspopup="dialog" aria-expanded="false" aria-controls="theme-color-popover">
                     <span class="color-preview" aria-hidden="true"></span>
-                    <span class="color-hex-display" id="hex-secondary">#36C987</span>
+                    <span class="color-hex-display" id="hex-secondary">#111214</span>
                   </button>
                 </div>
                 <div class="color-picker-group">
                   <span class="color-picker-label">Highlight</span>
                   <button type="button" class="color-input-wrapper" id="color-accent"
-                    aria-label="Highlight color" data-color-value="#9442D7" style="--selected-color: #9442D7;"
+                    aria-label="Highlight color" data-color-value="#8B9098" style="--selected-color: #8B9098;"
                     aria-haspopup="dialog" aria-expanded="false" aria-controls="theme-color-popover">
                     <span class="color-preview" aria-hidden="true"></span>
-                    <span class="color-hex-display" id="hex-accent">#9442D7</span>
+                    <span class="color-hex-display" id="hex-accent">#8B9098</span>
                   </button>
                 </div>
               </div>
@@ -723,15 +721,6 @@
            it. -->
       <section id="home" class="active" tabindex="-1">
         <div class="home-hero">
-          <!-- Ambient shadow glow behind card (portfolio-intro reference) -->
-          <div class="home-hero-ambient" aria-hidden="true"></div>
-
-          <!-- Glowing animated border beam circuit -->
-          <div class="home-hero-beam" aria-hidden="true"></div>
-
-          <!-- Specular light sweep shimmer across glass surface -->
-          <div class="home-hero-shimmer" aria-hidden="true"></div>
-
           <!-- Free-form portrait, not an avatar disc, and a flip card: the
                face on top is the studio shot at every width, and clicking it
                rotates the outdoor shot into view. The class names still say

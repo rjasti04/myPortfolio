@@ -203,7 +203,7 @@ never starts or stops it. Neither is the Quant worker.
 | `styles.css` | Global stylesheet, ~11k lines across 25 `#region` blocks. `grep -n '#region' frontend/styles.css` gives a live map |
 | `activity.css`, `chat.css` | The Activity section; the chat window and AI page. Linked `disabled`; `js/main.js` switches them on |
 | `auth-modal.css` | Account modal, password meter, 2FA and session UI. Linked `disabled`; `js/auth-loader.js` switches it on |
-| `fonts.css`, `fonts/` | **Generated** by `scripts/vendor_fonts.py` — subset Plus Jakarta Sans + Font Awesome |
+| `fonts.css`, `fonts/` | **Generated** by `scripts/vendor_fonts.py` — subset Geist (the portfolio), Plus Jakarta Sans (the app shelf) and Font Awesome |
 | `sw.js` | Service worker: precache install, network-first for documents, stale-while-revalidate for hashed assets, API responses never cached |
 | `manifest.json` | PWA metadata (`standalone`, dark splash background, amber `theme_color`, two icons) |
 | `.htaccess` | Apache canonical-URL rewrites (extensionless paths, apex host), compression, cache headers (immutable for hashed assets), security headers |
@@ -421,12 +421,9 @@ or `require_session_access` (analytics capability token) — before the handler.
    animated background is off on every page and every device: the
    `<canvas id="webgl-canvas">` is gone and both canvas modules that painted it
    have been deleted. In its place `<div class="site-backdrop">` in `index.html`
-   carries a static schematic behind every section, painted entirely by CSS —
-   no script and no rAF loop, and it renders with JavaScript disabled. A
-   five-path SVG overlay runs a dash along the drawing's main routes — CSS
-   animation only, gated on a fine pointer, a desktop width and
-   `prefers-reduced-motion: no-preference`. Phones get no backdrop at all.
-   See [Static assets](FRONTEND.md#static-assets).
+   carries a dot grid behind every section, painted entirely by CSS —
+   no image, no script and no motion, and it renders with JavaScript disabled.
+   See [Surfaces](DESIGN.md#surfaces).
 7. **Service worker** — registered on `load`, then `registration.update()` every
    60s. A waiting worker surfaces an update banner; only the banner's button
    posts `SKIP_WAITING`, so the asset set is never swapped under a running page.

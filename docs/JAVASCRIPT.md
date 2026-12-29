@@ -260,14 +260,14 @@ via `module.exports` so the Node test runner can `require` it.
 | `setActiveSection(target, sections, navLinks)` | Toggle `.active` and manage `aria-current` |
 | `getValidHashTarget(hash, getElementById, fallback = "about")` | Resolve a hash to a real section id |
 
-### `theme-bootstrap.js` (133 lines)
+### `theme-bootstrap.js` (130 lines)
 
 Classic script, external so it needs no CSP hash (loaded by `index.html` and
 `privacy.html`). Replays a saved custom palette from
 `localStorage.rj_theme_palette` onto `document.body` inline properties before
 the modules run, and seeds the `theme-color` meta from that palette's
 `--accent-fill` in the same pass — otherwise a saved theme launches on the
-shipped amber browser bar until `applyTheme()` runs at DOMContentLoaded, which
+shipped browser bar until `applyTheme()` runs at DOMContentLoaded, which
 is most visible in the installed PWA. It takes the value from the palette
 rather than a computed style: this runs before first paint, so there may be
 nothing resolved to read. Under `(prefers-contrast: more)` or
@@ -632,7 +632,7 @@ Supports two-click range selection (start, then end with hover preview), month n
 disallowing future dates and capping ranges at 365 days. Renders floating under the anchor
 on desktop and as an accessible modal sheet with backdrop on screens <= 640px.
 
-### `admin-overview.js` (880 lines)
+### `admin-overview.js` (881 lines)
 
 `createOverview(root, {onDenied, panels, includePanel})` - the aggregate report
 the old admin page's Overview tab drew and the App activity tab still draws
@@ -1255,7 +1255,7 @@ between `"light"` and `"dark"`, keeping light as the default theme.
 The glyph names the mode in effect (`fas fa-sun` for light, `fas fa-moon` for dark),
 and the button's accessible name and tooltip indicate the current mode and next state.
 
-### `theme-palette.js` (644 lines)
+### `theme-palette.js` (667 lines)
 
 The palette engine, loaded eagerly: everything here runs on first paint
 (`theme.js` re-applies the palette, `site-theme.js` derives the admin default,
@@ -1283,6 +1283,9 @@ contrast readout without importing the panel).
 Derives a full palette from one hex accent (`hexToHsl`, `generateVariants`),
 checks contrast (`getLuminance`, `getContrast`), writes CSS custom properties
 onto `document.body`, and reads `localStorage.rj_theme_palette`.
+Text shades are moved in lightness until they clear 4.5:1 on the grounds DESIGN.md
+names ([Colour](DESIGN.md#colour)). `readSavedPalette()` derives a palette saved under
+an older `version` again from its three colours and saves the result.
 `clearCustomPalette()` restores the defaults.
 When `prefersHighContrast()` matches `(prefers-contrast: more),
 (prefers-contrast: high)`, `applyPaletteVariables()` skips setting inline

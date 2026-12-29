@@ -26,8 +26,7 @@
   // here, before first paint, because fetching it first would block paint.
   var HEX = /^#[0-9a-fA-F]{6}$/;
   // Only what getDerivedPalette emits: its own keys, and values made of hex,
-  // numbers, percentages and the hsl()/hsla()/radial-gradient() functions. Any
-  // other function - url(), image-set(), var(), env() - is refused, so a
+  // numbers, percentages and the hsl()/hsla() functions. Any other function - url(), image-set(), var(), env() - is refused, so a
   // tampered cache can neither fetch nor reach past the palette.
   var SAFE_VALUE = /^[#a-zA-Z0-9%(),.\s-]+$/;
   var PALETTE_KEYS = {
@@ -36,18 +35,16 @@
     "--accent-mild": 1,
     "--accent-soft": 1,
     "--accent-text": 1,
-    "--bg-gradient": 1,
     "--data-fill": 1,
     "--data-text": 1,
     "--on-accent": 1,
     "--on-accent-hover": 1,
     "--secondary-fill": 1,
     "--secondary-text": 1,
-    "--skill-bg": 1,
   };
   function safeValue(value) {
     if (typeof value !== "string" || !SAFE_VALUE.test(value)) return false;
-    return value.replace(/\b(?:hsla?|radial-gradient)\(/g, "").indexOf("(") === -1;
+    return value.replace(/\bhsla?\(/g, "").indexOf("(") === -1;
   }
   var site = null;
   try {
@@ -110,7 +107,7 @@
 
         // The custom properties are only half of the repaint: the mobile
         // browser toolbar - and the top bar of the installed PWA - is painted
-        // from the theme-color meta tag, which carries the shipped amber until
+        // from the theme-color meta tag, which carries the shipped orange until
         // something writes to it. Without this, a visitor with a saved palette
         // launches on the wrong bar colour until `applyTheme()` runs at
         // DOMContentLoaded, which is most visible in the standalone app,

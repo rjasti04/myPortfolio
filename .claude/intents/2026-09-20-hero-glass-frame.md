@@ -1,5 +1,7 @@
 # Intent: Landing Hero — Desktop Glass Frame, Mobile-Only Paint
 
+> **Superseded on 2026-12-29** by `2026-12-29-instrument-look.md` (ADR-040). Kept for its reasoning.
+
 > **Revision, same day.** This began as two changes: the glass frame *and* a
 > redesign of the paint from an upright panel into a diagonal swash. The swash
 > was built, reviewed against the mocks and then **reverted at the owner's

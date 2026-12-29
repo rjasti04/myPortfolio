@@ -13,7 +13,7 @@ describe("Theme toggle (2-state binary toggle, light default)", () => {
       `<!DOCTYPE html>
       <html>
         <head>
-          <meta name="theme-color" content="#D88D31" />
+          <meta name="theme-color" content="#FF4F00" />
         </head>
         <body>
           <button type="button" class="header-icon-btn js-only" id="theme-toggle"

@@ -5,7 +5,7 @@
  * data, not this app's styling, but it is colours, so it is written here (R24).
  */
 export const BUILT_IN_COLOURS = {
-  primary: "#D88D31",
-  secondary: "#36C987",
-  accent: "#9442D7",
+  primary: "#FF4F00",
+  secondary: "#111214",
+  accent: "#8B9098",
 } as const;

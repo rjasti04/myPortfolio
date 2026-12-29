@@ -1,5 +1,7 @@
 # Technical Specification: Landing Hero — Desktop Glass Frame, Mobile-Only Paint
 
+> **Superseded on 2026-12-29** by `2026-12-29-instrument-look.md` (ADR-040). Kept for its reasoning.
+
 > **Revision, same day.** §4.4 and §4.5 originally specified a redesign of the
 > paint from an upright panel into a diagonal swash. It was built and then
 > **reverted at the owner's direction**; the panel ships unchanged. Both
