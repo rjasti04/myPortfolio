@@ -266,13 +266,14 @@ export function initAuthUI({ whenStyled = (open) => open() } = {}) {
   // recovery codes is on screen they ask first: the codes are shown once,
   // and one stray Escape used to wipe them (weekly audit 20261122-C2).
   // Cancel keeps the codes and returns focus to where it was.
-  async function requestAuthClose() {
+  async function requestAuthClose({ unprompted = false } = {}) {
     if (recoveryCodes) {
       const ok = await confirmAction({
         title: "Close without saving your codes?",
         body: "You haven't confirmed you saved these recovery codes. They are shown only once; after closing, a new set needs your password and an authenticator code.",
         confirmLabel: "Close anyway",
         cancelLabel: "Keep them open",
+        unprompted,
       });
       if (!ok) return;
     }
@@ -1871,6 +1872,7 @@ export function initAuthUI({ whenStyled = (open) => open() } = {}) {
           confirmLabel: "Sign in",
           cancelLabel: "Not now",
           destructive: false,
+          unprompted: true,
         });
         if (!ok) return;
         try {
@@ -1896,7 +1898,7 @@ export function initAuthUI({ whenStyled = (open) => open() } = {}) {
     if (askingToLeaveCodes) return;
     if (recoveryCodes) {
       askingToLeaveCodes = true;
-      await requestAuthClose();
+      await requestAuthClose({ unprompted: true });
       askingToLeaveCodes = false;
       if (recoveryCodes) {
         delete window.__rjAuthLink;

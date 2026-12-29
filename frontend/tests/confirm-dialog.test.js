@@ -24,11 +24,7 @@ describe("confirmAction: a second question while one is open", () => {
     global.matchMedia = dom.window.matchMedia;
   });
   const task = () => new Promise((resolve) => setTimeout(resolve, 5));
-  // A question asked in the same task as the last answer counts as following from it.
-  afterEach(async () => {
-    await task();
-    mock.timers.reset();
-  });
+  afterEach(() => mock.timers.reset());
 
   const yes = () => document.querySelector(".confirm-modal-confirm").click();
   const no = () => document.querySelector(".confirm-modal-cancel").click();
@@ -51,59 +47,41 @@ describe("confirmAction: a second question while one is open", () => {
     assert.equal(isOpen(), false);
   });
 
-  it("does not take a click meant for one that was dismissed to make room for it", async () => {
-    const first = confirmAction({ title: "Sign in as ann?" });
-    await task();
-    dismissConfirm();
-    assert.equal(await first, false);
-    const second = confirmAction({ title: "Sign in as ben?" });
-    await task();
-    yes();
-    assert.equal(isOpen(), true);
-    mock.timers.tick(700);
-    yes();
-    assert.equal(await second, true);
-  });
-
-  it("does not take the second half of a double click on the one that led to it", async () => {
-    let answer = "none";
-    confirmAction({ title: "Close without saving your codes?" })
-      .then(() => confirmAction({ title: "Finish signing in?" }))
-      .then((value) => (answer = value));
-    await task();
-    yes();
-    await task();
-    yes();
-    await task();
-    assert.deepEqual([answer, isOpen()], ["none", true]);
-    mock.timers.tick(700);
-    yes();
-    await task();
-    assert.equal(answer, true);
-  });
-
-  it("keeps that guard when others come and go in between", async () => {
-    confirmAction({ title: "Sign in as ann?" });
-    await task();
-    dismissConfirm();
-    confirmAction({ title: "Sign in as ben?" });
-    dismissConfirm();
-    confirmAction({ title: "Sign in as cat?" });
-    yes();
-    assert.equal(isOpen(), true);
-    no();
-  });
-
-  it("takes a click at once on one the visitor opens after answering another", async () => {
-    const first = confirmAction({ title: "Delete this chat?" });
-    await task();
-    yes();
-    assert.equal(await first, true);
-    await task();
-    const second = confirmAction({ title: "Delete that chat?" });
-    yes();
-    assert.equal(await second, true);
-  });
+  /* A mailed link brings its question up by itself. Whatever was under the pointer
+     before - another question, closed or answered, or the page - a click may be on
+     its way to it. */
+  for (const [before, arrange] of [
+    ["nothing", async () => {}],
+    [
+      "a question that was dismissed for it",
+      async () => {
+        confirmAction({ title: "Sign in as ann?" });
+        await task();
+        dismissConfirm();
+      },
+    ],
+    [
+      "a question the visitor has just answered",
+      async () => {
+        confirmAction({ title: "Close without saving your codes?" });
+        await task();
+        yes();
+        await task();
+      },
+    ],
+  ]) {
+    it(`does not take a click at once on an unprompted one after ${before}`, async () => {
+      await arrange();
+      const second = confirmAction({ title: "Finish signing in?", unprompted: true });
+      yes();
+      await task();
+      yes();
+      assert.equal(isOpen(), true);
+      mock.timers.tick(700);
+      yes();
+      assert.equal(await second, true);
+    });
+  }
 
   it("can be declined at once", async () => {
     const first = confirmAction({ title: "Delete this chat?" });

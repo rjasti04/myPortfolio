@@ -121,7 +121,7 @@ Wires everything on `DOMContentLoaded` and owns the lazy-loading policy.
   before `register()` resolves, and a handler holding that `null` reloaded
   under the old worker while the new one stayed waiting.
 
-### `auth-ui.js` (2,218 lines)
+### `auth-ui.js` (2,220 lines)
 
 `export const REGISTER_SENT_MESSAGE` — the register panel's success copy, the
 same for a new address and one that already has an account.
@@ -1046,7 +1046,7 @@ lock — it used to write `document.body.style.overflow` directly, which neither
 preserves the scroll offset nor applies the `position: fixed` that is what
 actually stops iOS scroll-chaining.
 
-### `confirm-dialog.js` (155 lines)
+### `confirm-dialog.js` (140 lines)
 
 `confirmAction({title, body, confirmLabel, cancelLabel, destructive})`, which
 resolves to a boolean.
@@ -1067,8 +1067,8 @@ Callers: `chat.js` (delete one chat, clear all history) and `auth-ui.js`
 
 One question at a time: a second one answers the first with no. If the first
 was on screen, clicks on Confirm are ignored for 0.7 s, since they were aimed at it.
-The same goes for a question that follows at once from the answer to another, where
-the second half of a double click would land on it.
+A question passed as `unprompted` always waits like that: "Finish signing in?" and the
+recovery-code question come up when a mailed link arrives, perhaps under a double click.
 
 ### `swipe-handler.js` (446 lines)
 

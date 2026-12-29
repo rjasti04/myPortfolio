@@ -20,8 +20,7 @@ let bodyEl = null;
 let confirmBtn = null;
 let cancelBtn = null;
 let settle = null;
-// Until then a click on Confirm was aimed at the question that was there before,
-// or is the second half of a double click on it.
+// Until then a click on Confirm was aimed at whatever was there before this question.
 let confirmFrom = 0;
 // False for a question replaced in the same task that asked it: nobody saw it.
 let onScreen = false;
@@ -71,11 +70,9 @@ function build() {
   bindBackdropDismiss(dialog, () => finish(false));
 }
 
-function finish(confirmed, dismissed = false) {
+function finish(confirmed) {
   const resolve = settle;
   settle = null;
-  leaveScreen();
-  if (!dismissed) guardOnlyWhatFollowsAtOnce();
   // closeModal fires onClose, which settles anything still pending - Escape
   // and the swipe-dismiss both arrive that way rather than through a button.
   closeModal(dialog);
@@ -84,23 +81,10 @@ function finish(confirmed, dismissed = false) {
 
 /** Answers an open question with no, for something that cannot wait under it. */
 export function dismissConfirm() {
-  if (settle) finish(false, true);
+  if (settle) finish(false);
 }
 
 export const isConfirmOpen = () => Boolean(settle);
-
-function leaveScreen() {
-  if (onScreen) confirmFrom = Date.now() + GRACE_MS;
-  onScreen = false;
-}
-
-/* The visitor answered. A question they open themselves after that takes their
-   click at once; one that the answer itself brought up does not. */
-function guardOnlyWhatFollowsAtOnce() {
-  setTimeout(() => {
-    if (!settle) confirmFrom = 0;
-  });
-}
 
 /**
  * One question at a time. A second one, such as a mailed sign-in link whose code
@@ -112,6 +96,8 @@ function guardOnlyWhatFollowsAtOnce() {
  * @param {string} [options.confirmLabel]
  * @param {string} [options.cancelLabel]
  * @param {boolean} [options.destructive] Paints the confirm button as danger.
+ * @param {boolean} [options.unprompted]  It comes up without the visitor asking for
+ *   it, so it may land under a click already on its way, or half a double click.
  * @returns {Promise<boolean>} true when confirmed.
  */
 export function confirmAction({
@@ -120,11 +106,13 @@ export function confirmAction({
   confirmLabel = "Confirm",
   cancelLabel = "Cancel",
   destructive = true,
+  unprompted = false,
 } = {}) {
   if (!dialog) build();
   const replaced = settle;
   settle = null;
-  leaveScreen();
+  confirmFrom = unprompted || (replaced && onScreen) ? Date.now() + GRACE_MS : 0;
+  onScreen = false;
   if (replaced) replaced(false);
 
   titleEl.textContent = title;
@@ -145,10 +133,7 @@ export function confirmAction({
       onClose: () => {
         const pending = settle;
         settle = null;
-        if (!pending) return;
-        leaveScreen();
-        guardOnlyWhatFollowsAtOnce();
-        pending(false);
+        if (pending) pending(false);
       },
     });
   });

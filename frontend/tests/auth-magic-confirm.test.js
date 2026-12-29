@@ -104,6 +104,17 @@ describe("Magic-link sign-in confirmation", () => {
     await flush();
   }
 
+  /* The question takes no yes for the first 0.7 s. */
+  async function chooseLater(selector) {
+    const { now } = Date;
+    Date.now = () => now() + 700;
+    try {
+      await choose(selector);
+    } finally {
+      Date.now = now;
+    }
+  }
+
   before(async () => {
     dom = installDom(fs.readFileSync(path.join(repoRoot, "frontend", "index.html"), "utf8"), "https://rjasti.com/");
 
@@ -218,7 +229,7 @@ describe("Magic-link sign-in confirmation", () => {
     window.addEventListener("auth-changed", onChange);
     try {
       await openWith(token);
-      await choose(".confirm-modal-confirm");
+      await chooseLater(".confirm-modal-confirm");
     } finally {
       window.removeEventListener("auth-changed", onChange);
     }
@@ -234,7 +245,7 @@ describe("Magic-link sign-in confirmation", () => {
   it('"Sign in" still hands a 2FA account on to the code panel', async () => {
     verifyAnswer = { requires_2fa: true, pre_auth_token: "pre.auth.token" };
     await openWith(tokenWith({ hint: "rajeev@gmail.com" }));
-    await choose(".confirm-modal-confirm");
+    await chooseLater(".confirm-modal-confirm");
 
     assert.equal(verifyCalls().length, 1);
     assert.equal(document.getElementById("2fa-pre-auth-token-input").value, "pre.auth.token");

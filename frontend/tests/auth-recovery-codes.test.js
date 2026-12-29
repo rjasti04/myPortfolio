@@ -293,6 +293,19 @@ describe("2FA recovery codes UI", () => {
   // through closeModal, whose onClose clears the one-time codes.
   const confirmDialog = () => document.querySelector(".confirm-modal.active");
   const confirmButton = (cls) => confirmDialog().querySelector(cls);
+  /* Says yes to a question a mailed link brought up: it takes no click for 0.7 s. */
+  const agree = () => {
+    const button = confirmButton(".confirm-modal-confirm");
+    button.click();
+    assert.ok(confirmDialog(), "not in the instant it appears");
+    const { now } = Date;
+    Date.now = () => now() + 700;
+    try {
+      button.click();
+    } finally {
+      Date.now = now;
+    }
+  };
   const pressEscape = () =>
     document.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
 
@@ -422,7 +435,7 @@ describe("2FA recovery codes UI", () => {
       assert.equal(window.__rjAuthLink, undefined, "and the link does not open later, unasked");
 
       await openLink();
-      await settle(async () => confirmButton(".confirm-modal-confirm").click());
+      await settle(async () => agree());
       assert.equal(codesBox(), null);
       assert.ok($("auth-tab-reset-password").classList.contains("active"));
       assert.equal($("reset-token-input").value, "aaa.bbb.ccc");
@@ -441,7 +454,7 @@ describe("2FA recovery codes UI", () => {
       await openLink("reset_token", "second");
       assert.deepEqual(shownCodes(), NEW_CODES);
 
-      await settle(async () => confirmButton(".confirm-modal-confirm").click());
+      await settle(async () => agree());
 
       assert.equal(codesBox(), null);
       assert.ok($("auth-tab-reset-password").classList.contains("active"));
@@ -469,7 +482,7 @@ describe("2FA recovery codes UI", () => {
               : realFetch(url, options);
           try {
             await openLink(kind, "aaa.bbb.ccc");
-            if (kind === "magic_token") await settle(async () => confirmButton(".confirm-modal-confirm").click());
+            if (kind === "magic_token") await settle(async () => agree());
             assert.ok(answerLink, "precondition: the link was sent");
             await settle(async () => answerCodes(NEW_CODES));
             await settle(async () => answerLink());
@@ -495,7 +508,7 @@ describe("2FA recovery codes UI", () => {
           : realFetch(url, options);
       try {
         await openLink(kind, "aaa.bbb.ccc");
-        if (kind === "magic_token") await settle(async () => confirmButton(".confirm-modal-confirm").click());
+        if (kind === "magic_token") await settle(async () => agree());
       } finally {
         global.fetch = realFetch;
       }
