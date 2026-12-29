@@ -1056,6 +1056,9 @@ single conversation and revoking a device session asked nothing at all.
 Callers: `chat.js` (delete one chat, clear all history) and `auth-ui.js`
 (revoke one session, log out all other devices).
 
+One question at a time: a second one answers the first with no, and for 0.7 s ignores
+clicks on Confirm, which were aimed at the question it replaced.
+
 ### `swipe-handler.js` (446 lines)
 
 `SwipeHandler`, `PullToRefresh`, `ModalSwipeDismiss`. `SwipeHandler` records
