@@ -1281,7 +1281,7 @@ saturation to 58-88% and lightness to 42-58%. `hslToHex` is its inverse of
 the panel's MutationObserver restores what the panel opened showing unless Apply
 is pressed.
 
-### `theme-customizer.js` (985 lines)
+### `theme-customizer.js` (983 lines)
 
 The header palette panel's UI only: `initThemeCustomizer({ openNow = false } = {})`.
 The palette engine it sits on is `theme-palette.js`, which every caller of a

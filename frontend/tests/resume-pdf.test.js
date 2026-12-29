@@ -122,6 +122,12 @@ test("resume pdf viewer", async (t) => {
 
       frame().querySelector("iframe").dispatchEvent(new window.Event("load"));
       assert.equal(frame().querySelector(".pdf-modal-status"), null);
+
+      clickTrigger();
+      t.mock.timers.tick(8000);
+      frame().querySelector("iframe").dispatchEvent(new window.Event("error"));
+      const states = [...frame().querySelectorAll(".pdf-modal-status")].map((node) => node.dataset.state);
+      assert.deepEqual(states, ["error"]);
     } finally {
       window.setTimeout = own;
       t.mock.timers.reset();

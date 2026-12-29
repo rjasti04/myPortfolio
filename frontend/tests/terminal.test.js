@@ -299,7 +299,10 @@ describe("Terminal", () => {
       </div></section>
       <section id="ai"><form id="ai-page-form"><textarea id="ai-page-input"></textarea></form></section></main>
     </body></html>`;
-    const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+    const question = () => document.getElementById("ai-page-input").value;
+    const until = async (isDone) => {
+      for (let tries = 0; !isDone() && tries < 400; tries++) await new Promise((resolve) => setTimeout(resolve, 5));
+    };
     let page;
     let outer;
 
@@ -329,13 +332,13 @@ describe("Terminal", () => {
       const sent = [];
       document.getElementById("ai-page-form").addEventListener("submit", (event) => {
         event.preventDefault();
-        sent.push(document.getElementById("ai-page-input").value);
+        sent.push(question());
       });
       initTerminal({ loadChat });
       const input = document.getElementById("terminal-input");
       input.value = "ask what is your Kafka experience?";
       input.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
-      await settle();
+      await until(question);
       return sent;
     }
 
@@ -343,17 +346,19 @@ describe("Terminal", () => {
       let loaded;
       const sent = await ask(() => new Promise((resolve) => (loaded = resolve)));
       assert.deepEqual(sent, []);
-      assert.equal(document.getElementById("ai-page-input").value, "what is your Kafka experience?");
+      assert.equal(question(), "what is your Kafka experience?");
       loaded({});
-      await settle();
+      await until(() => sent.length);
       assert.deepEqual(sent, ["what is your Kafka experience?"]);
     });
 
     it("keeps the question in the field when the assistant cannot be loaded", async () => {
+      const output = document.getElementById("terminal-output");
       const sent = await ask(async () => null);
+      await until(() => /not available/.test(output.textContent));
       assert.deepEqual(sent, []);
-      assert.equal(document.getElementById("ai-page-input").value, "what is your Kafka experience?");
-      assert.match(document.getElementById("terminal-output").textContent, /not available/);
+      assert.equal(question(), "what is your Kafka experience?");
+      assert.match(output.textContent, /not available/);
     });
   });
 });

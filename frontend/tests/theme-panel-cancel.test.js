@@ -48,6 +48,7 @@ const FIXTURE = `<!DOCTYPE html><html><body>
           <button type="button" id="color-popover-close"></button>
           <div id="color-popover-swatches"></div>
         </div>
+        <button type="button" id="theme-customizer-undo" disabled>Undo</button>
         <button type="button" id="theme-customizer-reset">Reset</button>
         <button type="button" id="theme-customizer-apply">Apply</button>
       </div>
@@ -173,13 +174,22 @@ describe("Theme panel cancel", () => {
     });
 
     it("expands three digits on leaving the field, not under the typing", () => {
-      const before = primary();
       typeInto("#1af");
       assert.equal(field().value, "#1af");
-      assert.equal(primary(), before);
+      // Shown at once: a preview that waited for the blur brought up its badge
+      // under a press on Apply, which then missed the button.
+      assert.equal(primary(), "#11AAFF");
       fire("blur");
       assert.equal(field().value, "#11AAFF");
       assert.equal(primary(), "#11AAFF");
+    });
+
+    it("undoes the whole edit at once", () => {
+      const before = primary();
+      field().focus();
+      typeInto("#123456");
+      document.getElementById("theme-customizer-undo").click();
+      assert.equal(primary(), before);
     });
 
     it("expands three digits on Enter", () => {
