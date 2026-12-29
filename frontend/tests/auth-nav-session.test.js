@@ -121,7 +121,7 @@ describe("Header session handling", () => {
       return { ok: true, status: 200, json: async () => ({}) };
     };
 
-    await import("../js/auth-ui.js");
+    (await import("../js/auth-ui.js")).initAuthUI();
   });
 
   after(() => {

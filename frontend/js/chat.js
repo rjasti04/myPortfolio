@@ -85,6 +85,7 @@ export function renderBotHTML(text) {
     return escapeHTML(text).replace(/\n/g, "<br>");
   }
 
+  setUpMarkdown();
   return finishCodeBlocks(sanitizeReply(marked.parse(text)));
 }
 
@@ -140,7 +141,14 @@ function finishCodeBlocks(html) {
   return template.innerHTML;
 }
 
-if (typeof marked !== "undefined") {
+/* Done at the first reply rather than at import: main.js fetches marked
+   alongside this module, so either can arrive first. */
+let markdownSetUpFor = null;
+
+function setUpMarkdown() {
+  if (markdownSetUpFor === marked) return;
+  markdownSetUpFor = marked;
+
   const renderer = new marked.Renderer();
   renderer.code = function (token) {
     const text = typeof token === "object" ? token.text : arguments[0];

@@ -201,7 +201,7 @@ never starts or stops it. Neither is the Quant worker.
 | :--- | :--- |
 | `index.html` | The whole page. Meta CSP (with three `sha256-` pinned inline scripts), JSON-LD structured data, and eight sections: `home`, `about`, `resume`, `hobbies`, `apps`, `activity`, `contact`, `ai` |
 | `styles.css` | Global stylesheet, ~15.2k lines across 27 `#region` blocks. `grep -n '#region' frontend/styles.css` gives a live map |
-| `auth-modal.css` | Account modal, profile dropdown, password meter, 2FA and session UI |
+| `auth-modal.css` | Account modal, password meter, 2FA and session UI. Linked `disabled`; `js/auth-loader.js` switches it on |
 | `fonts.css`, `fonts/` | **Generated** by `scripts/vendor_fonts.py` — subset Plus Jakarta Sans + Font Awesome |
 | `sw.js` | Service worker: precache install, network-first for documents, stale-while-revalidate for hashed assets, API responses never cached |
 | `manifest.json` | PWA metadata (`standalone`, dark splash background, amber `theme_color`, two icons) |
@@ -403,15 +403,16 @@ or `require_session_access` (analytics capability token) — before the handler.
    below. It watches the parser with a `MutationObserver` rather than reading
    the finished document, because `#home` is the first section in it and a
    streaming response paints long before the last one arrives.
-3. **Deferred classic scripts** — `vendor/purify.min.js`, `vendor/marked.min.js`,
-   `js/app-logic.js` (assigns `window.AppLogic`).
-4. **Module entries** — `js/auth-ui.js` and `js/main.js`, both `type="module"`.
-   These are the only two esbuild entry points.
+3. **Deferred classic script** — `js/app-logic.js` (assigns `window.AppLogic`).
+4. **Module entry** — `js/main.js`, `type="module"`, the only esbuild entry point.
+   As it runs, `js/auth-loader.js` fetches the account code (`auth-ui.js`,
+   `auth.js`, `auth-modal.css`) if a session is stored or a mailed link opened the
+   page. Otherwise that waits for a click on Sign in.
 5. **`DOMContentLoaded`** — `main.js` initialises theme, navigation, contact
    form, hero title, animations, tilt, terminal, analytics, skills carousel,
    ripple, scroll-to-top and the theme customizer.
 6. **Lazy modules** — `chat.js` loads on first interaction with the chat toggle
-   or the `#ai` section; `activity.js` on first interaction with `#activity`.
+   or the `#ai` section, with `vendor/purify.min.js` and `vendor/marked.min.js`; `activity.js` on first interaction with `#activity`.
    Both use `AbortController` so the delegated document listeners are removed
    once the module has loaded.
 7. **Background layer** — *static, and not part of the boot at all*. The

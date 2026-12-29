@@ -126,8 +126,9 @@ describe("Magic-link sign-in confirmation", () => {
       return body({});
     };
 
-    // auth-ui.js self-initialises on import, with no link to take.
+    // Started as auth-loader.js does, with no link to take.
     authUi = await import("../js/auth-ui.js");
+    authUi.initAuthUI();
     await flush();
   });
 
@@ -187,16 +188,15 @@ describe("Magic-link sign-in confirmation", () => {
     await choose(".confirm-modal-cancel");
   });
 
-  it('"Not now" redeems nothing, keeps the session, and clears the address bar', async () => {
+  it('"Not now" redeems nothing, keeps the session, and drops the token', async () => {
     localStorage.setItem("rj_access_token", ACCESS);
     localStorage.setItem("rj_refresh_token", REFRESH);
-    // A link mailed before the fragment hand-off carries the token in the query.
     const token = tokenWith({ hint: "rajeev@gmail.com" });
-    window.history.replaceState(null, "", `/?magic_token=${token}`);
+    window.__rjAuthLink = { kind: "magic_token", token };
     authUi.initAuthUI();
     await flush();
     assert.ok(isOpen());
-    assert.equal(window.location.href, "https://rjasti.com/", "gone before the visitor has answered");
+    assert.equal(window.__rjAuthLink, undefined, "gone before the visitor has answered");
 
     await choose(".confirm-modal-cancel");
 
@@ -269,7 +269,7 @@ describe("Auth modal backdrop dismissal", () => {
   before(async () => {
     dom = installDom(fs.readFileSync(path.join(repoRoot, "frontend", "index.html"), "utf8"), "https://rjasti.com/");
     global.fetch = async () => ({ ok: true, status: 200, json: async () => ({}) });
-    await import("../js/auth-ui.js?backdrop");
+    (await import("../js/auth-ui.js?backdrop")).initAuthUI();
     await flush();
   });
 

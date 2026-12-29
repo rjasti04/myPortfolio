@@ -18,6 +18,7 @@
 import { API_BASE } from "./analytics.js";
 import { createOverview, toWindowQuery } from "./admin-overview.js";
 import { createDateRangePicker, formatRangeLabel } from "./date-range-picker.js";
+import { enableStylesheet } from "./lazy-styles.js";
 
 // The public city report answers only rolling windows of whole weeks
 // (`APP_LOCATIONS_MIN_DAYS` in server/routes/analytics_routes.py; weekly audit
@@ -42,9 +43,6 @@ const PANELS = [
   { key: "llm", url: (query) => `${API_BASE}/analytics/app/llm?${toWindowQuery(query)}` },
 ];
 
-// A stylesheet that never reports back must not hold the tab on a blank.
-const STYLES_TIMEOUT_MS = 4000;
-
 let overview = null;
 let currentWindow = 30;
 // The window the figures on screen were loaded for; null when there are none.
@@ -56,41 +54,10 @@ function $(id) {
   return document.getElementById(id);
 }
 
+// A stylesheet that never reports back must not hold the tab on a blank, so
+// this settles either way.
 function loadStyles() {
-  if (stylesReady) return stylesReady;
-  const link = $("admin-css");
-  stylesReady = new Promise((resolve) => {
-    if (!link?.hasAttribute("disabled") && !link?.disabled) {
-      resolve();
-      return;
-    }
-    const timer = setTimeout(resolve, STYLES_TIMEOUT_MS);
-    const done = () => {
-      clearTimeout(timer);
-      resolve();
-    };
-    link.addEventListener(
-      "load",
-      () => {
-        try {
-          if (link.sheet) link.sheet.disabled = false;
-        } catch {}
-        done();
-      },
-      { once: true },
-    );
-    link.addEventListener("error", done, { once: true });
-    link.removeAttribute("disabled");
-    link.disabled = false;
-    // A browser that fetched the sheet despite `disabled` only switches it on,
-    // and fires no load event for that.
-    if (link.sheet) {
-      try {
-        link.sheet.disabled = false;
-      } catch {}
-      done();
-    }
-  });
+  stylesReady ??= enableStylesheet($("admin-css"));
   return stylesReady;
 }
 

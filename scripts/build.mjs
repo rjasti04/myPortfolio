@@ -399,7 +399,12 @@ const BUDGETS_KIB = { js: 518, css: 378 };
    SAFE_FOR_TEMPLATES advisories (GHSA-qm7q-q8h9-jg8q, GHSA-hrxw-jjj6-2g2j) is
    1.5 KiB larger, taking critical JS from 224.4 to 225.9 KiB. Nothing else
    moved, so the same 1 KiB of headroom: 227 KiB JS; CSS stays inside 230. */
-const CRITICAL_BUDGETS_KIB = { js: 227, css: 230 };
+/* The account code and the chat's vendored scripts left the first load
+   (2026-12-29, .claude/specs/2026-12-29-critical-path-diet.md R2): auth-ui.js,
+   auth.js, DOMPurify, marked and auth-modal.css are fetched when they are first
+   needed. 226.8 -> 110.5 KiB of JS and 227.8 -> 215.1 KiB of CSS (the header's
+   account rules moved into styles.css), plus under 2%: 112 and 219. */
+const CRITICAL_BUDGETS_KIB = { js: 112, css: 219 };
 /* Quant moved out of frontend/ into its own React/TS/Vite app under apps/quant/
    (ADR-038), built into dist/quant/ at deploy time and budgeted independently
    in apps/quant/scripts/check-budget.mjs. */
@@ -508,13 +513,12 @@ async function main() {
 
   // --- JavaScript ----------------------------------------------------------
   // Bundled, so the ~30 module requests collapse into an entry plus the chunks
-  // the dynamic imports in main.js genuinely need. `splitting` keeps chat.js and
+  // the dynamic imports genuinely need. `splitting` keeps auth-ui.js, chat.js and
   // activity.js lazily loaded rather than folding them into the entry and
   // undoing the work main.js does to defer them.
   const jsResult = await esbuild.build({
     entryPoints: {
       main: join(SRC, "js/main.js"),
-      "auth-ui": join(SRC, "js/auth-ui.js"),
     },
     bundle: true,
     splitting: true,
@@ -537,13 +541,13 @@ async function main() {
     // Page entry points are rewritten in their HTML. Everything else with an
     // `entryPoint` here is a dynamic-import chunk, which the browser resolves
     // through the entry.
-    if (src === "js/main.js" || src === "js/auth-ui.js") {
+    if (src === "js/main.js") {
       rewrites.set(src, relative(OUT, join(ROOT, outPath)).replace(/\\/g, "/"));
     }
   }
 
-  // The app shell is the two entries plus everything they reach through
-  // *static* imports. Dynamic-import chunks - chat and activity - are
+  // The app shell is the entry plus everything it reaches through *static*
+  // imports. Dynamic-import chunks - account, chat and activity - are
   // deliberately excluded: precaching those is exactly what the old
   // hand-maintained 40-entry list did, and it undid the lazy-loading main.js
   // goes to some trouble to arrange. They still get cached on first use by the
@@ -558,7 +562,7 @@ async function main() {
   };
   for (const [outPath, meta] of Object.entries(jsOutputs)) {
     const src = meta.entryPoint && relative(SRC, join(ROOT, meta.entryPoint));
-    if (src === "js/main.js" || src === "js/auth-ui.js") followStatic(outPath);
+    if (src === "js/main.js") followStatic(outPath);
   }
 
   // app-logic.js is a classic script that assigns window.AppLogic, not a
@@ -742,7 +746,7 @@ async function main() {
     }
   }
   // Vendored third-party scripts, copied verbatim: they are already minified
-  // and their filenames are referenced from index.html unchanged.
+  // and main.js names them by path when the chat first loads.
   for (const rel of ["vendor/purify.min.js", "vendor/marked.min.js"]) {
     await mkdir(dirname(join(OUT, rel)), { recursive: true });
     await cp(join(SRC, rel), join(OUT, rel));
@@ -795,15 +799,13 @@ async function main() {
   const shell = [
     "/",
     "/index.html",
-    // Entry points, their static chunks, the stylesheets, and the two classic
-    // scripts that run before them.
+    // The entry point, its static chunks, the stylesheets that apply from the
+    // start, and the two classic scripts that run before them.
     ...[...shellChunks].map((p) => `/${relative(OUT, join(ROOT, p))}`),
-    ...["js/app-logic.js", "js/theme-bootstrap.js", "styles.css", "auth-modal.css", "fonts.css"]
+    ...["js/app-logic.js", "js/theme-bootstrap.js", "styles.css", "fonts.css"]
       .map((k) => rewrites.get(k))
       .filter(Boolean)
       .map((p) => `/${p}`),
-    "/vendor/purify.min.js",
-    "/vendor/marked.min.js",
     "/manifest.json",
     // The LCP image, and the only hashed static asset in the shell: the
     // landing portrait's studio face, which the card rests on at every width.

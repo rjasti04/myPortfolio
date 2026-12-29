@@ -47,26 +47,15 @@ const TWO_FACTOR_CODE_HINT = "Enter the 6-digit code from your authenticator, or
 /* A mailed link's token, once. Links carry it in the URL fragment, which the
    inline pre-boot script in index.html lifts into `window.__rjAuthLink` before
    any module runs - so it never reaches the server's access log, the service
-   worker's cache, or analytics' page_path, which records the hash. The query
-   string is the fallback for links mailed before that change: a verification
-   link lives 24 hours. It is taken out of the address bar here, before any
-   request or prompt, because it is a credential and those can take a while.
-   Returns `{ reset_token?, verify_token?, magic_token? }`. */
+   worker's cache, or analytics' page_path, which records the hash.
+   auth-loader.js does the same for older links, which have it in the query
+   string. Returns `{ reset_token?, verify_token?, magic_token? }`. */
 export function takeAuthLinkTokens() {
   const tokens = {};
   const handed = window.__rjAuthLink;
   delete window.__rjAuthLink;
   if (handed && typeof handed.token === "string" && handed.token) {
     tokens[handed.kind] = handed.token;
-  }
-  const url = new URL(window.location.href);
-  for (const kind of ["reset_token", "verify_token", "magic_token"]) {
-    const fromQuery = url.searchParams.get(kind);
-    if (!tokens[kind] && fromQuery) tokens[kind] = fromQuery;
-    url.searchParams.delete(kind);
-  }
-  if (url.search !== window.location.search) {
-    window.history.replaceState(null, "", url.pathname + url.search + url.hash);
   }
   return tokens;
 }
@@ -118,7 +107,9 @@ function authFormIsDirty(modal) {
   });
 }
 
-export async function initAuthUI() {
+/* Called once, by auth-loader.js, when this module and auth-modal.css are both
+   here. Nothing starts at import, so a dialog can never open unstyled. */
+export function initAuthUI() {
   const modal = document.getElementById("auth-modal");
   const closeBtn = document.getElementById("auth-modal-close");
   const tabs = document.querySelectorAll(".auth-tab");
@@ -286,6 +277,11 @@ export async function initAuthUI() {
     }
     closeAuthModal();
   }
+
+  // Delegated, so it survives every re-render of the header.
+  document.addEventListener("click", (e) => {
+    if (e.target.closest("#nav-login-btn")) window.dispatchEvent(new Event("request-login-modal"));
+  });
 
   // Show modal via custom event
   window.addEventListener("request-login-modal", () => {
@@ -2163,30 +2159,15 @@ async function setupNavUI() {
     }
   }
 
-  // Logged out state
+  // Logged out state. The button index.html ships is this one already, and
+  // replacing it would take the keyboard focus off a visitor who just used it.
+  if (document.getElementById("nav-login-btn")) return;
   authContainer.innerHTML = `
-        <button class="header-icon-btn nav-auth-btn" id="nav-login-btn" title="Sign in" aria-label="Sign in">
+        <button type="button" class="header-icon-btn nav-auth-btn" id="nav-login-btn" title="Sign in" aria-label="Sign in">
             <i class="fas fa-right-to-bracket" aria-hidden="true"></i>
         </button>
     `;
 
-  // No direct listener here: the delegated document-level handler below
-  // already fires `request-login-modal` for #nav-login-btn, and it keeps
-  // working across the innerHTML re-render this function performs. Binding
-  // both meant one click dispatched the event twice.
-}
-
-// Global delegated click listener for login button navigation
-document.addEventListener("click", (e) => {
-  const loginTrigger = e.target.closest("#nav-login-btn");
-  if (loginTrigger) {
-    window.dispatchEvent(new Event("request-login-modal"));
-  }
-});
-
-// Auto-init when loaded
-if (document.readyState === "loading") {
-  document.addEventListener("DOMContentLoaded", initAuthUI);
-} else {
-  initAuthUI();
+  // No direct listener here: initAuthUI's delegated one already fires
+  // `request-login-modal`. Binding both dispatched the event twice per click.
 }

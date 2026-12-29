@@ -1,7 +1,7 @@
 # Intent: Load account, chat and Activity code only when it is needed
 
 **Date**: 2026-12-29
-**Status**: Draft
+**Status**: Approved
 **Companion spec**: `.claude/specs/2026-12-29-critical-path-diet.md`
 
 ## 1. Problem & Persona Context

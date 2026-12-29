@@ -110,8 +110,9 @@ end with `.section-next-bridge` links stepping linearly to the next section.
 and Twitter cards → canonical → JSON-LD `Person` structured data → icons and
 manifest → standalone-launch meta and the `apple-touch-startup-image`
 links → `js-enabled` marker script → preloads (`profile-cutout-back-380.webp`,
-`styles.css`) → stylesheets (`styles.css`, `auth-modal.css`, `fonts.css`) →
-two font preloads.
+`styles.css`) → stylesheets (`styles.css`, `fonts.css`, and two that ship `disabled`,
+so no browser fetches them until a module switches them on through
+`js/lazy-styles.js`: `auth-modal.css` and `admin.css`) → two font preloads.
 
 **Body head, in order:** skip link → inline theme bootstrap →
 `js/theme-bootstrap.js` → inline pre-boot section router. All three are
@@ -121,14 +122,14 @@ be settled before the first section can paint.
 **Body tail, in order:** the deferred set, after `</main>`.
 
 ```html
-<script defer src="vendor/purify.min.js"></script>
-<script defer src="vendor/marked.min.js"></script>
 <script src="./js/app-logic.js" defer></script>
-<script type="module" src="./js/auth-ui.js"></script>
 <script type="module" src="./js/main.js"></script>
 ```
 
-The two `type="module"` entries are the only esbuild entry points.
+`main.js` is the only esbuild entry point. The account code (`auth-ui.js`,
+`auth.js`) and the chat's vendored scripts used to be here too, half of the first
+load's JavaScript for features most visitors never open. `js/auth-loader.js` and
+`main.js` fetch them when they are needed.
 `app-logic.js` is a **classic** script that assigns `window.AppLogic` and must
 stay a separate non-module file loaded with `defer`.
 
@@ -192,7 +193,7 @@ metadata, which the page never fetches.
    `#resume` paints the resume rather than the landing portrait.
    See [`index.html`](#indexhtml) above. It runs first of anything, so it also
    takes a mailed link's token out of the fragment (`#magic_token=…`,
-   `#reset_token=…`, `#verify_token=…`), hands it to `auth-ui.js` as
+   `#reset_token=…`, `#verify_token=…`), hands it to the account code as
    `window.__rjAuthLink`, and strips it from the address bar - before
    `analytics.js` or the error reporter, which both record the hash, can see
    it.
@@ -221,7 +222,7 @@ copy the `needs: 'sha256-…'` value it prints into `script-src`, re-run.
 | File | Size | Role |
 | :--- | ---: | :--- |
 | `styles.css` | 15,163 lines | Everything except the account modal |
-| `auth-modal.css` | 989 lines | Auth modal, profile dropdown, password meter, 2FA, sessions |
+| `auth-modal.css` | 828 lines | Auth modal, password meter, 2FA, sessions. Fetched on demand |
 | `fonts.css` | 454 lines | **Generated** `@font-face` declarations |
 
 `styles.css` is organised into 27 `#region` blocks (`grep -n '#region'` outputs
@@ -469,9 +470,10 @@ warns when only the legacy one is present.
 | Cross-origin | `ALLOWED_ORIGINS` is **empty**; nothing third-party is fetched any more, and the empty set stops a stray request being cached silently |
 | Non-GET, non-http(s) | Passed through / rejected with 400 |
 
-The precache list covers the app shell only: the two entry points, everything
-they reach through **static** imports, the stylesheets and the two classic
-scripts. Dynamic-import chunks (chat, activity) are deliberately
+The precache list covers the app shell only: the entry point, everything it
+reaches through **static** imports, `styles.css`, `fonts.css` and the two classic
+scripts. Dynamic-import chunks (account, chat, activity), the stylesheets that
+ship `disabled` and the chat's vendored scripts are deliberately
 excluded — precaching them would undo the lazy loading `main.js` arranges. They
 are cached on first use by the runtime strategy.
 
@@ -540,8 +542,10 @@ cp node_modules/dompurify/dist/purify.min.js frontend/vendor/purify.min.js
 cp node_modules/marked/marked.min.js         frontend/vendor/marked.min.js
 ```
 
-`renderBotHTML()` in `js/chat.js` degrades to escaped plain text if either is
-missing, so a failed update is visible but not dangerous.
+`main.js` adds both to the page when the chat first loads, and starts the chat
+once each has loaded or failed. `renderBotHTML()` in `js/chat.js` degrades to
+escaped plain text if either is missing, so a failed update is visible but not
+dangerous.
 
 ---
 
@@ -1048,8 +1052,8 @@ file from an unchanged one.
 
 | Step | Detail |
 | :--- | :--- |
-| JS entries | `js/main.js` and `js/auth-ui.js`, bundled with `splitting: true`, ESM, minified, sourcemapped, `es2022`, into `dist/assets/[name]-[hash]` |
-| Code splitting | Keeps `chat.js` and `activity.js` as lazily-loaded chunks rather than folding them into the entry |
+| JS entry | `js/main.js`, bundled with `splitting: true`, ESM, minified, sourcemapped, `es2022`, into `dist/assets/[name]-[hash]` |
+| Code splitting | Keeps `auth-ui.js`, `chat.js` and `activity.js` as lazily-loaded chunks rather than folding them into the entry |
 | `app-logic.js` | Built separately as an **IIFE** (it is a classic script). Its `module.exports` block, present for the Node test runner, is silenced via `logOverride` |
 | `theme-bootstrap.js` | Built separately as an IIFE — it runs before first paint as a plain script |
 | `app-shared/theme-prepaint.js` | Built separately as an IIFE for the same reason, and loaded by the four Dev Tools pages only |

@@ -155,9 +155,8 @@ describe("Two-factor authentication UI", () => {
       return body({});
     };
 
-    // auth-ui.js self-initialises on import: readyState is 'complete' under
-    // jsdom, so initAuthUI runs straight through the form wiring.
     authUi = await import("../js/auth-ui.js");
+    authUi.initAuthUI();
   });
 
   after(() => {
@@ -216,24 +215,13 @@ describe("Two-factor authentication UI", () => {
     holdLogin = null;
   });
 
-  // S14: a mailed link's token arrives through the pre-boot script's hand-off,
-  // once; a link mailed before that change still has it in the query string.
-  it("takes a mailed link token once, from the hand-off or the old query string", () => {
+  // S14: a mailed link's token arrives through the hand-off, once. What fills
+  // it: preboot-router.test.js (fragment), auth-loader.test.js (query string).
+  it("takes a mailed link token once, from the hand-off", () => {
     window.__rjAuthLink = { kind: "magic_token", token: "from-the-fragment" };
     assert.deepEqual(authUi.takeAuthLinkTokens(), { magic_token: "from-the-fragment" });
     assert.equal(window.__rjAuthLink, undefined, "the hand-off is consumed");
     assert.deepEqual(authUi.takeAuthLinkTokens(), {});
-
-    try {
-      // Out of the address bar at once, and only the token: the rest is not ours.
-      for (const kind of ["reset_token", "verify_token", "magic_token"]) {
-        window.history.replaceState(null, "", `/?ref=mail&${kind}=from-the-query#about`);
-        assert.deepEqual(authUi.takeAuthLinkTokens(), { [kind]: "from-the-query" });
-        assert.equal(window.location.href, "https://rjasti.com/?ref=mail#about");
-      }
-    } finally {
-      window.history.replaceState(null, "", "/");
-    }
   });
 
   it("offers enrolment, and renders the QR and the secret, when 2FA is off", async () => {

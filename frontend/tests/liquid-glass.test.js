@@ -418,8 +418,10 @@ test("A10: token hygiene - radii are tokens, and no dead var() fallback is left"
   assert.equal(value(".terminal-tags span", "border-radius"), "var(--radius-full)");
   // --header-action-size is declared only under a media query, so its
   // fallback is the live value everywhere else.
-  const fallbacks = [...AUTH.matchAll(/var\((--[a-z0-9-]+),/g)].map((m) => m[1]);
-  assert.deepEqual([...new Set(fallbacks)], ["--header-action-size"]);
+  const fallbacksIn = (css) => new Set([...css.matchAll(/var\((--[a-z0-9-]+),/g)].map((m) => m[1]));
+  assert.deepEqual([...fallbacksIn(AUTH)], []);
+  const header = STYLES.slice(STYLES.indexOf("\n.nav-auth-container {"), STYLES.indexOf("\n.nav-dropdown-sep {"));
+  assert.deepEqual([...fallbacksIn(header)], ["--header-action-size"]);
 });
 
 test("A11: reduced motion flattens every spring and the icon nudges", () => {

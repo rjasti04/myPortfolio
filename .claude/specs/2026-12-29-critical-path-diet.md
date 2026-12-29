@@ -1,7 +1,7 @@
 # Technical Specification: Load account, chat and Activity code only when it is needed
 
 **Date**: 2026-12-29
-**Status**: Draft
+**Status**: Approved (3a in progress; amended 2026-12-29 while building, see R7 and section 4)
 **Related Intent**: `.claude/intents/2026-12-29-critical-path-diet.md`
 **Target Audience**: Visitor / Recruiter, Work Sample
 
@@ -19,7 +19,7 @@
 | R4 | Pointer-enter or focus on Sign in starts the download and opens nothing | jsdom test |
 | R5 | A click on Sign in, or `request-login-modal` from chat, opens the dialog once its code and stylesheet are ready. Several clicks while it loads open it once | jsdom test |
 | R6 | The Sign in button shows a spinner and `aria-busy="true"` in the same task as the click, and loses both when the load ends either way. It is never disabled | jsdom test |
-| R7 | A failed load leaves the button working: the next click tries again. Online, the "new version" banner appears; offline, a message says so. The dialog never opens without its stylesheet | jsdom test |
+| R7 | A failed load leaves the button working: the next click tries again. A visitor who is waiting is told, and online the "new version" banner appears too. The dialog never opens without its stylesheet | jsdom test |
 | R8 | A token in the query string (`reset_token`, `verify_token`, `magic_token`) is out of the address bar before `DOMContentLoaded` work starts, other parameters and the hash are kept, and `auth-ui.js` still receives it | jsdom test |
 | R9 | A mailed link opens its own panel. A click on Sign in while it loads, or a retry after a failure, never replaces that panel with the login form | jsdom test |
 | R10 | The loader's storage keys equal `AUTH_TOKEN_KEY` and `REFRESH_TOKEN_KEY` | Unit test |
@@ -53,7 +53,8 @@
     says whether it loaded. Taken from `loadStyles()` in `app-activity.js`, which then uses it.
   - `frontend/js/main.js`: starts the loader; loads `chat.js` and both vendored scripts together.
   - `frontend/js/chat.js`: sets up the markdown renderer at first use instead of at import.
-  - `frontend/js/auth-ui.js`: unchanged, apart from what R8 makes redundant.
+  - `frontend/js/auth-ui.js`: no longer starts itself when imported, no longer reads the
+    query string (R8), and keeps the shipped Sign in button instead of redrawing an equal one.
   - `scripts/build.mjs`, `frontend/sw.js`: the moved files leave the entry points and the precache.
 
 ### Measured today (`9e167a2`) and expected
@@ -84,13 +85,15 @@ None.
 1. `main.js` imports `auth-loader.js`. As it is evaluated, before `DOMContentLoaded`, the
    loader takes a query-string token out of the address bar and puts it in
    `window.__rjAuthLink`, unless the inline script already filled it.
-2. `loadAccount()` is memoised. It switches on `#auth-modal-css` and imports `auth-ui.js`
-   through `loadLazyModule()`, both at once. A failure clears the memo.
-3. `auth-ui.js` starts itself when imported, as it does now, and registers its own
-   listeners before its first `await`. The loader removes its own listeners first, then
-   sends `request-login-modal` again if a visitor asked for the dialog and no mailed link
-   is waiting. After that the loader does nothing.
-4. The existing `initAuthUI` is not called a second time by anyone.
+2. The download is memoised. It switches on `#auth-modal-css` and imports `auth-ui.js`
+   through `loadLazyModule()`, both at once. A failure of either clears the memo.
+3. Only when both are here does the loader call `initAuthUI()`, once. *Amended: the draft
+   let `auth-ui.js` start itself on import. It could then arrive before its stylesheet, and
+   a mailed link would open the dialog unstyled.*
+4. The loader removes its own listeners first, then sends `request-login-modal` if a visitor
+   asked for the dialog and no mailed link is waiting. After that it does nothing.
+5. Hover and focus only download. *Amended: starting on focus would redraw the button that
+   holds the focus.*
 
 ### Chat (3a)
 `loadChatModule()` waits for `chat.js` and for both scripts to settle, then calls

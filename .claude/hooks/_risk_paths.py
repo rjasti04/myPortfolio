@@ -188,6 +188,7 @@ SECURITY_SENSITIVE = (
     "frontend/.htaccess",
     "frontend/js/auth.js",
     "frontend/js/auth-ui.js",
+    "frontend/js/auth-loader.js",
     "frontend/sw.js",
     "scripts/check_csp_hashes.py",
     # The SPA modules that sanitise, escape or check outside text before it reaches the page

@@ -24,19 +24,19 @@ syntax; `frontend/` runs directly in a browser.
 
 ```
   index.html
-     ├── vendor/purify.min.js          (classic, defer → global DOMPurify)
-     ├── vendor/marked.min.js          (classic, defer → global marked)
      ├── js/app-logic.js               (classic, defer → window.AppLogic)
      ├── js/theme-bootstrap.js         (classic → replays custom palette or site default)
-     ├── js/auth-ui.js   ── module entry ──► auth.js ──► analytics.js
-     │                                        modal.js, navigation.js
      └── js/main.js      ── module entry ──► navigation, theme, form, animations,
                                              hero-title, tilt, terminal/, analytics,
                                              skills-carousel, ripple, scroll-to-top,
                                              theme-palette, site-theme, error-handler,
-                                             resume-pdf
+                                             resume-pdf, auth-loader
                                                │
+                                               ├─ dynamic ─► auth-ui.js    (Sign in, a stored session or a mailed link)
+                                               │                ──► auth.js, modal.js, navigation.js
                                                ├─ dynamic ─► chat.js       (first AI interaction)
+                                               │                with vendor/purify.min.js → global DOMPurify
+                                               │                and vendor/marked.min.js → global marked
                                                ├─ dynamic ─► activity.js   (first Activity interaction)
                                                └─ dynamic ─► theme-customizer.js (first #palette-toggle click)
 ```
@@ -48,7 +48,7 @@ capability token, and `trackEvent`. Anything talking to the API imports from it.
 
 ## Entry points
 
-### `main.js` (482 lines)
+### `main.js` (514 lines)
 
 Wires everything on `DOMContentLoaded` and owns the lazy-loading policy.
 
@@ -78,7 +78,13 @@ Wires everything on `DOMContentLoaded` and owns the lazy-loading policy.
   404s on the import. That used to be only a `console.warn`. A rejected
   **import** (not a throwing `init`, and not while `navigator.onLine` is false)
   fires `rj:stale-build`, which shows the update banner; `activity.js` fires the
-  same event for the owner panel's chunk.
+  same event for the owner panel's chunk. The chat's loader also adds the two
+  vendored scripts to the page, in parallel with `chat.js`, and calls `initChat()`
+  only once each has loaded or failed, so no reply is ever drawn before the
+  sanitizer has had its chance.
+- `initAuthLoader({ loadLazyModule })` runs as the module is evaluated, before
+  `DOMContentLoaded`: it takes a mailed link's token out of the address bar, and a
+  signed-in visitor's header should not wait.
 - `wireLazyChatToggle(toggle, loadChat, isReady)` (exported) binds the chat
   button's one-shot loader. The button's own handler is attached by
   `initChat()`, so the click that triggers the import used to land before
@@ -114,18 +120,18 @@ Wires everything on `DOMContentLoaded` and owns the lazy-loading policy.
   before `register()` resolves, and a handler holding that `null` reloaded
   under the old worker while the new one stayed waiting.
 
-### `auth-ui.js` (2,192 lines)
+### `auth-ui.js` (2,173 lines)
 
 `export const REGISTER_SENT_MESSAGE` — the register panel's success copy, the
 same for a new address and one that already has an account.
 
-`export function takeAuthLinkTokens()` — a mailed link's token, once: from
-`window.__rjAuthLink`, which the inline pre-boot script fills from the URL
-fragment before any module runs, or from the query string for a link mailed
-before tokens moved to the fragment, which it removes from the address bar
-there and then.
+`export function takeAuthLinkTokens()` — a mailed link's token, once, from
+`window.__rjAuthLink`. The inline pre-boot script fills it from the URL fragment
+before any module runs; `auth-loader.js` fills it from the query string for a
+link mailed before tokens moved to the fragment.
 
-`export async function initAuthUI()` — one large function owning the entire
+`export function initAuthUI()` — called once, by `auth-loader.js`, when this
+module and `auth-modal.css` are both here; nothing starts at import. One large function owning the entire
 account surface: modal tabs (login / register / forgot), password strength
 meter and requirement checklist, confirm-password matching, visibility toggles,
 2FA enrolment with the QR code and the manage panel that turns it back off,
@@ -186,6 +192,36 @@ form; Escape and the close button are deliberate and still close.
 
 Loaded as its own esbuild entry so the account UI is available without waiting
 for `main.js`.
+
+### `auth-loader.js` (157 lines)
+
+`initAuthLoader({ loadLazyModule })` decides when the account code (`auth-ui.js`,
+the `auth.js` behind it, and `auth-modal.css`) is fetched, and starts it. It is in
+every first load, so it must never import either module statically; it repeats
+`auth.js`'s two storage keys instead, and `auth-loader.test.js` holds them equal.
+
+| Trigger | Effect |
+| :--- | :--- |
+| A stored session, or a mailed link | Fetched and started at once |
+| Hover or focus on Sign in | Fetched only. Starting on focus would run code nobody has asked for |
+| A click on Sign in, or `request-login-modal` from the chat | Fetched and started, then the dialog opens. The button gets `aria-busy` and a spinner in the same task |
+
+The script and the stylesheet count as one download, so the dialog never opens
+unstyled. If either fails, a waiting visitor gets a toast, `loadLazyModule` raises
+the update banner when online, and the next click tries again. A mailed link opens
+its own panel: a click while it loads never puts the login form over it, and its
+token stays in `window.__rjAuthLink` through a failure.
+
+`takeLinkTokenFromQuery()` takes the token out of the query string of an older
+link. It is here because the token is a credential and `auth-ui.js` may arrive
+late, or not at all.
+
+### `lazy-styles.js` (43 lines)
+
+`enableStylesheet(link, { timeoutMs })` switches on a stylesheet that `index.html`
+links `disabled` and resolves `true` once its rules apply, or `false` when it failed
+or was too slow; it never rejects. A failed link is switched off again so a later
+call fetches it again. Used by `auth-loader.js` and `app-activity.js`.
 
 ### `app-logic.js` (46 lines)
 
@@ -426,7 +462,7 @@ reset or magic-link token, and this payload is persisted.
 
 ## Feature modules
 
-### `chat.js` (2,997 lines, lazy)
+### `chat.js` (3,005 lines, lazy)
 
 `export function initChat({ apiConfigured = isApiConfigured } = {})` — one
 large initialiser driving **two surfaces** from the same state: the floating
@@ -522,7 +558,7 @@ grouped rows (`PAGE_SIZE = 20`), and the session bar's one layout decision:
 chain fits between the session pill and Refresh, and sets `data-chain-inline`
 so the chain drops to its own row below 1280px only when it does not.
 
-### `app-activity.js` (196 lines, lazy)
+### `app-activity.js` (163 lines, lazy)
 
 `showAppActivity()` - the Activity section's App activity tab: the aggregate
 report the old admin page's Overview drew, mounted with `createOverview` over the

@@ -237,6 +237,7 @@
       "frontend/.htaccess",
       "frontend/js/auth.js",
       "frontend/js/auth-ui.js",
+      "frontend/js/auth-loader.js",
       "frontend/js/activity-charts.js",
       "frontend/js/activity.js",
       "frontend/js/admin-ui.js",

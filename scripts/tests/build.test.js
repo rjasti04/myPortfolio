@@ -77,6 +77,25 @@ describe("build: caching contract", () => {
       }
     });
 
+    // .claude/specs/2026-12-29-critical-path-diet.md R1. The list is built from
+    // the entry's static imports, so a static import of any of these, however
+    // indirect, puts it back in every first load and fails here.
+    it("holds none of the account code, its stylesheet or the chat's vendored scripts", () => {
+      const lazy = ["auth-ui.js", "auth.js", "confirm-dialog.js", "chat.js", "activity.js", "app-activity.js"];
+      const held = sw.precache
+        .filter((url) => url.endsWith(".js") && existsSync(join(DIST, `${url}.map`)))
+        .flatMap((url) => JSON.parse(readFileSync(join(DIST, `${url}.map`), "utf8")).sources.map((s) => basename(s)));
+      assert.ok(held.includes("auth-loader.js"), "the source maps name the modules in the shell");
+      assert.deepEqual(
+        held.filter((name) => lazy.includes(name)),
+        [],
+      );
+      assert.deepEqual(
+        sw.precache.filter((url) => /auth-modal|vendor\/|purify|marked/.test(url)),
+        [],
+      );
+    });
+
     it("precaches the hashed LCP image, not a bare filename", () => {
       const lcp = sw.precache.filter((u) => u.includes("profile-cutout-back-380"));
       assert.strictEqual(lcp.length, 1, "expected exactly one profile-cutout-back-380 precache entry");
@@ -245,6 +264,24 @@ describe("build: caching contract", () => {
       const link = html.match(/<link rel="stylesheet" href="(assets\/admin-[^"]+\.css)" id="admin-css" disabled \/>/);
       assert.ok(link, "index.html must link the built admin stylesheet, disabled");
       assert.ok(existsSync(join(DIST, link[1])), `dist/${link[1]} is missing`);
+    });
+  });
+
+  describe("account code and the chat's vendored scripts", () => {
+    it("ship, and index.html fetches none of them", () => {
+      const html = readFileSync(join(DIST, "index.html"), "utf8");
+      const link = html.match(
+        /<link rel="stylesheet" href="(assets\/auth-modal-[^"]+\.css)" id="auth-modal-css" disabled \/>/,
+      );
+      assert.ok(link, "index.html must link the built account stylesheet, disabled");
+      assert.ok(existsSync(join(DIST, link[1])), `dist/${link[1]} is missing`);
+      assert.doesNotMatch(html, /<script[^>]*(auth-ui|vendor\/)/);
+      // main.js names these two by path, where the build cannot check them.
+      const main = readFileSync(join(ROOT, "frontend", "js", "main.js"), "utf8");
+      for (const rel of ["vendor/purify.min.js", "vendor/marked.min.js"]) {
+        assert.ok(main.includes(`"${rel}"`), `main.js no longer loads ${rel}`);
+        assert.ok(existsSync(join(DIST, rel)), `dist/${rel} is missing`);
+      }
     });
   });
 

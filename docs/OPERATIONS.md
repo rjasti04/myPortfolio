@@ -36,8 +36,7 @@ What it produces:
 | Output | Detail |
 | :--- | :--- |
 | `dist/assets/main-<hash>.js` | Bundled `js/main.js` and its static imports |
-| `dist/assets/auth-ui-<hash>.js` | Bundled `js/auth-ui.js` |
-| `dist/assets/chunk-<hash>.js` | Split chunks — chat and activity stay lazily loaded |
+| `dist/assets/chunk-<hash>.js` | Split chunks — the account code, chat and activity stay lazily loaded |
 | `dist/assets/app-logic-<hash>.js` | IIFE build of the classic script |
 | `dist/assets/theme-bootstrap-<hash>.js` | IIFE build of the pre-paint script |
 | `dist/assets/styles-<hash>.css` etc. | Minified CSS with hashed font assets and rewritten `url()` |
@@ -48,8 +47,8 @@ What it produces:
 The precache list is **generated**, not hand-maintained. The old 40-entry manual
 list both defeated the lazy loading in `main.js` and let a single renamed file
 fail `cache.addAll` and stop the worker installing at all. It now covers the app
-shell only — the two entries, everything they reach through **static** imports,
-the stylesheets and the two classic scripts.
+shell only — the entry, everything it reaches through **static** imports,
+`styles.css`, `fonts.css` and the two classic scripts.
 
 The build **throws** if `index.html` had no asset reference rewritten, or if
 `sw.js` had either `CACHE_NAME` or `PRECACHE_URLS` left unrewritten — a silent
