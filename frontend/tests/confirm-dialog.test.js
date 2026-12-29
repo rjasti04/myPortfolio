@@ -23,7 +23,12 @@ describe("confirmAction: a second question while one is open", () => {
     dom.window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
     global.matchMedia = dom.window.matchMedia;
   });
-  afterEach(() => mock.timers.reset());
+  const task = () => new Promise((resolve) => setTimeout(resolve, 5));
+  // A question asked in the same task as the last answer counts as following from it.
+  afterEach(async () => {
+    await task();
+    mock.timers.reset();
+  });
 
   const yes = () => document.querySelector(".confirm-modal-confirm").click();
   const no = () => document.querySelector(".confirm-modal-cancel").click();
@@ -31,7 +36,7 @@ describe("confirmAction: a second question while one is open", () => {
 
   it("answers the first with no, and does not take a click meant for it", async () => {
     const first = confirmAction({ title: "Delete this chat?" });
-    await new Promise((resolve) => setTimeout(resolve, 5));
+    await task();
     let answer = "none";
     const second = confirmAction({ title: "Sign in as this account?" }).then((value) => (answer = value));
     assert.equal(await first, false);
@@ -48,14 +53,54 @@ describe("confirmAction: a second question while one is open", () => {
 
   it("does not take a click meant for one that was dismissed to make room for it", async () => {
     const first = confirmAction({ title: "Sign in as ann?" });
-    await new Promise((resolve) => setTimeout(resolve, 5));
+    await task();
     dismissConfirm();
     assert.equal(await first, false);
     const second = confirmAction({ title: "Sign in as ben?" });
-    await new Promise((resolve) => setTimeout(resolve, 5));
+    await task();
     yes();
     assert.equal(isOpen(), true);
     mock.timers.tick(700);
+    yes();
+    assert.equal(await second, true);
+  });
+
+  it("does not take the second half of a double click on the one that led to it", async () => {
+    let answer = "none";
+    confirmAction({ title: "Close without saving your codes?" })
+      .then(() => confirmAction({ title: "Finish signing in?" }))
+      .then((value) => (answer = value));
+    await task();
+    yes();
+    await task();
+    yes();
+    await task();
+    assert.deepEqual([answer, isOpen()], ["none", true]);
+    mock.timers.tick(700);
+    yes();
+    await task();
+    assert.equal(answer, true);
+  });
+
+  it("keeps that guard when others come and go in between", async () => {
+    confirmAction({ title: "Sign in as ann?" });
+    await task();
+    dismissConfirm();
+    confirmAction({ title: "Sign in as ben?" });
+    dismissConfirm();
+    confirmAction({ title: "Sign in as cat?" });
+    yes();
+    assert.equal(isOpen(), true);
+    no();
+  });
+
+  it("takes a click at once on one the visitor opens after answering another", async () => {
+    const first = confirmAction({ title: "Delete this chat?" });
+    await task();
+    yes();
+    assert.equal(await first, true);
+    await task();
+    const second = confirmAction({ title: "Delete that chat?" });
     yes();
     assert.equal(await second, true);
   });

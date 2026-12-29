@@ -20,11 +20,12 @@ let bodyEl = null;
 let confirmBtn = null;
 let cancelBtn = null;
 let settle = null;
-// Until then a click on Confirm was aimed at the question this one took the place of.
+// Until then a click on Confirm was aimed at the question that was there before,
+// or is the second half of a double click on it.
 let confirmFrom = 0;
 // False for a question replaced in the same task that asked it: nobody saw it.
 let onScreen = false;
-const REPLACED_GRACE_MS = 700;
+const GRACE_MS = 700;
 
 function build() {
   dialog = document.createElement("div");
@@ -70,10 +71,11 @@ function build() {
   bindBackdropDismiss(dialog, () => finish(false));
 }
 
-function finish(confirmed) {
+function finish(confirmed, dismissed = false) {
   const resolve = settle;
   settle = null;
-  confirmFrom = 0;
+  leaveScreen();
+  if (!dismissed) guardOnlyWhatFollowsAtOnce();
   // closeModal fires onClose, which settles anything still pending - Escape
   // and the swipe-dismiss both arrive that way rather than through a button.
   closeModal(dialog);
@@ -82,13 +84,22 @@ function finish(confirmed) {
 
 /** Answers an open question with no, for something that cannot wait under it. */
 export function dismissConfirm() {
-  if (!settle) return;
-  finish(false);
-  guardNextConfirm();
+  if (settle) finish(false, true);
 }
 
-function guardNextConfirm() {
-  if (onScreen) confirmFrom = Date.now() + REPLACED_GRACE_MS;
+export const isConfirmOpen = () => Boolean(settle);
+
+function leaveScreen() {
+  if (onScreen) confirmFrom = Date.now() + GRACE_MS;
+  onScreen = false;
+}
+
+/* The visitor answered. A question they open themselves after that takes their
+   click at once; one that the answer itself brought up does not. */
+function guardOnlyWhatFollowsAtOnce() {
+  setTimeout(() => {
+    if (!settle) confirmFrom = 0;
+  });
 }
 
 /**
@@ -113,8 +124,7 @@ export function confirmAction({
   if (!dialog) build();
   const replaced = settle;
   settle = null;
-  if (replaced) guardNextConfirm();
-  onScreen = false;
+  leaveScreen();
   if (replaced) replaced(false);
 
   titleEl.textContent = title;
@@ -135,7 +145,10 @@ export function confirmAction({
       onClose: () => {
         const pending = settle;
         settle = null;
-        if (pending) pending(false);
+        if (!pending) return;
+        leaveScreen();
+        guardOnlyWhatFollowsAtOnce();
+        pending(false);
       },
     });
   });

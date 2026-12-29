@@ -485,6 +485,42 @@ describe("2FA recovery codes UI", () => {
       }
     }
 
+    /* The server can take a while to check a link. */
+    async function linkWithSlowAnswer(kind, route) {
+      let answer;
+      const realFetch = global.fetch;
+      global.fetch = (url, options) =>
+        String(url).endsWith(route)
+          ? new Promise((resolve) => (answer = () => resolve({ ok: true, status: 200, json: async () => ({}) })))
+          : realFetch(url, options);
+      try {
+        await openLink(kind, "aaa.bbb.ccc");
+        if (kind === "magic_token") await settle(async () => confirmButton(".confirm-modal-confirm").click());
+      } finally {
+        global.fetch = realFetch;
+      }
+      return () => settle(async () => answer());
+    }
+
+    it("a late answer does not close what a newer link opened", async () => {
+      const answer = await linkWithSlowAnswer("magic_token", "/auth/magic-link/verify");
+      await openLink("reset_token", "newer");
+      await answer();
+      assert.ok($("auth-tab-reset-password").classList.contains("active"));
+      assert.equal($("auth-modal").classList.contains("active"), true);
+      assert.equal($("reset-token-input").value, "newer");
+      pressEscape();
+    });
+
+    it("a late answer does not open a dialog under a question", async () => {
+      const answer = await linkWithSlowAnswer("verify_token", "/auth/verify-email");
+      await openLink("magic_token", "aaa.bbb.ccc");
+      await answer();
+      assert.ok(confirmDialog());
+      assert.equal($("auth-modal").classList.contains("active"), false);
+      await settle(async () => confirmButton(".confirm-modal-cancel").click());
+    });
+
     it("a link closes the question an earlier link asked", async () => {
       await openLink("magic_token", "aaa.bbb.ccc");
       assert.ok(confirmDialog());

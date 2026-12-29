@@ -231,11 +231,11 @@ if (typeof window !== "undefined") {
 export const MAILED_LINK_HASH = /^#(reset_token|verify_token|magic_token)=([A-Za-z0-9._-]+)/;
 
 /**
- * The fragment as anything that records it may see it. auth-loader.js takes a
- * mailed token out of the address before others can look; this is for a browser
- * that runs something in between.
+ * The fragment as anything that records it may see it: a section's name, or
+ * nothing. auth-loader.js takes a mailed token out of the address before others
+ * can look; this is for a browser that runs something in between, and for a
+ * link that a mail program rewrote so that it no longer reads as one.
  */
-export function recordableHash() {
-  const { hash } = window.location;
-  return MAILED_LINK_HASH.test(hash) ? "" : hash;
+export function recordableHash(hash = window.location.hash) {
+  return /^#[\w/-]*$/.test(hash) ? hash : "";
 }

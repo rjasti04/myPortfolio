@@ -32,7 +32,7 @@ import {
 import { API_BASE } from "./analytics.js";
 import { closeAllDropdowns } from "./navigation.js";
 import { bindBackdropDismiss, closeModal, openModal } from "./modal.js";
-import { confirmAction, dismissConfirm } from "./confirm-dialog.js";
+import { confirmAction, dismissConfirm, isConfirmOpen } from "./confirm-dialog.js";
 import { copyText, escapeHTML, showToast } from "./utils.js";
 
 /* What a registration says, whether or not the address already had an
@@ -1808,9 +1808,14 @@ export function initAuthUI({ whenStyled = (open) => open() } = {}) {
     });
   }
 
-  function showLinkError(error, fallback) {
-    const message = errorMessageFor(error, fallback);
-    if (recoveryCodes) {
+  /* The server can take a while to check a link. By then the dialog may hold
+     something its answer must not close or cover: recovery codes nobody has
+     saved, a question, or what a newer link opened. */
+  let latestLink = 0;
+  const overtaken = (link) => link !== latestLink || Boolean(recoveryCodes) || isConfirmOpen();
+
+  function showLinkError(link, message) {
+    if (overtaken(link)) {
       showToast(message, "error");
       return;
     }
@@ -1819,9 +1824,9 @@ export function initAuthUI({ whenStyled = (open) => open() } = {}) {
   }
 
   /* A reset, verification or sign-in link: the one this page was opened from, or
-     one opened in this tab since. Recovery codes can come up while the server
-     checks one, and its answer must not wipe them. */
+     one opened in this tab since. */
   function openMailedLink() {
+    const link = ++latestLink;
     const linkTokens = takeAuthLinkTokens();
     const resetTokenParam = linkTokens.reset_token;
     if (resetTokenParam) {
@@ -1835,9 +1840,12 @@ export function initAuthUI({ whenStyled = (open) => open() } = {}) {
         try {
           const result = await verifyEmail(verifyTokenParam);
           showToast(result?.message || "Email address confirmed.", "success");
-          if (modal && !recoveryCodes) openAuthModal("login");
+          if (modal && !overtaken(link)) openAuthModal("login");
         } catch (e) {
-          showLinkError(e, "Couldn't confirm that email address. Request a new confirmation link.");
+          showLinkError(
+            link,
+            errorMessageFor(e, "Couldn't confirm that email address. Request a new confirmation link."),
+          );
         }
       })();
     }
@@ -1871,11 +1879,11 @@ export function initAuthUI({ whenStyled = (open) => open() } = {}) {
           if (result.requires_2fa) {
             askForTwoFactorCode(result.pre_auth_token);
           } else {
-            if (!recoveryCodes) closeAuthModal();
+            if (!overtaken(link)) closeAuthModal();
             window.dispatchEvent(new Event("auth-changed"));
           }
         } catch (e) {
-          showLinkError(e, "This sign-in link didn't work. Request a new one.");
+          showLinkError(link, errorMessageFor(e, "This sign-in link didn't work. Request a new one."));
         }
       })();
     }

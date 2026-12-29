@@ -121,7 +121,7 @@ Wires everything on `DOMContentLoaded` and owns the lazy-loading policy.
   before `register()` resolves, and a handler holding that `null` reloaded
   under the old worker while the new one stayed waiting.
 
-### `auth-ui.js` (2,193 lines)
+### `auth-ui.js` (2,218 lines)
 
 `export const REGISTER_SENT_MESSAGE` — the register panel's success copy, the
 same for a new address and one that already has an account.
@@ -221,8 +221,9 @@ pre-boot script does not run. Capturing `popstate` and `hashchange` listeners ta
 token, put the previous fragment back, and stop the event: the router, analytics and
 every other listener never see it. `request-mailed-link` then has the panel opened, by
 the loader or by `auth-ui.js` if it is already running. Over unsaved recovery codes it
-asks first. `recordableHash()` in `utils.js`, which analytics and the error reporter
-read, leaves such a fragment out as well.
+asks first, and the server's answer to a link never closes or covers what came up while
+it was checked. `recordableHash()` in `utils.js`, which analytics and the error reporter
+read, lets through only a plain section name.
 
 `takeLinkTokenFromQuery()` takes the token out of the query string of an older
 link. It is here because the token is a credential and `auth-ui.js` may arrive
@@ -1045,7 +1046,7 @@ lock — it used to write `document.body.style.overflow` directly, which neither
 preserves the scroll offset nor applies the `position: fixed` that is what
 actually stops iOS scroll-chaining.
 
-### `confirm-dialog.js` (135 lines)
+### `confirm-dialog.js` (155 lines)
 
 `confirmAction({title, body, confirmLabel, cancelLabel, destructive})`, which
 resolves to a boolean.
@@ -1066,6 +1067,8 @@ Callers: `chat.js` (delete one chat, clear all history) and `auth-ui.js`
 
 One question at a time: a second one answers the first with no. If the first
 was on screen, clicks on Confirm are ignored for 0.7 s, since they were aimed at it.
+The same goes for a question that follows at once from the answer to another, where
+the second half of a double click would land on it.
 
 ### `swipe-handler.js` (446 lines)
 

@@ -14,6 +14,11 @@ describe("recordableHash", () => {
     ["#reset_token=aaa.bbb.ccc", ""],
     ["#verify_token=aaa.bbb.ccc", ""],
     ["#magic_token=aaa.bbb.ccc", ""],
+    // As a mail program might rewrite one.
+    ["#RESET_TOKEN=aaa.bbb.ccc", ""],
+    ["#reset_token%3Daaa.bbb.ccc", ""],
+    ["#%72eset_token=aaa.bbb.ccc", ""],
+    ["#/reset_token=aaa.bbb.ccc", ""],
     ["#apps/dev-tools", "#apps/dev-tools"],
     ["", ""],
   ]) {

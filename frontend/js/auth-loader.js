@@ -15,7 +15,7 @@
  */
 
 import { enableStylesheet } from "./lazy-styles.js";
-import { MAILED_LINK_HASH, showToast } from "./utils.js";
+import { MAILED_LINK_HASH, recordableHash, showToast } from "./utils.js";
 
 /* auth.js's AUTH_TOKEN_KEY and REFRESH_TOKEN_KEY, repeated because of the rule
    above. auth-loader.test.js holds the two files to the same names. */
@@ -95,7 +95,7 @@ function onAddressChange(event) {
   if (!MAILED_LINK_HASH.test(new URL(event.newURL).hash)) return;
   event.stopImmediatePropagation();
   const { pathname, search } = window.location;
-  window.history.replaceState(null, "", pathname + search + new URL(event.oldURL).hash);
+  window.history.replaceState(null, "", pathname + search + recordableHash(new URL(event.oldURL).hash));
   window.dispatchEvent(new Event("request-mailed-link"));
 }
 
