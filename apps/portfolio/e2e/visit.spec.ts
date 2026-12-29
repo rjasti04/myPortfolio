@@ -61,7 +61,13 @@ test("pulling down reloads the page, and the AI view within its frame", async ({
     const indicator = page.locator(own);
     await expect(indicator).toBeAttached();
     await page.evaluate(() => (document.documentElement.dataset.before = ""));
-    const start = ((await page.locator(scroller).boundingBox())?.y ?? 0) + 60;
+    // While one section slides to the next, a touch lands on the page and not on the section.
+    const start = await page
+      .waitForFunction((target) => {
+        const y = (document.querySelector(target)?.getBoundingClientRect().y ?? 0) + 60;
+        return document.elementFromPoint(200, y)?.closest(target) ? y : 0;
+      }, scroller)
+      .then((y) => y.jsonValue());
     const lift = await pullDown(page, start, 120);
     await expect(indicator).toHaveAttribute("style", /--ptr-progress: 1;/);
     await lift();
