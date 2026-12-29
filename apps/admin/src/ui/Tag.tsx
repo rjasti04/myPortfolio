@@ -1,34 +1,38 @@
 import { clsx } from "clsx";
-import type { LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import type { Tone } from "@/domain/labels/shell";
 
-const TONES: Record<Tone, string> = {
-  neutral: "border-line bg-sunken text-fg-soft",
-  accent: "border-transparent bg-accent-tint text-accent-fg",
-  good: "border-transparent bg-good-tint text-good-fg",
-  warn: "border-transparent bg-warn-tint text-warn-fg",
-  bad: "border-transparent bg-bad-tint text-bad-fg",
+/** A short label on something: "New", "Proxy", "Archived". A state is a `Status`. */
+export function Tag({ children }: { children: ReactNode }) {
+  return (
+    <span className="inline-flex items-center rounded-sm border border-line bg-sunken px-1.5 text-xs font-medium whitespace-nowrap text-fg-soft">
+      {children}
+    </span>
+  );
+}
+
+const DOTS: Record<Tone, string> = {
+  neutral: "border border-edge",
+  accent: "bg-accent",
+  good: "bg-good",
+  warn: "bg-warn",
+  bad: "bg-bad-fg",
 };
 
-/** A short label: a role, a status, a permission. Its words say it; the colour only repeats them. */
-export function Tag({
-  tone = "neutral",
-  icon: Icon,
-  children,
-}: {
-  tone?: Tone;
-  icon?: LucideIcon;
-  children: ReactNode;
-}) {
+const WORDS: Record<Tone, string> = {
+  neutral: "text-fg-soft",
+  accent: "text-fg",
+  good: "text-fg",
+  // Only what needs attention is coloured text, and heavier too.
+  warn: "font-semibold text-warn",
+  bad: "font-semibold text-bad-fg",
+};
+
+/** A state: a dot and its word. The word says it; the colour only repeats it. */
+export function Status({ tone, children }: { tone: Tone; children: ReactNode }) {
   return (
-    <span
-      className={clsx(
-        "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium whitespace-nowrap",
-        TONES[tone],
-      )}
-    >
-      {Icon && <Icon aria-hidden size={11} />}
+    <span className={clsx("inline-flex items-center gap-1.5 whitespace-nowrap", WORDS[tone])}>
+      <span aria-hidden className={clsx("size-2 shrink-0 rounded-full", DOTS[tone])} />
       {children}
     </span>
   );

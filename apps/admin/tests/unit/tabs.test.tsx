@@ -123,14 +123,13 @@ describe("the tabs an account may open", () => {
     expect(screen.getByRole("link", { name: "Users" })).toHaveAttribute("aria-current", "page");
   });
 
-  it("are offered as a bottom bar with a More dialog on phone widths", async () => {
+  it("are all in the one bar at the foot of the page on phone widths", async () => {
     onPhone();
     const { user: person } = await open("/visitors", adminRoutes());
     await heading("Visitors");
     expect(screen.getByRole("link", { name: "Visitors" })).toHaveAttribute("aria-current", "page");
-    await person.click(screen.getByRole("button", { name: "More" }));
-    const dialog = await screen.findByRole("dialog", { name: "More sections" });
-    expect(dialog).toBeVisible();
+    expect(tabNames()).toEqual(ALL);
+    expect(screen.queryByRole("button", { name: "More" })).toBeNull();
     await person.click(screen.getByRole("link", { name: "Logs" }));
     expect(await heading("Logs")).toBeVisible();
     expect(address()).toBe("/admin/logs");

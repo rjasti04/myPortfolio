@@ -46,9 +46,9 @@ Every page is built, and Hunter is cut over: the release serves `apps/hunter/` a
 
 ### Admin progress
 
-A redesign with the old page's tabs and permissions, in a design of its own: an
-operator console with its own tokens, the system fonts and charts drawn in the page
-(owner, 2026-12-24). Each tab has its own address (`/admin/overview`,
+A redesign with the old page's tabs and permissions (owner, 2026-12-24), since
+2026-12-29 in the site's own look (ADR-040): its own tokens, the site's Geist font and
+charts drawn in the page. Each tab has its own address (`/admin/overview`,
 `/admin/visitors`, …), and the old page's `admin.html#tab` addresses lead to it. It
 is delivered in three steps, and with step C every tab is built. Admin is cut over: the
 release serves `apps/admin/` at `/admin/` (#413, deployed 2026-12-24), and the old page

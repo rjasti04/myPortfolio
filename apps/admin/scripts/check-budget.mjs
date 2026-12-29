@@ -16,11 +16,10 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const DIST = fileURLToPath(new URL("../dist", import.meta.url));
-// JS stays at 360 KiB (the menu library loads on first use). CSS is 40 KiB (matching Hunter)
-// to hold @font-face declarations, dark chassis tokens, elevation and chart/table utilities.
-// Self-hosted latin-subset IBM Plex Sans + Mono .woff2 files are capped separately at 160 KiB.
+// JS stays at 360 KiB (the menu library loads on first use), CSS at 40 KiB (matching Hunter).
+// The one self-hosted font, the site's variable latin Geist (29 KiB), is capped separately.
 const CEILING_KIB = { js: 360, css: 40, html: 2 };
-const FONT_CEILING_KIB = 160;
+const FONT_CEILING_KIB = 40;
 const TAB_CEILING_KIB = 40;
 
 const page = join(DIST, "index.html");

@@ -49,12 +49,11 @@ for (const theme of ["light", "dark"]) {
     await page.keyboard.press("Escape");
 
     if (isMobile) {
-      await page.getByRole("button", { name: "More" }).click();
-      const more = page.getByRole("dialog", { name: "More sections" });
-      await expect(more).toBeVisible();
-      await expect(more.getByRole("link", { name: "Logs" })).toBeVisible();
-      expect(await accessibilityProblems(page), "more sections").toEqual([]);
-      await more.getByRole("link", { name: "Logs" }).click();
+      // Every tab is in the bar at the foot of the page: none waits behind a "More".
+      const bar = page.getByRole("navigation", { name: "Admin sections" });
+      await expect(bar.getByRole("link")).toHaveCount(6);
+      await expect(bar).toBeInViewport({ ratio: 1 });
+      await bar.getByRole("link", { name: "Logs" }).click();
       await expect(heading(page, "Logs")).toBeVisible();
     }
     // Radix's menus would lock the page's scroll with a <style> element; the policy refuses it.

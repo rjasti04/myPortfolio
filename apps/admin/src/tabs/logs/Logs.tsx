@@ -1,21 +1,11 @@
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { clsx } from "clsx";
-import {
-  ArrowUp,
-  ChevronDown,
-  ChevronRight,
-  Copy,
-  Filter,
-  Info,
-  RotateCw,
-  Search,
-  TriangleAlert,
-  X,
-} from "lucide-react";
+import { ArrowUp, ChevronDown, ChevronRight, Copy, Filter, Search, X } from "lucide-react";
 import { memo, type RefObject, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { AdminError, request } from "@/api/client";
 import { tabKey } from "@/api/queries";
+import { PageHead } from "@/app/PageHead";
 import { LEVEL_TONES, LOG_LEVELS, LOG_SERVICES } from "@/domain/labels/logs";
 import {
   appendOlder,
@@ -52,13 +42,12 @@ import {
   summaryTitle,
   viewFrom,
 } from "@/domain/logs";
+import { FIELD } from "@/ui/box";
 import { Button } from "@/ui/Button";
-import { PageHead, Panel } from "@/ui/Layout";
-import { Empty, Loading, Message } from "@/ui/States";
-import { Tag } from "@/ui/Tag";
-
-const segment =
-  "min-h-8 rounded-md px-2.5 text-xs font-medium whitespace-nowrap text-fg-soft transition-colors duration-150 hover:text-fg pointer-coarse:min-h-10 aria-pressed:bg-surface aria-pressed:font-semibold aria-pressed:text-fg aria-pressed:shadow-raise aria-pressed:ring-1 aria-pressed:ring-line";
+import { Panel } from "@/ui/Panel";
+import { Segment, Segments } from "@/ui/Segments";
+import { Empty, Failure, Loading, Message } from "@/ui/States";
+import { Status } from "@/ui/Tag";
 
 type Notice = { text: string; tone: "warn" | "bad" };
 
@@ -361,86 +350,92 @@ export default function Logs() {
 
   return (
     <>
-      <PageHead
-        title="Logs"
+      <PageHead title="Logs" />
+
+      <Panel
+        title={LOGS_WORDS.title}
         description={LOGS_WORDS.subtitle}
+        isFlush
         actions={
           <Button
             aria-pressed={isLive}
             title={isLive ? LOGS_WORDS.pauseLive : LOGS_WORDS.startLive}
-            className="aria-pressed:border-good aria-pressed:bg-good-tint aria-pressed:text-good-fg"
+            className="aria-pressed:border-accent aria-pressed:bg-accent-tint aria-pressed:text-accent-fg"
             onClick={toggleLive}
           >
             <span
               aria-hidden
-              className={clsx("size-2 rounded-full", isLive ? "bg-good motion-safe:animate-pulse" : "bg-fg-faint")}
+              className={clsx(
+                "size-2 rounded-full",
+                isLive ? "bg-accent motion-safe:animate-pulse" : "border border-edge",
+              )}
             />
             {LOGS_WORDS.liveTail}
           </Button>
         }
-      />
-
-      <div className="mb-4 flex flex-wrap items-center gap-2.5 rounded-xl border border-line bg-surface p-3 shadow-card">
-        <FilterGroup
-          label={LOGS_WORDS.serviceGroup}
-          options={LOG_SERVICES}
-          value={filters.service}
-          name="service"
-          firstRef={firstService}
-          onPick={(service) => apply({ service })}
-        />
-        <FilterGroup
-          label={LOGS_WORDS.levelGroup}
-          options={LOG_LEVELS}
-          value={filters.level}
-          name="level"
-          onPick={(level) => apply({ level })}
-        />
-        <SearchBox
-          input={input}
-          defaultValue={filters.query}
-          onType={() => {
-            clearTimeout(searchTimer.current);
-            searchTimer.current = setTimeout(commitSearch, SEARCH_DEBOUNCE_MS);
-          }}
-          onCommit={commitSearch}
-        />
-        {filters.requestId && (
-          <span
-            className="inline-flex min-w-0 items-center gap-1 rounded-lg border border-edge bg-sunken py-0.5 pr-0.5 pl-2.5 font-mono text-xs font-medium"
-            title={filters.requestId}
-          >
-            <Filter aria-hidden size={13} className="shrink-0 text-accent-fg" />
-            <span className="truncate">{LOGS_WORDS.requestPill(filters.requestId)}</span>
-            <Button
-              ref={ridClear}
-              isIcon
-              look="quiet"
-              icon={X}
-              aria-label={LOGS_WORDS.clearRequest}
-              onClick={() => {
-                apply({ requestId: "" });
-                input.current?.focus();
-              }}
-            />
-          </span>
-        )}
-        {isActive && (
-          <Button
-            look="quiet"
-            onClick={() => {
-              if (input.current) input.current.value = "";
-              apply({ ...DEFAULT_FILTERS });
-              // Reset goes with it; land on the first filter rather than the page.
-              firstService.current?.focus();
+      >
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-2.5 border-b border-line px-4 py-3 sm:px-5">
+          <FilterGroup
+            label={LOGS_WORDS.serviceGroup}
+            word="Service"
+            options={LOG_SERVICES}
+            value={filters.service}
+            name="service"
+            firstRef={firstService}
+            onPick={(service) => apply({ service })}
+          />
+          <FilterGroup
+            label={LOGS_WORDS.levelGroup}
+            word="Level"
+            options={LOG_LEVELS}
+            value={filters.level}
+            name="level"
+            onPick={(level) => apply({ level })}
+          />
+          <SearchBox
+            input={input}
+            defaultValue={filters.query}
+            onType={() => {
+              clearTimeout(searchTimer.current);
+              searchTimer.current = setTimeout(commitSearch, SEARCH_DEBOUNCE_MS);
             }}
-          >
-            {LOGS_WORDS.reset}
-          </Button>
-        )}
-      </div>
-
-      <Panel title={LOGS_WORDS.title} isFlush>
+            onCommit={commitSearch}
+          />
+          {filters.requestId && (
+            <span
+              className="inline-flex min-w-0 items-center gap-1.5 rounded-md border border-accent bg-accent-tint pl-2.5 text-sm font-medium text-accent-fg"
+              title={filters.requestId}
+            >
+              <Filter aria-hidden size={14} className="shrink-0" />
+              <span className="truncate">{LOGS_WORDS.requestPill(filters.requestId)}</span>
+              <Button
+                ref={ridClear}
+                isIcon
+                isSmall
+                look="quiet"
+                icon={X}
+                aria-label={LOGS_WORDS.clearRequest}
+                onClick={() => {
+                  apply({ requestId: "" });
+                  input.current?.focus();
+                }}
+              />
+            </span>
+          )}
+          {isActive && (
+            <Button
+              look="quiet"
+              onClick={() => {
+                if (input.current) input.current.value = "";
+                apply({ ...DEFAULT_FILTERS });
+                // Reset goes with it; land on the first filter rather than the page.
+                firstService.current?.focus();
+              }}
+            >
+              {LOGS_WORDS.reset}
+            </Button>
+          )}
+        </div>
         {page && <Summary page={page} onPick={(item) => apply(summaryFilters(item))} />}
         <div
           ref={region}
@@ -449,7 +444,7 @@ export default function Logs() {
           aria-busy={query.isFetching || undefined}
           // A scrolling region has to be reachable by keyboard to be scrolled.
           tabIndex={0}
-          className="max-h-[70vh] overflow-y-auto overscroll-contain focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
+          className="max-h-[70vh] overflow-y-auto overscroll-contain focus-visible:-outline-offset-2"
           onScroll={() => {
             if (now.current.view?.pending.length && !isReading()) release({ scroll: false });
           }}
@@ -462,24 +457,28 @@ export default function Logs() {
             </div>
           )}
           {notice && !isFailed && (
-            <div className="px-4 pt-3">
+            <div className="px-4 pt-3 sm:px-5">
               <Message tone={notice.tone}>{notice.text}</Message>
             </div>
           )}
           {isFailed ? (
-            <Trouble title={LOGS_WORDS.logsUnavailable} detail={failureText(query.error)} onRetry={retry} />
+            <div className="p-4">
+              <Failure title={LOGS_WORDS.logsUnavailable} detail={failureText(query.error)} onRetry={retry} />
+            </div>
           ) : !view ? (
-            <div className="px-4 py-3">
+            <div className="px-5 py-4">
               <Loading rows={3} label="Loading logs…" />
             </div>
           ) : page && isStoreDown(page) ? (
-            <Trouble
-              title={LOGS_WORDS.storeUnavailable}
-              detail={page.detail || LOGS_WORDS.storeDetail}
-              onRetry={retry}
-            />
+            <div className="p-4">
+              <Failure
+                title={LOGS_WORDS.storeUnavailable}
+                detail={page.detail || LOGS_WORDS.storeDetail}
+                onRetry={retry}
+              />
+            </div>
           ) : view.entries.length ? (
-            <ol aria-label="Log entries, newest first">
+            <ol aria-label="Log entries, newest first" className="divide-y divide-line">
               {view.entries.map((entry) => (
                 <Row
                   key={entry.id}
@@ -492,14 +491,14 @@ export default function Logs() {
               ))}
             </ol>
           ) : empty ? (
-            <div className="px-4">
+            <div className="px-4 py-4 sm:px-5">
               <Empty>{empty}</Empty>
             </div>
           ) : null}
         </div>
         {view && page?.status === "connected" && (
-          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-t border-line bg-sunken/50 px-4 py-2.5">
-            <span className="font-mono text-xs text-fg-soft">{scopeText(view)}</span>
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-t border-line px-4 py-2.5 sm:px-5">
+            <span className="text-sm text-fg-soft">{scopeText(view)}</span>
             {canLoadOlder(view) && !query.isPlaceholderData && (
               <Button ref={olderButton} icon={ChevronDown} isBusy={isOlderBusy} onClick={() => void loadOlder()}>
                 {LOGS_WORDS.loadOlder}
@@ -517,6 +516,8 @@ export default function Logs() {
 
 interface FilterGroupProps {
   label: string;
+  /** What it filters, shown before the choices. `label` says it to a screen reader. */
+  word: string;
   options: readonly (readonly [string, string])[];
   value: string;
   name: string;
@@ -525,29 +526,30 @@ interface FilterGroupProps {
 }
 
 /** One choice of a few, as pressed buttons: the old page's filter row. */
-function FilterGroup({ label, options, value, name, firstRef, onPick }: FilterGroupProps) {
+function FilterGroup({ label, word, options, value, name, firstRef, onPick }: FilterGroupProps) {
   return (
-    <div
-      role="group"
-      aria-label={label}
-      className="flex flex-wrap gap-0.5 rounded-lg border border-line bg-sunken p-0.5"
-    >
-      {options.map(([key, text], index) => (
-        <button
-          key={key}
-          ref={index === 0 ? firstRef : undefined}
-          type="button"
-          data-filter={name}
-          data-value={key}
-          aria-pressed={value === key}
-          className={segment}
-          onClick={() => {
-            if (value !== key) onPick(key);
-          }}
-        >
-          {text}
-        </button>
-      ))}
+    <div className="flex flex-wrap items-center gap-x-2 max-sm:w-full">
+      <span aria-hidden className="text-sm text-fg-soft max-sm:w-full">
+        {word}
+      </span>
+      <Segments label={label} className="flex-wrap max-sm:w-full">
+        {options.map(([key, text], index) => (
+          <Segment
+            key={key}
+            ref={index === 0 ? firstRef : undefined}
+            data-filter={name}
+            data-value={key}
+            isPicked={value === key}
+            look="tinted"
+            className="max-sm:flex-auto max-sm:px-1"
+            onClick={() => {
+              if (value !== key) onPick(key);
+            }}
+          >
+            {text}
+          </Segment>
+        ))}
+      </Segments>
     </div>
   );
 }
@@ -563,14 +565,14 @@ interface SearchBoxProps {
 function SearchBox({ input, defaultValue, onType, onCommit }: SearchBoxProps) {
   const id = useId();
   return (
-    <div role="search" className="relative min-w-0 flex-1 basis-56 sm:max-w-sm">
+    <div role="search" className="relative min-w-0 flex-[1_1_14rem]">
       <label htmlFor={id} className="sr-only">
         {LOGS_WORDS.search}
       </label>
       <Search
         aria-hidden
         size={15}
-        className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-fg-faint"
+        className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-fg-soft"
       />
       <input
         ref={input}
@@ -588,7 +590,7 @@ function SearchBox({ input, defaultValue, onType, onCommit }: SearchBoxProps) {
           event.preventDefault();
           onCommit();
         }}
-        className="min-h-9 w-full rounded-lg border border-edge bg-surface pr-3 pl-9 text-sm text-fg shadow-raise placeholder:text-fg-faint pointer-coarse:min-h-11 pointer-coarse:text-base"
+        className={clsx(FIELD, "pl-9")}
       />
     </div>
   );
@@ -598,16 +600,12 @@ function SearchBox({ input, defaultValue, onType, onCommit }: SearchBoxProps) {
 function Summary({ page, onPick }: { page: LogsView["page"]; onPick: (item: ServiceSummary) => void }) {
   const isUp = page.status === "connected" || page.status === "empty";
   const counts = Array.isArray(page.summary) ? page.summary : null;
-  const Icon = isUp ? Info : TriangleAlert;
   return (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-line bg-sunken/50 px-4 py-2.5 text-xs text-fg-soft">
-      <span className="inline-flex items-center gap-1.5">
-        <Icon aria-hidden size={14} className={clsx("shrink-0", isUp ? "text-accent-fg" : "text-warn-fg")} />
-        {storeText(page)}
-      </span>
+    <div className="flex flex-wrap items-center gap-x-6 gap-y-1.5 border-b border-line px-4 py-2 text-sm text-fg-soft sm:px-5">
+      <Status tone={isUp ? "good" : "warn"}>{storeText(page)}</Status>
       {counts && page.summary_scanned > 0 && (
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span>{LOGS_WORDS.newest(page.summary_scanned)}</span>
+        <div className="flex flex-wrap items-center gap-x-5 sm:gap-x-1.5">
+          <span className="max-sm:w-full">{LOGS_WORDS.newest(page.summary_scanned)}</span>
           {!counts.length && <span>{LOGS_WORDS.noWarnings}</span>}
           {counts.map((item) => (
             <button
@@ -616,8 +614,8 @@ function Summary({ page, onPick }: { page: LogsView["page"]; onPick: (item: Serv
               title={summaryTitle(item)}
               data-summary={item.service}
               className={clsx(
-                "inline-flex min-h-7 items-center rounded-lg border border-transparent px-2.5 font-mono text-xs font-medium shadow-raise transition-colors duration-150 hover:bg-hover pointer-coarse:min-h-10",
-                item.errors ? "bg-bad-tint text-bad-fg" : "bg-warn-tint text-warn-fg",
+                "inline-flex min-h-7 items-center rounded-md font-semibold sm:px-2 underline-offset-2 hover:bg-hover hover:underline pointer-coarse:min-h-11",
+                item.errors ? "text-bad-fg" : "text-warn",
               )}
               onClick={() => onPick(item)}
             >
@@ -630,26 +628,11 @@ function Summary({ page, onPick }: { page: LogsView["page"]; onPick: (item: Serv
   );
 }
 
-/** A list that could not be read: what happened, and Retry. */
-function Trouble({ title, detail, onRetry }: { title: string; detail: string; onRetry: () => void }) {
-  return (
-    <div className="p-4">
-      <div role="alert" className="rounded-lg border border-line border-l-[3px] border-l-bad bg-bad-tint px-3.5 py-3">
-        <p className="text-sm font-semibold text-bad-fg">{title}</p>
-        <p className="mt-0.5 text-sm text-fg-soft">{detail}</p>
-        <Button icon={RotateCw} className="mt-2.5" onClick={onRetry}>
-          Retry
-        </Button>
-      </div>
-    </div>
-  );
-}
-
 function LogTime({ value }: { value: unknown }) {
   const time = logTime(value);
   if (!time) return <span>—</span>;
   return (
-    <time dateTime={time.iso} title={time.title}>
+    <time dateTime={time.iso} title={time.title} className="whitespace-nowrap">
       {time.label}
     </time>
   );
@@ -670,37 +653,31 @@ const Row = memo(function Row({ entry, isOpen, onToggle, onDrill, onCopy }: RowP
   const tone = LEVEL_TONES[level] ?? "neutral";
   const isExpandable = hasDetails(entry);
   const raw = entry.raw && Object.keys(entry.raw).length ? entry.raw : null;
-  const stripe =
-    tone === "bad"
-      ? "border-l-bad bg-surface hover:bg-hover"
-      : tone === "warn"
-        ? "border-l-warn bg-surface hover:bg-hover"
-        : "border-l-transparent odd:bg-surface even:bg-sunken/50 hover:bg-hover";
   return (
-    <li
-      className={clsx(
-        "border-b border-line border-l-[3px] px-4 py-2 transition-colors duration-150 last:border-b-0",
-        stripe,
-      )}
-      data-id={entry.id}
-      data-level={level}
-    >
-      <div className="flex flex-wrap items-start gap-x-3 gap-y-1">
-        <span className="flex shrink-0 items-center gap-2 pt-1 font-mono text-xs text-fg-soft tabular-nums">
-          <LogTime value={entry.timestamp} />
-          <span className="font-sans font-medium text-fg">{serviceLabel(entry.service)}</span>
-          <Tag tone={tone}>{level}</Tag>
+    <li className="px-4 py-1.5 hover:bg-hover sm:px-5 lg:py-1" data-id={entry.id} data-level={level}>
+      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 lg:grid-cols-[8.25rem_4.5rem_5.5rem_minmax(0,1fr)_6rem] lg:items-start">
+        <span className="flex flex-wrap items-center gap-x-3 text-sm lg:col-span-3 lg:grid lg:grid-cols-subgrid lg:py-1.25">
+          <span className="text-fg-soft max-sm:w-full">
+            <LogTime value={entry.timestamp} />
+          </span>
+          <span className="font-medium text-fg">{serviceLabel(entry.service)}</span>
+          {tone === "neutral" ? (
+            <span className="text-fg-soft lg:pl-3.5">{level}</span>
+          ) : (
+            <Status tone={tone}>{level}</Status>
+          )}
         </span>
         <span
           data-message
-          className="min-w-0 flex-1 basis-full pt-1 font-mono text-xs whitespace-pre-wrap text-fg [overflow-wrap:anywhere] sm:basis-0"
+          className="min-w-0 py-0.5 font-mono text-sm whitespace-pre-wrap text-fg [overflow-wrap:anywhere] max-lg:col-span-2 max-lg:row-start-2 lg:py-1.25"
         >
           {entry.message || "—"}
         </span>
-        <span className="ml-auto flex shrink-0 gap-0.5">
+        <span className="flex shrink-0 justify-end">
           {entry.request_id && (
             <Button
               isIcon
+              isSmall
               look="quiet"
               icon={Filter}
               aria-label={LOGS_WORDS.onlyRequest(entry.request_id)}
@@ -709,6 +686,7 @@ const Row = memo(function Row({ entry, isOpen, onToggle, onDrill, onCopy }: RowP
           )}
           <Button
             isIcon
+            isSmall
             look="quiet"
             icon={Copy}
             aria-label={LOGS_WORDS.copyLine}
@@ -717,6 +695,7 @@ const Row = memo(function Row({ entry, isOpen, onToggle, onDrill, onCopy }: RowP
           {isExpandable && (
             <Button
               isIcon
+              isSmall
               look="quiet"
               icon={isOpen ? ChevronDown : ChevronRight}
               aria-label={isOpen ? LOGS_WORDS.hideDetails : LOGS_WORDS.showDetails}
@@ -728,19 +707,19 @@ const Row = memo(function Row({ entry, isOpen, onToggle, onDrill, onCopy }: RowP
         </span>
       </div>
       {isOpen && isExpandable && (
-        <div id={drawer} className="mt-2 mb-1 rounded-lg border border-line bg-sunken p-3 text-xs">
+        <div id={drawer} className="mt-1 mb-2 rounded-lg bg-sunken p-3.5 text-sm">
           {(entry.host || entry.request_id) && (
-            <p className="mb-2 flex flex-wrap gap-x-4 gap-y-0.5 font-mono text-fg-soft [overflow-wrap:anywhere]">
+            <p className="mb-2 flex flex-wrap gap-x-4 gap-y-0.5 text-fg-soft [overflow-wrap:anywhere]">
               {entry.host && <span>{LOGS_WORDS.host(entry.host)}</span>}
               {entry.request_id && <span>{LOGS_WORDS.request(entry.request_id)}</span>}
             </p>
           )}
           {raw && (
-            <pre className="mb-2 overflow-x-auto font-mono text-xs whitespace-pre-wrap [overflow-wrap:anywhere]">
+            <pre className="mb-3 overflow-x-auto font-mono text-xs whitespace-pre-wrap [overflow-wrap:anywhere]">
               {JSON.stringify(raw, null, 2)}
             </pre>
           )}
-          <Button look="secondary" icon={Copy} onClick={() => void onCopy(JSON.stringify(entry, null, 2))}>
+          <Button isSmall icon={Copy} onClick={() => void onCopy(JSON.stringify(entry, null, 2))}>
             {LOGS_WORDS.copyJson}
           </Button>
         </div>

@@ -28,7 +28,16 @@ export function Paged<Row>({ rows, noun, emptyText, children, extra }: PagedProp
       {children(rows.slice(offset, offset + CARD_PAGE_SIZE))}
       {extra}
       {rows.length > CARD_PAGE_SIZE && (
-        <Pager isCompact offset={offset} limit={CARD_PAGE_SIZE} total={rows.length} noun={noun} onChange={setOffset} />
+        <div className="mt-auto pt-3">
+          <Pager
+            isCompact
+            offset={offset}
+            limit={CARD_PAGE_SIZE}
+            total={rows.length}
+            noun={noun}
+            onChange={setOffset}
+          />
+        </div>
       )}
     </>
   );
@@ -42,7 +51,6 @@ interface PagedBarsProps<Row> {
   value: (row: Row) => number;
   detail?: (row: Row) => string | null;
   title?: (row: Row) => string | undefined;
-  isMono?: boolean;
   extra?: ReactNode;
 }
 

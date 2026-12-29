@@ -362,7 +362,7 @@ tests read now that the old Admin page is gone. Both are required checks in
 3. `npm test` — Vitest
 4. `npm run build`, then `npm run test:dist` — the live page's security policy, and
    every file the page names
-5. `npm run check:budget` (first load: 360 KiB of JS, 32 KiB of CSS, 2 KiB of HTML; each tab 40 KiB more at most),
+5. `npm run check:budget` (first load: 360 KiB of JS, 40 KiB of CSS, 2 KiB of HTML, 40 KiB of fonts; each tab 40 KiB more at most),
    `npm run check:boundaries`
 6. `npx playwright install --with-deps chromium`, then `npm run test:e2e`
 7. `npm audit --omit=dev --audit-level=high` — **blocking**, as for Quant

@@ -5,6 +5,7 @@ import { type FormEvent, useEffect, useLayoutEffect, useRef, useState } from "re
 import { request } from "@/api/client";
 import { tabKey } from "@/api/queries";
 import { useNotify } from "@/app/notices";
+import { PageHead } from "@/app/PageHead";
 import { useAsk } from "@/app/questions";
 import { formatDate } from "@/domain/format";
 import { THEME_COLOURS, THEME_MODES } from "@/domain/labels/theme";
@@ -36,12 +37,13 @@ import {
   withTyped,
 } from "@/domain/theme";
 import { BUILT_IN_COLOURS } from "@/styles/site-palette";
+import { FIELD } from "@/ui/box";
 import { Button } from "@/ui/Button";
 import { Select } from "@/ui/Field";
-import { PageHead, Panel } from "@/ui/Layout";
+import { Panel } from "@/ui/Panel";
 import { Failure, Loading } from "@/ui/States";
 import { SaveAs, SavedThemes, useSavedThemes } from "./Library";
-import { FIELD, failureText, INK, isDenied, isGone, paint } from "./paint";
+import { failureText, INK, isDenied, isGone, paint } from "./paint";
 
 const SITE_KEY = tabKey("theme", "site");
 
@@ -194,38 +196,37 @@ export default function Theme() {
           <Loading rows={4} />
         </Panel>
       ) : (
-        <>
+        <div className="grid items-start gap-3.5 lg:grid-cols-[minmax(0,1fr)_22rem] xl:grid-cols-[minmax(0,1fr)_25rem]">
           <Panel title={THEME_WORDS.title} meta={savedLabel(saved, formatDate(saved?.updated_at))}>
-            <p className="max-w-prose text-sm text-fg-soft">{THEME_WORDS.intro}</p>
-            <form noValidate className="mt-3" onSubmit={(event) => void save(event)}>
-              <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-                <div className="flex min-w-0 flex-col gap-3">
+            <p className="max-w-prose text-fg-soft">{THEME_WORDS.intro}</p>
+            <form noValidate className="mt-4" onSubmit={(event) => void save(event)}>
+              <div className="grid gap-x-8 gap-y-4 md:grid-cols-2">
+                <div className="flex min-w-0 flex-col gap-4">
                   <Select
                     label="Mode"
                     value={draft.mode}
                     options={THEME_MODES}
                     onChange={(mode) => setDraft({ ...draft, mode: mode as "" | ThemeMode })}
-                    className="max-w-xs"
                   />
-                  <fieldset className="flex min-w-0 flex-col gap-3">
-                    <legend className="mb-1 text-[11px] font-semibold tracking-wider text-fg-soft uppercase">
-                      Colours
-                    </legend>
-                    {THEME_COLOURS.map(([key, label]) => (
-                      <ColourField
-                        key={key}
-                        id={`admin-theme-${key}`}
-                        label={label}
-                        typed={draft.typed[key]}
-                        good={draft.good[key]}
-                        isValid={isColourValid(draft, key)}
-                        field={(node) => {
-                          hexFields.current[key] = node;
-                        }}
-                        onType={(value) => setDraft(withTyped(draft, key, value))}
-                        onPick={(value) => setDraft(withColours(draft, { [key]: value }))}
-                      />
-                    ))}
+                  <fieldset className="min-w-0">
+                    <legend className="mb-2 font-semibold">Colours</legend>
+                    <div className="space-y-2.5">
+                      {THEME_COLOURS.map(([key, label]) => (
+                        <ColourField
+                          key={key}
+                          id={`admin-theme-${key}`}
+                          label={label}
+                          typed={draft.typed[key]}
+                          good={draft.good[key]}
+                          isValid={isColourValid(draft, key)}
+                          field={(node) => {
+                            hexFields.current[key] = node;
+                          }}
+                          onType={(value) => setDraft(withTyped(draft, key, value))}
+                          onPick={(value) => setDraft(withColours(draft, { [key]: value }))}
+                        />
+                      ))}
+                    </div>
                   </fieldset>
                 </div>
                 <Preview colours={draft.good} />
@@ -243,7 +244,14 @@ export default function Theme() {
                 >
                   Reset to built-in
                 </Button>
-                <Button ref={saveButton} type="submit" look="primary" icon={Check} isBusy={publish.isPending}>
+                <Button
+                  ref={saveButton}
+                  type="submit"
+                  look="primary"
+                  icon={Check}
+                  isBusy={publish.isPending}
+                  className="ml-auto max-sm:w-full"
+                >
                   Save
                 </Button>
               </div>
@@ -254,7 +262,7 @@ export default function Theme() {
             <SaveAs library={library} />
           </Panel>
           <SavedThemes library={library} published={publishedOf(saved)} onLoad={load} />
-        </>
+        </div>
       )}
     </>
   );
@@ -275,37 +283,33 @@ interface ColourFieldProps {
 function ColourField({ id, label, typed, good, isValid, field, onType, onPick }: ColourFieldProps) {
   const errorId = `${id}-error`;
   return (
-    <div className="flex min-w-0 flex-col gap-1">
-      <label htmlFor={id} className="text-xs font-medium text-fg-soft">
-        {label}
-      </label>
-      <div className="flex items-center gap-2.5">
-        <input
-          type="color"
-          id={`${id}-picker`}
-          aria-label={`${label} colour picker`}
-          value={good}
-          onChange={(event) => onPick(event.target.value)}
-          className="h-9 w-12 shrink-0 rounded-lg border border-edge bg-surface p-0.5 shadow-raise pointer-coarse:h-11"
-        />
-        <input
-          ref={field}
-          type="text"
-          id={id}
-          name={id.replace("admin-theme-", "")}
-          inputMode="text"
-          maxLength={7}
-          autoComplete="off"
-          spellCheck={false}
-          required
-          value={typed}
-          aria-invalid={isValid ? undefined : true}
-          aria-describedby={errorId}
-          onChange={(event) => onType(event.target.value)}
-          className={clsx(FIELD, "max-w-[9.5rem] font-mono uppercase")}
-        />
-      </div>
-      <p id={errorId} hidden={isValid} className="text-xs text-bad-fg">
+    <div className="grid grid-cols-[minmax(0,1fr)_auto_7rem] items-center gap-x-2">
+      <label htmlFor={id}>{label}</label>
+      <input
+        type="color"
+        id={`${id}-picker`}
+        aria-label={`${label} colour picker`}
+        value={good}
+        onChange={(event) => onPick(event.target.value)}
+        className="h-9 w-12 rounded-md border border-edge bg-surface p-0.5 pointer-coarse:h-11"
+      />
+      <input
+        ref={field}
+        type="text"
+        id={id}
+        name={id.replace("admin-theme-", "")}
+        inputMode="text"
+        maxLength={7}
+        autoComplete="off"
+        spellCheck={false}
+        required
+        value={typed}
+        aria-invalid={isValid ? undefined : true}
+        aria-describedby={errorId}
+        onChange={(event) => onType(event.target.value)}
+        className={clsx(FIELD, "font-mono uppercase")}
+      />
+      <p id={errorId} hidden={isValid} className="col-span-full mt-1 text-sm text-bad-fg">
         {isValid ? "" : THEME_WORDS.hexError}
       </p>
     </div>
@@ -322,24 +326,24 @@ function Preview({ colours }: { colours: Colours }) {
   useLayoutEffect(() => {
     paint(node.current, { "--preview-primary": primary, "--preview-secondary": secondary, "--preview-accent": accent });
   }, [primary, secondary, accent]);
-  const chip = "inline-flex min-h-9 items-center rounded-lg px-3.5 text-sm font-medium shadow-raise";
+  const chip = "inline-flex min-h-9 items-center rounded-md px-3.5 font-medium";
   return (
     <section
       ref={node}
       aria-label="Preview"
       data-preview
-      className="flex min-w-0 flex-col gap-4 self-start rounded-xl border border-line bg-sunken/50 p-5"
+      className="flex min-w-0 flex-col justify-center gap-5 rounded-lg bg-sunken p-5"
     >
-      <div>
-        <span className="block text-[11px] font-semibold tracking-wider text-fg-faint uppercase">Live preview</span>
-        <span className="mt-1 block text-xl font-semibold tracking-tight text-fg">Rajeev Jasti</span>
-        <span aria-hidden className="mt-1.5 block h-1.5 w-14 rounded-full bg-(--preview-primary)" />
-      </div>
-      <div className="flex flex-wrap gap-2">
+      <span className="text-sm text-fg-soft">Live preview</span>
+      <span>
+        <span className="block text-2xl font-semibold tracking-tight">Rajeev Jasti</span>
+        <span aria-hidden className="mt-2 block h-1.5 w-16 rounded-sm bg-(--preview-primary)" />
+      </span>
+      <span className="flex flex-wrap gap-2">
         <span className={clsx(chip, "bg-(--preview-primary)", INK[inkFor(primary)])}>Primary action</span>
         <span className={clsx(chip, "bg-(--preview-secondary)", INK[inkFor(secondary)])}>Secondary</span>
         <span className={clsx(chip, "bg-(--preview-accent)", INK[inkFor(accent)])}>Highlight</span>
-      </div>
+      </span>
     </section>
   );
 }

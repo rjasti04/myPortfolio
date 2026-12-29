@@ -1,70 +1,62 @@
 /*
- * Admin's look: Broadcast Control / Signal Desk.
+ * Admin's look: Instrument, the main site's own (ADR-040).
  *
- * Swiss/Braun studio-monitor restraint: warm stone canvas and matte charcoal dark mode,
- * crisply elevated instrument panels, recessed plot wells, a dark instrument chassis for
- * navigation in both themes, and disciplined colour where every hue means one thing.
+ * A dotted grey ground, opaque cards with one hairline, ink for what is read and one loud
+ * colour. Orange means "here, now or press": the open tab, the picked choice, the main
+ * action, the busiest day, what is live. It is never decoration, and data is ink and greys.
  *
- * This folder is the only place a colour is written (R24). Every other file names a token
- * through Tailwind (`bg-surface`, `text-fg-soft`, `bg-rail`, `bg-series-2`).
+ * This folder is the only place a colour is written. Every other file names a token
+ * through Tailwind (`bg-surface`, `text-fg-soft`, `bg-bar`). An element with
+ * `data-theme="dark"` takes the dark set for itself: Overview's Traffic does, in both themes.
  *
- * Verified WCAG 2.2 AA contrast in both themes:
- * - fg, fg-soft, fg-faint >= 4.5:1 on canvas, surface and sunken (fg-faint >= 5.21:1)
- * - edge (control borders) >= 3:1 on surface (4.21:1 light, 3.84:1 dark)
- * - on-accent >= 4.5:1 on accent (6.05:1 light, 4.82:1 dark) and on bad (>= 5.06:1)
- * - on-rail and rail-soft >= 4.5:1 on rail and rail-lit (>= 6.60:1)
- * - series-1..4 >= 3:1 on sunken (>= 3.76:1)
+ * WCAG 2.2 AA, the lowest ratio of each on every ground it is used on, light then dark:
+ * - fg 14.2 and 11.9; fg-soft 6.5 and 6.4; accent-fg 5.3 and 5.7
+ * - good 5.4 and 7.5; warn 5.6 and 7.7; bad-fg 5.5 and 6.5
+ * - on-accent on accent 5.6 and 6.0; on-bad on bad 7.2 and 5.3
+ * - edge, a control's border: 3.2 and 3.6 on canvas, surface and sunken
+ * - on surface: accent 3.0 and 5.1, bar 4.5 and 5.1, series-1..4 3.1 and 3.4. An orange fill
+ *   always sits on a card, never on the bare ground.
  */
 :root {
   color-scheme: light;
 
-  /* Surfaces: warm stone canvas, matte raised panels, recessed instrument wells. */
-  --canvas: #f4f3ef;
-  --surface: #ffffff;
-  --sunken: #eae8e1;
-  --hover: #e3e0d7;
+  /* The ground and its dots, a card, a well in a card, what the pointer is on. */
+  --canvas: #dfe1e4;
+  --dot: #b4b8be;
+  --surface: #f4f5f6;
+  --sunken: #e6e8ea;
+  --hover: #e9ebed;
 
-  /* Hairlines between parts, and the border of a control (3:1+). */
-  --line: #d7d4ca;
-  --edge: #787d76;
+  /* A hairline between parts, and the border of a control. */
+  --line: #c0c4c9;
+  --edge: #767a81;
 
-  /* Text. */
-  --fg: #14171a;
-  --fg-soft: #464e56;
-  --fg-faint: #57606a;
+  --fg: #111214;
+  --fg-soft: #494c52;
 
-  /* Signal Teal: active navigation, focus ring, primary action, series 1. */
-  --accent: #0d6e6e;
-  --accent-strong: #095757;
-  --accent-fg: #0b6363;
-  --accent-tint: #e2f2f1;
-  --on-accent: #ffffff;
+  /* Orange: the fill, its hover, the same as text, and the ground of what is current. */
+  --accent: #ff4f00;
+  --accent-strong: #ff7433;
+  --accent-fg: #a53000;
+  --accent-tint: #f7dccf;
+  --on-accent: #111214;
 
-  /* Status: emerald (healthy/live), amber ochre (warn), vermilion (bad). */
-  --good: #16804a;
-  --good-fg: #12683b;
-  --good-tint: #e2f4ea;
-  --warn: #b87606;
-  --warn-fg: #7d4f00;
-  --warn-tint: #fbf0d4;
-  --bad: #bf2f26;
-  --bad-strong: #9b221a;
-  --bad-fg: #a8241c;
-  --bad-tint: #fde8e6;
+  /* A state's dot and its word. */
+  --good: #17653c;
+  --warn: #7a4b00;
+  --warn-tint: #f3e3c3;
+  --bad: #a8201a;
+  --bad-strong: #8a1813;
+  --bad-fg: #a8201a;
+  --bad-tint: #f6dad7;
+  --on-bad: #ffffff;
 
-  /* Dark instrument chassis: desktop left rail and mobile frame in both themes. */
-  --rail: #15191f;
-  --rail-lit: #232a33;
-  --rail-line: #2a323d;
-  --on-rail: #eef1f4;
-  --rail-soft: #a6b0bd;
-  --rail-accent: #2dd4bf;
-
-  /* Data series for charts: Signal Teal, Steel Cobalt, Burnished Amber, Slate Pewter. */
-  --series-1: #0d6e6e;
-  --series-2: #2b5ea8;
-  --series-3: #a66300;
-  --series-4: #6c7682;
+  /* Data: a chart's columns, and the parts of a whole. */
+  --bar: #6c7077;
+  --series-1: #111214;
+  --series-2: #494c52;
+  --series-3: #6c7077;
+  --series-4: #868b92;
 
   /*
    * Text on a colour the admin chose (the Theme tab's preview): black on a pale one,
@@ -74,66 +66,51 @@
   --on-pale: #000000;
   --on-deep: #ffffff;
 
-  /* Elevation & overlays. */
-  --scrim: rgb(14 17 22 / 0.52);
-  --lift: 0 20px 48px rgb(16 20 26 / 0.22), 0 4px 12px rgb(16 20 26 / 0.08);
-  --panel-shadow: 0 1px 2px rgb(20 23 26 / 0.06), 0 4px 12px rgb(20 23 26 / 0.04);
-  --card-shadow: 0 1px 2px rgb(20 23 26 / 0.06), 0 2px 6px rgb(20 23 26 / 0.04);
-  --card-hover: 0 4px 14px rgb(20 23 26 / 0.1), 0 1px 3px rgb(20 23 26 / 0.06);
-  --raise: 0 1px 2px rgb(20 23 26 / 0.16);
+  --scrim: rgb(17 18 20 / 0.5);
+  --card-shadow: 0 1px 2px rgb(17 18 20 / 0.1);
+  --lift: 0 16px 40px rgb(17 18 20 / 0.24), 0 2px 8px rgb(17 18 20 / 0.12);
 }
 
 [data-theme="dark"] {
   color-scheme: dark;
 
-  --canvas: #101215;
-  --surface: #171a1f;
-  --sunken: #12151a;
-  --hover: #20252d;
+  --canvas: #141517;
+  --dot: #2c2f33;
+  --surface: #1f2124;
+  --sunken: #2a2c30;
+  --hover: #26282c;
 
-  --line: #2a303a;
-  --edge: #6d7785;
+  --line: #383b40;
+  --edge: #7d828a;
 
-  --fg: #eef0f3;
-  --fg-soft: #b3bac5;
-  --fg-faint: #8f98a6;
+  --fg: #f1f2f3;
+  --fg-soft: #b0b4ba;
 
-  --accent: #117f7d;
-  --accent-strong: #0e6b69;
-  --accent-fg: #3ee0cc;
-  --accent-tint: #112b2b;
-  --on-accent: #ffffff;
+  --accent: #ff5a14;
+  --accent-strong: #ff7a40;
+  --accent-fg: #ff8a52;
+  --accent-tint: #43291d;
+  --on-accent: #111214;
 
-  --good: #2ea86a;
-  --good-fg: #6ee0a4;
-  --good-tint: #122e20;
-  --warn: #d49824;
-  --warn-fg: #f2c66d;
-  --warn-tint: #30250f;
-  --bad: #c93b31;
-  --bad-strong: #a82e25;
-  --bad-fg: #ff9e96;
-  --bad-tint: #3a1917;
+  --good: #76d69f;
+  --warn: #f0bd62;
+  --warn-tint: #3b2d14;
+  --bad: #c4372d;
+  --bad-strong: #a82c23;
+  --bad-fg: #ff9a90;
+  --bad-tint: #45201d;
+  --on-bad: #ffffff;
 
-  --rail: #0b0d11;
-  --rail-lit: #1a1f27;
-  --rail-line: #232933;
-  --on-rail: #eef1f4;
-  --rail-soft: #9ba6b5;
-  --rail-accent: #2dd4bf;
-
-  --series-1: #2dd4bf;
-  --series-2: #6096eb;
-  --series-3: #e8a838;
-  --series-4: #8792a1;
+  --bar: #8d929a;
+  --series-1: #f1f2f3;
+  --series-2: #b6bac0;
+  --series-3: #8d929a;
+  --series-4: #6f757e;
 
   --on-pale: #000000;
   --on-deep: #ffffff;
 
-  --scrim: rgb(0 0 0 / 0.68);
-  --lift: 0 22px 54px rgb(0 0 0 / 0.6), 0 4px 14px rgb(0 0 0 / 0.35);
-  --panel-shadow: 0 1px 0 rgb(255 255 255 / 0.04) inset, 0 4px 16px rgb(0 0 0 / 0.32);
-  --card-shadow: 0 1px 0 rgb(255 255 255 / 0.04) inset, 0 2px 10px rgb(0 0 0 / 0.28);
-  --card-hover: 0 1px 0 rgb(255 255 255 / 0.07) inset, 0 6px 20px rgb(0 0 0 / 0.42);
-  --raise: 0 1px 3px rgb(0 0 0 / 0.5);
+  --scrim: rgb(0 0 0 / 0.66);
+  --card-shadow: 0 0 0 rgb(0 0 0 / 0);
+  --lift: 0 18px 48px rgb(0 0 0 / 0.6), 0 2px 10px rgb(0 0 0 / 0.4);
 }

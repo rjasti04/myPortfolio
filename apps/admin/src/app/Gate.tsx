@@ -3,8 +3,8 @@ import type { LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import type { User } from "@shared/types/auth.ts";
 import { otherPages } from "@/domain/permissions";
+import { Brand } from "@/ui/Brand";
 import { Button, ButtonAnchor } from "@/ui/Button";
-import { Mark } from "@/ui/Mark";
 
 export type Closed = "loading" | "signed-out" | "denied" | "empty" | "error";
 
@@ -24,11 +24,11 @@ export function Gate({ state, user, onRetry, onLogOut }: GateProps) {
   );
   return (
     <main id="content" className="grid min-h-dvh place-items-center p-4">
-      <div className="w-full max-w-md overflow-hidden rounded-xl border border-line bg-surface shadow-panel">
-        <p className="flex items-center gap-2.5 border-b border-rail-line bg-rail px-5 py-3.5 text-sm font-semibold tracking-tight text-on-rail">
-          <Mark isOnRail /> Admin
+      <div className="card w-full max-w-md">
+        <p className="border-b border-line px-5 py-3.5 sm:px-6">
+          <Brand />
         </p>
-        <div className="p-6">
+        <div className="p-5 sm:p-6">
           {state === "loading" && (
             <p role="status" className="text-fg-soft">
               Checking access…
@@ -102,14 +102,12 @@ function Words({
 }) {
   return (
     <div role="status">
-      <h1 className="flex items-center gap-2.5 text-xl font-semibold tracking-tight">
-        <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-accent-tint text-accent-fg">
-          <Icon aria-hidden size={18} />
-        </span>
+      <h1 className="flex items-start gap-2.5 text-xl font-semibold tracking-tight">
+        <Icon aria-hidden size={20} className="mt-px shrink-0 text-fg-soft" />
         {title}
       </h1>
-      <p className="mt-2.5 text-sm text-fg-soft">{text}</p>
-      <div className="mt-6 flex flex-wrap gap-2">{children}</div>
+      <p className="mt-2 text-fg-soft">{text}</p>
+      <div className="mt-5 flex flex-wrap gap-2">{children}</div>
     </div>
   );
 }

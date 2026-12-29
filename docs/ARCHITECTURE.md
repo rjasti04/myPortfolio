@@ -270,8 +270,8 @@ See its [README](../apps/hunter/README.md).
 ### `apps/admin/` — the new Admin (ADR-039)
 
 The admin page redesigned in React, for `/admin/`: the same stack as `apps/hunter/`
-without bundled fonts (the system UI stack), its own lockfile and tests, and a design of
-its own (an operator console with its own tokens and charts drawn in the page). It has
+with one self-hosted font, the site's variable latin Geist, its own lockfile and tests, and
+the site's own look (ADR-040) with its own tokens and charts drawn in the page. It has
 the old page's tabs for the same permissions, each at its own address
 (`/admin/overview`, `/admin/visitors`, …), and leads the old page's `admin.html#tab`
 addresses to it. CI builds it, and the deploy stages `apps/admin/dist/` (without `.vite/`)
@@ -289,7 +289,7 @@ Every tab is built: Overview, Visitors, Users, Inbox, Theme and Logs
 | `src/api/`, `src/domain/` | Requests and their error sentences; permissions, labels, formats and rules without React |
 | `src/ui/`, `src/tabs/` | The parts tabs are built from, charts included; one folder per tab, loaded when first opened |
 | `src/styles/` | The colour tokens, light and dark, and their Tailwind names |
-| `scripts/` | The size budget (first load: 360 KiB of JS, 32 KiB of CSS, 2 KiB of HTML; each tab 40 KiB more at most) and the boundary check |
+| `scripts/` | The size budget (first load: 360 KiB of JS, 40 KiB of CSS, 2 KiB of HTML, 40 KiB of fonts; each tab 40 KiB more at most) and the boundary check |
 
 See its [README](../apps/admin/README.md).
 

@@ -1,5 +1,6 @@
 import { clsx } from "clsx";
-import { ChevronLeft, ChevronRight, type LucideIcon } from "lucide-react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
+import type { ReactNode } from "react";
 import { formatDate, formatNumber, relativeTime, toDate } from "@/domain/format";
 import { Button } from "./Button";
 
@@ -8,82 +9,59 @@ export interface Delta {
   trend: "up" | "down" | "flat";
 }
 
-const TRENDS: Record<Delta["trend"], string> = {
-  up: "bg-good-tint text-good-fg",
-  down: "bg-bad-tint text-bad-fg",
-  flat: "bg-sunken text-fg-soft",
-};
+/** The headline figures, side by side in one card, a line between them. */
+export function Figures({ children }: { children: ReactNode }) {
+  return (
+    <div className="card overflow-clip">
+      {/* The lines are the grid's own ground, showing between the cells. */}
+      <div className="grid grid-cols-2 gap-px bg-line lg:grid-cols-4">{children}</div>
+    </div>
+  );
+}
 
 interface StatProps {
   label: string;
   /** Null for a measurement that is not there: it reads as a dash, never as zero. */
   value: string | null;
   hint?: string;
-  icon?: LucideIcon;
-  /** The change against the window before. Its words carry the sign, so colour is never the only signal. */
+  /** The change against the window before. Its words carry the sign. */
   delta?: Delta | null;
   /** Makes the whole figure a button. `action` is what a screen reader hears it do. */
   onClick?: () => void;
   action?: string;
-  /** Someone is here now: the indicator lights in the good tone with a calm pulse. */
+  /** Someone is here now: a dot in the colour of what is live. */
   isLive?: boolean;
-  /** Recessed surface style for nested metric cards inside a panel (e.g. AI usage). */
-  isInset?: boolean;
 }
 
-/** A telemetry-bezel KPI tile: 2 px top signal bar, crisp tabular figure, pill delta chip. */
-export function Stat({
-  label,
-  value,
-  hint,
-  icon: Icon,
-  delta,
-  onClick,
-  action,
-  isLive = false,
-  isInset = false,
-}: StatProps) {
+/** One headline figure: what it is, how much, how that changed, and what it counts. */
+export function Stat({ label, value, hint, delta, onClick, action, isLive = false }: StatProps) {
   const body = (
     <>
-      <span className="flex items-center gap-2 text-[11px] font-semibold tracking-wider text-fg-soft uppercase">
-        {isLive ? (
-          <span aria-hidden className="relative flex size-2.5 shrink-0 items-center justify-center">
-            <span className="absolute inline-flex size-full rounded-full bg-good opacity-55 motion-safe:animate-ping" />
-            <span className="relative inline-flex size-2 rounded-full bg-good" />
-          </span>
-        ) : (
-          Icon && <Icon aria-hidden size={14} className="shrink-0 text-fg-faint" />
-        )}
+      <span className="flex items-center gap-1.5 text-sm font-medium text-fg-soft">
+        {isLive && <span aria-hidden className="size-2 shrink-0 rounded-full bg-accent" />}
         {label}
-        {onClick && <ChevronRight aria-hidden size={14} className="ml-auto shrink-0 text-accent-fg" />}
+        {onClick && <ChevronRight aria-hidden size={15} className="ml-auto shrink-0" />}
       </span>
-      <span className="mt-2 block text-2xl font-semibold tracking-tight text-fg tabular-nums sm:text-3xl">
+      <span className="mt-1 mb-0.5 block text-3xl font-semibold tracking-tight text-fg sm:text-4xl">
         {value ?? "—"}
       </span>
-      {hint && <span className="mt-1 block text-xs text-fg-faint">{hint}</span>}
       {delta?.text && (
-        <span
-          className={clsx(
-            "mt-2 inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums",
-            TRENDS[delta.trend],
-          )}
-        >
+        <span className={clsx("block text-sm", delta.trend === "flat" ? "text-fg-soft" : "font-medium text-fg")}>
           {delta.text}
         </span>
       )}
+      {hint && <span className="block text-sm text-fg-soft">{hint}</span>}
     </>
   );
-  const frame = isInset
-    ? "min-w-0 rounded-lg border border-line bg-sunken/50 px-3.5 py-3 text-left"
-    : clsx(
-        "min-w-0 rounded-xl border border-line border-t-2 bg-surface px-4 py-3.5 text-left shadow-card transition-[box-shadow,border-color,background-color] duration-150",
-        isLive ? "border-t-good" : "border-t-accent",
-      );
+  const frame = "min-w-0 bg-surface px-4 py-3.5 text-left sm:px-5 sm:py-4";
   if (!onClick) return <div className={frame}>{body}</div>;
   return (
     <button
       type="button"
-      className={clsx(frame, "w-full hover:border-edge hover:bg-hover hover:shadow-card-hover")}
+      className={clsx(
+        frame,
+        "flex flex-col transition-colors duration-150 hover:bg-hover focus-visible:-outline-offset-2",
+      )}
       onClick={onClick}
     >
       {body}
@@ -95,9 +73,9 @@ export function Stat({
 /** A time from the API: how long ago, with the exact time on hover and for assistive tech. */
 export function Time({ value, now }: { value: unknown; now?: number }) {
   const date = toDate(value);
-  if (!date) return <span className="text-fg-faint">—</span>;
+  if (!date) return <span className="text-fg-soft">—</span>;
   return (
-    <time dateTime={date.toISOString()} title={formatDate(value)}>
+    <time dateTime={date.toISOString()} title={formatDate(value)} className="whitespace-nowrap">
       {relativeTime(value, now)}
     </time>
   );
@@ -125,13 +103,13 @@ export function Pager({ offset, limit, total, noun, onChange, isCompact = false 
   };
   const next = { disabled: offset + limit >= total, onClick: () => onChange(offset + limit) };
   return (
-    <nav aria-label={`${noun} pages`} className="flex items-center justify-between gap-2 pt-2.5">
+    <nav aria-label={`${noun} pages`} className="flex items-center justify-between gap-2">
       {isCompact ? (
         <>
-          <span className="font-mono text-xs text-fg-soft">{range}</span>
-          <span className="flex gap-1">
-            <Button isIcon look="quiet" icon={ChevronLeft} aria-label={`Previous ${noun}`} {...previous} />
-            <Button isIcon look="quiet" icon={ChevronRight} aria-label={`Next ${noun}`} {...next} />
+          <span className="text-sm text-fg-soft">{range}</span>
+          <span className="flex gap-1.5">
+            <Button isIcon isSmall icon={ChevronLeft} aria-label={`Previous ${noun}`} {...previous} />
+            <Button isIcon isSmall icon={ChevronRight} aria-label={`Next ${noun}`} {...next} />
           </span>
         </>
       ) : (
@@ -139,7 +117,7 @@ export function Pager({ offset, limit, total, noun, onChange, isCompact = false 
           <Button icon={ChevronLeft} {...previous}>
             Previous
           </Button>
-          <span className="font-mono text-xs text-fg-soft">{range}</span>
+          <span className="text-sm text-fg-soft">{range}</span>
           <Button {...next}>
             Next
             <ChevronRight aria-hidden size={15} />

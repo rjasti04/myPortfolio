@@ -2,14 +2,12 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import { clsx } from "clsx";
 import {
   Briefcase,
+  Bug,
+  ChartCandlestick,
   ChartLine,
   Check,
-  Crown,
   type LucideIcon,
   Network,
-  Scale,
-  ShieldHalf,
-  TriangleAlert,
   UserMinus,
   X,
 } from "lucide-react";
@@ -17,6 +15,7 @@ import { type ReactNode, type RefObject, useCallback, useEffect, useRef, useStat
 import { AdminError, request } from "@/api/client";
 import { tabKey } from "@/api/queries";
 import { useNotify } from "@/app/notices";
+import { PageHead } from "@/app/PageHead";
 import { useAsk } from "@/app/questions";
 import { formatDate, formatNumber } from "@/domain/format";
 import { PERMISSION_INFO } from "@/domain/labels/permissions";
@@ -25,7 +24,6 @@ import { type Permission, PERMISSIONS, permissionsOf } from "@/domain/permission
 import {
   type AdminUser,
   type AdminUserList,
-  accessLabel,
   afterSave,
   canonical,
   COLUMNS,
@@ -54,20 +52,20 @@ import {
 import { Button } from "@/ui/Button";
 import { SearchField, Select } from "@/ui/Field";
 import { Pager, Time } from "@/ui/Figures";
-import { PageHead, Panel } from "@/ui/Layout";
+import { Panel } from "@/ui/Panel";
 import { Sheet } from "@/ui/Sheet";
 import { Arrived, Empty, Failure, Loading, Message } from "@/ui/States";
 import { Switch } from "@/ui/Switch";
 import { type Column, Table } from "@/ui/Table";
-import { Tag } from "@/ui/Tag";
+import { Status } from "@/ui/Tag";
 
-/** `js/permissions.js`'s glyphs, as this app's icons. */
+/** One mark per permission, the same in its column and beside its switch. */
 const PERMISSION_ICONS: Record<Permission, LucideIcon> = {
   owner_analytics: ChartLine,
-  client_errors: TriangleAlert,
+  client_errors: Bug,
   visitor_ips: Network,
   hunter: Briefcase,
-  quant: Scale,
+  quant: ChartCandlestick,
 };
 
 /** Above 1024 px the panel sits beside the table; at 1024 px and below it is a modal sheet. */
@@ -85,71 +83,53 @@ function useIsWide(): boolean {
   return isWide;
 }
 
-const faint = (text: string) => <span className="text-fg-faint">{text}</span>;
+const isPermission = (key: ColumnKey): key is Permission => (PERMISSIONS as readonly string[]).includes(key);
 
-function RoleTag({ user }: { user: AdminUser }) {
+const soft = (text: string) => <span className="text-fg-soft">{text}</span>;
+
+/** The role in words, the site owner's in bold. */
+function RoleName({ user }: { user: AdminUser }) {
   const { label, tone } = ROLE_TAGS[user.role] ?? ROLE_TAGS.user;
-  const icon = user.role === "admin" ? Crown : user.role === "superuser" ? ShieldHalf : undefined;
-  return (
-    <Tag tone={tone} icon={icon}>
-      {label}
-    </Tag>
-  );
+  return <span className={tone === "accent" ? "font-semibold" : undefined}>{label}</span>;
 }
 
 function StatusCell({ user }: { user: AdminUser }) {
   const [label, tone] = STATUS_BADGES[user.status] ?? STATUS_BADGES.active ?? ["Active", "good"];
   const note = statusNote(user);
   return (
-    <span className="flex flex-col items-start gap-0.5">
-      <Tag tone={tone}>{label}</Tag>
-      {note && <span className="text-xs text-fg-faint">{note}</span>}
-    </span>
+    <>
+      <Status tone={tone}>{label}</Status>
+      {note && <span className="block text-sm text-fg-soft">{note}</span>}
+    </>
   );
 }
 
-const twoFactor = (user: AdminUser) =>
-  user.is_totp_enabled ? (
-    <Tag tone="good" icon={ShieldHalf}>
-      On
-    </Tag>
-  ) : (
-    <Tag>Off</Tag>
-  );
+const twoFactor = (user: AdminUser) => (user.is_totp_enabled ? "On" : soft("Off"));
 
-/** One chip per held permission, each named for assistive tech; the admin reads "All access" and a plain user "None". */
-function AccessCell({ user }: { user: AdminUser }) {
-  if (user.role === "admin") {
+/**
+ * Whether a permission is held: its mark, filled, or a dash. Visitor IP activity is the
+ * sensitive one, and its mark is in the colour of a warning.
+ */
+function Held({ permission, isHeld }: { permission: Permission; isHeld: boolean }) {
+  const Icon = PERMISSION_ICONS[permission];
+  if (!isHeld) {
     return (
-      <Tag tone="accent" icon={Crown}>
-        All access
-      </Tag>
+      <span aria-hidden className="inline-grid size-6.5 shrink-0 place-items-center text-fg-soft">
+        –
+      </span>
     );
   }
-  const held = permissionsOf(user);
-  if (!held.length) return faint("None");
   return (
-    <ul aria-label={accessLabel(held)} className="flex flex-wrap gap-1">
-      {held.map((key) => {
-        const { label, sensitive } = PERMISSION_INFO[key];
-        const Icon = PERMISSION_ICONS[key];
-        return (
-          <li
-            key={key}
-            title={label}
-            data-permission={key}
-            className={clsx(
-              // Relative: its hidden name would otherwise be placed against the page, and widen it.
-              "relative grid size-6 place-items-center rounded-sm border",
-              sensitive ? "border-transparent bg-warn-tint text-warn-fg" : "border-line bg-sunken text-fg-soft",
-            )}
-          >
-            <Icon aria-hidden size={13} />
-            <span className="sr-only">{label}</span>
-          </li>
-        );
-      })}
-    </ul>
+    <span
+      aria-hidden
+      data-permission={permission}
+      className={clsx(
+        "inline-grid size-6.5 shrink-0 place-items-center rounded-md align-middle text-surface",
+        PERMISSION_INFO[permission].sensitive ? "bg-warn" : "bg-fg",
+      )}
+    >
+      <Icon size={15} />
+    </span>
   );
 }
 
@@ -313,72 +293,85 @@ export default function Users() {
   return (
     <>
       <PageHead title="Users" />
-      <div className="mb-4 flex flex-wrap items-end gap-3 rounded-xl border border-line bg-surface p-3.5 shadow-card">
-        <SearchField
-          className="min-w-0 flex-[1_1_16rem] sm:max-w-md"
-          label="Search email or username"
-          placeholder="Email or username"
-          onSearch={(search) => change({ search })}
-        />
-        <div className="grid w-full grid-cols-1 gap-2.5 sm:flex sm:w-auto sm:flex-wrap sm:items-end">
-          <Select label="Role" value={filters.role} options={ROLE_OPTIONS} onChange={(role) => change({ role })} />
-          <Select
-            label="Status"
-            value={filters.status}
-            options={STATUS_OPTIONS}
-            onChange={(status) => change({ status })}
-          />
-          <Select
-            label="Access"
-            value={filters.permission}
-            options={PERMISSION_OPTIONS}
-            onChange={(permission) => change({ permission })}
-          />
-        </div>
-      </div>
       <Arrived
         isBusy={query.isFetching}
         text={query.data && !query.isError ? usersMeta(query.data.total, filtered) : ""}
       />
-      <div className={clsx(opened && isWide && "grid grid-cols-[minmax(0,1fr)_minmax(19rem,23rem)] items-start gap-4")}>
-        <div ref={list} aria-busy={query.isFetching || undefined} className="min-w-0">
-          {query.isPending ? (
-            <Loading rows={5} />
-          ) : query.isError ? (
-            <Panel title={USERS_TITLE}>
-              <Failure onRetry={() => void query.refetch()} />
-            </Panel>
-          ) : (
-            <Panel title={USERS_TITLE} meta={usersMeta(query.data.total, filtered)} isFlush>
-              {query.data.items?.length ? (
-                <>
-                  <Table
-                    caption={USERS_TITLE}
-                    columns={columns}
-                    rows={query.data.items}
-                    rowKey={(user) => user.id}
-                    isRowCurrent={isOpen}
-                  />
-                  {query.data.total > query.data.limit && (
-                    <div className="border-t border-line bg-sunken/50 px-4 pb-3">
-                      <Pager
-                        offset={query.data.offset}
-                        limit={query.data.limit}
-                        total={query.data.total}
-                        noun="accounts"
-                        onChange={setOffset}
-                      />
-                    </div>
-                  )}
-                </>
-              ) : (
-                <div className="px-4">
-                  <Empty>{usersEmpty(filtered)}</Empty>
-                </div>
-              )}
-            </Panel>
-          )}
-        </div>
+      <div className={clsx(opened && isWide && "grid grid-cols-[minmax(0,1fr)_22rem] items-start gap-3.5")}>
+        <Panel
+          title={USERS_TITLE}
+          meta={query.data && !query.isError ? usersMeta(query.data.total, filtered) : undefined}
+          isFlush
+          actions={
+            // On a desktop its parts are the title's neighbours, so what does not fit goes under it.
+            <div className="flex w-full flex-wrap gap-x-4 gap-y-3 lg:contents">
+              <SearchField
+                className="w-full sm:flex-[1_1_16rem] lg:max-w-88"
+                label="Search email or username"
+                placeholder="Email or username"
+                onSearch={(search) => change({ search })}
+              />
+              <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:gap-4">
+                <Select
+                  label="Role"
+                  value={filters.role}
+                  options={ROLE_OPTIONS}
+                  onChange={(role) => change({ role })}
+                />
+                <Select
+                  label="Status"
+                  value={filters.status}
+                  options={STATUS_OPTIONS}
+                  onChange={(status) => change({ status })}
+                />
+                <Select
+                  className="max-sm:col-span-2"
+                  label="Access"
+                  value={filters.permission}
+                  options={PERMISSION_OPTIONS}
+                  onChange={(permission) => change({ permission })}
+                />
+              </div>
+            </div>
+          }
+        >
+          <div ref={list} aria-busy={query.isFetching || undefined}>
+            {query.isPending ? (
+              <div className="px-5 py-4">
+                <Loading rows={5} />
+              </div>
+            ) : query.isError ? (
+              <div className="p-4">
+                <Failure onRetry={() => void query.refetch()} />
+              </div>
+            ) : query.data.items?.length ? (
+              <>
+                <Table
+                  caption={USERS_TITLE}
+                  columns={columns}
+                  rows={query.data.items}
+                  rowKey={(user) => user.id}
+                  isRowCurrent={isOpen}
+                />
+                {query.data.total > query.data.limit && (
+                  <div className="border-t border-line px-4 py-3 sm:px-5">
+                    <Pager
+                      offset={query.data.offset}
+                      limit={query.data.limit}
+                      total={query.data.total}
+                      noun="accounts"
+                      onChange={setOffset}
+                    />
+                  </div>
+                )}
+              </>
+            ) : (
+              <div className="px-4 py-4 sm:px-5">
+                <Empty>{usersEmpty(filtered)}</Empty>
+              </div>
+            )}
+          </div>
+        </Panel>
         {opened && isWide && (
           <SidePanel
             heading={heading}
@@ -400,7 +393,7 @@ export default function Users() {
           footer={footer || undefined}
         >
           <div id={PANEL_ID}>
-            {opened.user.username && <p className="-mt-1 mb-3 text-sm break-all text-fg-soft">{opened.user.email}</p>}
+            {opened.user.username && <p className="mb-3.5 break-all text-fg-soft">{opened.user.email}</p>}
             {body}
           </div>
         </Sheet>
@@ -410,7 +403,7 @@ export default function Users() {
 }
 
 function tableColumns(isOpen: (user: AdminUser) => boolean, onOpen: (user: AdminUser) => void): Column<AdminUser>[] {
-  const cells: Record<ColumnKey, (user: AdminUser) => ReactNode> = {
+  const cells: Record<Exclude<ColumnKey, Permission>, (user: AdminUser) => ReactNode> = {
     // The whole cell opens the panel: a button, so it is one tab stop with a name (the
     // account's own text) and says whether its panel is open.
     account: (user) => (
@@ -420,30 +413,41 @@ function tableColumns(isOpen: (user: AdminUser) => boolean, onOpen: (user: Admin
         aria-controls={PANEL_ID}
         aria-expanded={isOpen(user)}
         onClick={() => onOpen(user)}
-        className="-mx-1.5 flex max-w-64 min-w-0 items-center gap-2.5 rounded-lg px-1.5 py-1 text-left transition-colors duration-150 hover:bg-hover pointer-coarse:min-h-11"
+        className="group -mx-1.5 flex w-[calc(100%+0.75rem)] max-w-40 min-w-0 flex-col rounded-md px-1.5 py-0.5 text-left sm:max-w-64 pointer-coarse:min-h-11"
       >
-        <span
-          aria-hidden
-          className="grid size-8 shrink-0 place-items-center rounded-full bg-accent-tint text-xs font-semibold text-accent-fg"
-        >
-          {(user.username || user.email || "?").charAt(0).toUpperCase()}
+        <span className="max-w-full truncate font-semibold text-fg group-hover:underline">
+          {user.username || "No display name"}
         </span>
-        <span className="flex min-w-0 flex-col">
-          <span className="truncate font-semibold text-fg">{user.username || "No display name"}</span>
-          {/* One line with an ellipsis; the full address stays on hover. */}
-          <span className="truncate text-xs text-fg-soft" title={user.email || undefined}>
-            {user.email}
-          </span>
+        {/* One line with an ellipsis; the full address stays on hover. */}
+        <span className="max-w-full truncate text-sm text-fg-soft" title={user.email || undefined}>
+          {user.email}
         </span>
       </button>
     ),
-    role: (user) => <RoleTag user={user} />,
-    access: (user) => <AccessCell user={user} />,
+    role: (user) => <RoleName user={user} />,
     status: (user) => <StatusCell user={user} />,
     security: twoFactor,
-    last: (user) => (user.last_login ? <Time value={user.last_login} /> : faint("Never")),
+    last: (user) => (user.last_login ? <Time value={user.last_login} /> : soft("Never")),
   };
-  return COLUMNS.map((column) => ({ key: column.key, label: column.label, cell: cells[column.key] }));
+  return COLUMNS.map(({ key, label }) => {
+    if (!isPermission(key)) return { key, label, cell: cells[key] };
+    return {
+      key,
+      label,
+      title: PERMISSION_INFO[key].label,
+      align: "center",
+      cell: (user) => {
+        const isHeld = permissionsOf(user).includes(key);
+        return (
+          // Relative: its hidden word would otherwise be placed against the page, and widen it.
+          <span className="relative" title={PERMISSION_INFO[key].label}>
+            <Held permission={key} isHeld={isHeld} />
+            <span className="sr-only">{isHeld ? "Yes" : "No"}</span>
+          </span>
+        );
+      },
+    };
+  });
 }
 
 /** Above 1024 px: a panel beside the table, which stays usable. Not modal. */
@@ -468,24 +472,24 @@ function SidePanel({
       id={PANEL_ID}
       role="dialog"
       aria-labelledby={titleId}
-      className="sticky top-16 flex max-h-[calc(100dvh-5rem)] min-w-0 flex-col overflow-hidden rounded-xl border border-line bg-surface shadow-panel"
+      className="card sticky top-21 flex max-h-[calc(100dvh-10.25rem)] flex-col overflow-clip"
       onKeyDown={(event) => {
         if (event.key !== "Escape" || event.defaultPrevented) return;
         event.preventDefault();
         onClose();
       }}
     >
-      <div className="flex items-start justify-between gap-3 border-b border-line bg-sunken/50 px-4 py-3">
+      <div className="flex items-start justify-between gap-3 border-b border-line py-3 pr-3 pl-5">
         <div className="min-w-0">
-          <h2 id={titleId} ref={title} tabIndex={-1} className="text-base font-semibold tracking-tight break-all">
+          <h2 id={titleId} ref={title} tabIndex={-1} className="text-xl font-semibold tracking-tight break-all">
             {heading}
           </h2>
-          {email && <p className="mt-0.5 text-xs break-all text-fg-soft">{email}</p>}
+          {email && <p className="text-sm break-all text-fg-soft">{email}</p>}
         </div>
-        <Button isIcon look="quiet" icon={X} aria-label="Close account panel" className="-mr-1.5" onClick={onClose} />
+        <Button isIcon look="quiet" icon={X} aria-label="Close account panel" onClick={onClose} />
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4">{children}</div>
-      {footer && <div className="flex justify-end gap-2 border-t border-line bg-sunken/50 px-4 py-3">{footer}</div>}
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4">{children}</div>
+      {footer && <div className="flex justify-end gap-2 border-t border-line px-5 py-3">{footer}</div>}
     </section>
   );
 }
@@ -498,9 +502,9 @@ function AccountBody({ opened, onToggle }: { opened: Opened; onToggle: (key: Per
   const mode = panelMode(user);
   return (
     <>
-      <dl className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-4 gap-y-1.5 text-sm">
+      <dl className="grid grid-cols-[auto_auto_auto] gap-x-4 gap-y-3">
         <Fact term="Role">
-          <RoleTag user={user} />
+          <RoleName user={user} />
         </Fact>
         <Fact term="Status">
           <StatusCell user={user} />
@@ -513,25 +517,29 @@ function AccountBody({ opened, onToggle }: { opened: Opened; onToggle: (key: Per
         <Fact term="Joined">{formatDate(user.created_at, { time: false })}</Fact>
         <Fact term="Last sign-in">{user.last_login ? <Time value={user.last_login} /> : "Never"}</Fact>
       </dl>
-      <fieldset className="mt-4 border-t border-line pt-3" aria-describedby={mode.reason ? NOTE_ID : undefined}>
-        <legend className="float-left mb-1 w-full text-sm font-semibold">Access</legend>
+      <fieldset className="mt-5" aria-describedby={mode.reason ? NOTE_ID : undefined}>
+        <legend className="float-left mb-1 w-full text-lg font-semibold">Access</legend>
         {mode.reason && (
           <Message id={NOTE_ID} className="clear-both mb-1">
             {mode.reason}
           </Message>
         )}
-        <div className="clear-both">
-          {PERMISSIONS.map((key) => (
-            <Switch
-              key={key}
-              name={key}
-              label={PERMISSION_INFO[key].label}
-              description={PERMISSION_INFO[key].description}
-              isOn={mode.kind === "admin" || draft.includes(key)}
-              isDisabled={mode.kind !== "editable"}
-              onChange={(isOn) => onToggle(key, isOn)}
-            />
-          ))}
+        <div className="clear-both divide-y divide-line">
+          {PERMISSIONS.map((key) => {
+            const isOn = mode.kind === "admin" || draft.includes(key);
+            return (
+              <Switch
+                key={key}
+                name={key}
+                label={PERMISSION_INFO[key].label}
+                mark={<Held permission={key} isHeld={isOn} />}
+                description={PERMISSION_INFO[key].description}
+                isOn={isOn}
+                isDisabled={mode.kind !== "editable"}
+                onChange={(next) => onToggle(key, next)}
+              />
+            );
+          })}
         </div>
       </fieldset>
     </>
@@ -573,9 +581,9 @@ function SaveButton({
 
 function Fact({ term, children }: { term: string; children: ReactNode }) {
   return (
-    <>
-      <dt className="text-fg-soft">{term}</dt>
-      <dd className="min-w-0">{children}</dd>
-    </>
+    <div className="min-w-0">
+      <dt className="text-xs text-fg-soft">{term}</dt>
+      <dd>{children}</dd>
+    </div>
   );
 }

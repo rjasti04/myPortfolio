@@ -1,10 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
-import { Circle, Info } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { useLocation } from "react-router-dom";
 import { request } from "@/api/client";
 import { tabKey, windowKey } from "@/api/queries";
 import type { IpActivityItem, IpActivityReport } from "@/api/types";
+import { PageHead } from "@/app/PageHead";
 import { useReportWindow } from "@/app/window";
 import { formatNumber, formatPercent } from "@/domain/format";
 import {
@@ -29,43 +30,39 @@ import {
 } from "@/domain/visitors";
 import { SearchField, Select } from "@/ui/Field";
 import { Pager, Time } from "@/ui/Figures";
-import { PageHead, Panel } from "@/ui/Layout";
+import { Panel } from "@/ui/Panel";
 import { type Column, Table } from "@/ui/Table";
 import { Arrived, Empty, Failure, Loading } from "@/ui/States";
-import { Tag } from "@/ui/Tag";
+import { Status, Tag } from "@/ui/Tag";
 
-const faint = <span className="text-fg-faint">—</span>;
+const none = <span className="text-fg-soft">—</span>;
 
 const CELLS: Record<ColumnKey, (row: IpActivityItem) => ReactNode> = {
   ip: (row) => (
-    <span className="flex flex-wrap items-center gap-1.5">
-      <span className="font-mono text-xs whitespace-nowrap">{row.ip_address}</span>
-      {row.live && (
-        <Tag tone="good" icon={Circle}>
-          Live
-        </Tag>
-      )}
-      {row.is_new && <Tag tone="accent">New</Tag>}
+    <span className="flex items-center gap-2">
+      <span className="font-mono text-sm font-medium">{row.ip_address}</span>
+      {row.live && <Status tone="accent">Live</Status>}
+      {row.is_new && <Tag>New</Tag>}
       {row.is_loopback && <Tag>Proxy</Tag>}
     </span>
   ),
-  location: (row) => locationText(row.location) || faint,
+  location: (row) => locationText(row.location) || none,
   first: (row) => <Time value={row.first_seen_at} />,
   last: (row) => <Time value={row.last_seen_at} />,
   sessions: (row) => formatNumber(row.sessions),
   events: (row) => (
     <>
-      <span className="block">{formatNumber(row.events)}</span>
-      <span className="block text-xs text-fg-faint">{formatPercent(row.share)}</span>
+      <span>{formatNumber(row.events)}</span>
+      <span className="ml-1.5 inline-block w-11 text-fg-soft">{formatPercent(row.share)}</span>
     </>
   ),
   signins: (row) => {
-    if (!row.sign_ins && !row.last_sign_in_at) return faint;
+    if (!row.sign_ins && !row.last_sign_in_at) return none;
     return (
       <>
-        <span className="block">{formatNumber(row.sign_ins)}</span>
+        <span>{formatNumber(row.sign_ins)}</span>
         {row.last_sign_in_at && (
-          <span className="block text-xs text-fg-faint">
+          <span className="block text-sm text-fg-soft">
             last <Time value={row.last_sign_in_at} />
           </span>
         )}
@@ -74,13 +71,13 @@ const CELLS: Record<ColumnKey, (row: IpActivityItem) => ReactNode> = {
   },
   devices: (row) =>
     row.devices?.length ? (
-      <span className="flex flex-wrap gap-1">
+      <span className="flex gap-3">
         {row.devices.map((device) => (
-          <Tag key={device.device}>{deviceChip(device)}</Tag>
+          <span key={device.device}>{deviceChip(device)}</span>
         ))}
       </span>
     ) : (
-      faint
+      none
     ),
 };
 
@@ -122,92 +119,96 @@ export default function Visitors() {
   }, [isArriving]);
 
   const restart = () => setPage({ at, offset: 0 });
+  const shown = query.isError ? undefined : query.data;
 
   return (
     <>
       <PageHead title="Visitors" />
-      <details className="mb-4 rounded-xl border border-line bg-surface px-4 py-2.5 text-sm shadow-card">
-        <summary className="flex min-h-7 cursor-pointer items-center gap-2 font-medium text-fg-soft transition-colors duration-150 hover:text-fg pointer-coarse:min-h-11">
-          <Info aria-hidden size={15} className="shrink-0 text-accent-fg" />
-          {CAVEATS_TITLE}
-        </summary>
-        <ul className="mt-2 mb-1 list-disc space-y-1.5 pl-5 text-fg-soft">
-          {CAVEATS.map((text) => (
-            <li key={text}>{text}</li>
-          ))}
-        </ul>
-      </details>
-      <div className="mb-4 flex flex-wrap items-end gap-3 rounded-xl border border-line bg-surface p-3.5 shadow-card">
-        <SearchField
-          className="min-w-0 flex-[1_1_16rem] sm:max-w-md"
-          label="Filter by IP address prefix"
-          placeholder="IP prefix, e.g. 203.0.113"
-          maxLength={PREFIX_MAX_LENGTH}
-          pattern={PREFIX_PATTERN}
-          onSearch={(value) => {
-            setQ(value);
-            restart();
-          }}
-        />
-        <Select
-          className="min-w-[10rem] flex-1 sm:flex-none"
-          label="Sort by"
-          value={sort}
-          options={SORTS}
-          onChange={(value) => {
-            if (!isSort(value)) return;
-            setSort(value);
-            restart();
-          }}
-        />
-      </div>
       <Arrived
         isBusy={query.isFetching}
         text={query.data && !query.isError ? addressCount(query.data.total_ips) : ""}
       />
-      <div aria-busy={query.isFetching || undefined}>
-        {query.isPending ? (
-          <Loading rows={5} />
-        ) : query.isError ? (
-          <Panel title="Visitor addresses">
-            <Failure onRetry={() => void query.refetch()} />
-          </Panel>
-        ) : (
-          <Results data={query.data} q={q} onPage={(next) => setPage({ at, offset: next })} />
-        )}
-      </div>
+      <Panel
+        title={shown ? visitorsTitle(q) : "Visitor addresses"}
+        meta={shown && visitorsMeta(shown)}
+        isFlush
+        actions={
+          <div className="flex w-full flex-wrap gap-x-4 gap-y-3 lg:w-auto">
+            <SearchField
+              className="w-full sm:flex-[1_1_16rem] lg:w-80"
+              label="Filter by IP address prefix"
+              placeholder="IP prefix, e.g. 203.0.113"
+              maxLength={PREFIX_MAX_LENGTH}
+              pattern={PREFIX_PATTERN}
+              onSearch={(value) => {
+                setQ(value);
+                restart();
+              }}
+            />
+            <Select
+              className="w-full sm:w-auto"
+              label="Sort by"
+              value={sort}
+              options={SORTS}
+              onChange={(value) => {
+                if (!isSort(value)) return;
+                setSort(value);
+                restart();
+              }}
+            />
+          </div>
+        }
+      >
+        <div aria-busy={query.isFetching || undefined}>
+          {query.isPending ? (
+            <div className="px-5 py-4">
+              <Loading rows={5} />
+            </div>
+          ) : query.isError ? (
+            <div className="p-4">
+              <Failure onRetry={() => void query.refetch()} />
+            </div>
+          ) : (
+            <Results data={query.data} q={q} onPage={(next) => setPage({ at, offset: next })} />
+          )}
+        </div>
+        <details className="group border-t border-line px-4 py-2 sm:px-5">
+          <summary className="flex min-h-7 list-none items-center gap-1 font-medium text-accent-fg hover:underline pointer-coarse:min-h-11 [&::-webkit-details-marker]:hidden">
+            <ChevronRight aria-hidden size={15} className="transition-transform duration-150 group-open:rotate-90" />
+            {CAVEATS_TITLE}
+          </summary>
+          <ul className="mt-1 mb-2 max-w-prose list-disc space-y-1.5 pl-5 text-fg-soft">
+            {CAVEATS.map((text) => (
+              <li key={text}>{text}</li>
+            ))}
+          </ul>
+        </details>
+      </Panel>
     </>
   );
 }
 
 function Results({ data, q, onPage }: { data: IpActivityReport; q: string; onPage: (offset: number) => void }) {
+  if (!data.items?.length) {
+    return (
+      <div className="px-4 py-4 sm:px-5">
+        <Empty>{visitorsEmpty(q)}</Empty>
+      </div>
+    );
+  }
   return (
-    <Panel title={visitorsTitle(q)} meta={visitorsMeta(data)} isFlush>
-      {data.items?.length ? (
-        <>
-          <Table
-            caption={visitorsCaption(data.window_days)}
-            columns={TABLE_COLUMNS}
-            rows={data.items}
-            rowKey={(row) => row.ip_address}
-          />
-          {data.total_ips > data.limit && (
-            <div className="border-t border-line bg-sunken/50 px-4 pb-3">
-              <Pager
-                offset={data.offset}
-                limit={data.limit}
-                total={data.total_ips}
-                noun="addresses"
-                onChange={onPage}
-              />
-            </div>
-          )}
-        </>
-      ) : (
-        <div className="px-4">
-          <Empty>{visitorsEmpty(q)}</Empty>
+    <>
+      <Table
+        caption={visitorsCaption(data.window_days)}
+        columns={TABLE_COLUMNS}
+        rows={data.items}
+        rowKey={(row) => row.ip_address}
+      />
+      {data.total_ips > data.limit && (
+        <div className="border-t border-line px-4 py-3 sm:px-5">
+          <Pager offset={data.offset} limit={data.limit} total={data.total_ips} noun="addresses" onChange={onPage} />
         </div>
       )}
-    </Panel>
+    </>
   );
 }

@@ -61,11 +61,18 @@ export const PAGE_SIZE = 50;
 /** The panel's id, which each account button controls. */
 export const PANEL_ID = "admin-user-panel";
 
-/** `admin-users.js`: `COLUMNS`, in order. */
+/**
+ * `admin-users.js`: `COLUMNS`, in order, its Access as one column per permission, so that who
+ * holds what is read down a column. Each short name's full one is its `PERMISSION_INFO` label.
+ */
 export const COLUMNS = [
   { key: "account", label: "Account" },
   { key: "role", label: "Role" },
-  { key: "access", label: "Access" },
+  { key: "owner_analytics", label: "Analytics" },
+  { key: "client_errors", label: "Errors" },
+  { key: "visitor_ips", label: "IPs" },
+  { key: "hunter", label: "Hunter" },
+  { key: "quant", label: "Quant" },
   { key: "status", label: "Status" },
   { key: "security", label: "2FA" },
   { key: "last", label: "Last sign-in" },
@@ -126,9 +133,6 @@ export const USERS_TITLE = "Registered users";
 /** The permission names, joined: "Visitor IP activity, Hunter". */
 export const labelsOf = (keys: readonly Permission[]): string =>
   keys.map((key) => PERMISSION_INFO[key].label).join(", ");
-
-/** What the access cell's list is called for assistive tech. */
-export const accessLabel = (held: readonly Permission[]): string => `Access: ${labelsOf(held)}`;
 
 export const sameSet = (a: readonly Permission[], b: readonly Permission[]): boolean =>
   a.length === b.length && a.every((key) => b.includes(key));

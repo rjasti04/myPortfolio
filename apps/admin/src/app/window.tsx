@@ -1,4 +1,3 @@
-import { CalendarRange } from "lucide-react";
 import { createContext, type FormEvent, type ReactNode, useCallback, useContext, useId, useState } from "react";
 import {
   DEFAULT_WINDOW,
@@ -10,8 +9,10 @@ import {
   todayIso,
   windowLabel,
 } from "@/domain/window";
+import { FIELD } from "@/ui/box";
 import { Button } from "@/ui/Button";
 import { Dialog } from "@/ui/Dialog";
+import { Segment, Segments } from "@/ui/Segments";
 import { Message } from "@/ui/States";
 
 interface WindowState {
@@ -41,9 +42,6 @@ export function useReportWindow(): WindowState {
   return state;
 }
 
-const segment =
-  "min-h-7 rounded-md px-2.5 text-xs font-medium whitespace-nowrap text-fg-soft transition-colors duration-150 hover:text-fg pointer-coarse:min-h-9 aria-pressed:bg-surface aria-pressed:font-semibold aria-pressed:text-fg aria-pressed:shadow-raise aria-pressed:ring-1 aria-pressed:ring-line";
-
 /** The old `admin.html`'s window buttons: 7, 30, 90 days, a year, or a custom range. */
 export function WindowPicker() {
   const { reportWindow, setReportWindow } = useReportWindow();
@@ -51,33 +49,26 @@ export function WindowPicker() {
   const isCustom = isCustomWindow(reportWindow);
   return (
     <>
-      <div
-        role="group"
-        aria-label="Reporting window"
-        className="inline-flex max-w-full flex-wrap items-center gap-0.5 rounded-lg border border-line bg-sunken p-0.5"
-      >
+      <Segments label="Reporting window" className="flex-wrap">
         {PRESETS.map(({ days, label }) => (
-          <button
+          <Segment
             key={days}
-            type="button"
-            aria-pressed={reportWindow === days}
-            className={segment}
+            isPicked={reportWindow === days}
+            className="flex-auto max-sm:px-2"
             onClick={() => setReportWindow(days)}
           >
             {label}
-          </button>
+          </Segment>
         ))}
-        <button
-          type="button"
-          aria-pressed={isCustom}
+        <Segment
+          isPicked={isCustom}
           aria-haspopup="dialog"
-          className={`${segment} inline-flex items-center gap-1`}
+          className="flex-auto max-sm:px-2"
           onClick={() => setIsPicking(true)}
         >
-          <CalendarRange aria-hidden size={13} />
           {isCustom ? windowLabel(reportWindow) : "Custom"}
-        </button>
-      </div>
+        </Segment>
+      </Segments>
       {isPicking && (
         <CustomRangeDialog
           initial={isCustom ? reportWindow : null}
@@ -116,12 +107,10 @@ function CustomRangeDialog({ initial, onApply, onReset, onClose }: CustomProps) 
     setProblem(why);
     if (!why) onApply({ startDate, endDate });
   };
-  const field =
-    "min-h-9 w-full rounded-md border border-edge bg-surface px-2.5 text-sm text-fg shadow-raise pointer-coarse:min-h-11";
   return (
     <Dialog title="Custom date range" onClose={onClose}>
-      <form id={id} noValidate onSubmit={apply} className="grid gap-3 sm:grid-cols-2">
-        <label className="flex flex-col gap-1 text-xs font-medium text-fg-soft">
+      <form id={id} noValidate onSubmit={apply} className="mt-3 grid gap-3 sm:grid-cols-2">
+        <label className="flex flex-col gap-1 text-sm text-fg-soft">
           From
           <input
             type="date"
@@ -130,10 +119,10 @@ function CustomRangeDialog({ initial, onApply, onReset, onClose }: CustomProps) 
             value={startDate}
             aria-describedby={problem ? `${id}-problem` : undefined}
             onChange={(event) => setStart(event.target.value)}
-            className={field}
+            className={FIELD}
           />
         </label>
-        <label className="flex flex-col gap-1 text-xs font-medium text-fg-soft">
+        <label className="flex flex-col gap-1 text-sm text-fg-soft">
           To
           <input
             type="date"
@@ -142,16 +131,16 @@ function CustomRangeDialog({ initial, onApply, onReset, onClose }: CustomProps) 
             value={endDate}
             aria-describedby={problem ? `${id}-problem` : undefined}
             onChange={(event) => setEnd(event.target.value)}
-            className={field}
+            className={FIELD}
           />
         </label>
-        <p className="text-xs text-fg-faint sm:col-span-2">Days are UTC, and both ends are included.</p>
+        <p className="text-sm text-fg-soft sm:col-span-2">Days are UTC, and both ends are included.</p>
         {problem && (
           <Message tone="bad" id={`${id}-problem`} className="sm:col-span-2">
             {problem}
           </Message>
         )}
-        <div className="flex flex-wrap justify-end gap-2 sm:col-span-2">
+        <div className="mt-2 flex flex-wrap justify-end gap-2 sm:col-span-2">
           <Button look="quiet" className="mr-auto" onClick={onReset}>
             Reset
           </Button>

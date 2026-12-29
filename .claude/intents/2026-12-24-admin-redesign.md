@@ -1,7 +1,7 @@
 # Intent: Admin React Visual Redesign ("Broadcast Control / Signal Desk")
 
 **Date**: 2026-12-24
-**Status**: Approved (owner, 2026-12-24)
+**Status**: Superseded by `.claude/intents/2026-12-29-admin-instrument.md`
 **Companion spec**: `.claude/specs/2026-12-24-admin-redesign.md`
 
 ## 1. Problem & Persona Context

@@ -1,5 +1,5 @@
 import { useIsFetching, useQuery, type UseQueryResult } from "@tanstack/react-query";
-import { ChevronRight, Circle, Info, Layers, Monitor, Network } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import { type ReactNode, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import { AdminError, request } from "@/api/client";
@@ -12,6 +12,7 @@ import type {
   LocationsReport,
   OverviewReport,
 } from "@/api/types";
+import { PageHead } from "@/app/PageHead";
 import { useSession } from "@/app/session";
 import { useReportWindow } from "@/app/window";
 import { tabPath } from "@/domain/addresses";
@@ -38,9 +39,9 @@ import {
 } from "@/domain/overview";
 import { allowedTabs, includesPanel, type OverviewPanel } from "@/domain/permissions";
 import { type ReportWindow, toWindowQuery } from "@/domain/window";
-import { Bars, Columns, Split } from "@/ui/Chart";
-import { Stat, Time } from "@/ui/Figures";
-import { Grid, PageHead, Panel } from "@/ui/Layout";
+import { Columns, Split } from "@/ui/Chart";
+import { Figures, Stat, Time } from "@/ui/Figures";
+import { Panel } from "@/ui/Panel";
 import { Arrived, Empty, Failure, Loading } from "@/ui/States";
 import { Paged, PagedBars } from "./Paged";
 
@@ -75,8 +76,9 @@ function Body<T>({
 
 /**
  * The admin page's Overview, ported from `frontend/js/admin-overview.js`. It reads top to
- * bottom as a report: the headline figures, events over time beside the devices, what
- * visitors did and where they are, the client errors they hit, then what the AI cost.
+ * bottom as a report: the headline figures, events over time, the client errors that ask for
+ * something to be done, what visitors did and where they are, then what the AI cost. The page's
+ * order is the screen's at every width.
  * Owner analytics holds all but the errors, the client error report holds the errors.
  */
 export default function Overview() {
@@ -107,46 +109,65 @@ export default function Overview() {
     <>
       <PageHead title="Overview" />
       <Arrived isBusy={isBusy} text="Overview updated" />
-      <div aria-busy={isBusy || undefined} className="space-y-4">
+      <div aria-busy={isBusy || undefined} className="space-y-3.5">
         {hasAggregates && (
-          <Headline
-            query={overview}
-            reportWindow={reportWindow}
-            onOpenVisitors={
-              canOpenVisitors ? () => navigate(tabPath("visitors"), { state: { focusHeading: true } }) : undefined
-            }
-          />
+          <>
+            <Headline
+              query={overview}
+              reportWindow={reportWindow}
+              onOpenVisitors={
+                canOpenVisitors ? () => navigate(tabPath("visitors"), { state: { focusHeading: true } }) : undefined
+              }
+            />
+            <Traffic query={overview} reportWindow={reportWindow} />
+          </>
         )}
-        <Grid>
-          {hasAggregates && (
-            <>
-              <Panel title="Traffic" meta={overview.data ? trendMeta(reportWindow) : undefined} span="two-thirds">
-                <Body query={overview} rows={5}>
-                  {(data) => <TrafficChart data={data} reportWindow={reportWindow} />}
-                </Body>
-              </Panel>
-              <Panel title="Devices" span="third">
-                <Body query={overview}>{(data) => <Devices data={data} />}</Body>
-              </Panel>
-              <Panel title="Event mix" span="third">
-                <Body query={overview}>
-                  {(data) => (
-                    <PagedBars
-                      key={overview.dataUpdatedAt}
-                      rows={data.event_types}
-                      label={(row) => eventName(row.type)}
-                      title={(row) => row.type}
-                      value={(row) => row.count}
-                      emptyText="No events in this window."
-                      noun="events"
-                    />
+        {hasErrors && (
+          <Panel title="Client errors" meta={errors.data ? plural(errors.data.total, "error") : undefined}>
+            <Body query={errors}>
+              {(data) => (
+                <Paged
+                  key={errors.dataUpdatedAt}
+                  rows={data.groups ?? []}
+                  noun="errors"
+                  emptyText="No client errors in this window."
+                >
+                  {(page) => (
+                    <ol className="divide-y divide-line">
+                      {page.map((group, index) => (
+                        <ErrorRow key={`${group.name}|${group.message}|${group.path}|${index}`} group={group} />
+                      ))}
+                    </ol>
                   )}
-                </Body>
-              </Panel>
+                </Paged>
+              )}
+            </Body>
+          </Panel>
+        )}
+        {hasAggregates && (
+          <>
+            <div className="grid gap-3.5 md:grid-cols-2 lg:grid-cols-3">
+              <div className="flex min-w-0 flex-col gap-3.5">
+                <Panel title="Event mix" className="flex-1">
+                  <Body query={overview}>
+                    {(data) => (
+                      <PagedBars
+                        key={overview.dataUpdatedAt}
+                        rows={data.event_types}
+                        label={(row) => eventName(row.type)}
+                        title={(row) => row.type}
+                        value={(row) => row.count}
+                        emptyText="No events in this window."
+                        noun="events"
+                      />
+                    )}
+                  </Body>
+                </Panel>
+                <Devices query={overview} />
+              </div>
               <Panel
                 title="Where visitors go"
                 meta={funnel.data ? `${formatNumber(funnel.data.total_hits)} page events` : undefined}
-                span="third"
               >
                 <Body query={funnel}>
                   {(data) => (
@@ -158,7 +179,6 @@ export default function Overview() {
                       detail={(row) => funnelDetail(row, data.transitions ?? [])}
                       emptyText="No navigation recorded in this window."
                       noun="pages"
-                      isMono
                     />
                   )}
                 </Body>
@@ -166,7 +186,7 @@ export default function Overview() {
               <Panel
                 title="Visitors by city"
                 meta={locations.data ? placesMeta(locations.data, reportWindow) : undefined}
-                span="third"
+                className="md:max-lg:col-span-2"
               >
                 {refusal ? (
                   // A refusal, not a failure: nothing to retry until the window changes.
@@ -175,36 +195,10 @@ export default function Overview() {
                   <Body query={locations}>{(data) => <Places key={locations.dataUpdatedAt} data={data} />}</Body>
                 )}
               </Panel>
-            </>
-          )}
-          {hasErrors && (
-            <Panel title="Client errors" meta={errors.data ? plural(errors.data.total, "error") : undefined}>
-              <Body query={errors}>
-                {(data) => (
-                  <Paged
-                    key={errors.dataUpdatedAt}
-                    rows={data.groups ?? []}
-                    noun="errors"
-                    emptyText="No client errors in this window."
-                  >
-                    {(page) => (
-                      <ol className="divide-y divide-line">
-                        {page.map((group, index) => (
-                          <ErrorRow key={`${group.name}|${group.message}|${group.path}|${index}`} group={group} />
-                        ))}
-                      </ol>
-                    )}
-                  </Paged>
-                )}
-              </Body>
-            </Panel>
-          )}
-          {hasAggregates && (
-            <Panel title="AI usage" meta="Amazon Bedrock">
-              <Body query={llm}>{(data) => <AiUsage key={llm.dataUpdatedAt} data={data} />}</Body>
-            </Panel>
-          )}
-        </Grid>
+            </div>
+            <AiUsage query={llm} />
+          </>
+        )}
       </div>
     </>
   );
@@ -220,10 +214,9 @@ function Headline({
   reportWindow: ReportWindow;
   onOpenVisitors?: () => void;
 }) {
-  const frame = "grid grid-cols-2 gap-3.5 lg:grid-cols-4";
   if (query.isPending) {
     return (
-      <div className="rounded-xl border border-line bg-surface p-4 shadow-card">
+      <div className="card p-5">
         <Loading rows={2} />
       </div>
     );
@@ -238,17 +231,15 @@ function Headline({
   // A figure reading "—" over its usual description looked like a quiet window, not a failure.
   const hintFor = (text: string) => (query.isError ? "Couldn't load" : text);
   return (
-    <div className={frame}>
+    <Figures>
       <Stat
         label="Sessions"
-        icon={Monitor}
         value={data ? formatNumber(data.sessions) : null}
         hint={hintFor("Browser tabs that opened the site")}
         delta={data ? delta(data.sessions, "sessions") : null}
       />
       <Stat
         label="Distinct IPs"
-        icon={Network}
         value={data ? formatNumber(data.distinct_ips) : null}
         // Visitors lists anonymous sessions only, so its total is smaller: naming this
         // figure's population is what lets the two disagree honestly.
@@ -259,70 +250,104 @@ function Headline({
       />
       <Stat
         label="Live now"
-        icon={Circle}
         isLive={(data?.active_sessions ?? 0) > 0}
         value={data ? formatNumber(data.active_sessions) : null}
         hint={hintFor("Sessions still sending a heartbeat")}
       />
       <Stat
         label="Events"
-        icon={Layers}
         value={events === null ? null : formatNumber(events)}
         hint={eventsHint(events, sessions, hintFor("Everything the sessions recorded"))}
         delta={delta(events, "events")}
       />
-    </div>
+    </Figures>
   );
 }
 
-/** Events per day, or per week past 90 days: three figures, then the columns. */
-function TrafficChart({ data, reportWindow }: { data: OverviewReport; reportWindow: ReportWindow }) {
-  const trend = useMemo(() => trendOf(data.daily_events, reportWindow), [data.daily_events, reportWindow]);
+/**
+ * Events per day, or per week past 90 days: three figures on the title's line, then the columns.
+ * The one dark card of the light theme, so that the eye starts here: it wears the dark tokens.
+ */
+function Traffic({ query, reportWindow }: { query: UseQueryResult<OverviewReport>; reportWindow: ReportWindow }) {
+  const days = query.data?.daily_events;
+  const trend = useMemo(() => (days ? trendOf(days, reportWindow) : null), [days, reportWindow]);
   const points = useMemo(
     () => trend?.points.map((point) => ({ label: pointName(point, trend.isWeekly), value: point.count })) ?? [],
     [trend],
   );
-  if (!trend) return <Empty>No events in this window.</Empty>;
   return (
-    <>
-      <dl className="mb-3.5 grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-        {trend.facts.map(([term, value]) => (
-          <div key={term} className="min-w-0 rounded-lg border border-line bg-sunken/50 px-3 py-2">
-            <dt className="text-[11px] font-semibold tracking-wider text-fg-faint uppercase">{term}</dt>
-            <dd className="mt-0.5 truncate font-mono text-sm font-semibold text-fg">{value}</dd>
-          </div>
-        ))}
-      </dl>
-      <Columns
-        points={points}
-        summary={trend.summary}
-        unit={trend.unit}
-        valueText={(point) => eventsText(point.value)}
-        ticks={trend.ticks}
-      />
-    </>
+    <div data-theme="dark" className="text-fg">
+      <Panel
+        title="Traffic"
+        meta={query.data ? trendMeta(reportWindow) : undefined}
+        className="bg-canvas"
+        actions={
+          trend && (
+            <dl className="flex flex-wrap gap-x-7 gap-y-1 text-sm">
+              {trend.facts.map(([term, value], index) => (
+                <div key={term} className="flex items-baseline gap-1.5">
+                  {/* The busiest one's colour in the plot. */}
+                  {index === 2 && <span aria-hidden className="size-2.5 self-center rounded-sm bg-accent" />}
+                  <dt className="text-fg-soft">{term}</dt>
+                  <dd className="font-semibold">{value}</dd>
+                </div>
+              ))}
+            </dl>
+          )
+        }
+      >
+        <Body query={query} rows={5}>
+          {() =>
+            trend ? (
+              <div className="pt-2">
+                <Columns
+                  points={points}
+                  summary={trend.summary}
+                  unit={trend.unit}
+                  valueText={(point) => eventsText(point.value)}
+                  ticks={trend.ticks}
+                />
+              </div>
+            ) : (
+              <Empty>No events in this window.</Empty>
+            )
+          }
+        </Body>
+      </Panel>
+    </div>
   );
 }
 
-/** The share of sessions on each device, the leader's in large. */
-function Devices({ data }: { data: OverviewReport }) {
-  const list = (data.devices ?? []).filter((row) => Number(row.count) > 0);
+/** The share of sessions on each device, the leader's beside the title. */
+function Devices({ query }: { query: UseQueryResult<OverviewReport> }) {
+  const list = (query.data?.devices ?? []).filter((row) => Number(row.count) > 0);
   const total = list.reduce((sum, row) => sum + Number(row.count), 0);
   const lead = list[0];
-  if (!total || !lead) return <Empty>No sessions in this window.</Empty>;
   return (
-    <>
-      <p className="mb-4 flex flex-wrap items-baseline gap-x-2">
-        <span className="text-3xl font-semibold tracking-tight text-fg tabular-nums">
-          {formatPercent(Number(lead.count) / total, 0)}
-        </span>
-        <span className="text-sm text-fg-soft">of sessions on {lead.device}</span>
-      </p>
-      <Split
-        parts={list.map((row) => ({ label: row.device, value: Number(row.count), series: deviceSlot(row.device) }))}
-        emptyText="No sessions in this window."
-      />
-    </>
+    <Panel
+      title="Devices"
+      meta={
+        total && lead ? (
+          <span className="flex gap-1">
+            <span className="font-semibold text-fg">{formatPercent(Number(lead.count) / total, 0)}</span>
+            <span>of sessions on {lead.device}</span>
+          </span>
+        ) : undefined
+      }
+    >
+      <Body query={query}>
+        {() => (
+          <Split
+            parts={list.map((row) => ({
+              label: row.device,
+              value: Number(row.count),
+              series: deviceSlot(row.device),
+            }))}
+            emptyText="No sessions in this window."
+          />
+        )}
+      </Body>
+    </Panel>
   );
 }
 
@@ -338,14 +363,7 @@ function Places({ data }: { data: LocationsReport }) {
       detail={(row) => placeDetail(row)}
       emptyText={placesEmpty(data)}
       noun="places"
-      extra={
-        note && (
-          <p className="mt-3.5 flex gap-1.5 rounded-lg border border-line bg-sunken/50 px-2.5 py-2 text-xs text-fg-soft">
-            <Info aria-hidden size={14} className="mt-px shrink-0 text-fg-faint" />
-            <span>{note}</span>
-          </p>
-        )
-      }
+      extra={note && <p className="mt-3.5 text-sm text-fg-soft">{note}</p>}
     />
   );
 }
@@ -358,68 +376,107 @@ function ErrorRow({ group }: { group: ClientErrorGroup }) {
   const where = errorWhere(group);
   const count = Number(group.count) || 0;
   return (
-    <li className="border-l-[3px] border-l-bad py-3 pl-3 first:pt-1 last:pb-1">
-      <div className="flex items-start justify-between gap-3">
-        <p className="min-w-0 text-sm font-semibold break-words text-fg">{group.message || "(no message)"}</p>
-        <span className="shrink-0 rounded-full border border-transparent bg-bad-tint px-2 py-0.5 font-mono text-xs font-semibold text-bad-fg">
-          {formatNumber(count)}
-          <span className="sr-only">{count === 1 ? " occurrence" : " occurrences"}</span>
-        </span>
-      </div>
-      {where && <p className="mt-1 font-mono text-xs break-all text-fg-soft">{where}</p>}
-      <p className="mt-1 text-xs text-fg-faint">
-        {plural(Number(group.sessions) || 0, "session")} · last seen <Time value={group.last_seen} />
+    <li className="grid gap-x-5 py-3 first:pt-0 last:pb-0 sm:grid-cols-[5.5rem_minmax(0,1fr)]">
+      <p className="flex items-baseline gap-1.5 sm:block sm:text-right">
+        <span className="text-xl font-semibold text-bad-fg">{formatNumber(count)}</span>{" "}
+        <span className="text-xs text-fg-soft sm:block">{count === 1 ? "occurrence" : "occurrences"}</span>
       </p>
-      <details className="group mt-1.5">
-        <summary className="inline-flex min-h-7 cursor-pointer list-none items-center gap-1 text-xs font-medium text-fg-soft transition-colors duration-150 hover:text-fg pointer-coarse:min-h-11 [&::-webkit-details-marker]:hidden">
-          <ChevronRight aria-hidden size={13} className="transition-transform duration-150 group-open:rotate-90" />
-          Stack trace
-        </summary>
-        {group.stack_head ? (
-          <pre className="mt-1.5 overflow-x-auto rounded-lg border border-line bg-sunken p-3 font-mono text-xs whitespace-pre">
-            {group.stack_head}
-          </pre>
-        ) : (
-          <p className="mt-1 text-xs text-fg-faint">No stack was recorded.</p>
-        )}
-      </details>
+      <div className="min-w-0">
+        <p className="font-semibold [overflow-wrap:anywhere] text-fg">{group.message || "(no message)"}</p>
+        <div className="flex flex-wrap items-center gap-x-4 text-sm text-fg-soft">
+          {where && <p className="[overflow-wrap:anywhere]">{where}</p>}
+          <p>
+            {plural(Number(group.sessions) || 0, "session")} · last seen <Time value={group.last_seen} />
+          </p>
+        </div>
+        <details className="group">
+          <summary className="inline-flex min-h-7 list-none items-center gap-1 text-sm font-medium text-accent-fg hover:underline pointer-coarse:min-h-11 [&::-webkit-details-marker]:hidden">
+            <ChevronRight aria-hidden size={14} className="transition-transform duration-150 group-open:rotate-90" />
+            Stack trace
+          </summary>
+          {group.stack_head ? (
+            <pre
+              tabIndex={0}
+              role="group"
+              aria-label="Stack trace"
+              className="mt-1 overflow-x-auto rounded-lg bg-sunken p-3 font-mono text-xs whitespace-pre"
+            >
+              {group.stack_head}
+            </pre>
+          ) : (
+            <p className="mt-1 text-sm text-fg-soft">No stack was recorded.</p>
+          )}
+        </details>
+      </div>
     </li>
   );
 }
 
-/** Turns, latency and tokens, then the turns by model, every model at once as live. */
-function AiUsage({ data }: { data: LlmReport }) {
+const cell = "border-t border-line py-2 pl-3 text-right";
+
+/** Turns and tokens by model, every model at once as live, over what they come to. */
+function AiUsage({ query }: { query: UseQueryResult<LlmReport> }) {
+  const latency = query.data?.mean_latency_ms;
   return (
-    <>
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Stat isInset label="Turns" value={formatNumber(data.turns)} />
-        <Stat
-          isInset
-          label="Mean latency"
-          // A dash until a turn has been measured: 0 ms is a measurement, this is none.
-          value={
-            data.mean_latency_ms === null || data.mean_latency_ms === undefined
-              ? null
-              : `${formatNumber(Math.round(data.mean_latency_ms))} ms`
-          }
-        />
-        <Stat isInset label="Input tokens" value={formatNumber(data.input_tokens)} />
-        <Stat isInset label="Output tokens" value={formatNumber(data.output_tokens)} />
-      </div>
-      {(data.by_model ?? []).length > 0 && (
-        <>
-          <h3 className="mt-5 mb-2.5 text-[11px] font-semibold tracking-wider text-fg-soft uppercase">By model</h3>
-          <Bars
-            rows={data.by_model}
-            label={(row) => modelName(row.model_id)}
-            title={(row) => row.model_id || undefined}
-            value={(row) => row.turns}
-            detail={(row) => `${formatNumber(row.input_tokens)} in · ${formatNumber(row.output_tokens)} out`}
-            emptyText=""
-            isMono
-          />
-        </>
-      )}
-    </>
+    <Panel
+      title="AI usage"
+      meta="Amazon Bedrock"
+      actions={
+        query.data && (
+          <p className="flex items-baseline gap-1.5 text-sm">
+            <span className="text-fg-soft">Mean latency</span>
+            <span className="font-semibold">
+              {/* A dash until a turn has been measured: 0 ms is a measurement, this is none. */}
+              {latency === null || latency === undefined ? "—" : `${formatNumber(Math.round(latency))} ms`}
+            </span>
+          </p>
+        )
+      }
+    >
+      <Body query={query}>
+        {(data) => (
+          <table className="w-full border-separate border-spacing-0">
+            <caption className="sr-only">Turns and tokens by model</caption>
+            <thead>
+              <tr className="text-sm text-fg-soft">
+                {["By model", "Turns", "Input tokens", "Output tokens"].map((label, index) => (
+                  <th
+                    key={label}
+                    scope="col"
+                    className={index ? "pb-2 pl-3 text-right align-bottom font-medium" : "pb-2 text-left font-medium"}
+                  >
+                    {label}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {(data.by_model ?? []).map((row, index) => (
+                <tr key={`${row.model_id}-${index}`}>
+                  <th scope="row" className="border-t border-line py-2 text-left font-medium [overflow-wrap:anywhere]">
+                    <span title={row.model_id || undefined}>{modelName(row.model_id)}</span>
+                  </th>
+                  <td className={cell}>{formatNumber(row.turns)}</td>
+                  <td className={cell}>{formatNumber(row.input_tokens)}</td>
+                  <td className={cell}>{formatNumber(row.output_tokens)}</td>
+                </tr>
+              ))}
+            </tbody>
+            <tfoot className="font-semibold">
+              <tr>
+                <th scope="row" className="border-t border-edge pt-2 text-left font-semibold">
+                  All models
+                </th>
+                {[data.turns, data.input_tokens, data.output_tokens].map((total, index) => (
+                  <td key={index} className="border-t border-edge pt-2 pl-3 text-right">
+                    {formatNumber(total)}
+                  </td>
+                ))}
+              </tr>
+            </tfoot>
+          </table>
+        )}
+      </Body>
+    </Panel>
   );
 }

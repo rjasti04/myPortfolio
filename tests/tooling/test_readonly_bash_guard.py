@@ -101,6 +101,35 @@ REFUSED = [
     ("quant reporter from a path", "npm --prefix apps/quant test -- --reporter ./x.js"),
     ("quant config from a path", "npm --prefix apps/quant test -- --config /tmp/x.ts"),
     ("quant e2e snapshot update", "npm --prefix apps/quant run test:e2e -- --update-snapshots"),
+    # Admin (2026-12-29-admin-instrument).
+    ("admin install", "npm --prefix apps/admin install"),
+    ("admin ci", "npm --prefix apps/admin ci"),
+    ("admin dev server", "npm --prefix apps/admin run dev"),
+    ("admin preview server", "npm --prefix apps/admin run preview"),
+    ("admin watcher", "npm --prefix apps/admin run test:watch"),
+    ("admin unknown script", "npm --prefix apps/admin run format"),
+    ("admin lint --fix", "npm --prefix apps/admin run lint -- --fix"),
+    ("admin build elsewhere", "npm --prefix apps/admin run build -- --outDir src"),
+    ("admin snapshot update", "npm --prefix apps/admin test -- -u"),
+    ("admin built tests, snapshot update", "npm --prefix apps/admin run test:dist -- -u"),
+    ("admin e2e snapshot update", "npm --prefix apps/admin run test:e2e -- --update-snapshots"),
+    ("admin e2e output directory", "npm --prefix apps/admin run test:e2e -- --output src"),
+    ("admin screenshots with an argument", "npm --prefix apps/admin run test:visual -- theme"),
+    ("npm test in admin", "cd apps/admin && npm test"),
+    ("admin ci after --", "npm --prefix apps/admin -- ci"),
+    ("two apps at once", "npm --prefix apps/quant --prefix apps/admin test"),
+    ("a script only admin has, in quant", "npm --prefix apps/quant run test:visual"),
+    ("a script only admin has, at the root", "npm run test:visual"),
+    ("an app the guard does not know", "npm --prefix apps/elsewhere test"),
+    ("a path out of admin", "npm --prefix apps/admin/../../../tmp test"),
+    # It names the program Playwright starts.
+    ("a browser from /tmp", "CHROMIUM_PATH=/tmp/chromium npm --prefix apps/admin run test:e2e"),
+    ("a browser beside the installed one", "CHROMIUM_PATH=/opt/pw-browsers/chromium/../x npm --prefix apps/admin run test:e2e"),
+    ("a browser from a variable", "CHROMIUM_PATH=$X npm --prefix apps/admin run test:e2e"),
+    ("a browser from /tmp, on its own", "CHROMIUM_PATH=/tmp/chromium; npm --prefix apps/admin run test:e2e"),
+    ("a browser from a loop", "for CHROMIUM_PATH in /tmp/x; do npm --prefix apps/admin run test:e2e; done"),
+    ("a browser that is read", "read CHROMIUM_PATH < /dev/null; npm --prefix apps/admin run test:e2e"),
+    ("an exported browser from /tmp", "export CHROMIUM_PATH=/tmp/chromium; npm --prefix apps/admin run test:visual"),
     ("another prefix", "npm --prefix extension run lint"),
     ("an absolute prefix", "npm --prefix /tmp/elsewhere test"),
     ("a prefix after the script", "npm run lint --prefix /tmp/elsewhere"),
@@ -369,6 +398,17 @@ ALLOWED = [
     ("quant boundaries", "npm --prefix apps/quant/ run check:boundaries"),
     ("quant e2e", "npm --prefix apps/quant run test:e2e -- --trace off --project chromium"),
     ("quant packages", "npm --prefix apps/quant ls typescript"),
+    # Admin (2026-12-29-admin-instrument).
+    ("admin typecheck", "npm --prefix apps/admin run typecheck"),
+    ("admin lint", "npm --prefix apps/admin run lint"),
+    ("admin test", "npm --prefix apps/admin test"),
+    ("one admin test", "npm --prefix apps/admin test -- tests/unit/users.test.tsx -t Users --reporter=dot"),
+    ("admin build", "npm --prefix apps/admin run build"),
+    ("admin built tests", "npm --prefix apps/admin run test:dist"),
+    ("admin budget", "npm --prefix=apps/admin run check:budget"),
+    ("admin boundaries", "npm --prefix ./apps/admin/ run check:boundaries"),
+    ("admin e2e", "CHROMIUM_PATH=/opt/pw-browsers/chromium npm --prefix apps/admin run test:e2e -- --trace off"),
+    ("admin screenshots", "CHROMIUM_PATH=/opt/pw-browsers/chromium npm --prefix apps/admin run test:visual"),
     # The rule that a tool runs the repository's own code leaves these alone.
     ("npm test from an explicit root", f"cd {ROOT} && npm test"),
     ("npm test from the project directory", "cd \"$CLAUDE_PROJECT_DIR\" && npm test"),
@@ -500,6 +540,13 @@ def test_every_quant_script_is_classified() -> None:
     scripts = set(json.loads((ROOT / "apps/quant/package.json").read_text(encoding="utf-8"))["scripts"])
     assert guard.QUANT_READ_SCRIPTS | guard.QUANT_OTHER_SCRIPTS == scripts
     assert not guard.QUANT_READ_SCRIPTS & guard.QUANT_OTHER_SCRIPTS
+
+
+def test_every_admin_script_is_classified() -> None:
+    guard = load_guard()
+    scripts = set(json.loads((ROOT / "apps/admin/package.json").read_text(encoding="utf-8"))["scripts"])
+    assert guard.ADMIN_READ_SCRIPTS | guard.ADMIN_OTHER_SCRIPTS == scripts
+    assert not guard.ADMIN_READ_SCRIPTS & guard.ADMIN_OTHER_SCRIPTS
 
 
 def test_an_error_after_identification_refuses(monkeypatch: pytest.MonkeyPatch,

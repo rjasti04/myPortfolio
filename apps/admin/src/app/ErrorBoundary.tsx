@@ -12,9 +12,9 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { hasFaile
   render() {
     if (!this.state.hasFailed) return this.props.children;
     return (
-      <div role="alert">
-        <h1 className="text-xl font-semibold">This tab could not be shown</h1>
-        <p className="mt-1.5 mb-4 text-fg-soft">
+      <div role="alert" className="card p-5">
+        <h1 className="text-xl font-semibold tracking-tight">This tab could not be shown</h1>
+        <p className="mt-1 mb-4 text-fg-soft">
           The admin page may have been updated while it was open. Reloading fixes that.
         </p>
         <Button look="primary" onClick={() => window.location.reload()}>

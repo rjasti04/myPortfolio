@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CircleCheck, Pen, Plus, Trash2 } from "lucide-react";
+import { Pen, Plus, Trash2 } from "lucide-react";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { AdminError, request } from "@/api/client";
 import { tabKey } from "@/api/queries";
@@ -24,11 +24,12 @@ import {
   savedAsText,
   type SiteThemeBody,
 } from "@/domain/theme";
+import { FIELD } from "@/ui/box";
 import { Button } from "@/ui/Button";
-import { Panel } from "@/ui/Layout";
+import { Panel } from "@/ui/Panel";
 import { Empty, Failure, Loading } from "@/ui/States";
-import { Tag } from "@/ui/Tag";
-import { FIELD, failureText, isDenied, isGone, paint } from "./paint";
+import { Status } from "@/ui/Tag";
+import { failureText, isDenied, isGone, paint } from "./paint";
 
 export const PRESETS_KEY = tabKey("theme", "presets");
 
@@ -245,40 +246,35 @@ export function SaveAs({ library }: { library: Library }) {
   const errorId = "admin-theme-preset-name-error";
   return (
     <form noValidate className="mt-5 border-t border-line pt-4" onSubmit={(event) => void library.saveAs(event)}>
-      <div className="flex flex-wrap items-end gap-2.5">
-        <div className="flex min-w-0 flex-[1_1_14rem] flex-col gap-1">
-          <label
-            htmlFor="admin-theme-preset-name"
-            className="text-[11px] font-semibold tracking-wider text-fg-soft uppercase"
-          >
-            {LIBRARY_WORDS.nameLabel}
-          </label>
-          <input
-            ref={library.nameField}
-            id="admin-theme-preset-name"
-            name="preset-name"
-            type="text"
-            maxLength={NAME_MAX}
-            autoComplete="off"
-            value={library.name}
-            aria-invalid={library.nameError ? true : undefined}
-            aria-describedby={errorId}
-            onChange={(event) => library.changeName(event.target.value)}
-            className={FIELD}
-          />
-        </div>
-        <Button type="submit" icon={Plus} isBusy={library.isSaving} className="min-h-9">
+      <label htmlFor="admin-theme-preset-name" className="block text-sm text-fg-soft">
+        {LIBRARY_WORDS.nameLabel}
+      </label>
+      <div className="mt-1 flex flex-wrap gap-2">
+        <input
+          ref={library.nameField}
+          id="admin-theme-preset-name"
+          name="preset-name"
+          type="text"
+          maxLength={NAME_MAX}
+          autoComplete="off"
+          value={library.name}
+          aria-invalid={library.nameError ? true : undefined}
+          aria-describedby={errorId}
+          onChange={(event) => library.changeName(event.target.value)}
+          className={`${FIELD} min-w-0 flex-[1_1_12rem] sm:max-w-80`}
+        />
+        <Button type="submit" icon={Plus} isBusy={library.isSaving}>
           {LIBRARY_WORDS.saveAs}
         </Button>
       </div>
-      <p id={errorId} hidden={!library.nameError} className="mt-1 text-xs text-bad-fg">
+      <p id={errorId} hidden={!library.nameError} className="mt-1 text-sm text-bad-fg">
         {library.nameError}
       </p>
     </form>
   );
 }
 
-/** The saved themes' panel, below the editor's. */
+/** The saved themes' panel, beside the editor's: Load fills the one from the other. */
 export function SavedThemes({
   library,
   published,
@@ -292,7 +288,7 @@ export function SavedThemes({
   const items = query.data?.items ?? [];
   if (query.isError) {
     return (
-      <Panel title={LIBRARY_WORDS.title} className="mt-4">
+      <Panel title={LIBRARY_WORDS.title}>
         <Failure onRetry={() => void query.refetch()} />
       </Panel>
     );
@@ -301,13 +297,12 @@ export function SavedThemes({
     <Panel
       title={LIBRARY_WORDS.title}
       meta={query.data ? countText(items.length, query.data.limit) : undefined}
-      className="mt-4"
       isFlush={items.length > 0}
     >
       {!query.data ? (
         <Loading rows={3} />
       ) : items.length ? (
-        <ul ref={library.list} aria-label={LIBRARY_WORDS.title}>
+        <ul ref={library.list} aria-label={LIBRARY_WORDS.title} className="divide-y divide-line">
           {items.map((preset) => (
             <Row
               key={preset.id}
@@ -342,27 +337,23 @@ function Row({
   return (
     <li
       data-preset-id={preset.id}
-      className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-line px-4 py-3 transition-colors duration-150 last:border-b-0 hover:bg-hover"
+      className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 py-3 sm:px-5"
     >
-      <div className="min-w-0 flex-[1_1_12rem]">
+      <div className="min-w-0 flex-[1_1_8rem]">
         <div className="flex min-w-0 items-center gap-2">
-          <span className="truncate text-sm font-semibold text-fg" title={preset.name}>
+          <span className="truncate font-semibold text-fg" title={preset.name}>
             {preset.name}
           </span>
-          {isLive && (
-            <Tag tone="good" icon={CircleCheck}>
-              {LIBRARY_WORDS.live}
-            </Tag>
-          )}
+          {isLive && <Status tone="accent">{LIBRARY_WORDS.live}</Status>}
         </div>
-        <div className="mt-1.5 flex items-center gap-2.5 text-xs text-fg-soft">
-          <span aria-hidden className="inline-flex overflow-hidden rounded-md border border-line">
+        <div className="relative mt-1 flex items-center gap-2 text-sm text-fg-soft">
+          <span aria-hidden className="inline-flex gap-0.5">
             {COLOUR_KEYS.map((key) => (
               <span
                 key={key}
                 data-swatch={key}
                 ref={(node) => paint(node, { "--swatch": preset[key] })}
-                className="h-4 w-6 bg-(--swatch)"
+                className="size-4 rounded-sm border border-edge bg-(--swatch)"
               />
             ))}
           </span>
@@ -370,8 +361,9 @@ function Row({
           <span className="sr-only">{presetSummary(preset)}</span>
         </div>
       </div>
-      <div className="flex flex-wrap gap-1.5">
+      <div className="flex gap-1">
         <Button
+          isSmall
           icon={Pen}
           data-action="load"
           data-preset-id={preset.id}
@@ -381,6 +373,7 @@ function Row({
           Load
         </Button>
         <Button
+          isSmall
           look="quiet"
           icon={Trash2}
           data-action="delete"
