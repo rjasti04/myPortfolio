@@ -7,6 +7,7 @@ import {
   getRefreshToken,
   isRejectedResponse,
   isTwoFactorCode,
+  logoutSession,
   setTokens,
 } from "@/api/auth";
 import { jsonResponse, makeJwt } from "./fixtures";
@@ -71,6 +72,35 @@ describe("Quant auth token refresh & 2FA code validation (R9)", () => {
     expect(getAuthToken()).toBeNull();
     expect(getRefreshToken()).toBeNull();
     expect(onAuthChanged).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["a sign-out", null],
+    ["somebody else's sign-in", "refresh-other"],
+  ])("does not undo %s that lands while a refresh is on its way, and ends the pair it got", async (_event, other) => {
+    setTokens(makeJwt("old"), "refresh-1");
+    const ended: unknown[] = [];
+    let answerRefresh = (_: Response) => {};
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      if (String(input).endsWith("/auth/refresh")) return new Promise((resolve) => (answerRefresh = resolve));
+      if (String(input).endsWith("/auth/logout")) {
+        ended.push(JSON.parse(String(init?.body)).refresh_token);
+        return jsonResponse({ message: "ok" }, 200);
+      }
+      return jsonResponse({ detail: "expired" }, 401);
+    });
+
+    const pending = authenticatedFetch("http://localhost:5173/api/quant/overview");
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    await logoutSession();
+    const access = other && makeJwt("other");
+    setTokens(access, other);
+    answerRefresh(jsonResponse({ access_token: makeJwt("fresh"), refresh_token: "refresh-2" }, 200));
+    const res = await pending;
+
+    expect([getAuthToken(), getRefreshToken()]).toEqual([access, other]);
+    expect(ended).toEqual(["refresh-1", "refresh-2"]);
+    expect(isRejectedResponse(res)).toBe(false);
   });
 
   it("does not spend a refresh token when the initial request had no access token", async () => {
