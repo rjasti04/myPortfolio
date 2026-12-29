@@ -2613,7 +2613,7 @@ main {
      `transform-style: preserve-3d` into one shared 3D context. On WebKit -
      every iPad browser, Chrome included - that context inside the glass frame
      (`.home-hero` above 900px: -webkit-backdrop-filter, isolation, and a 1.2s
-     `hero-card-entrance` that animates a 3D transform and opacity) was
+     `hero-card-entrance` that animates a 3D transform) was
      composited at the wrong offset for as long as the frame was animating:
      the letters rolled up over the portrait, then snapped under the greeting
      when the frame settled. The name appeared twice. The flat 2D siblings in
@@ -3384,14 +3384,15 @@ body:has(main > #ai.active) .chat-widget:not(.is-visible) {
   animation: hero-item-rise 0.8s cubic-bezier(0.16, 1, 0.3, 1) 0.95s both;
 }
 
+/* The card and the portrait move in but never fade in. The portrait is the
+   largest thing on the landing view, and an image at zero opacity, its own or
+   its frame's, does not count as painted: the fade held LCP back by a second. */
 @keyframes hero-card-entrance {
   0% {
-    opacity: 0;
     transform: perspective(1200px) translateY(28px) rotateX(5deg) scale(0.95);
   }
 
   100% {
-    opacity: 1;
     transform: none;
   }
 }
@@ -3463,12 +3464,10 @@ body:has(main > #ai.active) .chat-widget:not(.is-visible) {
 
 @keyframes hero-portrait-enter {
   0% {
-    opacity: 0;
     transform: translateY(22px) scale(0.95);
   }
 
   100% {
-    opacity: 1;
     transform: none;
   }
 }

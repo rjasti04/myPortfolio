@@ -55,6 +55,14 @@ describe("Home Hero Cinematic Entrance Animation", () => {
     assert.match(css, /@keyframes hero-item-rise/);
   });
 
+  it("moves the card and the portrait in without hiding them, so the portrait counts as painted", () => {
+    for (const name of ["hero-card-entrance", "hero-portrait-enter"]) {
+      const keyframes = css.match(new RegExp(`@keyframes ${name} \\{[\\s\\S]*?\\n\\}`))?.[0];
+      assert.match(keyframes, /transform:/, `${name} still moves`);
+      assert.doesNotMatch(keyframes, /opacity/, `${name} must not fade`);
+    }
+  });
+
   it("suppresses hero animations and hides decorative elements under prefers-reduced-motion", () => {
     assert.match(
       css,
