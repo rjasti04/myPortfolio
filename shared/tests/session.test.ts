@@ -170,6 +170,45 @@ for (const [event, leaves] of Object.entries({
   });
 }
 
+const jwt = (sub: string) => `h.${btoa(JSON.stringify({ sub }))}.s`;
+
+test("a request made as one account is never repeated as another", async () => {
+  setTokens(jwt("ann"), "refresh-ann");
+  const sent = installFetch(() => {
+    setTokens(jwt("ben"), "refresh-ben");
+    return answer(401);
+  });
+
+  const response = await authenticatedFetch("/chat/history", { method: "DELETE" });
+
+  assert.deepEqual(sent.map(bearer), [`Bearer ${jwt("ann")}`]);
+  assert.equal(isRejectedResponse(response), false);
+  assert.equal(localStorage.getItem("rj_refresh_token"), "refresh-ben");
+});
+
+test("a refused refresh does not wipe a sign-in that lands right after it", async () => {
+  // Every gap between the refusal and the caller hearing of it is tried.
+  for (let gap = 0; gap < 25; gap += 1) {
+    setTokens(jwt("ann"), "refresh-ann");
+    let refuse = (_: Response) => {};
+    let refreshSent = () => {};
+    const isSent = new Promise<void>((resolve) => (refreshSent = resolve));
+    installFetch((request) => {
+      if (!isRefresh(request)) return answer(401);
+      refreshSent();
+      return new Promise((resolve) => (refuse = resolve));
+    });
+    const pending = authenticatedFetch("/auth/me");
+    await isSent;
+    refuse(answer(401));
+    for (let i = 0; i < gap; i += 1) await Promise.resolve();
+    setTokens(jwt("ben"), "refresh-ben");
+    await pending;
+
+    assert.equal(localStorage.getItem("rj_refresh_token"), "refresh-ben", `wiped at gap ${gap}`);
+  }
+});
+
 test("losing the race to another tab adopts its pair", async () => {
   const sent = installFetch((request) => {
     if (!isRefresh(request)) return answer(bearer(request) === "Bearer expired" ? 401 : 200);

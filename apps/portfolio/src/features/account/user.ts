@@ -1,6 +1,6 @@
 import { apiReady } from "@shared/api-client/base.ts";
 import { authenticatedFetch, isRejectedResponse } from "@shared/auth/session.ts";
-import { announceAuthChange, AUTH_CHANGED, clearTokens, getAccessToken } from "@shared/auth/tokens.ts";
+import { announceAuthChange, AUTH_CHANGED, clearTokens, getAccessToken, getTokenSubject } from "@shared/auth/tokens.ts";
 import type { User } from "@shared/types/auth.ts";
 import { showToast } from "@/app/toasts";
 import { readStorage, writeStorage } from "@/lib/storage";
@@ -19,13 +19,16 @@ async function loadUser(): Promise<void> {
   let found: User | null = null;
   try {
     if (getAccessToken()) {
+      const account = getTokenSubject();
       await apiReady();
       const response = await authenticatedFetch("/auth/me");
-      if (request !== latest) return;
       if (response.ok) found = (await response.json()) as User;
+      if (request !== latest) return;
+      // Another tab signed out, or somebody else in: the answer is not about who is here now.
+      if (getTokenSubject() !== account) return loadUser();
       // Only a refusal ends the session. A busy server or a lost connection says
       // nothing about it, so the tokens stay for the next load of the page.
-      else if (isRejectedResponse(response)) clearTokens();
+      if (isRejectedResponse(response)) clearTokens();
     }
   } catch (error) {
     console.error("Failed to fetch user profile", error);

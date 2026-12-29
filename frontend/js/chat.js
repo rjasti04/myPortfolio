@@ -1,6 +1,6 @@
 import { API_BASE, ensureSession, isApiConfigured, sessionHeaders } from "./analytics.js";
 import { prefersReducedMotion } from "./config.js";
-import { copyText, escapeHTML, estimateTokens } from "./utils.js";
+import { copyText, escapeHTML, estimateTokens, showToast } from "./utils.js";
 import { AUTH_TOKEN_KEY, authenticatedFetch, getAuthToken, getTokenSubject } from "./auth.js";
 import { highlightCode } from "./syntax-highlighter.js";
 import { hasOpenLayer, isTopLayer, pushLayer, removeLayer } from "./modal.js";
@@ -1433,6 +1433,8 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
     clearAllBtn.addEventListener("click", async () => {
       if (isGenerating) return;
       const signedIn = isSignedIn();
+      const owner = getTokenSubject();
+      const accountMoved = () => isSignedIn() !== signedIn || getTokenSubject() !== owner;
       const ok = await confirmAction({
         title: "Delete all chats?",
         body:
@@ -1444,6 +1446,12 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
         confirmLabel: "Delete all chats",
       });
       if (ok) {
+        // The yes was about the chats of whoever was signed in when it was
+        // asked. Another tab can sign out, or in, while the question is up.
+        if (accountMoved()) {
+          showToast("The signed-in account changed, so no chats were deleted.", "info");
+          return;
+        }
         // Local first: the clear is what the visitor asked for and must not
         // wait on - or be undone by - a request. Then the server copy, for the
         // same reason deleteSession() deletes one: history left in
@@ -1452,7 +1460,7 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
         // back" was.
         sessions = [];
         createNewSession();
-        if (signedIn && !(await deleteAllRemoteConversations())) {
+        if (signedIn && !(await deleteAllRemoteConversations()) && !accountMoved()) {
           renderTranscriptNotice({
             text:
               "Cleared on this device. Your saved chats couldn't be " +
@@ -2242,6 +2250,7 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
     currentAbortController = controller;
     const ownsTurn = () => currentAbortController === controller;
     setInputState(true);
+    const asker = isSignedIn() ? getTokenSubject() : null;
 
     if (!(await ensureSession())) {
       if (ownsTurn()) {
@@ -2256,9 +2265,20 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
       }
       return;
     }
+    // The account changed meanwhile, and its `storage` event may still be on its
+    // way: the turn stops, and the old account's chats go, before anything is
+    // tagged as the new one's.
+    if (asker && accountMovedFrom(asker) && ownsTurn()) abortGeneration();
+    followAccountIfMoved();
     // Stopped while the session was being created. abortGeneration() has
     // already reset the composer, and a new turn may own it by now.
     if (controller.signal.aborted) return;
+
+    // A conversation continued while signed in is the account's from its first
+    // save, so it leaves this browser with the account even if the reply never
+    // arrives.
+    const sender = isSignedIn() ? getTokenSubject() : null;
+    if (sender) getActiveSession().ownerId = sender;
 
     if (regenerate) {
       // Re-runs a prompt that is already in the transcript, so it must not be
@@ -2379,6 +2399,10 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
       }
     }
 
+    // The account changed during the summary: what was typed for one account is
+    // not sent, or saved, as another's.
+    if (sender && accountMovedFrom(sender) && ownsTurn()) abortGeneration();
+
     // Stopped during the summary. Nothing has been streamed or saved for this
     // turn, so there is nothing to keep: take the indicators down and go.
     if (controller.signal.aborted) {
@@ -2401,8 +2425,8 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
     let widgetMsgEl = null;
     let aiMsgEl = null;
 
-    // A turn sent while signed in is saved to that account, so the
-    // conversation is the account's now - and leaves this browser with it.
+    // Again, for somebody who signed in during the summary: the server saves
+    // this turn to their account.
     const owner = isSignedIn() ? getTokenSubject() : null;
     if (owner) session.ownerId = owner;
 

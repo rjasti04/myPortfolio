@@ -212,6 +212,29 @@ describe("the stored session", () => {
     expect(loginButton()).toBeVisible();
   });
 
+  it.each<[string, number]>([
+    ["accepted", 200],
+    ["refused", 401],
+  ])("asks again when another tab switched account and the first request is %s", async (_, status) => {
+    const access = (sub: string) => `h.${btoa(JSON.stringify({ sub }))}.s`;
+    const switchTo = (sub: string) => {
+      localStorage.setItem(ACCESS_TOKEN_KEY, access(sub));
+      localStorage.setItem(REFRESH_TOKEN_KEY, `refresh-${sub}`);
+    };
+    switchTo("ann");
+    let asked = 0;
+    answers["GET /auth/me"] = () => {
+      asked += 1;
+      if (asked > 1) return new Response(JSON.stringify({ ...ANN, id: "2", username: "ben" }));
+      switchTo("ben");
+      return new Response(JSON.stringify(ANN), { status });
+    };
+    await act(async () => void render(page));
+    await waitFor(() => expect(asked).toBe(2));
+    expect(await screen.findByRole("button", { name: "Account menu for ben" })).toBeVisible();
+    expect(localStorage.getItem(REFRESH_TOKEN_KEY)).toBe("refresh-ben");
+  });
+
   it("takes an open account panel and what was typed along when the server ends it", async () => {
     const user = await openFromMenu("Change password");
     await user.type(field("Current password"), "secret");

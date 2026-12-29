@@ -106,6 +106,8 @@ describe("Two-factor authentication UI", () => {
   let authUi;
   let calls = [];
   let totpEnabled = false;
+  // Set by a test that answers the next sign-in itself.
+  let holdLogin = null;
 
   before(async () => {
     dom = installDom(fs.readFileSync(path.join(repoRoot, "frontend", "index.html"), "utf8"), "https://rjasti.com/");
@@ -128,6 +130,7 @@ describe("Two-factor authentication UI", () => {
           email_verified_at: new Date().toISOString(),
         });
       }
+      if (route === "/auth/login" && holdLogin) return holdLogin(body);
       if (route === "/auth/2fa/setup") {
         // The server refuses to reissue a live secret; mirror that here so the
         // "enrolled user must not reach setup" case is a real 400, not a stub.
@@ -184,6 +187,33 @@ describe("Two-factor authentication UI", () => {
     assert.equal($("register-error").textContent, "");
     assert.equal($("register-success").textContent.startsWith(authUi.REGISTER_SENT_MESSAGE), true);
     assert.doesNotMatch($("register-success").textContent, /account created/i);
+  });
+
+  it("drops a pre-auth token that arrives after the dialog was closed", async () => {
+    let answerLogin;
+    holdLogin = (body) => new Promise((resolve) => (answerLogin = () => resolve(body(NEEDS_CODE))));
+    const NEEDS_CODE = { requires_2fa: true, pre_auth_token: "pre.auth.token" };
+    const signIn = () =>
+      settle(async () => {
+        window.dispatchEvent(new window.Event("request-login-modal"));
+        type($("login-email"), "owner@example.com");
+        type($("login-password"), "Str0ng-Passw0rd!");
+        $("login-form").dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true }));
+      });
+
+    await signIn();
+    $("auth-modal-close").click();
+    await settle(async () => answerLogin());
+    assert.equal($("2fa-pre-auth-token-input").value, "");
+    assert.equal($("auth-modal").classList.contains("active"), false);
+
+    // Still there when it answers: the code step, as before.
+    await signIn();
+    await settle(async () => answerLogin());
+    assert.equal($("2fa-pre-auth-token-input").value, "pre.auth.token");
+    assert.equal($("auth-tab-2fa-verify").classList.contains("active"), true);
+    $("auth-modal-close").click();
+    holdLogin = null;
   });
 
   // S14: a mailed link's token arrives through the pre-boot script's hand-off,

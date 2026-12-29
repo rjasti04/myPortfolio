@@ -68,6 +68,8 @@ tab and a Web Lock across tabs. Tabs share the stored pair, so without the lock
 two tabs spent the same token, and the loser's sign-out deleted the pair the
 winner had just stored. In `js/auth.js` and `shared/`, a refresh that answers
 after a sign-out, or after another sign-in, stores nothing and ends the pair it was given.
+A request that met a 401 is repeated only as the account it was made as, never as one that
+has signed in since.
 
 **Purpose binding.** Every single-use token carries a `jti` recorded in
 `one_time_tokens` with a `purpose`. `consume_one_time_token` checks the purpose,
