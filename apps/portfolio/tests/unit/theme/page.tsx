@@ -41,7 +41,7 @@ export async function renderPage() {
 /** What the page keeps outside its components. */
 export function resetThemeAroundEachTest(): void {
   beforeEach(() => {
-    document.head.innerHTML = '<meta name="theme-color" content="#D88D31"><meta name="color-scheme" content="light">';
+    document.head.innerHTML = '<meta name="theme-color" content="#FF4F00"><meta name="color-scheme" content="light">';
     document.body.removeAttribute("style");
     vi.stubGlobal("fetch", answer({ theme: null }));
   });

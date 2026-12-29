@@ -11,9 +11,6 @@ export default function HomeSection() {
   return (
     <>
       <div className="home-hero">
-        <div className="home-hero-ambient" aria-hidden="true" />
-        <div className="home-hero-beam" aria-hidden="true" />
-        <div className="home-hero-shimmer" aria-hidden="true" />
         <Portrait />
         <div className="home-intro">
           <p className="home-greeting">Hello, I'm</p>

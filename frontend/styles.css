@@ -12,81 +12,42 @@
      and must stay light, matching the light --bg below. */
   color-scheme: light;
 
-  /* Amber, emerald and violet - hues 33, 153 and 273, an exact triad, so no
-     two of the three sit closer than 120 degrees on the wheel. The standing
-     constraint is at least 60 degrees of separation rather than these
-     particular hues: an earlier palette paired amber with Solarized's own
-     green (#859900) and yellow (#B58900), and two of three hues inside 30
-     degrees of each other is one colour twice.
+  /* The Instrument look (docs/DESIGN.md, ADR-040): neutral greys, one signal
+     orange, solid panels. The secondary and the highlight are neutrals; the
+     theme customiser can give all three a colour, and theme-palette.js then
+     derives the variants below the way they are derived here.
 
-     The saturation travels with the hue, which is why it is a token too - a
-     rule that reached for the hue and kept an old saturation would render a
-     colour nothing else on the page uses. */
-  --accent-hue: 33;
-  --accent-sat: 68%;
-
-  /* Hex for the same reason the other two fills below are: the customiser's
-     picker reports these defaults as hex, and "the value the picker shows is
-     the value the page paints" is either true of every control or it is not a
-     property anyone can rely on. The variants stay in hsl(). */
-  --accent-fill: #d88d31;
-  --accent-text: hsl(33, 68%, 30%);
-  --accent-hover: hsl(33, 68%, 37.6%);
-  --accent-soft: hsla(33, 68%, 52%, 0.15);
-
-  --accent-mild: hsla(33, 68%, 52%, 0.58);
-  /* The two fills are hex for the reason given above the accent ramp. The
-     `-text` variants stay in hsl() because their whole content is "the fill's
-     hue and saturation, darker": the numbers are only meaningful next to the
-     fill they came from. Both are chosen against measured contrast rather
-     than a fixed offset from the fill - 5.70:1 and 7.67:1 on --bg - because
-     the same offset lands differently on every hue: violet at its own fill
-     lightness already clears 4.5:1 where emerald at that lightness clears
-     nothing. `.hero-kicker` renders --secondary-text at body size, so this is
-     AA for normal text and not the 3:1 large-text allowance. */
-  --secondary-fill: #36c987;
-  --secondary-text: hsl(153, 58%, 28%);
-  --data-fill: #9442d7;
-  --data-text: hsl(273, 65%, 42%);
-  /* Ink on accent/secondary FILLS - .btn is a gradient between the two, so it
-     has to clear both ends. Dark ink is 7.0:1 on amber (7.5:1 on the dark
-     theme's lighter fill) and 8.9:1 on emerald, against 2.7:1 and 2.1:1 for
-     white; #fff failed WCAG AA sitewide before this token existed.
-     --data-fill is never a text ground: violet is the one fill dark ink
-     cannot sit on (3.6:1), and it appears only inside decorative gradients. */
-  --on-accent: #14100a;
+     Every ratio is the lowest of the three light grounds text sits on:
+     --card-bg, --skill-bg and --bg. The page grey is the binding one. */
+  /* The fills are hex because the customiser's picker reports these defaults
+     as hex: what the picker shows is what the page paints. */
+  --accent-fill: #ff4f00;
+  /* 4.56:1. The fill itself is 2.5:1, so it never sets text or an edge that
+     has to be seen. */
+  --accent-text: #a53000;
+  --accent-hover: #b53500;
+  --accent-soft: rgb(255 79 0 / 14%);
+  --accent-mild: rgb(255 79 0 / 55%);
+  --secondary-fill: #111214;
+  --secondary-text: #111214;
+  --data-fill: #8b9098;
+  --data-text: #4d5158;
+  /* Ink on the accent fill: 5.7:1, against 3.3:1 for white. */
+  --on-accent: #111214;
   --on-accent-inverse: #fff;
-  /* Ink on --accent-hover. White here: the hover is dark enough to clear
-     4.5:1 against --bg (4.52:1), and no fill that dark can also carry dark
-     ink (4.00:1) - white measures 4.73:1. The dark theme keeps --on-accent. */
   --on-accent-hover: #fff;
-  /* Aliases for names referenced in CSS/HTML but never defined. Without
-     these the declarations were invalid and silently dropped. */
-  --bg: #f8fafb;
-  --bg-gradient: radial-gradient(ellipse at top left, #ffffff, hsl(33, 55%, 95%) 35%, hsl(153, 50%, 96%) 70%, #fdfdfd);
-
-  /* How much of the site backdrop's drawing survives to the page. It is a wash
-     of the theme's own --bg, so the ground under the text stays the ground the
-     palette defines and the schematic reads as texture in it rather than as a
-     picture the text is sitting on top of.
-
-     A calibrated radial gradient provides maximum legibility (92% wash) in the
-     central content aperture while opening up to 78% wash along the peripheral
-     margins so the glowing circuit buses and vias frame the viewport. */
-  --backdrop-scrim: radial-gradient(
-    ellipse 75% 65% at 50% 50%,
-    color-mix(in srgb, var(--bg) 92%, transparent) 0%,
-    color-mix(in srgb, var(--bg) 78%, transparent) 100%
-  );
-
-  --text: #0f172a;
-  --muted: #3f4b5a;
-  --border: hsl(220, 39%, 11%, 0.13);
-  --control-border: #64748b;
-  --surface: hsl(0, 0%, 100%, 0.92);
-  --surface-soft: hsl(0, 0%, 100%, 0.7);
+  --bg: #dfe1e4;
+  /* The dot grid on the page ground - see .site-backdrop. */
+  --bg-dot: #b4b8be;
+  --text: #111214;
+  --muted: #494c52;
+  --border: #c0c4c9;
+  /* 3.2:1 on --bg: the edge is what says "this is a control". */
+  --control-border: #767b83;
+  --surface: #f2f3f4;
+  --surface-soft: #e6e8ea;
   --card-bg: var(--surface);
-  --skill-bg: hsl(33, 40%, 97%, 0.85);
+  --skill-bg: var(--surface-soft);
   --header-height: 72px;
   /* How far the sticky header floats below the top of the scrollport. It is
      read back by the #home centring rules, which have to add it to main's
@@ -115,14 +76,11 @@
   --page-card-offset: 24px;
   scroll-padding-top: calc(var(--header-height) + 24px);
   --radius: var(--radius-xl);
-  --select-bg: #fff;
-  --terminal-border: #313244;
-  --terminal-text: #cdd6f4;
-  --terminal-muted: #bac2de;
-  --terminal-green: #a6e3a1;
+  --select-bg: #f2f3f4;
+  --terminal-border: #44474d;
+  --terminal-text: #e4e6e9;
+  --terminal-muted: #b3b7bd;
   --terminal-error: #f38ba8;
-  --code-action: #0f172a;
-  --code-action-hover: #020617;
 
   /* ---- Event families -----------------------------------------------------
      Ten event types collapse into five families, and colour is what makes the
@@ -132,21 +90,21 @@
      `sys` is the odd one out by design - telemetry and crash reports are things
      the site recorded about itself, not things a visitor did - so it is the
      only neutral hue in the set. The other five are declared on `body`
-     (below) for the reason --focus-ring is. The first three borrow the theme's own
-     amber / emerald / violet text ramps. `reach` takes a random hue that
+     (below) for the reason --focus-ring is. The first three borrow the theme's
+     own accent, secondary and highlight text. `reach` takes a random hue that
      activity.js keeps clear of those three; OKLCH holds its lightness fixed
      whatever the hue, so contrast does not depend on the draw. */
-  --fam-sys: #475569;
+  --fam-sys: #494c52;
 
   /* Status Colors */
-  --color-success: #047857;
-  --color-warning: #b45309;
+  --color-success: #03664a;
+  --color-warning: #974307;
   --color-error: #be123c;
   --color-success-fill: #047857;
   --color-warning-fill: #f59e0b;
   --color-error-fill: #be123c;
   --on-error: #fff;
-  --on-warning: #0f172a;
+  --on-warning: #111214;
   --color-matrix: #50fa7b;
 
   /* ---- Typography: Major Second (1.125), anchored at 16px ----------------
@@ -203,8 +161,8 @@
   --text-body-xs: var(--text-xs);
 
   /* ---- Font weight -------------------------------------------------------
-     Three rungs, because three are all that ship. fonts.css vendors Plus
-     Jakarta Sans at 400/600/700/800 only, so a `font-weight: 500` resolves
+     Three rungs, because three are all that ship. fonts.css vendors Geist at
+     400/600/700/800 only, so a `font-weight: 500` resolves
      down to 400 and renders as regular - a distinction the source claims and
      the page never draws.
 
@@ -241,135 +199,61 @@
   --line-height-body: var(--leading-body);
 
   /* ---- Elevation ---------------------------------------------------------
-     One hairline ring plus one ambient shadow per step. --shadow-ring is
-     redefined in the dark theme, so every elevation adapts with it. */
-  --shadow-ring: 0 0 0 1px hsl(220, 39%, 11%, 0.06);
-  --shadow-ambient: 220, 39%, 11%;
-  --elev-1:
-    var(--shadow-ring), 0 1px 2px -0.5px hsl(var(--shadow-ambient), 0.06), 0 2px 5px hsl(var(--shadow-ambient), 0.03);
-  --elev-2:
-    var(--shadow-ring), 0 2px 4px -1px hsl(var(--shadow-ambient), 0.06),
-    0 6px 16px -2px hsl(var(--shadow-ambient), 0.07);
-  --elev-3:
-    var(--shadow-ring), 0 4px 8px -2px hsl(var(--shadow-ambient), 0.07),
-    0 14px 32px -4px hsl(var(--shadow-ambient), 0.1);
-  --elev-4:
-    var(--shadow-ring), 0 8px 16px -4px hsl(var(--shadow-ambient), 0.08),
-    0 24px 64px -6px hsl(var(--shadow-ambient), 0.13);
+     Panels sit on the page: a line and a hairline of shade. Only what floats
+     over other content - menus, sheets, modals - casts further than that.
+     The dark theme redeclares all four. */
+  --elev-1: 0 1px 2px rgb(20 22 26 / 18%);
+  --elev-2: 0 1px 3px rgb(20 22 26 / 22%);
+  --elev-3: 0 1px 3px rgb(20 22 26 / 22%), 0 8px 20px -6px rgb(20 22 26 / 24%);
+  --elev-4: 0 2px 4px rgb(20 22 26 / 20%), 0 20px 48px -12px rgb(20 22 26 / 34%);
 
   /* --glow-* and legacy --shadow-* aliases live on `body`, not here - see the note on that rule. */
 
   /* ---- Backdrop blur -----------------------------------------------------
-     Was 9 distinct radii across the glass surfaces. Four steps now. */
+     For the scrims behind a modal and nothing else: panels are solid. */
   --blur-sm: 8px;
   --blur-md: 12px;
   --blur-lg: 16px;
   --blur-xl: 24px;
-  /* 180%, the value seven surfaces already wrote as a literal while this
-     token said 160%. saturate() is a luminance-preserving matrix, so moving it
-     changes how vivid the backdrop reads through glass and not the contrast
-     under any type - the hero frame's measured ratios hold. */
-  --glass-saturate: 180%;
 
-  /* ---- Liquid Glass: the material of the floating layer ------------------
-     Modelled on Apple's Liquid Glass, and used the way its HIG uses it: on the
-     functional layer that floats above content - the header, its menus and
-     sheets, the chat window, the modal sheets, the floating discs - not on
-     the content cards, which borrow the rim and glint but never the blur:
-     behind a 0.92 fill only 8% of a blurred backdrop reaches the eye, and
-     with the backdrop fixed that blur is redone every scrolled frame, under
-     every card on screen. One filter, two levels of
-     fill, a lit edge and a specular glint; elevation is the --elev-* ramp.
-     Every surface names these rather than restating them, which is what lets
-     the three preferences that ask for less glass (reduced transparency, more
-     contrast, no backdrop-filter) answer once, in the ACCESSIBILITY and
-     FALLBACKS regions, by redefining the tokens.
+  /* ---- Panels: the material every surface names --------------------------
+     Opaque fills, one lit line along the top edge, no blur and no glint. The
+     names are the ones Liquid Glass gave them (spec 2026-10-02): some sixty
+     surfaces name these instead of a colour, so the material changes here and
+     nowhere else.
 
-     Fill: two levels, and both are the values the surfaces already wore and
-     every label on them was measured against - the material adopts them
-     rather than moving them. Regular (0.65) is the header at rest; dense
-     (0.92) is the menus, the sheets and the header once content scrolls
-     under it - the glass going denser over busy content, as Liquid Glass
-     adapts. --glass-solid is the opaque stand-in every fallback reaches for.
-
-     Rim: two inset shadows, lit along the top edge with a return along the
-     bottom, so the edge follows border-radius with no pseudo-element. It was
-     offset 1px 1px, lit top-left: on a capsule that draws a diagonal
-     crescent, which reads as a bevel rather than light from above. White
-     is specular only on a darker ground (see --sheen-edge below), so on this
-     near-white theme the return goes dark: a white top line over a slate
-     bottom one reads as the thickness of the glass where a white line alone
-     paints nothing. The dark theme lights both ends.
-
-     Glint: a band of light along the top edge that is gone within
-     --space-lg. It hugs the rim, as Apple's highlight does, and it ends
-     before any surface's padding does, so it never sits under type. It
-     started as a 135deg wash across the top-left 45% of each surface, and
-     measured per pixel that cost the dark theme 10-22% of its contrast under
-     the logo, the menu titles and the active pill: white on a near-black
-     ground moves every ratio, and those labels all sit top-left.
-
-     The -dark pair is the dark theme's rim and glint, declared once here so
-     the surfaces that are dark in both themes - the terminal, its chips and
-     the command palette - can name them. Through --glass-rim they took the
-     light theme's 0.6-white glint, a grey haze across a dark title bar
-     (5.09:1 under the terminal title, against 10.16:1 in dark). The dark
-     theme aliases --glass-rim and --glass-sheen to them. */
-  --glass-filter: blur(var(--blur-lg)) saturate(var(--glass-saturate));
-  --glass-fill: hsl(0, 0%, 100%, 0.65);
+     --glass-fill is what floats all the time (the header, the phone's bottom
+     bar), --glass-dense what opens over the page (menus, sheets). The -dark
+     set belongs to what is dark in both themes: the terminal, the command
+     palette and the traffic panel. */
+  --glass-filter: none;
+  --glass-fill: var(--surface);
   --glass-dense: var(--surface);
-  --glass-solid: #fff;
-  --glass-rim: inset 0 1px 0 hsl(0, 0%, 100%, 0.9), inset 0 -1px 0 hsl(220, 39%, 11%, 0.06);
-  --glass-sheen: linear-gradient(hsl(0, 0%, 100%, 0.6), transparent var(--space-lg));
-  --glass-rim-dark: inset 0 1px 0 hsl(0, 0%, 100%, 0.16), inset 0 -1px 0 hsl(0, 0%, 100%, 0.05);
-  --glass-sheen-dark: linear-gradient(hsl(0, 0%, 100%, 0.1), transparent var(--space-lg));
+  --glass-rim: inset 0 1px 0 #fff;
+  --glass-sheen: none;
+  --glass-rim-dark: inset 0 1px 0 rgb(255 255 255 / 8%);
+  --glass-sheen-dark: none;
 
-  /* ---- Glass surfaces (built on the blur + elevation scales) -------------
-     --glass-light-shadow and --glass-dark-shadow live on `body` so they track
+  /* --glass-light-shadow and --glass-dark-shadow live on `body` so they track
      body.dark-theme's --elev-* overrides (TOK-1). */
-  /* 0.7 let the light page bleed through enough to drop terminal text to
-     4.36:1. A terminal should read as a solid surface anyway. */
-  --glass-dark-bg: rgba(15, 23, 42, 0.86);
-  --glass-dark-border: rgba(255, 255, 255, 0.12);
+  --glass-dark-bg: #17181a;
+  --glass-dark-border: #44474d;
 
-  /* ---- Sheen: the specular layer on glass ------------------------------
-     What makes a floating surface read as glass is its lit edge. That edge
-     was 44 hardcoded `rgba(255, 255, 255, a)` values across 20 distinct
-     alphas - the one visual layer never put on a scale while blur, elevation
-     and radius all were.
-
-     White is only specular ON A DARKER GROUND. The light page is #f8fafb and
-     every chrome surface floating over it is 65-92% white, so a white edge
-     there is white on white and paints nothing: the header, the nav menu,
-     the dropdown and the mobile bar all floated with no readable boundary,
-     carried only by --elev-2's 7% ambient shadow. The rule is the same in
-     both themes - the edge is lighter than the surface behind it - but the
-     sign flips, so the two themes need different values rather than one.
-
-     Every dark-theme value below is exactly what the rule it replaces already
-     painted, so the dark theme renders identically after this change; only
-     the light theme gains an edge it never had.
-
-     --sheen-wash lives on `body`, not here: it is accent-derived, and a
-     var() inside a custom property substitutes where the property is
-     DECLARED. On :root it would freeze at the light accent and ignore both
-     body.dark-theme and the theme customiser - the same trap documented on
-     --glow-* and --focus-ring below. */
-  --sheen-edge: hsl(220, 39%, 11%, 0.1);
-  --sheen-edge-strong: hsl(220, 39%, 11%, 0.14);
+  /* ---- Panel edges -------------------------------------------------------
+     The line around what floats; the strong one is for menus and for the
+     header once the page scrolls under it. */
+  --sheen-edge: #c0c4c9;
+  --sheen-edge-strong: #a9adb3;
 
   /* ---- Surface wash ------------------------------------------------------
      The neutral tint that lifts a row, chip or cell off its ground, and the
-     recessed one that sinks a rail or a code block into it. Two rungs, for the
-     same reason --sheen-edge is two: the AI region had re-accumulated fourteen
-     distinct black/white alphas doing these two jobs, with seven light/dark
-     pairs using six different deltas between them.
-
-     The sign flips between themes exactly as it does for sheen - a raise is
-     darker than a light ground and lighter than a dark one - so the two themes
-     carry different channels rather than one value with a different alpha. */
+     recessed one that sinks a rail or a code block into it. The sign flips
+     between themes: a raise is darker than a light ground and lighter than a
+     dark one. --sheen-wash is the hover, a step above --wash-raise. */
   --wash-raise: hsl(0, 0%, 0%, 0.04);
   --wash-sink: hsl(0, 0%, 0%, 0.035);
+  --sheen-wash: rgb(255 255 255 / 45%);
+  --sheen-wash-strong: rgb(255 255 255 / 70%);
 
   /* Border Radius Scale */
   /* The ramp had nothing below 8px, so small controls - chips, inline code,
@@ -378,17 +262,17 @@
      than the 4px-wide timeline segments and 4px rule caps that have to round,
      so those drifted to a 2px literal in four places. */
   --radius-2xs: 2px;
+  /* Controls are 6px and panels 10px, whatever their size. The five rungs
+     keep their names: which of the two a surface takes is decided there. */
   --radius-xs: 6px;
-  --radius-sm: 8px;
-  --radius-md: 12px;
-  --radius-lg: 16px;
-  --radius-xl: 20px;
-  /* The rung above --radius-xl, and it exists for exactly one surface: the
-     landing hero's glass frame, which is ~1050x560 on a desktop. Corner
-     radius has to grow with the box it rounds or it stops reading as a
-     radius - 20px on a frame that size is a rectangle with the corners
-     filed off. Nothing smaller should reach for this. */
-  --radius-2xl: 28px;
+  --radius-sm: 6px;
+  --radius-md: 6px;
+  --radius-lg: 10px;
+  --radius-xl: 10px;
+  --radius-2xl: 10px;
+  /* Chips, badges and small buttons. */
+  --radius-pill: 8px;
+  /* What is truly round: the header, dots, switches and bar tracks. */
   --radius-full: 999px;
 
   /* ---- Spacing -----------------------------------------------------------
@@ -519,48 +403,37 @@ body.dark-theme {
      root element, which applyTheme() sets. See the :root note above. */
   color-scheme: dark;
 
-  --bg: #0a0e14;
-  --bg-gradient: radial-gradient(ellipse at 20% 40%, #0f1419 0%, #0a0e14 50%, #0d0b1a 100%);
-
-  /* Five points heavier than the light theme. In dark mode, luminous traces
-     glow through the periphery (74% wash) while maintaining 88% wash in the
-     center to protect text contrast > 4.5:1. */
-  --backdrop-scrim: radial-gradient(
-    ellipse 75% 65% at 50% 50%,
-    color-mix(in srgb, var(--bg) 88%, transparent) 0%,
-    color-mix(in srgb, var(--bg) 74%, transparent) 100%
-  );
-
-  --backdrop-tint: color-mix(in srgb, var(--accent-text) 30%, #66768a);
-  --text: #f0f4f8;
-  --muted: #cbd5e1;
-  --border: hsl(210, 20%, 98%, 0.14);
-  /* Zinc, lifted from #71717a (4.00:1) to the light theme's 4.55:1 on this
-     ground - 4.01:1 on --surface. Still the quietest control edge here. */
-  --control-border: #7a7a83;
-  --surface: rgba(15, 23, 42, 0.92);
-  --surface-soft: rgba(15, 23, 42, 0.7);
+  /* As on :root, ratios are the lowest of --card-bg, --skill-bg and --bg.
+     Here --skill-bg, the lightest of the three, is the binding one. */
+  --bg: #141517;
+  --bg-dot: #2c2f33;
+  --text: #f1f2f3;
+  --muted: #b0b4ba;
+  --border: #383b40;
+  --control-border: #7f858e;
+  --surface: #1f2124;
+  --surface-soft: #2a2c30;
+  /* Restated, or they would keep the light values :root resolved them to. */
   --card-bg: var(--surface);
-  --skill-bg: hsl(210, 20%, 14%, 0.72);
+  --skill-bg: var(--surface-soft);
   --wash-raise: hsl(0, 0%, 100%, 0.06);
   --wash-sink: hsl(0, 0%, 0%, 0.28);
-  --select-bg: #0f1419;
+  --select-bg: #1f2124;
   /* Dark-theme accent ramp. */
-  --accent-fill: hsl(33, 68%, 55%);
-  --accent-text: hsl(33, 68%, 65%);
-  --accent-hover: hsl(33, 68%, 45%);
-  /* Dark ink on this hover: 5.50:1, where white is 3.44:1. */
+  --accent-fill: #ff5a14;
+  /* 6.0:1. */
+  --accent-text: #ff8a52;
+  --accent-hover: #ff8a52;
+  /* Dark ink on this hover: 8.0:1, where white is 2.3:1. */
   --on-accent-hover: var(--on-accent);
-  --accent-soft: hsla(33, 68%, 55%, 0.2);
-  --accent-mild: hsla(33, 68%, 55%, 0.58);
-  /* 7.63:1 on this ground - see the note on body's declaration. */
+  --accent-soft: rgb(255 90 20 / 18%);
+  --accent-mild: rgb(255 90 20 / 55%);
+  /* 4.5:1 - see the note on body's declaration. */
   --control-accent-border: var(--accent-fill);
-  /* Same hue and saturation as the fills in :root, lifted for the near-black
-     ground: 9.80:1 and 8.16:1. Violet is intrinsically dark and has to be
-     lifted well past its light-theme lightness to clear the 4.5:1 it owes as
-     body-size text; emerald clears it at barely more than its fill. */
-  --secondary-text: hsl(153, 58%, 55%);
-  --data-text: hsl(273, 65%, 75%);
+  --secondary-fill: #e4e6e9;
+  --secondary-text: #e4e6e9;
+  --data-fill: #868c95;
+  --data-text: #b9bec6;
   --color-success: #34d399;
   --color-warning: #fbbf24;
   --color-error: #fb7185;
@@ -569,95 +442,33 @@ body.dark-theme {
   --fam-tap: var(--secondary-text);
   --fam-pref: var(--data-text);
   --fam-reach: oklch(0.8 0.12 var(--fam-reach-hue, 230));
-  --fam-sys: #94a3b8;
+  --fam-sys: #b0b4ba;
   --fam-nav-soft: var(--accent-soft);
-  --code-action: #93c5fd;
-  --code-action-hover: #fff;
-  /* Liquid Glass, dark. Slate-900 at the header's 0.72 and the menus' 0.92,
-     the values those surfaces already wore. Moving them onto --surface's
-     lighter hsl(210, 30%, 12%) to make one dark tint was tried and measured:
-     it cost up to 5% of the contrast under every label for a hue shift
-     nobody would see. The rim is white at both ends, steeply falling off,
-     because here white IS specular - the -dark pair on :root. */
-  --glass-fill: rgba(15, 23, 42, 0.72);
-  --glass-dense: rgba(15, 23, 42, 0.92);
-  --glass-solid: #0f172a;
+  /* The material, dark. What floats is a step lighter than the cards. */
+  --glass-fill: #2a2c30;
+  --glass-dense: #2a2c30;
   --glass-rim: var(--glass-rim-dark);
   --glass-sheen: var(--glass-sheen-dark);
-  /* The values the hardcoded rules already painted - see the :root note. */
-  --sheen-edge: rgba(255, 255, 255, 0.12);
-  --sheen-edge-strong: rgba(255, 255, 255, 0.14);
-  --sheen-wash: rgba(255, 255, 255, 0.1);
-  --sheen-wash-strong: rgba(255, 255, 255, 0.16);
-  /* Elevation on a dark ground needs a lighter ring and a deeper ambient,
-     otherwise every surface reads flat. Redefining these two re-tunes all
-     four --elev-* steps and both glass shadows at once. */
-  --shadow-ring: 0 0 0 1px hsl(210, 20%, 98%, 0.1);
-  --shadow-ambient: 0, 0%, 0%;
-  --elev-1:
-    var(--shadow-ring), 0 1px 2px -0.5px hsl(var(--shadow-ambient), 0.35), 0 2px 6px hsl(var(--shadow-ambient), 0.25);
-  --elev-2:
-    var(--shadow-ring), 0 3px 6px -1px hsl(var(--shadow-ambient), 0.4), 0 8px 20px -2px hsl(var(--shadow-ambient), 0.35);
-  --elev-3:
-    var(--shadow-ring), 0 6px 12px -2px hsl(var(--shadow-ambient), 0.45),
-    0 16px 40px -4px hsl(var(--shadow-ambient), 0.45);
-  --elev-4:
-    var(--shadow-ring), 0 10px 24px -4px hsl(var(--shadow-ambient), 0.5),
-    0 28px 72px -6px hsl(var(--shadow-ambient), 0.6);
-
-  /* ---- Landing hero frame, dark ------------------------------------------
-     Where the reference shot lives. Near-black gives the accent the page's
-     whole contrast range, so the rim can be the real thing - a bright edge
-     with a bloom outside it - rather than the hairline the cream ground can
-     carry. The base set and the note explaining why the two differ are on
-     `body` in the block below this one.
-
-     --surface is 0.90 alpha here, so the fill resolves to ~0.054 of
-     hsl(210, 30%, 12%) - thinner again than the light theme's, because a
-     dark fill over a dark ground hides the traces much faster than a light
-     one over a light ground. That is the whole difference between glass and
-     a dark card: at 0.41 the fill closed the panel off completely and
-     `backdrop-filter` had nothing left to show through it. The dark theme's
-     ratios are the comfortable ones anyway - see the table on `body`'s copy
-     of these tokens. */
-  --hero-frame-bg: color-mix(in srgb, var(--surface) 6%, transparent);
-  /* The edge goes to the fill itself here, where `body`'s --accent-mild is
-     what the cream ground can carry. Everything below is built out of the
-     accent ramp rather than a color-mix per stop, which is both shorter and
-     one less place a custom palette has to be threaded through by hand. */
-  --hero-frame-edge: var(--accent-fill);
-  /* Monotonic, for the reason argued on `body`'s copy of this token: a ramp
-     equal at both ends is a specular rim, not the directional one the note
-     there claimed. Brighter at the lit corner than the light theme's, because
-     near-black gives the accent the page's whole contrast range. */
-  --hero-frame-rim: linear-gradient(150deg, var(--accent-fill) 0%, var(--accent-soft) 60%, transparent 100%);
-  /* Three blooms at increasing spread rather than one: a single large shadow
-     at this strength is a halo with a visible outer edge of its own, and
-     stacking a tight one inside a wide one is what gives it falloff. The
-     negative spreads are what hold --accent-mild's 0.58 down to the strength
-     the reference shot has - the alpha is on the ramp, the falloff is not. */
-  --hero-frame-glow:
-    var(--elev-4), 0 0 22px -10px var(--accent-mild), 0 0 52px -12px var(--accent-mild),
-    0 0 110px -18px var(--accent-mild);
+  --glass-dark-bg: #0a0b0c;
+  --glass-dark-border: #383b40;
+  --sheen-edge: #3f4248;
+  --sheen-edge-strong: #4d5056;
+  --sheen-wash: rgb(255 255 255 / 5%);
+  --sheen-wash-strong: rgb(255 255 255 / 10%);
+  --elev-1: 0 1px 2px rgb(0 0 0 / 50%);
+  --elev-2: 0 1px 3px rgb(0 0 0 / 55%);
+  --elev-3: 0 1px 3px rgb(0 0 0 / 55%), 0 10px 24px -6px rgb(0 0 0 / 60%);
+  --elev-4: 0 2px 4px rgb(0 0 0 / 55%), 0 24px 56px -12px rgb(0 0 0 / 75%);
 }
 
-/* Accent glow: focus and hover state, not height - never fold into --elev-*.
-   Declared on `body` rather than :root because a var() inside a custom
-   property is substituted where that property is declared, not where it is
-   used. Declared on :root these froze at the light-theme amber, so the glow
-   ignored both `body.dark-theme` and the theme customizer, which writes the
-   accent tokens to body.style - a Matrix-green button kept an amber halo.
-   Every consumer is a body descendant, so resolving here tracks both. */
+/* Accent aliases. Declared on `body` rather than :root because a var() inside
+   a custom property is substituted where that property is declared, not where
+   it is used: on :root these would freeze at the light theme's orange and
+   ignore both `body.dark-theme` and the theme customiser, which writes the
+   accent tokens to body.style. */
 body {
-  /* Focus ring colour, resolved here rather than on :root.
-     Custom properties substitute where they are DEFINED: a :root alias of
-     var(--accent-text) froze the light value, because --accent-text is
-     overridden on body.dark-theme. Defining it on body picks up both that
-     override and the inline properties the theme customiser writes to body.
-
-     Not --accent-fill: measured against --bg it is 2.58:1, under the 3:1 WCAG
-     1.4.11 requires. --accent-text measures 6.36:1 on --bg light and 9.52:1
-     on the dark ground. */
+  /* Not --accent-fill: at 2.5:1 on --bg it is under the 3:1 WCAG 1.4.11
+     requires. */
   --focus-ring: var(--accent-text);
 
   /* Event families that follow the theme - see the :root note on --fam-sys. */
@@ -668,28 +479,20 @@ body {
   --fam-nav-soft: var(--accent-soft);
 
   /* The edge of an outline control - the .home-* pills and icon discs, whose
-     border IS the affordance since they have no fill to read instead.
-     Measured against the light page ground - the tinted stop of
-     --bg-gradient, not flat white - --accent-fill is 2.45:1, under the 3:1
-     WCAG 2.2 SC 1.4.11 requires of a control's visual boundary; --accent-text
-     is 6.04:1. On the dark ground the fill is already 7.63:1 and is the
-     brighter edge, so the two themes diverge rather than share one value. Resolved on body for the same substitution reason as --focus-ring:
-     both source tokens are overridden on body.dark-theme and written to
-     body.style by the theme customiser. */
+     border IS the affordance since they have no fill to read instead. The
+     fill is under 3:1 on the light ground, so the light theme takes the text
+     shade; the dark theme can use the fill. */
   --control-accent-border: var(--accent-text);
 
-  /* Accent aliases, resolved here for the same reason as --focus-ring above.
-     On :root they substituted the light amber once and never tracked
-     body.dark-theme or the customiser, so the experience role titles and the
-     auth modal stayed dark amber on the dark ground and ignored a recoloured
-     palette entirely. */
   --accent: var(--accent-fill);
   --primary-strong: var(--accent-text);
 
-  /* Mostly neutral slate with a measured third of the theme's accent hue.
-     Declared on body so it tracks the customiser's --accent-text writes
-     in light mode as well as body.dark-theme (TOK-2). */
-  --backdrop-tint: color-mix(in srgb, var(--accent-text) 32%, #79899a);
+  /* The accent as ink on what is dark in both themes - the terminal's prompt,
+     the traffic panel. Lightness is held at or above 0.74 whatever the hue, so
+     a visitor's dark palette still reads there: 6.9:1 or better. The rule
+     after this one sets that where relative colours are supported. */
+  --accent-on-dark: var(--terminal-text);
+  --terminal-green: var(--accent-on-dark);
 
   /* Legacy elevation aliases, resolved on body so they pick up body.dark-theme's
      --elev-* redeclarations (TOK-1). */
@@ -705,160 +508,32 @@ body {
      and the auth modal drew dark-slate muted text on its dark surface. */
   --text-muted: var(--muted);
 
-  /* The wash of light laid across a face on hover. Accent-tinted on the
-     light theme rather than white: over a 92%-white card a white wash is
-     invisible, so the card hover sheen simply did not exist there. Resolved
-     on body for the substitution reason given on --sheen-edge in :root. */
-  --sheen-wash: var(--accent-soft);
-  --sheen-wash-strong: var(--accent-mild);
-
-  --glow-sm: 0 2px 8px var(--accent-soft);
-  --glow-md: 0 4px 14px var(--accent-soft);
-  --glow-lg: 0 8px 24px var(--accent-mild);
+  /* The accent marks a control by its colour, not by a halo: these are the
+     neutral elevations now. --glow-ring is the focus and selection ring. */
+  --glow-sm: var(--elev-1);
+  --glow-md: var(--elev-1);
+  --glow-lg: var(--elev-3);
   --glow-ring: 0 0 0 3px var(--accent-soft);
+}
 
-  /* ---- Landing hero frame ------------------------------------------------
-     The glass panel the whole of #home sits inside above 900px, and the lit
-     edge that makes it read as glass rather than as a card. Five tokens, all
-     on `body` and not :root for the reason given above this rule: four of
-     the five are built from --accent-* or --sheen-*, which the theme
-     customiser writes to body.style, and a :root alias would freeze at the
-     light citron.
-
-     They are a set rather than five literals because the frame is a
-     SIGNATURE surface - one effect, tuned against one composition - which is
-     the case docs/DESIGN.md names for a token over a rung.
-
-     ── The light theme is not the mock, and that is the rule, not a compromise
-     The reference for this frame is a dark-theme shot with a neon rim. The
-     rule behind that rim is the one --sheen-edge already states: the edge is
-     lighter than the surface behind it. On a cream page the sign flips, so
-     the same structure lands as a restrained accent hairline over an
-     elevation shadow. A citron bloom on #f8fafb is not the dark theme's
-     effect in a light palette; it is a smudge. */
-
-  /* --surface is already 0.92 alpha, so this resolves to ~0.074 of white -
-     a fill that tells the eye where the panel's inside is and does nothing
-     else. It used to be 0.4 of a percentage, and the note here used to say
-     the blur was what made the frame a surface and the fill was what hid the
-     drawing. Half of that was wrong, and the frame read as an opaque card
-     because of it: see --hero-frame-blur below. The fill was never what
-     closed the panel off. Dropping it to zero under a 16px blur changes
-     nothing you can see, because the blur had already flattened the circuit
-     to an even wash - which is why this number and that one moved together,
-     and why moving this one alone would not have fixed anything.
-
-     ── What it costs the type, measured rather than assumed ──
-     Now that the backdrop does come through, it comes through UNDER the
-     type, and the honest answer is that this costs a little contrast in the
-     light theme rather than gaining it. `--backdrop-scrim` still lays 92% of
-     --bg over the drawing in the central aperture, so what arrives is faint,
-     but a trace crossing behind a letter is a darker ground than the flat
-     wash was, and the worst-pixel column is where that shows up.
-
-     Sampled per pixel on the rendered frame at 1440x900, type hidden, worst
-     single pixel under each line's box. The ink is unchanged in both themes -
-     only the ground moved.
-
-                           light            dark
-                        before   after   before   after
-       .home-greeting     7.98    7.81    10.56   10.83    --muted
-       .home-name        15.97   15.31    14.56   14.55    --text
-       .home-kicker       5.51    5.40     7.06    7.16    --secondary-text
-
-     The dark theme gained, marginally, because there the traces are LIGHTER
-     than the ground they cross. The light theme lost about 2% across the
-     board, and the kicker is still the binding line against AA's 4.5, in the
-     theme that binds. That is the number to re-measure before thinning either
-     the fill or the blur further, and --hero-frame-bg and --hero-frame-blur
-     are what move, never the type.
-
-     ── The kicker row moved again ──
-     `.home-kicker` no longer paints --secondary-text; it paints --accent-text,
-     so the landing view is one palette (see the note on that rule). Same
-     method, same frame, re-measured:
-
-       .home-kicker       5.13 light     11.45 dark      --accent-text
-
-     Light gives up 0.27 and keeps 14% of headroom over 4.5; dark gains 4.29,
-     because the accent is far lighter on that ground than the blue was. The
-     binding line is still this one, and 5.13 is now the figure to re-measure
-     against. The other two rows are unchanged - only this ink moved. */
-  --hero-frame-bg: color-mix(in srgb, var(--surface) 8%, transparent);
-  /* ── The blur is what was actually opaque ──
-     The fill was never the thing hiding the backdrop. The drawing behind
-     this frame is 1px hairlines, and a gaussian erases a hairline at a
-     radius the eye still reads as "barely blurred": measured on the
-     rendered frame, --blur-lg (16px), --blur-sm (8px) and even a bare 3px
-     all flatten the circuit to an even wash, and dropping the fill to zero
-     underneath any of them changes nothing you can see. 2px is the largest
-     radius that still leaves a trace legible as a trace - soft-focus rather
-     than gone - which is what makes the panel read as something you are
-     looking THROUGH rather than at.
-
-     Its own token rather than a rung on the --blur-* ramp for the reason
-     the other five carry: this is a signature surface tuned against one
-     composition, and 2px is not a step anything else on the site should
-     reach for. --glass-saturate stays - the saturation pass is free of the
-     legibility problem and is half of what sells the refraction. */
-  --hero-frame-blur: 2px;
-  /* The hairline, and the one edge that survives forced-colors - which is
-     why it is a real `border` and not part of the rim gradient below.
-     --accent-mild rather than a color-mix of its own: it is the accent at
-     0.58 in both themes, which is the value this wanted anyway, and it is
-     already resolved per theme and per custom palette. */
-  --hero-frame-edge: var(--accent-mild);
-  /* The rim: brightest at the upper-left corner, falling away to nothing at
-     the lower right. Monotonic on purpose. This was a four-stop ramp equal at
-     0% and 100%, which is a specular rim - light wrapping both edges - and not
-     the directional one this note used to claim: lighting from the upper left
-     makes the lower right the SHADOW side. It also fought the sheen below,
-     which anchors its highlight at 16% -8%, so one surface carried two
-     lighting cues pointing different ways.
-
-     The frame's outline does not depend on this. That is the real `border` at
-     --hero-frame-edge, unchanged and running the whole way round; the
-     `transparent` stop removes a highlight, not an edge. Gradients interpolate
-     in premultiplied alpha, so the ramp does not grey out toward the corner. */
-  --hero-frame-rim: linear-gradient(150deg, var(--accent-mild) 0%, var(--accent-soft) 62%, transparent 100%);
-  /* Elevation first, then one tight accent bloom. On this ground the bloom is
-     nearly subliminal by design; --elev-4 is what actually lifts the frame. */
-  --hero-frame-glow: var(--elev-4), 0 0 34px -14px var(--accent-mild);
-
-  /* The specular pass, and the cheapest half of "this is glass". A sheet with
-     an even fill and a bright edge is a card with a border; what separates
-     the two is a highlight that falls off across the surface. It is a
-     background LAYER on the frame rather than a pseudo-element of its own -
-     same paint order, one fewer rule, and the CSS budget is at its ceiling.
-     --sheen-wash is already the right thing in both themes - accent-tinted
-     on the light ground, white on the dark one - for the reason argued on
-     its own declaration above.
-
-     ── The vertical radius is 128% and not 78% ──
-     "Falls off across the surface" was not what it did. At 78% the radius is
-     437px, measured from an anchor 45px ABOVE the panel's top edge, so on a
-     1170x560 frame the 62% stop lands 226px in: the highlight covered the top
-     third and everything under it sat on flat fill, the icon row at exactly
-     zero. That matters more here than it would on a card, because
-     --backdrop-scrim's aperture is centred on the VIEWPORT while the reading
-     column sits on the frame's right half - the wash under the type works out
-     at 86-87%, not the 92% the --hero-frame-bg note above measures at. The
-     half carrying all the type had the thinnest ground AND no sheen; the half
-     with a photograph on it had both.
-
-     128% puts the stop 400px in, 71% of the way down, so the falloff crosses
-     the panel and still stops short of the icon row. It costs the binding
-     line - `.home-kicker`, the 5.13:1 named above - 5.13 -> 5.10:1 light and
-     11.45 -> 11.27:1 dark, so AA holds with 13% of headroom. Pushing the STOP
-     to 100% as well is the obvious version and costs 5.13 -> 5.01:1, which is
-     most of that headroom for a wash you would struggle to see. Do not. */
-  --hero-frame-sheen: radial-gradient(120% 128% at 16% -8%, var(--sheen-wash) 0%, transparent 62%);
+/* A plain declaration first would not do: with a var() inside, a browser that
+   lacks this syntax only finds out after the cascade has dropped it. */
+@supports (color: oklch(from red l c h)) {
+  body {
+    --accent-on-dark: oklch(from var(--accent-fill) max(l, 0.74) c h);
+  }
 }
 
 * {
   box-sizing: border-box;
   margin: 0;
   padding: 0;
+}
+
+h1,
+h2,
+h3 {
+  font-weight: var(--weight-semibold);
 }
 
 /* #endregion */
@@ -897,7 +572,7 @@ body {
   backdrop-filter: var(--glass-filter);
   -webkit-backdrop-filter: var(--glass-filter);
   border: 1px solid var(--glass-dark-border);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius);
   box-shadow: var(--glass-rim-dark), var(--glass-dark-shadow);
 }
 
@@ -983,23 +658,23 @@ body {
 }
 
 /* Metric-matched fallback. Without it the swap from the local UI font to
-   Plus Jakarta Sans reflows every line box on first load. The overrides are
-   derived from Plus Jakarta Sans' own metrics (unitsPerEm 1000, ascender
-   1050, descender -300), so the fallback occupies the same vertical space
+   Geist reflows every line box on first load. The overrides are derived from
+   Geist's own metrics (unitsPerEm 1000, ascender 1005, descender -295, and
+   its average width against Arial's), so the fallback occupies the same space
    and text of the same size wraps at the same point. */
 @font-face {
-  font-family: "Jakarta Fallback";
+  font-family: "Geist Fallback";
   src: local("Segoe UI"), local("Roboto"), local("Helvetica Neue"), local("Arial");
-  size-adjust: 105%;
-  ascent-override: 100%;
-  descent-override: 28.6%;
+  size-adjust: 104.8%;
+  ascent-override: 95.9%;
+  descent-override: 28.1%;
   line-gap-override: 0%;
 }
 
 body {
   font-family:
-    "Plus Jakarta Sans",
-    "Jakarta Fallback",
+    "Geist",
+    "Geist Fallback",
     system-ui,
     -apple-system,
     BlinkMacSystemFont,
@@ -1008,7 +683,6 @@ body {
     sans-serif;
   color: var(--text);
   background: var(--bg);
-  background-image: var(--bg-gradient);
   transition: background var(--motion-slow) var(--ease-standard);
   overflow-x: hidden;
   line-height: var(--leading-body);
@@ -1170,7 +844,7 @@ header {
      left the header 325px wider than the content on each side at 1920px. */
   width: calc(min(1280px, 100%) - 2 * clamp(14px, 4vw, 56px));
   margin-inline: auto;
-  border-radius: 999px;
+  border-radius: var(--radius);
   height: var(--header-height);
   /* Symmetric, with the wordmark's optical inset carried on .header-left.
      The action icons on the right are 44px circles whose glyphs already sit
@@ -1191,7 +865,6 @@ header {
   align-items: center;
   gap: 16px;
   box-sizing: border-box;
-  /* Liquid Glass at its regular level - see the material's note in :root. */
   background: var(--glass-sheen), var(--glass-fill);
   backdrop-filter: var(--glass-filter);
   -webkit-backdrop-filter: var(--glass-filter);
@@ -1205,11 +878,12 @@ header {
     box-shadow var(--motion-medium) var(--ease-standard),
     background-color var(--motion-medium) var(--ease-standard),
     border-color var(--motion-medium) var(--ease-standard);
-  /* Do NOT add `contain: layout | paint | strict | content` here. The header
-     hosts #nav-menu and .header-dropdown-menu, which are painted OUTSIDE its
-     box: paint containment clips them to the 999px pill (dropdowns opened but
-     rendered invisible), and layout containment makes the header the
-     containing block for their `position: fixed` mobile variants. */
+  /* Layout containment makes the header the containing block of #nav-menu and
+     .header-dropdown-menu, whose `position: fixed` mobile offsets are written
+     against it. The header's backdrop-filter used to do that; without either,
+     the open menu sits against the screen and overlaps the header. Do NOT add
+     paint, strict or content: those clip the menus to the header's own box. */
+  contain: layout;
   overflow: visible;
 }
 
@@ -1222,13 +896,6 @@ header.scrolled {
      (--elev-3 -> --elev-4). This restated the rest value, so the box-shadow
      transition above animated nothing in light. */
   box-shadow: var(--glass-rim), var(--elev-3);
-  /* --surface is white at 0.92, the alpha the nav's own pill face had. That
-     face was also shielding the labels from whatever scrolls under the bar:
-     with the pill gone and the bar at 0.85, the active label measured 4.18:1
-     over a heading passing beneath it. At 0.92 it measures 4.60:1. This is
-     the glass going denser as content passes under it - the adaptive step
-     Liquid Glass takes - and in dark it is now the menus' 0.92 slate too,
-     up from 0.88. */
   background: var(--glass-sheen), var(--glass-dense);
   border-color: var(--sheen-edge-strong);
 }
@@ -1352,7 +1019,7 @@ body.dark-theme header.scrolled {
   min-height: 36px;
   box-sizing: border-box;
   text-decoration: none;
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-pill);
 
   /* The active pill is the only nav state with a visible border. Adding that
      border only on .active grew the link by 2px - these are auto-width
@@ -1378,10 +1045,7 @@ body.dark-theme header.scrolled {
   background: var(--accent-soft);
   color: var(--accent-text);
   border-color: var(--accent-mild);
-  box-shadow:
-    var(--glass-rim),
-    0 0 14px var(--accent-soft),
-    inset 0 0 8px var(--accent-soft);
+  box-shadow: var(--glass-rim);
   font-weight: 700;
 }
 
@@ -1442,7 +1106,7 @@ body.dark-theme header.scrolled {
   max-width: 100%;
   margin: var(--space-xs) 0 0;
   padding: var(--space-3xs) var(--space-sm);
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-pill);
   border: 1px solid var(--accent-mild);
   background: var(--accent-soft);
   color: var(--accent-text);
@@ -1559,8 +1223,7 @@ body.dark-theme header.scrolled {
     visibility 0s;
 }
 
-/* Liquid Glass at the dense level: a menu holds labels over whatever the page
-   is showing, so it takes --glass-dense rather than the header's resting fill.
+/* What opens over the page takes --glass-dense, not the header's resting fill.
    Every value is a token that already flips with the theme, which is what
    retired the dark-theme copy of this rule and its literal 0.52 shadow. */
 .header-dropdown-container {
@@ -1705,7 +1368,7 @@ pre {
   min-width: 0;
   min-height: 40px;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   background: var(--skill-bg);
   transition: border-color var(--motion-base) var(--ease-standard);
 }
@@ -1726,7 +1389,7 @@ pre {
   min-width: 0;
   min-height: 0;
   border: 0;
-  border-radius: 11px 0 0 11px;
+  border-radius: calc(var(--radius-md) - 1px) 0 0 calc(var(--radius-md) - 1px);
   background: transparent;
 }
 
@@ -1803,7 +1466,7 @@ pre {
   padding: 0;
   border: 0;
   border-left: 1px solid var(--border);
-  border-radius: 0 11px 11px 0;
+  border-radius: 0 calc(var(--radius-md) - 1px) calc(var(--radius-md) - 1px) 0;
   background: transparent;
   color: var(--muted);
   font-size: var(--text-2xs);
@@ -1842,7 +1505,7 @@ pre {
   min-height: 36px;
   padding: 6px 10px;
   border: 1px solid var(--control-border);
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   background: var(--surface);
   color: var(--text);
   font-family: inherit;
@@ -1905,11 +1568,11 @@ pre {
 .preset-btn {
   flex: 1;
   /* A <button> takes the UA's font, not the page's, without this - the chips
-     rendered in Arial between two rows of Plus Jakarta Sans. */
+     rendered in Arial between two rows of Geist. */
   font-family: inherit;
   padding: 10px 8px;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   background: var(--skill-bg);
   color: var(--text);
   font-size: var(--text-xs);
@@ -1981,7 +1644,7 @@ pre {
   min-height: 32px;
   padding: 6px 10px;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   background: transparent;
   color: var(--muted);
   font-family: inherit;
@@ -2060,7 +1723,7 @@ pre {
 .color-input-wrapper {
   appearance: none;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   background: var(--skill-bg);
   color: var(--text);
   cursor: pointer;
@@ -2104,7 +1767,7 @@ pre {
 .color-swatch-chip {
   background: var(--selected-color);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   box-shadow: inset 0 0 0 1px hsl(0, 0%, 100%, 0.22);
 }
 
@@ -2302,9 +1965,10 @@ pre {
 }
 
 .customizer-actions .btn {
+  justify-content: center;
   min-height: var(--min-touch-target);
   padding: 0 var(--space-lg);
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-pill);
   font-size: var(--text-xs);
   font-weight: var(--weight-semibold);
 }
@@ -2318,13 +1982,9 @@ pre {
 
 /* #region LAYOUT & PAGE SHELL -----------------------------------------*/
 /* The shared blur list that sat here (.item, .skill-group, .act-card,
-   .act-bar) is gone. Content cards are not glass, so none of them blurs
-   (see the Liquid Glass note in :root): behind a 0.92 fill only 8% of the
-   blur showed, and with the backdrop fixed it was redone every scrolled
-   frame. Each card names `isolation: isolate` in its own rule instead. That
-   keeps the stacking context the blur used to give it, which the z-indexed
-   media and sheen layers inside are positioned against, without the GPU
-   pass or a containing block for fixed descendants. */
+   .act-bar) is gone. Each card names `isolation: isolate` in its own rule
+   instead. That keeps the stacking context the blur used to give it, which
+   the z-indexed media and sheen layers inside are positioned against. */
 
 /* Main Content */
 main {
@@ -2430,17 +2090,6 @@ main {
    keyframes) stayed here: they are the shared 3D title machinery that
    js/hero-title.js builds, and `.home-name` is what uses them now. */
 
-@keyframes gradient-shift {
-  0%,
-  100% {
-    background-position: 0% 50%;
-  }
-
-  50% {
-    background-position: 100% 50%;
-  }
-}
-
 /* Kinetic Optical Split & 3D Spring Lock Architecture */
 .hero-word {
   display: inline-block;
@@ -2448,7 +2097,7 @@ main {
   overflow: visible;
 }
 
-/* 0.26em is where Plus Jakarta Sans sets its own space at weight 800. The
+/* About where the face sets its own space at the name's weight. The
    tokeniser was emitting 0.32em, which is a quarter wider, and at the 64.8px
    the landing name runs to that is 20.7px against 16.9px - enough that
    "Rajeev Jasti" read as two words with a gap between them rather than as one
@@ -2463,21 +2112,8 @@ main {
    `color: inherit`, so the tokenised title paints in whatever ink its host
    element declares - `.home-name` says var(--text).
 
-   This carried its own `background-clip: text` accent gradient until it was
-   measured. Three things were wrong with it. It overrode `.home-name`'s
-   `color` completely, so the rule that looks like it sets the name's colour
-   never painted. It measured 4.48-5.00:1 against the light ground where ink
-   is ~15:1. And because the background is per-SPAN, the whole amber-olive-gold
-   ramp replayed inside every letter instead of running across the word, so
-   adjacent glyphs disagreed in hue.
-
-   It also put a second accent-gradient line directly above `.home-role` -
-   the exact flattening `.home-greeting` was demoted to muted ink to avoid.
-   Exactly one line on the landing view is in accent again, and it is the one
-   that says what the work is.
-
-   The accent drop-shadow stays: on ink it reads as a soft bloom rather than as
-   the glyph's own colour, and it is what lifts the name off the dark ground. */
+   Exactly one line on the landing view is in accent, `.home-role`: the one that
+   says what the work is. */
 .hero-char {
   display: inline-block;
   position: relative;
@@ -2486,10 +2122,9 @@ main {
   /* ── Flat layers, not a 3D rendering context ──
      The name, its words and these spans used to chain `perspective` and
      `transform-style: preserve-3d` into one shared 3D context. On WebKit -
-     every iPad browser, Chrome included - that context inside the glass frame
-     (`.home-hero` above 900px: -webkit-backdrop-filter, isolation, and a 1.2s
-     `hero-card-entrance` that animates a 3D transform) was
-     composited at the wrong offset for as long as the frame was animating:
+     every iPad browser, Chrome included - that context inside the hero's frame
+     (`.home-hero` above 900px: isolation, a 1.2s `hero-card-entrance` that
+     animates a 3D transform and, then, a backdrop filter) was composited at the wrong offset for as long as the frame was animating:
      the letters rolled up over the portrait, then snapped under the greeting
      when the frame settled. The name appeared twice. The flat 2D siblings in
      the same frame were never affected.
@@ -2505,7 +2140,6 @@ main {
   box-sizing: content-box;
   overflow: visible;
   color: inherit;
-  filter: drop-shadow(0 0 18px var(--accent-soft));
   transition:
     transform 0.35s var(--ease-overshoot-soft),
     filter 0.35s var(--ease-standard);
@@ -2554,12 +2188,11 @@ main {
   /* `none`, not an identity translate3d: that kept a standing 3D layer per
      letter after the entrance. The hover tilt interpolates from `none`. */
   transform: none;
-  filter: drop-shadow(0 0 18px var(--accent-soft));
   will-change: auto;
 }
 
 .hero-char.is-hovered {
-  filter: brightness(1.4) drop-shadow(0 0 20px var(--accent-fill));
+  color: var(--accent-text);
   z-index: 10;
   transition:
     transform var(--motion-fast) ease-out,
@@ -2807,9 +2440,9 @@ body:has(main > #ai.active) .chat-widget:not(.is-visible) {
   font-size: var(--text-2xs);
   font-weight: 700;
   color: var(--terminal-text);
-  border: 1px solid rgb(142 161 201 / 25%);
-  background: rgb(142 161 201 / 8%);
-  border-radius: var(--radius-full);
+  border: 1px solid var(--glass-dark-border);
+  background: rgb(255 255 255 / 6%);
+  border-radius: var(--radius-pill);
   padding: 4px 10px;
   /* Inert labels: the old `cursor: pointer` advertised a click that no
      handler ever implemented. */
@@ -2823,7 +2456,7 @@ body:has(main > #ai.active) .chat-widget:not(.is-visible) {
 }
 
 /* Terminal ink, not --accent-text: the panel is dark in both themes, and the
-   light theme's accent text is a dark amber - 1.42:1 on a hovered chip. */
+   light theme's accent text is too dark to read on a hovered chip. */
 .terminal-tags span:hover {
   border-color: var(--accent-fill);
   color: var(--terminal-green);
@@ -2846,7 +2479,7 @@ body:has(main > #ai.active) .chat-widget:not(.is-visible) {
   color: var(--terminal-text);
   border: 1px solid var(--glass-dark-border);
   background: var(--wash-raise);
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-pill);
   padding: var(--space-xs) var(--space-md);
   min-height: var(--min-touch-target);
   cursor: pointer;
@@ -3110,130 +2743,6 @@ body:has(main > #ai.active) .chat-widget:not(.is-visible) {
   animation: hero-card-entrance 1.2s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
-/* ── Home Hero Cinematic Entrance (portfolio-intro reference) ── */
-.home-hero-ambient,
-.home-hero-beam,
-.home-hero-shimmer {
-  display: none;
-  pointer-events: none;
-}
-
-@media (width >=901px) {
-  /* Ambient shadow aura bloom behind glass card */
-  .home-hero-ambient {
-    --hero-ambient-opacity: 0.55;
-
-    display: block;
-    position: absolute;
-    inset: -28px;
-    border-radius: calc(var(--radius-2xl) + 24px);
-    background: radial-gradient(
-      ellipse at 50% 50%,
-      color-mix(in srgb, var(--accent-fill) 32%, transparent) 0%,
-      color-mix(in srgb, var(--accent-fill) 18%, transparent) 35%,
-      color-mix(in srgb, var(--secondary-fill) 14%, transparent) 65%,
-      transparent 85%
-    );
-    filter: blur(48px);
-    opacity: 0;
-    z-index: -2;
-    transform-origin: center center;
-  }
-
-  body:not(.dark-theme) .home-hero-ambient {
-    --hero-ambient-opacity: 0.22;
-
-    filter: blur(36px);
-  }
-
-  .js-enabled #home.active .home-hero-ambient {
-    animation: hero-ambient-bloom 2s cubic-bezier(0.16, 1, 0.3, 1) both;
-  }
-
-  /* Glowing animated border beam circuit */
-  .home-hero-beam {
-    display: block;
-    position: absolute;
-    inset: -1.5px;
-    border-radius: inherit;
-    padding: 2.5px;
-    z-index: 10;
-    -webkit-mask:
-      linear-gradient(#fff 0 0) content-box,
-      linear-gradient(#fff 0 0);
-    mask:
-      linear-gradient(#fff 0 0) content-box,
-      linear-gradient(#fff 0 0);
-    -webkit-mask-composite: xor;
-    mask-composite: exclude;
-    overflow: hidden;
-    opacity: 0;
-    filter: drop-shadow(0 0 6px color-mix(in srgb, var(--accent-fill) 85%, transparent))
-      drop-shadow(0 0 14px color-mix(in srgb, var(--secondary-fill) 65%, transparent));
-  }
-
-  .home-hero-beam::after {
-    content: "";
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    width: 250%;
-    height: 250%;
-    transform: translate(-50%, -50%) rotate(0deg);
-    background: conic-gradient(
-      from 0deg,
-      transparent 0deg,
-      transparent 270deg,
-      var(--secondary-fill) 310deg,
-      color-mix(in srgb, var(--accent-fill) 60%, var(--secondary-fill)) 338deg,
-      var(--accent-fill) 355deg,
-      var(--accent-text) 360deg
-    );
-  }
-
-  .js-enabled #home.active .home-hero-beam {
-    animation: hero-beam-fade 2.8s cubic-bezier(0.16, 1, 0.3, 1) both;
-  }
-
-  .js-enabled #home.active .home-hero-beam::after {
-    animation: hero-beam-spin 2.6s cubic-bezier(0.2, 0.8, 0.25, 1) both;
-  }
-
-  /* Specular shimmer light sweep across glass surface */
-  .home-hero-shimmer {
-    display: block;
-    position: absolute;
-    inset: 0;
-    border-radius: inherit;
-    overflow: hidden;
-    z-index: 5;
-  }
-
-  .home-hero-shimmer::after {
-    content: "";
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    left: -100%;
-    width: 100%;
-    background: linear-gradient(
-      115deg,
-      transparent 0%,
-      rgba(255, 255, 255, 0.08) 42%,
-      color-mix(in srgb, var(--accent-text) 18%, transparent) 48%,
-      color-mix(in srgb, var(--accent-fill) 20%, transparent) 52%,
-      color-mix(in srgb, var(--secondary-fill) 14%, transparent) 58%,
-      transparent 70%
-    );
-    opacity: 0;
-    transform: translateX(0);
-  }
-
-  .js-enabled #home.active .home-hero-shimmer::after {
-    animation: hero-shimmer-sweep 1.8s cubic-bezier(0.2, 0.8, 0.25, 1) 0.6s both;
-  }
-}
-
 /* Choreographed entrance for hero content elements */
 .js-enabled #home.active .home-portrait {
   animation: hero-portrait-enter 1s cubic-bezier(0.16, 1, 0.3, 1) 0.15s both;
@@ -3269,71 +2778,6 @@ body:has(main > #ai.active) .chat-widget:not(.is-visible) {
 
   100% {
     transform: none;
-  }
-}
-
-@keyframes hero-ambient-bloom {
-  0% {
-    opacity: 0;
-    transform: scale(0.86);
-  }
-
-  45% {
-    opacity: 0.95;
-    transform: scale(1.04);
-  }
-
-  100% {
-    opacity: var(--hero-ambient-opacity, 0.55);
-    transform: scale(1);
-  }
-}
-
-@keyframes hero-beam-fade {
-  0% {
-    opacity: 0;
-  }
-
-  12% {
-    opacity: 1;
-  }
-
-  78% {
-    opacity: 1;
-  }
-
-  100% {
-    opacity: 0;
-  }
-}
-
-@keyframes hero-beam-spin {
-  0% {
-    transform: translate(-50%, -50%) rotate(0deg);
-  }
-
-  100% {
-    transform: translate(-50%, -50%) rotate(540deg);
-  }
-}
-
-@keyframes hero-shimmer-sweep {
-  0% {
-    transform: translateX(0);
-    opacity: 0;
-  }
-
-  15% {
-    opacity: 1;
-  }
-
-  85% {
-    opacity: 1;
-  }
-
-  100% {
-    transform: translateX(250%);
-    opacity: 0;
   }
 }
 
@@ -3509,7 +2953,7 @@ body:has(main > #ai.active) .chat-widget:not(.is-visible) {
    standing figure, and no rotation of a landscape stroke gets there.
 
    ── Why the whole rule is inside a media query ──
-   Above 900px there is no paint at all: the hero wears a glass frame there
+   Above 900px there is no paint at all: the hero sits in a panel there
    instead (see the (width >= 901px) block at the end of this region), and
    one view does not get two grounds. Scoping it here rather than overriding
    it later means the pseudo-element is never generated on a desktop, so
@@ -3576,19 +3020,8 @@ body:has(main > #ai.active) .chat-widget:not(.is-visible) {
     /* Solid accent fill - the mask is what gives it a shape. */
     background: var(--accent-fill);
 
-    /* ── Why opacity and not mix-blend-mode ──
-       The obvious fix for a flat slab over a drawing is to blend it, and it does
-       not work here: `.layout` is `position: relative; z-index: 1`, which makes
-       it a stacking context, and a blend mode only sees backdrop painted INSIDE
-       the nearest such ancestor. The site backdrop is outside `.layout` and
-       behind it, so `multiply` on this element would blend against transparency
-       and paint exactly what it does now.
-
-       Plain alpha does reach it, because everything between this panel and the
-       backdrop is transparent. 0.72 is where the traces read through the paint
-       without the panel giving up its own edge - the point is a flat the figure
-       stands against, and a wash the drawing passes through unchanged is no
-       longer a flat. */
+    /* A wash of the accent rather than the accent itself: the panel is the
+       ground the figure stands against. */
     opacity: 0.72;
     -webkit-mask-image: url("brush-backdrop.webp");
     mask-image: url("brush-backdrop.webp");
@@ -3624,12 +3057,8 @@ body:has(main > #ai.active) .chat-widget:not(.is-visible) {
     mask-mode: alpha;
   }
 
-  /* On the dark ground the same panel is a far louder object: the light theme
-     sets accent against a cream that is already 90% of the way to it, while
-     near-black gives it the page's whole contrast range to itself. At full
-     strength it stops being the ground behind the subject and becomes the
-     subject. Two thirds is where it goes back to reading as a warm wall the
-     silhouette is lit against. */
+  /* On the dark ground the same panel is a far louder object. At full strength
+     it stops being the ground behind the subject and becomes the subject. */
   body.dark-theme .home-portrait::before {
     opacity: 0.48;
   }
@@ -3641,10 +3070,6 @@ body:has(main > #ai.active) .chat-widget:not(.is-visible) {
    the un-faded rectangle and then sliced off at the fade line. On the parent
    it sees the masked result and the shadow fades out with the torso.
 
-   Warm rather than neutral: --shadow-ambient is the blue-grey used under
-   cards, and under a silhouette on this accent-tinted ground it reads as a
-   cold smudge.
-
    Applies to BOTH faces of the flip card, which is what it should do: the
    shadow belongs to whichever silhouette is currently facing the viewer, and
    the face turned away is not painting at all. The stacking that used to live
@@ -3653,11 +3078,11 @@ body:has(main > #ai.active) .chat-widget:not(.is-visible) {
    and lifts the whole card at once. */
 .home-portrait picture {
   display: block;
-  filter: drop-shadow(0 18px 26px hsla(28, 45%, 18%, 0.28));
+  filter: drop-shadow(0 18px 26px rgb(20 22 26 / 24%));
 }
 
 /* ── No glow behind the silhouette on dark ──
-   The base declaration above is a warm dark shadow tuned to the light ground,
+   The base declaration above is a dark shadow tuned to the light ground,
    and it is invisible-to-muddy on near-black. Nothing should paint here. */
 body.dark-theme .home-portrait picture {
   filter: none;
@@ -3746,7 +3171,7 @@ body.dark-theme .home-portrait picture {
 .home-portrait-flip:focus-visible {
   outline: 2px solid var(--control-accent-border, var(--accent-fill));
   outline-offset: 6px;
-  border-radius: 12px;
+  border-radius: var(--radius-md);
 }
 
 .home-portrait-card {
@@ -3841,7 +3266,7 @@ body.dark-theme .home-portrait picture {
    `.hero-char` spans; their rules and keyframes stay in the HERO & TERMINAL
    PANEL region. No `perspective`/`preserve-3d` here: each letter carries its
    own `perspective()`, and a shared 3D context is what WebKit mispositioned
-   inside the animating glass frame - see the note on `.hero-char`. The block
+   inside the animating frame - see the note on `.hero-char`. The block
    padding is the room the characters roll up through - without it the
    entrance is clipped at the cap line.
 
@@ -3853,7 +3278,7 @@ body.dark-theme .home-portrait picture {
   margin: 0;
   padding: 0.22em 0.1em;
   font-size: var(--text-hero);
-  font-weight: 800;
+  font-weight: var(--weight-semibold);
 
   /* --leading-tight, not --leading-snug. The ramp annotates its own rungs in
      DESIGN TOKENS & THEMES: 1.15 is `>= --text-4xl` and 1.3 is
@@ -3903,35 +3328,9 @@ body.dark-theme .home-portrait picture {
   animation: hero-char-failsafe 0s linear 1.5s forwards;
 }
 
-/* ── No glow behind the name on the light theme ──
-   `.hero-char` carries `drop-shadow(0 0 18px var(--accent-soft))` at rest, and
-   --accent-soft is 0.15 alpha citron on this ground against 0.20 on the dark
-   one. Measured at the shadow's densest - beside a stem, ~50% of source alpha
-   through an 18px gaussian - the halo composites to 1.04:1 against --bg here
-   and 1.19:1 against the dark --bg. Five times the effect there, in the
-   direction that reads as emitted light. Here it is a 3.5% luminance drop in a
-   hue the ground does not share: a warm ring in the whitespace, not light.
-
-   Same correction as `body.dark-theme .home-portrait picture` below, with the
-   themes swapped, and the same failure the portrait's radial wash was removed
-   for - "a warm stain sitting behind him rather than as light". Half of
-   visitors land here: the bootstrap in index.html follows prefers-color-scheme.
-
-   `:not(.is-hovered)` is what keeps the pointer feedback - that state's citron
-   glow is the whole of the name's hover affordance. (0,4,1) clears both
-   `.hero-char` and `.hero-char.kinetic-settled`, which each declare the filter.
-   Scoped to `.home-name` rather than to `.hero-char` because the class is
-   shared machinery a second title can opt into. */
-body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
-  filter: none;
-}
-
-/* The eyebrow treatment that opened the About hero: uppercase, caps tracking,
-   and the accent-to-secondary gradient - static now, see the note on
-   `background-position` below. Held a step up the size ramp from About's
-   `--text-body-xs` - there it sat above a hero title as a label, here it sits
-   under the name and is the line that says what the work is, which is also why
-   the (width >=901px) block takes it one rung further. */
+/* The line that says what the work is, and the one line of the landing view in
+   the accent: uppercase, caps tracking, held a step up the size ramp from a
+   label's, and one rung further from 901px. */
 .home-role {
   /* The gap to the actions moved to `.home-kicker` below, which now sits
      between them; what is left here is the tight pairing gap to that line. */
@@ -3942,37 +3341,7 @@ body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
   line-height: var(--leading-snug);
   text-transform: uppercase;
   text-wrap: balance;
-  background: linear-gradient(135deg, var(--accent-text) 0%, var(--secondary-text) 100%);
-  background-size: 200% 200%;
-  background-clip: text;
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  color: transparent;
-
-  /* ── The gradient is a rest state, not an entrance ──
-     This played `gradient-shift` once over --motion-reveal. That keyframe's 0%
-     and 100% are both `0% 50%` and the fill was `both`, so the sweep went out
-     to `100% 50%` and came back to where it started: it announced an arrival
-     that had not happened and left nothing behind. Declaring the position
-     outright paints exactly what the animation settled on, and has to sit
-     after the `background` shorthand above, which resets it to `0% 0%`.
-
-     What it removes is a sequencing inversion. The sweep began at first style
-     application, while `.hero-char` is still at opacity 0; the name's roll-up
-     starts 100-400ms later (hero-title.js races document.fonts.ready against a
-     300ms ceiling) and its last character settles at +1200ms. So the
-     subordinate line finished announcing itself 780-1080ms before the headline
-     arrived, under a blank space where the <h1> would be. The view already
-     carries this rule in colour - exactly one line on it is in accent, which
-     is why the greeting is muted ink - and this is the same rule in motion.
-
-     It also collapses the reduced-motion path into the default one: the
-     blanket rule in ACCESSIBILITY clamped this animation to 0.001ms, so a
-     reduced-motion visitor was already seeing precisely this. Do not put an
-     animation back here without moving it past the name's 1300ms, which needs
-     a named delay token this view does not have and --motion-* cannot supply
-     (see the note on --motion-page in DESIGN.md). */
-  background-position: 0% 50%;
+  color: var(--accent-text);
 }
 
 /* ── Disciplines ──
@@ -4010,18 +3379,9 @@ body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
      not move - the binding case is the 320x568 one. */
   margin-bottom: clamp(16px, 3.4vh, 32px);
 
-  /* ── The one line that was not in the palette ──
-     `.hero-kicker` paints this --secondary-text, a blue that the #about hero
-     shares and that is right there: that hero runs on body copy and links.
-     The landing view does not. It is olive, lime and slate end to end, and
-     the single line naming what the work actually is arrived in a hue nothing
-     else on the view uses, so it read as pasted in from another page.
-
-     Scoped here rather than retuned on the token, because #about still wants
-     the blue. Costs a little contrast and the cost is measured, not assumed -
-     see the --hero-frame-bg note, whose table this line is the binding row
-     of. Source order does the work: `.hero-kicker` is declared far above at
-     equal specificity, so a bare class wins here. */
+  /* `.hero-kicker` paints this --secondary-text, which #about wants. Here it
+     names what the work is, so it takes the accent. Source order does the work:
+     `.hero-kicker` is declared far above at equal specificity. */
   color: var(--accent-text);
 }
 
@@ -4048,7 +3408,7 @@ body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
      makes them identical while the padding above still sets the height; the
      widest label sets the width for both, so neither is clipped. */
   min-width: 168px;
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-pill);
   border: 2px solid var(--control-accent-border);
   font-size: var(--text-base);
   font-weight: 700;
@@ -4153,7 +3513,7 @@ body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
   display: inline-flex;
   align-items: stretch;
   min-width: 168px;
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-pill);
   background: var(--accent-fill);
   box-shadow: var(--elev-1);
   transition: box-shadow var(--motion-base) var(--ease-standard);
@@ -4187,14 +3547,14 @@ body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
 .home-resume-view {
   flex: 1 1 auto;
   padding: 0 var(--space-md) 0 var(--space-xl);
-  border-radius: var(--radius-full) 0 0 var(--radius-full);
+  border-radius: var(--radius-pill) 0 0 var(--radius-pill);
 }
 
 .home-resume-download {
   flex: 0 0 auto;
   min-width: 44px;
   border-inline-start: 1px solid color-mix(in srgb, var(--on-accent) 35%, transparent);
-  border-radius: 0 var(--radius-full) var(--radius-full) 0;
+  border-radius: 0 var(--radius-pill) var(--radius-pill) 0;
 }
 
 @media (width <=560px) {
@@ -4290,7 +3650,7 @@ body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
   width: auto;
   gap: 8px;
   padding: 0 18px;
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-pill);
   font-size: var(--text-base);
   font-weight: 700;
 }
@@ -4456,49 +3816,18 @@ body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
     font-size: var(--text-fluid-xl);
   }
 
-  /* ── The glass frame ──
-     Above 900px the hero stops being two loose halves on the page and becomes
-     one object: the portrait and the whole intro column inside a single
-     translucent panel with a lit edge. That is the job. Unframed, the left
-     side was a cutout with paint behind it and the right side was five
-     stacked rows of type, and the only thing saying they belonged together
-     was that they happened to be adjacent. The frame is also what puts a
-     surface between the circuit backdrop and the body copy, at the one width
-     where the drawing is on and running at full strength under the text.
-
-     The paint is gone at this width (see the (width <=900px) block at the top
-     of this region). One view, one ground.
-
-     ── Three facts about the rim, none of them stylistic ──
-     1. `position: absolute`. `.home-hero` is a GRID CONTAINER, and a
-        statically-positioned ::before on one is a grid ITEM - it would be
-        placed into a track and push the portrait over. An
-        absolutely-positioned child is not a grid item.
-     2. `isolation: isolate`, so `z-index: -1` means "over the frame's own
-        background, under the grid items" rather than "behind everything in
-        .layout", which is the stacking context two levels up. backdrop-filter
-        already establishes one - but the @supports fallback in the
-        BACKDROP-FILTER FALLBACKS region takes the filter away, and without
-        `isolation` the rim would vanish behind the fill exactly there.
-     3. It does not animate. The reference for this frame is a still, a
-        looping glow on the landing view is a WCAG 2.2 SC 2.2.2 liability,
-        and what animates on this view does so once, on entry -
-        `.home-role`'s gradient used to play once and is a static rest
-        state today, for the sequencing reason argued on that rule.
-
-     The specular sheen is NOT a second pseudo-element: it is the first layer
-     of the frame's own `background`, over the fill. Same paint order as a
-     `z-index: -1` pseudo would give, one rule fewer, and the CSS budget has
-     none to spare. */
+  /* ── The frame ──
+     Above 900px the portrait and the intro column sit in one panel. The paint
+     behind the portrait is gone at this width (see the (width <=900px) block
+     at the top of this region): one view, one ground. It is a card like any
+     other, on --card-bg and the card elevation. */
   .home-hero {
     position: relative;
     isolation: isolate;
     border-radius: var(--radius-2xl);
-    background: var(--hero-frame-sheen) var(--hero-frame-bg);
-    backdrop-filter: blur(var(--hero-frame-blur)) saturate(var(--glass-saturate));
-    -webkit-backdrop-filter: blur(var(--hero-frame-blur)) saturate(var(--glass-saturate));
-    border: 1px solid var(--hero-frame-edge);
-    box-shadow: var(--hero-frame-glow);
+    background: var(--card-bg);
+    border: 1px solid var(--border);
+    box-shadow: var(--glass-rim), var(--elev-2);
   }
 
   /* ── The frame's box ──
@@ -4531,33 +3860,6 @@ body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
     padding: var(--hero-frame-pad-block) var(--hero-frame-pad-inline);
   }
 
-  /* The lit edge. A 1.5px ring painted as a gradient and masked to the border
-     box - the content-box/border-box `mask-composite: exclude` pair is the
-     same trick `.btn::after` uses, and the `-webkit-` line before it is what
-     Safari reads. Directional rather than uniform: the ramp in
-     --hero-frame-rim runs from its brightest at the upper-left corner to
-     transparent at the lower right, so the frame reads as catching light from
-     one direction instead of being drawn round in one colour - and agrees with
-     where the sheen puts its highlight. */
-  .home-hero::before {
-    content: "";
-    position: absolute;
-    inset: 0;
-    z-index: -1;
-    border-radius: inherit;
-    padding: 1.5px;
-    background: var(--hero-frame-rim);
-    -webkit-mask:
-      linear-gradient(#fff 0 0) content-box,
-      linear-gradient(#fff 0 0);
-    mask:
-      linear-gradient(#fff 0 0) content-box,
-      linear-gradient(#fff 0 0);
-    -webkit-mask-composite: xor;
-    mask-composite: exclude;
-    pointer-events: none;
-  }
-
   /* ── The portrait bound has to absorb the frame's padding ──
      The cap on `.home-portrait` is derived, not chosen, and its derivation
      (see the note on that rule) assumes a hero with NO block padding:
@@ -4573,7 +3875,7 @@ body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
              = 90dvh - 85px - 1.93 x pad
 
      88px rather than 85px: the extra 3px is the frame's 1px border top and
-     bottom plus a pixel for the ring. Worked at 1440x568, the worst case the
+     bottom plus a pixel of slack. Worked at 1440x568, the worst case the
      existing note names - g = 17.04px, pad = 24px at its clamp floor - the
      bound is 511.2 - 88 - 46.3 = 376.9px wide, 390.2px tall, against
      445.9 - 48 - 2 = 395.9px of room. At 1280x800 the 450px cap wins and
@@ -4789,18 +4091,9 @@ body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
 .contact-title {
   font-size: var(--text-fluid-section);
   margin-bottom: var(--space-2xl);
-  background: linear-gradient(135deg, var(--accent-text) 0%, var(--secondary-text) 100%);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
-  color: transparent;
+  color: var(--text);
   width: fit-content;
   display: block;
-  background-size: 200% 200%;
-  /* Ran forever on every heading: a permanent repaint, and auto-updating
-     motion with no way to stop it (WCAG 2.2 SC 2.2.2). Now it plays once
-     on entry and settles. */
-  animation: gradient-shift var(--motion-reveal) var(--ease-enter) 1 both;
   position: relative;
 }
 
@@ -4834,7 +4127,7 @@ body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
   left: 0;
   width: 60px;
   height: 4px;
-  background: linear-gradient(90deg, var(--accent-fill), var(--secondary-fill));
+  background: var(--accent-fill);
   border-radius: var(--radius-2xs);
 }
 
@@ -4872,7 +4165,7 @@ body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
   color: var(--muted);
   background: var(--wash-raise);
   border: 1px solid var(--border);
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-pill);
   box-shadow: var(--glass-rim);
   cursor: pointer;
   transition:
@@ -4904,26 +4197,11 @@ body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
     box-shadow var(--motion-medium) var(--ease-standard),
     background-color var(--motion-medium) var(--ease-standard),
     transform var(--motion-medium) var(--ease-enter);
-  /* Content, not chrome: the material's glint and rim on the measured fill,
-     with no blur (see the Liquid Glass note in :root). */
+  /* The rim every panel has - see "Panels" in :root. */
   box-shadow: var(--glass-rim), var(--elev-1);
   position: relative;
   overflow: hidden;
   isolation: isolate;
-}
-
-/* Glassmorphism effect on hover */
-.item::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: linear-gradient(135deg, var(--sheen-wash) 0%, transparent 100%);
-  opacity: 0;
-  transition: opacity var(--motion-medium) var(--ease-standard);
-  pointer-events: none;
 }
 
 /* Both .item cards (the résumé and the contact form) are static surfaces, so
@@ -4932,10 +4210,6 @@ body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
 .item:hover {
   border-color: color-mix(in srgb, var(--accent-fill) 44%, var(--border));
   box-shadow: var(--glass-rim), var(--elev-2);
-}
-
-.item:hover::before {
-  opacity: 1;
 }
 
 .item-header {
@@ -4953,7 +4227,7 @@ body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
   font-size: var(--text-body-xs);
   background: var(--skill-bg);
   padding: var(--space-2xs) 10px;
-  border-radius: 6px;
+  border-radius: var(--radius-xs);
 }
 
 /* Experience bullets & tech tags */
@@ -4990,7 +4264,7 @@ body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
   font-size: var(--text-2xs);
   font-weight: 700;
   padding: 3px 10px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--accent-soft);
   color: var(--accent-text);
   border: 1px solid var(--accent-mild);
@@ -5022,7 +4296,7 @@ body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
    --radius-md for the sheets and forms it also serves. Compact here so View
    resume, Download PDF and the toggle share one line down to a 320px phone. */
 .section-actions .btn {
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-pill);
   min-height: var(--min-touch-target);
   padding: var(--space-sm) var(--space-lg);
   gap: var(--space-sm);
@@ -5128,7 +4402,7 @@ body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
   position: absolute;
   inset: var(--card-pad-block) auto var(--card-pad-block) 0;
   width: 6px;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   background: var(--accent-fill);
   opacity: 0.85;
   transform: scaleX(0.67);
@@ -5170,7 +4444,7 @@ body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
   display: inline-flex;
   align-items: center;
   padding: var(--space-xs) var(--space-md);
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-pill);
   font-size: var(--text-body-xs);
   font-weight: var(--weight-extrabold);
   line-height: 1;
@@ -5196,7 +4470,7 @@ body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
   font-size: var(--text-fluid-xl);
   /* Was 850. fonts.css vendors 400/600/700/800, so 850 resolved to 800 and the
      extra 50 was a claim the page never drew. */
-  font-weight: var(--weight-extrabold);
+  font-weight: var(--weight-semibold);
   line-height: var(--leading-snug);
   letter-spacing: var(--tracking-normal);
 }
@@ -5319,7 +4593,7 @@ body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
   color: var(--muted);
   padding: 2px var(--space-sm);
   border: 1px solid var(--border);
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-pill);
   flex: none;
 }
 
@@ -5470,7 +4744,7 @@ body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
   padding: var(--space-xs) var(--space-sm);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
-  /* --skill-bg, the accent-hued ground the Skills chips use, so a tag reads
+  /* --skill-bg, the ground the Skills chips use, so a tag reads
      as the same kind of object on both pages. */
   background: var(--skill-bg);
   color: var(--text);
@@ -5589,18 +4863,6 @@ body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
   isolation: isolate;
 }
 
-.contact-section::before {
-  content: "";
-  position: absolute;
-  top: -50%;
-  left: -50%;
-  width: 200%;
-  height: 200%;
-  background: radial-gradient(circle at top right, var(--accent-soft) 0%, transparent 40%);
-  pointer-events: none;
-  z-index: 0;
-}
-
 .contact-layout {
   position: relative;
   z-index: 1;
@@ -5618,7 +4880,7 @@ body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
 .contact-title {
   font-size: var(--text-fluid-4xl);
   margin-bottom: var(--space-lg);
-  font-weight: 800;
+  font-weight: var(--weight-semibold);
   line-height: var(--leading-tight);
   text-align: left;
 }
@@ -5795,7 +5057,7 @@ body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
   padding: var(--space-sm) var(--space-lg);
   background: var(--surface-soft);
   border: 1px solid var(--border);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   color: var(--text);
   font-size: var(--text-body-xs);
   font-weight: 700;
@@ -5854,7 +5116,7 @@ body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
   padding: var(--space-sm) 14px;
   background: transparent;
   border: 1px dashed var(--accent-mild);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   color: var(--accent-text);
   font-family: inherit;
   font-size: var(--text-2xs);
@@ -5906,7 +5168,7 @@ body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
   margin: 0;
   color: var(--text);
   font-size: var(--text-2xl);
-  font-weight: 700;
+  font-weight: var(--weight-semibold);
   line-height: var(--leading-snug);
   letter-spacing: var(--tracking-tight);
 }
@@ -6024,7 +5286,7 @@ body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
   width: 100%;
   padding: var(--space-md);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: var(--bg);
   color: var(--text);
   font-size: var(--text-body-sm);
@@ -6052,24 +5314,23 @@ body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
   align-items: center;
   gap: 10px;
   margin-top: var(--space-sm);
-  background: linear-gradient(135deg, var(--accent-fill) 0%, var(--secondary-fill) 100%);
+  background: var(--accent-fill);
   color: var(--on-accent);
   border: none;
   box-shadow: var(--glow-md);
   cursor: pointer;
-  /* No background-color: the face is a gradient and nothing swaps it. */
   transition:
+    background-color var(--motion-base) var(--ease-standard),
+    color var(--motion-base) var(--ease-standard),
     box-shadow var(--motion-base) var(--ease-standard),
-    transform var(--motion-base) var(--ease-standard),
-    filter var(--motion-base) var(--ease-standard);
+    transform var(--motion-base) var(--ease-standard);
 }
 
 .btn.contact-submit-btn:hover:not(:disabled) {
-  background: linear-gradient(135deg, var(--accent-fill) 0%, var(--secondary-fill) 100%);
-  color: var(--on-accent);
+  background: var(--accent-hover);
+  color: var(--on-accent-hover);
   transform: translateY(-2px);
-  box-shadow: 0 6px 20px color-mix(in srgb, var(--accent-fill) 40%, transparent);
-  filter: brightness(1.05);
+  box-shadow: var(--elev-3);
 }
 
 .btn.contact-submit-btn:disabled {
@@ -6175,7 +5436,7 @@ body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
   width: 100%;
   padding: var(--space-md) 40px var(--space-md) var(--space-md);
   border: 1px solid var(--control-border);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: var(--bg);
   color: var(--text);
   font-size: var(--text-body-sm);
@@ -6346,9 +5607,8 @@ body.dark-theme .input-wrapper input:not(:placeholder-shown):is(:user-invalid, .
   isolation: isolate;
 }
 
-/* The hover treatment is two pseudo-elements that cost nothing at rest: a
-   tri-colour rule along the top edge and a radial bloom behind the number.
-   Both sit at opacity 0 and only fade, so the card never reflows. */
+/* The hover treatment: an accent rule along the top edge. It sits at opacity 0
+   and only fades, so the card never reflows. */
 .stat-card::before {
   content: "";
   position: absolute;
@@ -6356,23 +5616,9 @@ body.dark-theme .input-wrapper input:not(:placeholder-shown):is(:user-invalid, .
   left: 0;
   right: 0;
   height: 4px;
-  background: linear-gradient(90deg, var(--accent-fill), var(--secondary-fill), var(--data-fill));
+  background: var(--accent-fill);
   opacity: 0;
   transition: opacity var(--motion-medium) var(--ease-standard);
-}
-
-.stat-card::after {
-  content: "";
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  width: 120px;
-  height: 120px;
-  background: radial-gradient(circle, var(--accent-soft) 0%, transparent 70%);
-  transform: translate(-50%, -50%);
-  opacity: 0;
-  transition: opacity var(--motion-medium) var(--ease-standard);
-  pointer-events: none;
 }
 
 /* Hover height is --elev-3, which already deepens on the dark ground, so the
@@ -6381,55 +5627,28 @@ body.dark-theme .input-wrapper input:not(:placeholder-shown):is(:user-invalid, .
 .stat-card:hover {
   transform: translateY(-4px);
   border-color: var(--accent-mild);
-  box-shadow:
-    var(--glass-rim),
-    var(--elev-3),
-    0 0 24px var(--accent-soft);
+  box-shadow: var(--glass-rim), var(--elev-3);
 }
 
-/* The hover wash layers over the tile's dense fill instead of replacing it.
-   As the whole background it left a 0.92 tile at a 10% wash - see-through on
-   hover, and the light skill label fell to 4.73:1 over the backdrop. A
-   one-colour gradient is how one translucent colour stacks on another in a
-   single background, and the fill is the same in both states, so nothing
-   here needs a background transition. The dark theme takes no wash at all:
-   any lift of the slate ground costs the amber skill label (10% white
-   measured 4.26:1, the old slate-800 4.90), and the lighter edge, the lift
-   and the glow already carry the hover there. */
+/* The hover lays its wash over the resting fill, so a tile never thins out
+   under the pointer. The sign of --sheen-wash is the theme's: white both ways,
+   lighter on the light card and barely there on the dark one. */
 .stat-card:hover,
 .skill-group:hover {
-  background: var(--glass-sheen), linear-gradient(var(--sheen-wash) 0 0), var(--card-bg);
-}
-
-body.dark-theme .stat-card:hover,
-body.dark-theme .skill-group:hover {
-  border-color: rgba(255, 255, 255, 0.28);
-  background: var(--glass-sheen), var(--card-bg);
+  background: linear-gradient(var(--sheen-wash) 0 0), var(--card-bg);
 }
 
 .stat-card:hover::before {
   opacity: 1;
 }
 
-.stat-card:hover::after {
-  opacity: 0.6;
-}
-
 .stat-number {
   font-size: var(--text-3xl);
-  font-weight: var(--weight-bold);
+  font-weight: var(--weight-semibold);
   white-space: nowrap;
-  background: linear-gradient(135deg, var(--accent-text), var(--secondary-text));
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
-  color: transparent;
+  color: var(--accent-text);
   margin-bottom: var(--space-sm);
   letter-spacing: var(--tracking-tight);
-  /* Positioned so the ::after bloom, which paints after the card's content,
-     passes behind the number instead of washing it out. */
-  position: relative;
-  z-index: 1;
 }
 
 .stat-label {
@@ -6445,6 +5664,7 @@ body.dark-theme .skill-group:hover {
 /* Buttons */
 .btn {
   padding: var(--space-lg) 36px;
+  white-space: nowrap;
   background: var(--accent-fill);
   color: var(--on-accent);
   text-decoration: none;
@@ -6583,7 +5803,7 @@ body.dark-theme .skill-group:hover {
 /* Shared shape only. The FILL is what separates the primary action from the
    alternative, so it is declared per-variant below rather than here. */
 .hero-buttons .btn {
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-pill);
   padding: var(--space-md) var(--space-xl);
   gap: var(--space-md);
   justify-content: center;
@@ -6678,9 +5898,7 @@ body.dark-theme .skill-group:hover {
   color: var(--accent-text);
 }
 
-/* Scale only. It also moved to --accent-fill, the pale fill citron, which on
-   light took the home link from 5.69:1 to 1.67:1 at the moment the pointer
-   asked it what it was; on dark it was a slight brightening. */
+/* Scale only: --accent-fill is too light to set text in on the light theme. */
 .logo-text:hover {
   transform: scale(1.06);
 }
@@ -6739,33 +5957,10 @@ header.scrolled .logo-text:hover {
   isolation: isolate;
 }
 
-/* A single amber wash that fades in on hover - same idea as .stat-card's
-   pair, one layer instead of two because the group already carries its own
-   label colour. */
-.skill-group::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: linear-gradient(135deg, rgba(245, 158, 11, 0.08) 0%, transparent 100%);
-  opacity: 0;
-  transition: opacity var(--motion-medium) var(--ease-standard);
-  pointer-events: none;
-}
-
 .skill-group:hover {
   transform: translateY(-4px);
-  box-shadow:
-    var(--glass-rim),
-    var(--elev-3),
-    0 0 24px var(--accent-soft);
+  box-shadow: var(--glass-rim), var(--elev-3);
   border-color: var(--accent-fill);
-}
-
-.skill-group:hover::before {
-  opacity: 1;
 }
 
 .skill-group-label {
@@ -6846,10 +6041,8 @@ header.scrolled .logo-text:hover {
   animation: sheen-sweep var(--motion-slow) var(--ease-standard) forwards;
 }
 
-/* Mixed against --wash-raise, the chip's own resting surface, rather than
-   against --skill-bg as this did before the token rebuild: --wash-raise is a
-   4% overlay where --skill-bg is a near-opaque cream, so mixing into the old
-   token would swap the chip's material on hover instead of tinting it. */
+/* Mixed against --wash-raise, the chip's own resting surface, so the hover
+   tints the chip instead of swapping its material. */
 .skill-tag:hover {
   background: color-mix(in srgb, var(--accent-fill) 20%, var(--wash-raise));
   transform: translateY(-1px);
@@ -7167,15 +6360,11 @@ header.scrolled .logo-text:hover {
 }
 
 .toast.toast-success::before {
-  background: linear-gradient(180deg, var(--color-success), var(--data-fill));
+  background: var(--color-success);
 }
 
 .toast.toast-error::before {
-  background: linear-gradient(180deg, var(--color-error), #dc2626);
-}
-
-.toast.toast-info::before {
-  background: linear-gradient(180deg, var(--accent-fill), var(--secondary-fill));
+  background: var(--color-error);
 }
 
 /* Takes the slack so the close button stays hard right on a short message. */
@@ -7277,11 +6466,8 @@ header.scrolled .logo-text:hover {
   pointer-events: auto;
 }
 
-/* A modal sheet is Liquid Glass with its own overlay doing the blurring, so
-   it takes the wash and the rim but no backdrop-filter of its own: a second
-   pass over a backdrop the overlay already blurred costs a full-screen
-   filter and shows nothing. The same holds for .pdf-modal-panel and
-   .auth-modal-content. */
+/* The overlay does the blurring, so the sheet has no backdrop-filter of its
+   own. The same holds for .pdf-modal-panel and .auth-modal-content. */
 .confirm-modal-panel {
   width: min(420px, 100%);
   padding: 24px;
@@ -7671,7 +6857,7 @@ header.scrolled .logo-text:hover {
     width: calc(100% - 24px);
     margin-inline: auto;
     align-self: center;
-    border-radius: 999px;
+    border-radius: var(--radius);
     gap: 2px;
   }
 
@@ -7836,7 +7022,7 @@ header.scrolled .logo-text:hover {
     gap: 12px;
     padding: 10px 14px;
     min-height: 48px;
-    border-radius: 14px;
+    border-radius: var(--radius-sm);
     border: 1px solid var(--border);
     background: var(--skill-bg);
     color: var(--text);
@@ -7861,9 +7047,7 @@ header.scrolled .logo-text:hover {
     background: var(--accent-soft);
     color: var(--accent-text);
     border-color: var(--accent-mild);
-    box-shadow:
-      var(--glass-rim),
-      0 0 14px var(--accent-soft);
+    box-shadow: var(--glass-rim);
     font-weight: 700;
   }
 
@@ -7881,15 +7065,13 @@ header.scrolled .logo-text:hover {
     height: 32px;
     min-width: 32px;
     min-height: 32px;
-    border-radius: 10px;
+    border-radius: var(--radius-md);
     display: inline-flex;
     align-items: center;
     justify-content: center;
     background: var(--surface);
-    /* --accent-text, not the fill citron: the fill was 8.60:1 on dark and
-       1.69:1 on light, so the panel's marks washed out in one theme only.
-       Now 9.64:1 and 5.77:1. The current tile's filled square is still the
-       one fill in the panel. */
+    /* --accent-text, not the fill, which is too light on the light theme. The
+       current tile's filled square is the one fill in the panel. */
     color: var(--accent-text);
     border: 1px solid var(--border);
     margin-right: 0;
@@ -8087,7 +7269,7 @@ header.scrolled .logo-text:hover {
   #nav-menu,
   .header-dropdown-container {
     padding: 16px 14px;
-    border-radius: 18px;
+    border-radius: var(--radius-lg);
   }
 
   .customizer-presets {
@@ -8137,7 +7319,7 @@ header.scrolled .logo-text:hover {
   #nav-menu,
   .header-dropdown-container {
     padding: 14px 12px;
-    border-radius: 16px;
+    border-radius: var(--radius-lg);
   }
 
   .color-picker-group {
@@ -8225,9 +7407,6 @@ header.scrolled .logo-text:hover {
   .pdf-modal.active .pdf-modal-panel,
   .hero-char,
   .home-hero,
-  .home-hero-ambient,
-  .home-hero-beam,
-  .home-hero-shimmer,
   .home-portrait,
   .home-greeting,
   .home-role,
@@ -8238,12 +7417,6 @@ header.scrolled .logo-text:hover {
     transform: none !important;
     opacity: 1 !important;
     filter: none !important;
-  }
-
-  .home-hero-ambient,
-  .home-hero-beam,
-  .home-hero-shimmer {
-    display: none !important;
   }
 
   /* The spring physics on the glass controls and cards - lifts, swells,
@@ -8342,60 +7515,30 @@ header.scrolled .logo-text:hover {
   }
 }
 
-/* Forced Colors (Windows High Contrast Mode)
-   Three rules paint their text with a gradient and knock the glyph out with
-   `-webkit-text-fill-color: transparent` - .home-role, the section titles and
-   the stat numbers. Forced colors overrides `color`, but it does NOT reset
-   `-webkit-text-fill-color`: that property is non-standard and sits outside
-   the forced-colors-adjusted set, and it wins over `color` for text. It also
-   forces the gradient itself toward `none`. The result was transparent ink on
-   a forced ground - the job title, EVERY section heading and all six stat
-   figures rendered invisible.
-
-   `background: none` drops the gradient rather than leaving it to be forced,
-   and CanvasText is the system foreground for the user's chosen scheme. */
+/* Forced Colors (Windows High Contrast Mode) */
 @media (forced-colors: active) {
-  .home-role,
-  .section-title,
-  .contact-title,
-  .stat-number {
-    background: none;
-    -webkit-text-fill-color: currentColor;
-    color: CanvasText;
-  }
-
-  /* The 60x4 gradient rule under each title is decorative, but it is painted
-     with a background-image that forced colors blanks - leaving a 4px gap.
+  /* The 60x4 rule under each title is decorative, but it is painted with a
+     background that forced colors blanks - leaving a 4px gap.
      A forced border is the same mark in a colour the user picked. */
   .section-title::after,
   .contact-title::after {
     background: none;
     border-top: 4px solid CanvasText;
   }
-
-  /* The landing frame's lit edge and its specular wash are both painted with
-     a `background` image, which forced colors blanks - leaving a rounded gap
-     where an edge was, the same failure the rule above fixes for the section
-     rules. The frame's real `border` is forced to a system colour and is what
-     carries it here, which is the reason that border exists as a border
-     instead of being folded into the rim gradient. */
-  .home-hero::before {
-    display: none;
-  }
 }
 
 /* High Contrast Mode Support */
 @media (prefers-contrast: more), (prefers-contrast: high) {
   :root {
-    --accent-text: hsl(33, 68%, 22%);
-    --border: hsl(220, 39%, 11%, 0.3);
-    --muted: #334155;
+    --accent-text: #7a2400;
+    --border: #767b83;
+    --muted: #2b2d31;
   }
 
   body.dark-theme {
-    --accent-text: hsl(33, 100%, 76%);
-    --border: hsl(60, 9%, 98%, 0.3);
-    --muted: #e2e8f0;
+    --accent-text: #ffb38f;
+    --border: #7f858e;
+    --muted: #e4e6e9;
     --text: #ffffff;
   }
 
@@ -8415,41 +7558,6 @@ header.scrolled .logo-text:hover {
 
   #nav-menu a.active {
     border-color: var(--on-accent);
-  }
-}
-
-/* Less glass. Reduce Transparency asks for it outright, and Increase Contrast
-   is the same request on Apple's own platforms, where it turns Liquid Glass
-   opaque too - glass over a technical drawing is exactly what someone asking
-   for either is asking to be rid of. Redefining the material is the whole
-   answer: every glass surface, every --surface/--card-bg panel and the stat
-   and skill tiles go solid and lose their blur, with no per-surface rule.
-   `prefers-reduced-transparency` is Chromium-only today; the contrast query
-   reaches Safari and Firefox, and the @supports fallbacks reach the rest. */
-@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (prefers-contrast: high) {
-  /* --glass-dark-bg goes to the dark solid, not --glass-solid: that follows
-     the page theme and is white in light, and the terminal and the command
-     palette keep their light terminal ink in both themes - mapped to
-     --glass-solid they measured 1.33:1. */
-  :root,
-  body.dark-theme {
-    --surface: var(--glass-solid);
-    --glass-fill: var(--glass-solid);
-    --glass-dense: var(--glass-solid);
-    --glass-dark-bg: #0f172a;
-    --glass-sheen: none;
-    --glass-sheen-dark: none;
-    --glass-filter: none;
-  }
-
-  /* The landing frame carries its own signature tokens rather than the
-     material's, so it is answered by name. Deliberately not width-scoped -
-     below 901px `.home-hero` has no frame background for this to override,
-     so it costs the phone nothing. */
-  .home-hero {
-    background: var(--surface);
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
   }
 }
 
@@ -8484,17 +7592,13 @@ header.scrolled .logo-text:hover {
     grid-template-columns: 1fr;
   }
 
-  /* backdrop-filter does not print, so the landing frame would come out as a
-     flat tint with a citron hairline and a shadow round it - toner spent on a
-     surface whose whole job was to separate the type from a backdrop that is
-     itself hidden here. */
+  /* The panel is there to hold the two halves together on a screen. */
   .home-hero {
     background: none !important;
     border: 0 !important;
     box-shadow: none !important;
   }
 
-  .home-hero::before,
   .home-portrait::before {
     display: none !important;
   }
@@ -8587,19 +7691,6 @@ header.scrolled .logo-text:hover {
   }
 }
 
-/* Accent bloom, matching the language already used on .contact-section. */
-.hobby-card::before {
-  content: "";
-  position: absolute;
-  inset: -40% -40% auto auto;
-  width: 70%;
-  height: 140%;
-  background: radial-gradient(circle at top right, var(--accent-soft) 0%, transparent 62%);
-  opacity: 0.55;
-  pointer-events: none;
-  transition: opacity var(--motion-medium) var(--ease-standard);
-}
-
 /* Hairline that wipes in from the left on hover. The old rule swapped the
    whole border to --accent-fill, which reads as "selected" or "link" on a
    card that is neither - these are static content, not navigation. */
@@ -8608,7 +7699,7 @@ header.scrolled .logo-text:hover {
   position: absolute;
   inset: 0 0 auto 0;
   height: 3px;
-  background: linear-gradient(90deg, var(--accent-fill), var(--secondary-fill));
+  background: var(--accent-fill);
   transform: scaleX(0);
   transform-origin: left center;
   transition: transform var(--motion-medium) var(--ease-enter);
@@ -8617,10 +7708,6 @@ header.scrolled .logo-text:hover {
 .hobby-card:hover {
   transform: translateY(-4px);
   box-shadow: var(--glass-rim), var(--elev-3);
-}
-
-.hobby-card:hover::before {
-  opacity: 1;
 }
 
 .hobby-card:hover::after {
@@ -8647,9 +7734,8 @@ header.scrolled .logo-text:hover {
   transform: translate(-4px, -6px) rotate(-6deg);
 }
 
-/* Was a three-stop amber/olive gradient with dark ink on top: at the olive
-   midpoint that ink fell under AA. This is the same soft-fill/accent-ink
-   pairing the contact channels use, so both pages speak one icon language. */
+/* The soft-fill/accent-ink pairing the contact channels use, so both pages
+   speak one icon language. */
 .hobby-glyph {
   position: relative;
   z-index: 1;
@@ -8659,7 +7745,7 @@ header.scrolled .logo-text:hover {
   flex-shrink: 0;
   width: 52px;
   height: 52px;
-  border-radius: 15px;
+  border-radius: var(--radius-md);
   background: var(--accent-soft);
   border: 1px solid var(--accent-mild);
   color: var(--accent-text);
@@ -8682,7 +7768,7 @@ header.scrolled .logo-text:hover {
   margin: 0;
   color: var(--text);
   font-size: var(--text-2xl);
-  font-weight: 700;
+  font-weight: var(--weight-semibold);
   line-height: var(--leading-snug);
   letter-spacing: var(--tracking-tight);
 }
@@ -8722,7 +7808,7 @@ header.scrolled .logo-text:hover {
 .hobby-facts li {
   padding: 4px 11px;
   border: 1px solid var(--border);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--skill-bg);
   color: var(--muted);
   font-size: var(--text-2xs);
@@ -8761,7 +7847,7 @@ header.scrolled .logo-text:hover {
   .hobby-glyph {
     width: 44px;
     height: 44px;
-    border-radius: 13px;
+    border-radius: var(--radius-md);
     font-size: var(--text-xl);
   }
 
@@ -8777,148 +7863,20 @@ header.scrolled .logo-text:hover {
 
 /* Project Empty State */
 
-/* ── Site backdrop ──
-   One fixed layer carrying the schematic behind every section of the SPA. The
-   standalone app pages (/ucl, /worldcup, /arcade, /cron, /crypto, /json,
-   /diff) are separate documents and never load this stylesheet, so they are
-   untouched by it - which is the requirement, not an accident.
-
-   `position: fixed` and not `background-attachment: fixed` on body. The latter
-   is the shorter spelling and the wrong one: iOS Safari does not honour it
-   against the visual viewport, so the image jumps as the URL bar collapses,
-   and on the engines that do honour it the fixed attachment forces a repaint
-   of the whole backdrop on every scroll frame. A fixed ELEMENT is composited
-   once and then left alone.
-
-   `z-index: -1` puts it above body's own `--bg-gradient` and below `.layout`,
-   which is `position: relative; z-index: 1`. The gradient stays underneath as
-   the ground the image is composited onto, so a failed or slow image decode
-   leaves the page looking as it did before this layer existed rather than
-   leaving it white.
-
-   ── Why the image and the scrim are two pseudo-elements ──
-   The light theme inverts the source (see below), and `filter` on a parent
-   applies to its pseudo-elements' painted output as well. Putting the scrim on
-   the same box as the image would invert the scrim along with it - an 80% wash
-   of --bg becomes an 80% wash of its complement, which is the one thing that
-   must not happen to the layer whose entire job is holding text contrast. Two
-   boxes, one filtered and one not. */
+/* ── Site ground ──
+   A dot grid behind every section of the SPA, on one fixed layer. Fixed as an
+   ELEMENT and not `background-attachment: fixed` on body: iOS Safari does not
+   honour that against the visual viewport, and elsewhere it repaints the whole
+   ground on every scrolled frame. `z-index: -1` puts it above body's --bg and
+   below `.layout`. The standalone app pages never load this stylesheet. */
 .site-backdrop {
   position: fixed;
   inset: 0;
   z-index: -1;
   pointer-events: none;
+  background: radial-gradient(circle, var(--bg-dot) 1px, transparent 1.2px) 0 0 / 22px 22px;
 }
 
-/* `image-set()` rather than a bare url(): WebP is 66 KB against the JPEG's
-   185 KB for the same 1920x1191 frame, and the fallback costs one extra line
-   rather than a script or a <picture> element. Referenced by plain filename -
-   esbuild's CSS asset loader content-hashes both and rewrites these two
-   references, so a hash must never be written here by hand. */
-.site-backdrop::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background-image: image-set(
-    url("site-backdrop.webp") type("image/webp"),
-    url("site-backdrop.jpg") type("image/jpeg")
-  );
-  background-position: center;
-  background-repeat: no-repeat;
-  background-size: cover;
-
-  /* ── The drawing takes its hue from the theme, not from the JPEG ──
-     The source is cyan on near-black, which is a third colour next to citron
-     and azure - it reads as a stock image rather than as part of the system.
-     Tinting it to --accent-fill outright is the other failure: the background
-     would then share a colour with every button and link and compete with the
-     things meant to be clicked.
-
-     `luminosity` takes the LUMINANCE from the image and the hue and saturation
-     from the layer underneath, which here is a colour mixed mostly out of
-     neutral slate with a measured amount of the theme's own --accent-text. So
-     the traces land near the accent's hue at a fraction of its saturation:
-     related, clearly subordinate. And because the tint is built from a token
-     rather than a literal, the theme customiser and the #home palette shuffle
-     carry the backdrop with them for free. */
-  background-color: var(--backdrop-tint);
-  background-blend-mode: luminosity;
-}
-
-.site-backdrop::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: var(--backdrop-scrim);
-}
-
-/* The source is a dark-ground drawing - cyan hairlines on near-black, measured
-   at rgb(20, 26, 38) mean. That is the dark theme's ground already, and the
-   exact inverse of the light theme's. Inverting it turns the same file into
-   dark lines on pale paper, which is what the light theme wants, from one
-   asset rather than two downloads.
-
-   `hue-rotate(180deg)` undoes the hue flip that `invert()` also performs -
-   without it the cyan traces inverted to orange, which belongs to no palette
-   this site ships. `saturate` and `brightness` then pull the result back to a
-   drafting-paper grey rather than the tinted wash a raw inversion lands on. */
-body:not(.dark-theme) .site-backdrop::before {
-  filter: invert(1) hue-rotate(180deg) saturate(0.45) brightness(1.04);
-}
-
-/* ── The band between the phone cutoff and the glass frame ──
-   The suppression below needs a coarse pointer AND 768px; the hero's glass
-   frame starts at 901px. Between those two rules the drawing is on at full
-   strength with nothing over it, and the type sits straight on the traces -
-   which is the same band a desktop window narrow enough to stack lands in,
-   because that window has a fine pointer and keeps the drawing.
-
-   The frame's own note claims it covers "the one width where the drawing is
-   on and running at full strength under the text". That is true above 901px
-   only; this block is the rest of it.
-
-   Heavier wash rather than no wash: iPad portrait keeping the drawing is a
-   recorded choice (see the note below), so the schematic stays, it just stops
-   being the ground the name is printed on. Both themes are restated because
-   the dark values live on `body.dark-theme`, which outranks a bare `:root`. */
-@media (width <=900px) {
-  :root {
-    --backdrop-scrim: radial-gradient(
-      ellipse 75% 65% at 50% 50%,
-      color-mix(in srgb, var(--bg) 97%, transparent) 0%,
-      color-mix(in srgb, var(--bg) 88%, transparent) 100%
-    );
-  }
-
-  body.dark-theme {
-    --backdrop-scrim: radial-gradient(
-      ellipse 75% 65% at 50% 50%,
-      color-mix(in srgb, var(--bg) 95%, transparent) 0%,
-      color-mix(in srgb, var(--bg) 84%, transparent) 100%
-    );
-  }
-}
-
-/* ── Phones get no backdrop at all ──
-   Matches `mobileDevice` in js/config.js - a coarse pointer AND 768px or
-   under - so the codebase keeps one definition of "mobile" rather than two.
-   iPads are 768px+ in portrait and keep the drawing; a narrow desktop window
-   has a fine pointer and keeps it too.
-
-   The portrait's paint panel is deliberately NOT part of this.
-   `.home-portrait::before` is scoped to `(width <= 900px)`, which covers
-   everything this query does and more, so on a phone the panel is the only
-   ground the landing view has - and it was designed against the plain
-   gradient that is all that is left here. Above 900px neither exists on that
-   view: the drawing is on, and the hero's glass frame is what stands between
-   it and the type. */
-@media (pointer: coarse) and (width <=768px) {
-  .site-backdrop {
-    display: none;
-  }
-}
-
-/* Ink on paper does not need a photograph of a circuit board behind it. */
 @media print {
   .site-backdrop {
     display: none;
@@ -8990,7 +7948,6 @@ body:not(.dark-theme) .site-backdrop::before {
 .app-filter-count {
   font-size: var(--text-2xs);
   font-variant-numeric: tabular-nums;
-  opacity: 0.75;
 }
 
 /* Belt and braces with the `hidden` attribute apps-filter.js also sets: the
@@ -9171,7 +8128,7 @@ a.app-tile:active {
 .app-tile-title {
   margin: 0;
   font-size: var(--text-xl);
-  font-weight: var(--weight-extrabold);
+  font-weight: var(--weight-semibold);
   line-height: var(--leading-snug);
   letter-spacing: var(--tracking-tight);
   color: var(--text);
@@ -9205,14 +8162,17 @@ a.app-tile:active {
 .app-tile-trait {
   display: inline-flex;
   align-items: center;
+  white-space: nowrap;
   padding: var(--space-2xs) var(--space-sm);
   font-size: var(--text-2xs);
   font-weight: var(--weight-semibold);
+  /* Three traits have to fit one row of a tile. */
+  letter-spacing: var(--tracking-tight);
   line-height: 1.5;
   color: var(--muted);
   background: var(--wash-raise);
   border: 1px solid var(--border);
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-pill);
   box-shadow: var(--glass-rim);
 }
 
@@ -9231,7 +8191,7 @@ a.app-tile:active {
   gap: var(--space-sm);
   margin-top: auto;
   padding: var(--space-md) var(--space-lg);
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-pill);
   background: var(--accent-fill);
   box-shadow: var(--glass-rim);
   color: var(--on-accent);
@@ -9487,7 +8447,7 @@ a.app-tile:focus-visible .app-tile-cta i {
 
 /* 2-tier structure matching .header-dropdown-menu + .header-dropdown-container:
    the outer wrapper owns position, transform motion, and visibility/opacity, while
-   this inner container owns the Liquid Glass dense fill, backdrop blur, sheen border,
+   this inner container owns the dense fill, the border,
    and rim shadow without being degraded by GPU hardware-transform compositing. */
 .nav-user-dropdown-container {
   width: 100%;
@@ -9520,7 +8480,7 @@ a.app-tile:focus-visible .app-tile-cta i {
   color: var(--text);
   cursor: pointer;
   /* A <button> takes the UA's font without this: the whole menu was Arial.
-     nowrap because Plus Jakarta Sans is wider - "Change Password" wrapped
+     nowrap because the site's face is wider - "Change Password" wrapped
      inside the 200px min-width - so the menu grows to its longest item. */
   font-family: inherit;
   font-size: var(--text-sm);
@@ -9777,7 +8737,7 @@ section:focus {
 .form-group textarea {
   padding: 12px;
   border: 1px solid var(--control-border);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: var(--bg);
   color: var(--text);
   font-size: var(--text-body-sm);
@@ -9827,7 +8787,7 @@ section:focus {
     min-width: var(--header-action-size);
     min-height: var(--header-action-size);
     padding: 0 var(--space-lg);
-    border-radius: var(--radius-full);
+    border-radius: var(--radius-pill);
     background: var(--accent-soft);
   }
 }
@@ -9851,25 +8811,14 @@ section:focus {
   width: var(--chat-fab-size);
   height: var(--chat-fab-size);
   border-radius: 50%;
-  /* Same fill as .scroll-to-top, deliberately. The two are the site's only
-     floating round buttons and they sit in opposite bottom corners at the same
-     time, so a flat citron disc facing a citron-to-blue one read as two
-     unrelated controls. Gradient, hover gradient and ink all come from that
-     rule; `background` rather than `background-color` in the transition for the
-     same reason it does there - a gradient is not a colour. */
-  background: linear-gradient(135deg, var(--accent-fill), var(--secondary-fill));
-  /* Was `#fff !important`. The note above --on-accent in the token block
-     measures white on citron at 1.7:1 and says #fff failed AA sitewide before
-     that token existed; this button was a surviving instance of it. Dark ink
-     is 11.2:1 on the citron end and 4.9:1 on the blue one, clearing the 3:1
-     that a glyph this size needs, and the robot here matches the one in
-     .chat-avatar, which already took --on-accent. */
+  /* Same fill, hover and ink as .scroll-to-top: the site's only two floating
+     round buttons sit in opposite corners at the same time. */
+  background: var(--accent-fill);
   color: var(--on-accent);
   border: none;
   font-size: var(--text-h3);
   cursor: pointer;
-  /* A floating disc is tinted glass: the lit rim over the accent glow. */
-  box-shadow: var(--glass-rim), var(--glow-md);
+  box-shadow: var(--elev-3);
   transition:
     transform var(--motion-base) var(--ease-press),
     background var(--motion-base) var(--ease-standard),
@@ -9879,11 +8828,10 @@ section:focus {
   justify-content: center;
 }
 
-/* Keeps --on-accent: white fails this gradient's emerald end (2.62:1). */
 .chat-toggle-btn:hover {
   transform: scale(1.1);
-  background: linear-gradient(135deg, var(--accent-hover), color-mix(in srgb, var(--secondary-fill) 90%, #000));
-  color: var(--on-accent);
+  background: var(--accent-hover);
+  color: var(--on-accent-hover);
 }
 
 .chat-toggle-btn:active {
@@ -9953,7 +8901,7 @@ section:focus {
   color: var(--accent-fill);
   border: none;
   padding: 8px 16px;
-  border-radius: 6px;
+  border-radius: var(--radius-xs);
   font-weight: 700;
   cursor: pointer;
   transition: transform var(--motion-fast) var(--ease-standard);
@@ -10337,7 +9285,7 @@ body.shortcut-keys-off nav .nav-shortcut {
   width: var(--scroll-to-top-size);
   height: var(--scroll-to-top-size);
   border-radius: 50%;
-  background: linear-gradient(135deg, var(--accent-fill), var(--secondary-fill));
+  background: var(--accent-fill);
   color: var(--on-accent);
   border: none;
   cursor: pointer;
@@ -10345,7 +9293,7 @@ body.shortcut-keys-off nav .nav-shortcut {
   align-items: center;
   justify-content: center;
   font-size: var(--text-lg);
-  box-shadow: var(--glass-rim), var(--glow-lg);
+  box-shadow: var(--elev-3);
   opacity: 0;
   visibility: hidden;
   transform: scale(0.8);
@@ -10363,9 +9311,9 @@ body.shortcut-keys-off nav .nav-shortcut {
   transform: scale(1);
 }
 
-/* Keeps --on-accent: white fails this gradient's emerald end (2.62:1). */
 .scroll-to-top:hover {
-  background: linear-gradient(135deg, var(--accent-hover), color-mix(in srgb, var(--secondary-fill) 90%, #000));
+  background: var(--accent-hover);
+  color: var(--on-accent-hover);
   transform: scale(1.1) translateY(-2px);
 }
 
@@ -10426,7 +9374,7 @@ body.dark-theme .mobile-bottom-nav {
   max-width: min(calc(100vw - 24px), 420px);
   width: max-content;
   padding: var(--space-2xs) var(--space-xs) var(--space-2xs) var(--space-md);
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-pill);
   background: var(--surface);
   border: 1px solid var(--sheen-edge-strong);
   box-shadow: var(--glass-rim), var(--elev-3);
@@ -10485,7 +9433,7 @@ body.dark-theme .mobile-bottom-nav {
   gap: var(--space-sm);
   min-height: var(--min-touch-target);
   padding: var(--space-sm) var(--space-lg);
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-pill);
   border: 1px solid var(--border);
   background: var(--skill-bg);
   color: var(--accent-text);
@@ -10593,14 +9541,14 @@ body.dark-theme .mobile-bottom-nav {
 
   #nav-menu,
   .header-dropdown-container {
-    border-radius: 18px;
+    border-radius: var(--radius-lg);
     padding: 16px;
   }
 
   #nav-menu a {
     padding: 10px 12px;
     min-height: 46px;
-    border-radius: 12px;
+    border-radius: var(--radius-md);
   }
 
   /* The command prompt is the most distinctive thing on this page; it used to
@@ -10686,7 +9634,7 @@ body.dark-theme .mobile-bottom-nav {
     font-size: var(--text-sm);
     justify-content: center;
     box-sizing: border-box;
-    border-radius: var(--radius-full);
+    border-radius: var(--radius-pill);
     white-space: nowrap;
   }
 }
@@ -10705,7 +9653,7 @@ body.dark-theme .mobile-bottom-nav {
   align-items: center;
   gap: 8px;
   padding: 12px 20px;
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-pill);
   background-color: var(--color-warning-fill);
   color: var(--on-warning);
   box-shadow: var(--elev-3);
@@ -10716,7 +9664,7 @@ body.dark-theme .mobile-bottom-nav {
      anchored off the bottom edge and hideOfflineBanner() empties it, so it
      measures 24px of padding and nothing else - 150% of that is 36px of
      travel against the ~50px it needed, and the remainder sat in the corner
-     as an amber sliver on every load, online or not. Visibility and opacity
+     as a coloured sliver on every load, online or not. Visibility and opacity
      do the hiding now, so it holds whatever the content measures and
      whatever the rail offset becomes; the transform is only the slide. */
   opacity: 0;
@@ -10772,7 +9720,7 @@ body.dark-theme .mobile-bottom-nav {
 .cmd-palette-backdrop {
   position: absolute;
   inset: 0;
-  background: rgb(2 6 23 / 55%);
+  background: rgb(0 0 0 / 55%);
   backdrop-filter: blur(var(--blur-sm));
   -webkit-backdrop-filter: blur(var(--blur-sm));
 }
@@ -10809,7 +9757,7 @@ body.dark-theme .mobile-bottom-nav {
   align-items: center;
   gap: 8px;
   padding: 14px 16px;
-  border-bottom: 1px solid rgb(255 255 255 / 10%);
+  border-bottom: 1px solid var(--glass-dark-border);
 }
 
 .cmd-palette-prompt {
@@ -10852,13 +9800,13 @@ body.dark-theme .mobile-bottom-nav {
   flex-direction: column;
   gap: 2px;
   padding: 8px 10px;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   cursor: pointer;
 }
 
 .cmd-palette-item.is-active,
 .cmd-palette-item:hover {
-  background: rgb(142 161 201 / 14%);
+  background: rgb(255 255 255 / 10%);
 }
 
 .cmd-palette-name {
@@ -10894,8 +9842,8 @@ body.dark-theme .mobile-bottom-nav {
   align-self: flex-start;
   margin-top: 4px;
   padding: 1px 6px;
-  border: 1px solid rgb(142 161 201 / 30%);
-  border-radius: 999px;
+  border: 1px solid var(--glass-dark-border);
+  border-radius: var(--radius-pill);
   color: var(--terminal-green);
   font-size: var(--text-2xs);
   letter-spacing: 0.04em;
@@ -10912,7 +9860,7 @@ body.dark-theme .mobile-bottom-nav {
 .cmd-palette-hint {
   margin: 0;
   padding: 8px 14px;
-  border-top: 1px solid rgb(255 255 255 / 10%);
+  border-top: 1px solid var(--glass-dark-border);
   color: var(--terminal-muted);
   font-size: var(--text-2xs);
 }
@@ -10921,7 +9869,7 @@ body.dark-theme .mobile-bottom-nav {
   display: inline-block;
   padding: 1px 5px;
   margin: 0 2px;
-  border: 1px solid rgb(255 255 255 / 18%);
+  border: 1px solid var(--glass-dark-border);
   border-radius: 4px;
   background: rgb(255 255 255 / 6%);
   font: inherit;
@@ -10930,41 +9878,6 @@ body.dark-theme .mobile-bottom-nav {
 
 body.cmd-palette-open {
   overflow: hidden;
-}
-
-/* #endregion */
-
-/* #region BACKDROP-FILTER FALLBACKS -----------------------------------*/
-/* ==========================================================================
-   Fallbacks for browsers without backdrop-filter support
-   ========================================================================== */
-@supports not ((backdrop-filter: blur(var(--blur-sm))) or (-webkit-backdrop-filter: blur(var(--blur-sm)))) {
-  /* Without the blur, translucent glass is only a see-through card. The
-     floating layer's regular fill goes solid by redefining the material once -
-     every surface that names it follows with no rule of its own, which is
-     what retired the per-surface header and bottom bar hex values that used
-     to live here. --surface, and the cards, tiles and menus built on it, stay
-     0.92: near enough opaque that they never needed a fallback. */
-  :root,
-  body.dark-theme {
-    --glass-fill: var(--glass-solid);
-  }
-
-  .glass-dark {
-    background: #0f172a;
-    border-color: #334155;
-  }
-
-  /* The landing hero's frame, which only exists above 900px - the media query
-     is nested rather than dropped because an unscoped rule here would hand
-     every phone a card the stacked layout never had. `.home-hero` keeps its
-     radius, its rim and its glow; what it loses is the blur, so the fill has
-     to stop pretending to be translucent, exactly as `.glass-light` does. */
-  @media (width >=901px) {
-    .home-hero {
-      background: var(--surface);
-    }
-  }
 }
 
 /* #endregion */

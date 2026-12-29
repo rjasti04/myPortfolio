@@ -66,7 +66,7 @@
 .act-card-title {
   margin: 0;
   font-size: var(--text-base);
-  font-weight: var(--weight-bold);
+  font-weight: var(--weight-semibold);
   letter-spacing: var(--tracking-tight);
   color: var(--text);
 }
@@ -248,9 +248,9 @@
    Tiers 1 and 2 take --min-touch-target; the visitor's own controls used to
    sit at ~30px. */
 
-/* Tier 1. --accent-fill is a fill and never text - 2.58:1 on the light --bg
-   (#d88d31 on #f8fafb), under the 4.5:1 text needs - so --on-accent is the
-   pair that makes it legible. */
+/* Tier 1. --accent-fill is a fill and never text: the shipped orange is 2.5:1 on
+   the light --bg, under the 4.5:1 text needs. --on-accent is the pair that
+   makes it legible. */
 .act-refresh {
   display: inline-flex;
   align-items: center;
@@ -266,7 +266,7 @@
   color: var(--on-accent);
   background: var(--accent-fill);
   border: 1px solid var(--accent-fill);
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-pill);
   box-shadow: var(--glass-rim);
   cursor: pointer;
   transition:
@@ -345,7 +345,7 @@ body:not(.dark-theme)
   color: var(--muted);
   background: var(--wash-raise);
   border: 1px solid var(--border);
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-pill);
   box-shadow: var(--glass-rim);
   cursor: pointer;
   transition:
@@ -400,7 +400,7 @@ body:not(.dark-theme)
   padding: var(--space-xs) var(--space-md);
   background: var(--wash-raise);
   border: 1px solid var(--border);
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-pill);
   /* No blur of its own: it sits on .act-bar's 0.92 fill, where a blur
      shows nothing (see .app-filter-chip). */
   box-shadow: var(--glass-rim);
@@ -601,7 +601,7 @@ body:not(.dark-theme)
 
 .act-stat-value {
   font-size: var(--text-fluid-2xl);
-  font-weight: var(--weight-extrabold);
+  font-weight: var(--weight-semibold);
   line-height: 1;
   letter-spacing: var(--tracking-tight);
   font-variant-numeric: tabular-nums;
@@ -1239,7 +1239,7 @@ body:not(.dark-theme)
   border: 1px solid transparent;
   border-radius: var(--radius-xs);
   cursor: pointer;
-  opacity: 0.7;
+  opacity: 0.85;
   transition:
     opacity var(--motion-fast) var(--ease-standard),
     color var(--motion-fast) var(--ease-standard),

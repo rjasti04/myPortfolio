@@ -62,3 +62,10 @@ export function contrast(one: string, other: string): number {
   const [low, high] = [luminance(one), luminance(other)].sort((a, b) => a - b) as [number, number];
   return (high + 0.05) / (low + 0.05);
 }
+
+/** What `hex` at this opacity leaves on an opaque `ground`. */
+export function mixHex(hex: string, ground: string, opacity: number): string {
+  const under = toRgb(ground);
+  const mixed = toRgb(hex).map((channel, i) => Math.round(channel * opacity + under[i]! * (1 - opacity)));
+  return `#${mixed.map((channel) => channel.toString(16).padStart(2, "0")).join("")}`;
+}

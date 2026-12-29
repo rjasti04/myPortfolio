@@ -246,8 +246,7 @@ experience · contact & forms · stat counters · buttons & logo · skills & ski
 carousel · modals & toasts · responsive - global breakpoints · accessibility &
 print preferences · hobbies · apps · section router & view transitions · chat
 widget (the launcher button) · pull-to-refresh · overlays, ripple &
-scroll-to-top · mobile bottom nav & mobile fixes · command palette (Ctrl+K) ·
-backdrop-filter fallbacks.
+scroll-to-top · mobile bottom nav & mobile fixes · command palette (Ctrl+K).
 
 **Activity and the chat have their own files.** A rule only they use goes in
 `activity.css` or `chat.css`, whatever it is about: small screens, forced colors and
@@ -308,102 +307,21 @@ OS, and the external script corrects the mode where `theme` is unset. A
 customiser's Reset removes the visitor's palette and falls back to the default.
 `ucl.html` and `worldcup.html` are excluded: they load neither script.
 
-The shipped defaults are amber `#D88D31`, emerald `#36C987` and violet
-`#9442D7` — hues 33, 153 and 273, an exact triad, so no two sit closer than 60
-degrees on the wheel — defined as the `--accent-*`, `--secondary-*` and `--data-*` tokens in
-the DESIGN TOKENS region of `styles.css`. Two notes on how they are written
-there. The fills are **hex, not `hsl()`**: rounding an `hsl()` triple back to 8
+The shipped defaults are orange `#FF4F00`, ink `#111214` and grey `#8B9098`,
+defined as the `--accent-*`, `--secondary-*` and `--data-*` tokens in the DESIGN
+TOKENS region of `styles.css`, as `DEFAULT_COLORS` in `js/theme-palette.js` and as
+the starting swatches in `index.html`; Admin's Theme tab and `apps/portfolio` keep a
+copy. The fills are **hex, not `hsl()`**: rounding an `hsl()` triple back to 8
 bits can drift a unit or two, the customiser's picker reports these as hex, and
-a default the picker names has to be the colour the page paints or applying the
-value already on screen shifts it. The `-text` variants stay in `hsl()`,
-because their content is "the fill's hue and saturation, darker", and they are
-chosen against measured contrast rather than a fixed offset — 5.70:1 and
-7.67:1 on `--bg` in light, 9.80:1 and 8.16:1 in dark. A fixed offset cannot
-work across hues: violet at its own fill lightness already clears 4.5:1 on the
-light ground where emerald at that lightness clears nothing, and on the dark
-ground violet has to be lifted well past its light-theme lightness where
-emerald clears AA barely above its fill. `.hero-kicker`
-renders `--secondary-text` at body size, so that is AA for normal text.
+a default the picker names has to be the colour the page paints.
 
-Two more consequences of this palette worth knowing before changing a rule.
-`--accent-sat` is a token beside `--accent-hue` because the accent ramp is 68%
-where an earlier amber was 92%, and a rule that reaches for the hue and
-keeps a literal saturation renders a colour nothing else on the page uses.
-And `--data-fill` is never a text ground: violet is the one fill `--on-accent`
-cannot sit on (3.6:1), so it appears only inside decorative gradients, while
-`.btn` — a gradient from `--accent-fill` to `--secondary-fill` — clears AA at
-both ends (7.0:1 and 8.9:1).
-
-The panel offers four ways in, all of which are **previews** until Apply — a
-MutationObserver rolls the palette back to whatever the panel opened showing if
-it closes without one, so cancelling undoes what was done *inside* the panel
-and nothing that came before it. While previewing unapplied edits,
-`#theme-preview-badge` surfaces a live `"Previewing — click Apply to keep"` banner,
-`#theme-customizer-undo` steps back through an in-session `undoStack` of
-uncommitted `{primary, secondary, accent}` triples, and `#color-contrast-status`
-inside `#theme-color-popover` checks live WCAG contrast of the derived accent
-ink against `--bg` (warning below `4.5:1`). When `(prefers-contrast: more)` or
-`(prefers-contrast: high)` is active, both `theme-bootstrap.js` and
-`theme-customizer.js` omit/remove inline `--accent-text` so the stylesheet's
-darker high-contrast ink wins (`A11Y-6`). Three built-in terminal presets, the
-visitor's own saved themes, a hex field per control, and a **Randomize** button
-that rolls all three at once. The randomiser is constrained rather than uniform:
-full-range random produces colours the variant generator cannot derive a usable
-light *and* dark set from, and three independent hues do not read as a palette.
-See the `randomPalette` entry in [JAVASCRIPT.md](JAVASCRIPT.md) for the bands
-and the harmonies.
-
-There is a **second shuffle** in the landing view's `.home-socials` row, past a
-hairline of its own. That row groups by destination — in-site routes, then
-outbound profiles — and a shuffle is not a destination, so it gets its own
-group rather than passing as a fourth route. Its roll is **not persisted**:
-colours change instantly and survive navigation, a light/dark flip, and being
-looked at in the panel and dismissed, but a reload restores whatever was saved.
-That asymmetry is the point. A recruiter
-who presses it out of curiosity has a free undo, and keeping a roll is a
-deliberate second act — open the panel, where the controls are already filled
-with what is on screen, and press Apply.
-
-**Saved themes** are named palettes in `localStorage.rj_theme_library`, up to
-12, available to every visitor with no account. The site has a full JWT/2FA
-system, but per [AGENTS.md](../AGENTS.md) it exists for the owner's dashboard
-rather than external users, so gating a theme library behind a login would hide
-it from everyone who actually browses the page. Cookies would be the wrong
-mechanism regardless: they ride along on every request for every asset and cap
-at ~4KB. The honest cost of the local-only choice is worth stating — saved
-themes live in one browser, and clearing site data takes them with it.
-
-A saved theme is **editable**, and the panel says which one it is editing.
-Clicking a chip loads its colours and marks it `aria-pressed`; the colours stay
-that theme's while they are changed, so the chip carries a dot — and a `title`
-saying "Save to update *name*" — for as long as the controls hold something the
-saved theme does not. Save then opens **prefilled with that theme's name,
-selected**, so Enter updates it in place under its original id and typing
-replaces the name outright for anyone saving a second theme instead; the
-confirm button reads *Update* rather than *Save* whenever the name typed is one
-already in the library, which is the only place that rule is visible before the
-write. Switching to a built-in preset, rolling the shuffle or deleting the
-theme drops the panel's hold on it, so none of those can overwrite it by
-accident. Opening the panel on colours that *are* a saved theme finds it again,
-which is what makes this survive a reload.
-
-**Apply is not that write.** Apply means "paint the site with these colours" —
-it stores `rj_theme_palette` and nothing else — and Save means "change what
-this theme is". Editing a loaded theme and pressing Apply therefore leaves the
-theme on its old colours, deliberately: a saved theme is the only copy of
-itself and saved library writes have no undo once confirmed (the panel's Undo
-button reverts uncommitted colour changes before Save/Apply), so a visitor who
-loads one, plays with the hex fields and applies the result must not find it
-rewritten behind them. The chip
-marker and the prefilled name are what keep that boundary from reading as a
-save that did nothing.
-
-| Storage key | Holds |
-| :--- | :--- |
-| `theme` | `"dark"` or `"light"` — an explicit user choice |
-| `rj_theme_palette` | `{light: {...}, dark: {...}}` custom accent palette |
-| `rj_theme_library` | Up to 12 `{id, name, raw}` themes the visitor saved and named |
-| `rj_theme_default` | The admin's site default, `{mode, raw, palette, updated_at}`, ranked below the two keys above |
+`getDerivedPalette` paints the three fills as picked and moves only their text
+shades, in lightness, until each clears 4.5:1 on every ground in both themes. A
+neutral secondary or highlight that would vanish on a dark card is mirrored there,
+as the shipped ink is. A palette saved under the older rules (`version: 1`) is
+derived again from its three colours the first time it is read. The rules are in
+[DESIGN.md](DESIGN.md#colour), and `tests/theme-palette-contrast.test.js` holds the
+presets and 300 shuffles to them.
 
 ---
 
@@ -510,7 +428,9 @@ Self-hosted and subset. `frontend/fonts.css` and `frontend/fonts/` are
 
 | File | Source |
 | :--- | :--- |
-| `plus-jakarta-sans-latin-153fc85b.woff2` | Google Fonts, latin subset only |
+| `geist-latin-19f9c925.woff2` | Google Fonts, latin subset only. The portfolio's and `/privacy`'s face |
+| `geist-latin-ext-824f485b.woff2` | Google Fonts, latin-ext subset only |
+| `plus-jakarta-sans-latin-153fc85b.woff2` | Google Fonts, latin subset only. The app shelf's face (`/crypto`, `/json`, `/diff`, `/cron`, `/arcade`) |
 | `plus-jakarta-sans-latin-ext-38e3b8fd.woff2` | Google Fonts, latin-ext subset only |
 | `fa-solid-900-subset.woff2` | Font Awesome solid, cut to the `fa-*` classes the source actually uses |
 | `fa-brands-400-subset.woff2` | Font Awesome brands, same treatment |
@@ -519,11 +439,13 @@ Self-hosted and subset. `frontend/fonts.css` and `frontend/fonts/` are
 Why: two render-blocking third-party stylesheets (fonts.googleapis.com and
 cdnjs) each delayed first paint and were independent single points of failure.
 Measured with the CDNs stalling, first contentful paint was 3.2 s against
-~250 ms for the site's own assets. Plus Jakarta Sans ships 16 faces across four
-subsets; Font Awesome ships ~2000 icons in a 148 KB solid face. Subsetting cuts
+~250 ms for the site's own assets. Google ships Geist and Plus Jakarta Sans in
+more subsets than the pages use; Font Awesome ships ~2000 icons in a 148 KB solid face. Subsetting cuts
 the solid face to under 9 KB.
 
-Sniglet is the exception to the "one typeface" rule and is scoped to earn it:
+A page downloads the family it names and no other: every page links the one
+`fonts.css`, and a face nothing uses costs a rule and no request. Sniglet is scoped
+further:
 it sets the six letters of the arcade wordmark, so it is subset by glyph rather
 than by language — 3.7 KB against 24 KB for the latin subset — and its
 `unicode-range` stops at `Z`, so anything outside that falls through to Plus
@@ -538,7 +460,7 @@ python scripts/vendor_fonts.py
 ```
 
 It needs network access, so it is a maintenance step rather than part of the
-build; its output is committed. `index.html` preloads the latin Plus Jakarta
+build; its output is committed. `index.html` preloads the latin Geist
 face and the solid Font Awesome face — the build rewrites those preload paths to
 the hashed copies esbuild emits.
 
@@ -573,7 +495,7 @@ dangerous.
 | :--- | :--- |
 | `profile-cutout-380.{png,webp}`, `profile-cutout-570.{png,webp}`, `profile-cutout.{png,webp}` | The landing portrait's **front** face — the outdoor shot, background-removed so the page's own gradient and backdrop show through the silhouette. Three widths × two formats, from `scripts/generate_profile_cutout.py`, which crops the bust out of a 3024×4032 master; 900 is the 2x of the 450px cap in `styles.css`, so the ladder now covers every width the `sizes` attribute can ask for. PNG rather than JPEG because the fallback has to carry an alpha channel. This face is the one behind the turn at every width, so its `<img>` is `fetchpriority="low" loading="lazy"` and it is neither preloaded nor precached |
 | `profile-cutout-back-380.{png,webp}`, `profile-cutout-back.{png,webp}` | The **back** face — the studio shot, which was the only landing portrait until the card learned to flip. Same generator, same shape (both mattes are held to one aspect ratio; see `SHARED_ASPECT`), two widths rather than three because its master is 1254px and 497 is all the bust there is. **This is the face the card rests on at every width**, so it is the LCP image: `index.html` preloads it, its `<img>` is `fetchpriority="high" loading="eager"`, and the build precaches it. 497 over the 450px cap is 1.1x on a desktop and a 3x phone asks for ~840w, so it is not retina-sharp on either — the accepted cost of leading, and only a higher-resolution re-shoot fixes it. See [The flip card](#the-flip-card) |
-| `site-backdrop.{webp,jpg}` | The site's ground — a technical schematic behind every section of the SPA, carried by `<div class="site-backdrop">` and painted by CSS alone. It is static: no script animates it, and it replaced an animated 2D-canvas background. **Generated** by `scripts/generate_backdrop.py` from `assets/site-backdrop-master.jpg` (2624×1628), downscaled to 1920×1191; the script's `TARGET_WIDTH` is a ceiling, so a smaller master is never upscaled. Two formats because the rule uses `image-set()`: WebP at 66 KB, JPEG at 185 KB as the fallback. The source is a dark-ground drawing, so the dark theme uses it as-is and the light theme inverts it with `filter: invert(1) hue-rotate(180deg)` rather than downloading a second asset. A `--backdrop-scrim` wash on a separate pseudo-element holds text contrast, and `background-blend-mode: luminosity` over `--backdrop-tint` pulls the source's cyan toward the theme's own accent hue so the drawing belongs to the palette rather than sitting beside it — see [Colour](DESIGN.md#colour). **Phones get no backdrop at all** — `(pointer: coarse) and (width <= 768px)`, the same definition as `mobileDevice` in `js/config.js`; the portrait's paint panel deliberately stays, since below 901px it is then the only ground the landing view has — above that width neither exists there, because the hero's glass frame is what stands between the drawing and the type. Referenced from `styles.css`, so esbuild's CSS asset loader hashes it rather than the copy loop, which is also why it is **not** in the service-worker precache list: `shellUrl()` cannot resolve an esbuild hash |
+| `site-backdrop.{webp,jpg}` | **Not used by any page since ADR-040.** The circuit drawing that was the site's ground. `<div class="site-backdrop">` now paints a dot grid (`--bg-dot` on `--bg`) in CSS, at every width, with no image, script or motion. The files, `assets/site-backdrop-master.jpg`, `scripts/generate_backdrop.py` and `scripts/check_backdrop_traces.py` are still in the repository |
 | `brush-backdrop.webp` | The painted panel the landing portrait stands in front of **below 901px**, used by `.home-portrait::before` as an *alpha mask* over a solid `--accent-fill` - it carries the shape, the theme carries the colour, so the customiser's accent paints it with nothing to re-tune. The rule is scoped to `(width <= 900px)`, so above that the pseudo-element is never generated and nothing fetches the file. **Generated** by `scripts/generate_brush_backdrop.py` from the one photographed swipe in `assets/brush-stroke-master.jpg` - see [The painted panel](#the-painted-panel) |
 | `profile-pic.jpeg` | The un-cut headshot at 725px, from `scripts/generate_profile_pics.py`, referenced by the JSON-LD `Person` image. The 160w and 360w variants and the WebP of each were published on every deploy and read by nothing once the landing view moved to the cutout above, so they and the ladder that produced them were removed |
 | `android-chrome-192x192.png`, `android-chrome-512x512.png` | PWA icons, generated from `assets/master-icon.png` |
@@ -754,8 +676,7 @@ loads `theme-prepaint.js` ahead of `theme-bootstrap.js` as well.
 `brush-backdrop.webp` is the block of paint behind the landing portrait, and
 it paints **below 901px only** — the stacked layout, where it is the landing
 view's only ground. Above that width the pseudo-element is never generated and
-the hero wears a glass frame instead; see
-[The hero glass frame](#the-hero-glass-frame). Nothing about the panel itself
+the hero sits in a panel instead; see [The hero panel](#the-hero-panel). Nothing about the panel itself
 differs between the two, because nothing about it needed to: every number in
 it was measured against this layout. It is
 not a picture of paint on the page - it is an **alpha mask**: a flat white
@@ -830,94 +751,21 @@ quality.
 
 ---
 
-## The hero glass frame
+## The hero panel
 
-Above 900px the landing view's decoration is not paint, it is a frame. The
-whole hero — portrait and intro column together — sits inside one translucent
-panel with a lit edge: `.home-hero` itself, plus a single `::before`. There is
-no wrapper element and no JavaScript.
+Above 900px the whole hero — portrait and intro column together — sits in one panel:
+`.home-hero` itself, with the ground, border, corners and shadow of any other card.
+There is no wrapper element, no pseudo-element and no JavaScript. Below that width
+there is no panel, and [the painted panel](#the-painted-panel) is the ground instead.
 
-| Layer | What it is |
-| :--- | :--- |
-| `.home-hero` background | `--hero-frame-sheen` (a radial specular wash) over `--hero-frame-bg` (the glass fill), with `backdrop-filter: blur(var(--hero-frame-blur)) saturate(var(--glass-saturate))` under it |
-| `.home-hero` border | 1px of `--hero-frame-edge` — the hairline, and the only edge that survives Windows High Contrast Mode |
-| `.home-hero` box-shadow | `--hero-frame-glow`: `--elev-4` plus the accent bloom outside the rim |
-| `.home-hero::before` | `--hero-frame-rim`, a gradient masked to the border ring with the `content-box`/`border-box` `mask-composite: exclude` pair that `.btn::after` also uses |
-
-**The blur is what was opaque, not the fill.** The frame first shipped with the
-fill at 0.37 of white (light) and 0.18 of `hsl(210, 30%, 12%)` (dark) under
-`--blur-lg`, and read as a solid card: the drawing behind it is 1px hairlines,
-and a gaussian erases a hairline at a radius the eye still reads as barely
-blurred. Measured on the rendered frame, 16px, 8px and even a bare 3px all
-flatten the circuit to an even wash, and dropping the fill to zero under any of
-them changes nothing visible. So both moved together — the fill to 0.074 of
-white and 0.054 of the dark surface, and the blur to its own token,
-`--hero-frame-blur: 2px`, the largest radius that still leaves a trace legible
-as a trace. `--glass-saturate` was left alone at the time: the saturation pass
-has none of the legibility problem and is half of what sells the refraction. It
-has since moved from 160% to 180% with the Liquid Glass material
-([DESIGN.md](DESIGN.md#liquid-glass)). `saturate()` preserves luminance, so the
-ratios below hold.
-
-**What it costs the type, measured rather than assumed.** Now that the backdrop
-comes through, it comes through *under* the type. `--backdrop-scrim` still lays
-92% of `--bg` over the drawing in the central aperture, so what arrives is
-faint, but a trace crossing behind a letter is a darker ground than the flat
-wash was. Per pixel on the rendered frame at 1440×900, type hidden, worst single
-pixel under each line's box:
-
-| Line | light before → after | dark before → after |
-| :--- | :--- | :--- |
-| `.home-greeting` | 7.98 → **7.81** | 10.56 → **10.83** |
-| `.home-name` | 15.97 → **15.31** | 14.56 → **14.55** |
-| `.home-kicker` | 5.51 → **5.40** | 7.06 → **7.16** |
-
-The dark theme gained, marginally, because there the traces are *lighter* than
-the ground they cross. The light theme lost about 2%, and the disciplines line
-is still the binding one at 5.40:1 against AA's 4.5 — 20% of headroom, in the
-theme that binds. That is the number to re-measure before thinning either the
-fill or the blur further, and `--hero-frame-bg` and `--hero-frame-blur` are what
-move, never the type.
-
-**Both themes, and they are not the same effect.** The reference this was built
-from is a dark-theme shot with a neon rim, and the rule behind that rim is the
-one `--sheen-edge` already states: the edge is lighter than the surface behind
-it. On a cream page the sign flips, so the same structure lands as a restrained
-accent hairline over an elevation shadow. A citron bloom on `#f8fafb` is not
-the dark theme's effect in a light palette; it is a smudge. All six tokens are
-declared on `body` rather than `:root` — four are built from `--accent-*` or
-`--sheen-*`, which the theme customiser writes to `body.style`, and a `:root`
-alias would freeze at the light citron. See [Colour](DESIGN.md#colour).
-
-Three things about the implementation are load-bearing:
-
-1. **`position: absolute` on the pseudo-element.** `.home-hero` is a *grid
-   container*, and a statically-positioned `::before` on one is a grid **item** —
-   it would be placed into a track and push the portrait over.
-2. **`isolation: isolate` on the frame.** It is what makes `z-index: -1` mean
-   "over the frame's own background, under the grid items" rather than "behind
-   everything in `.layout`". `backdrop-filter` establishes a stacking context
-   already, but the `@supports` fallback takes the filter away and the rim
-   would vanish behind the fill exactly there.
-3. **Nothing animates.** A looping glow on the LCP view is a WCAG 2.2 SC 2.2.2
-   liability, and this page deliberately plays even `.home-role`'s gradient
-   once.
-
-**The portrait's height bound moves with the frame.** `.home-portrait` caps at
+**The portrait's height bound moves with the panel.** `.home-portrait` caps at
 `min(clamp(375px, 40.5vw, 450px), calc(90dvh - 88px - 1.93 * var(--hero-frame-pad-block)))`
 above 900px. That second term is derived, not chosen: the original
-`calc(90dvh - 85px)` assumes a hero with *no* block padding, and the frame has
-just given it some, so the frame's padding comes back out of the bound at the
+`calc(90dvh - 85px)` assumes a hero with *no* block padding, and the panel has
+some, so the panel's padding comes back out of the bound at the
 cutout's own 1:1.0356 aspect. Leave it out and short desktop windows scroll —
 which is the one promise this view is built on. The arithmetic is in the rule's
 comment.
-
-Four blocks elsewhere in the stylesheet owe the frame a fallback, and all four
-exist: `@supports not (backdrop-filter)` (an opaque `--surface`, with the media
-query nested so phones do not gain a card), `forced-colors: active` (the rim is
-dropped; the real border carries it), the Liquid Glass "less glass" block for
-`prefers-reduced-transparency: reduce` and `prefers-contrast: more` (an opaque
-`--glass-solid` surface, blur off) and `@media print`.
 
 ---
 

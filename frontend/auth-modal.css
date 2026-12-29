@@ -28,8 +28,8 @@
   animation: slide-fade-in var(--motion-medium) var(--ease-enter);
 }
 
-/* Liquid Glass sheet - see .confirm-modal-panel in styles.css for why it
-   carries no backdrop-filter of its own over a blurring overlay. */
+/* See .confirm-modal-panel in styles.css for why it carries no
+   backdrop-filter of its own over a blurring overlay. */
 .auth-modal-content {
   background: var(--glass-sheen), var(--surface);
   border-radius: var(--radius);
@@ -228,7 +228,7 @@
   padding: 24px 40px 8px 14px;
   background-color: var(--bg);
   border: 1px solid var(--control-border);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   color: var(--text);
   /* 16px, not 0.95rem. Mobile Safari zooms the viewport when a focused text
      control is under 16px and never zooms back out, so every field in login,
@@ -343,7 +343,7 @@
      showed a stub bar with no visible extent to measure it against - which is
      most of what a strength meter communicates. */
   background-color: var(--border);
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   margin-top: 8px;
   overflow: hidden;
 }
@@ -351,7 +351,7 @@
 .password-strength-meter {
   height: 100%;
   width: 0;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   transition:
     width var(--motion-medium) var(--ease-standard),
     background-color var(--motion-medium) var(--ease-standard);
@@ -482,7 +482,7 @@
   margin: 0;
   height: var(--min-touch-target);
   width: var(--min-touch-target);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -693,7 +693,7 @@
   margin-bottom: 8px;
   padding: 10px 12px;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: var(--surface);
 }
 
@@ -725,7 +725,7 @@
   margin-bottom: 8px;
   padding: 12px;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: var(--surface);
 }
 
@@ -768,7 +768,7 @@
   min-height: var(--min-touch-target);
   padding: 4px 12px;
   border: 1px solid var(--color-error);
-  border-radius: 6px;
+  border-radius: var(--radius-xs);
   background: none;
   color: var(--color-error);
   font-family: inherit;

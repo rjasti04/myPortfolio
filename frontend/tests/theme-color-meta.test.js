@@ -19,9 +19,9 @@ import { JSDOM } from "jsdom";
 // styles.css declares them, so a sync that reads the wrong element resolves to
 // the light accent on a dark page and fails here.
 const FIXTURE = `<!DOCTYPE html><html><head>
-  <meta name="theme-color" content="#D88D31" />
+  <meta name="theme-color" content="#FF4F00" />
   <style>
-    :root { --accent-fill: #d88d31; }
+    :root { --accent-fill: #ff4f00; }
     body.dark-theme { --accent-fill: hsl(33,68%,55%); }
   </style>
 </head><body>
@@ -43,14 +43,14 @@ const FIXTURE = `<!DOCTYPE html><html><head>
         </div>
         <button type="button" id="theme-customizer-shuffle"></button>
         <p id="theme-customizer-status"></p>
-        <button type="button" id="color-primary" data-color-value="#D88D31" aria-expanded="false">
-          <span id="hex-primary">#D88D31</span>
+        <button type="button" id="color-primary" data-color-value="#FF4F00" aria-expanded="false">
+          <span id="hex-primary">#FF4F00</span>
         </button>
-        <button type="button" id="color-secondary" data-color-value="#36C987" aria-expanded="false">
-          <span id="hex-secondary">#36C987</span>
+        <button type="button" id="color-secondary" data-color-value="#111214" aria-expanded="false">
+          <span id="hex-secondary">#111214</span>
         </button>
-        <button type="button" id="color-accent" data-color-value="#9442D7" aria-expanded="false">
-          <span id="hex-accent">#9442D7</span>
+        <button type="button" id="color-accent" data-color-value="#8B9098" aria-expanded="false">
+          <span id="hex-accent">#8B9098</span>
         </button>
         <div id="theme-color-popover" hidden>
           <span id="color-popover-title"></span>
@@ -185,9 +185,9 @@ describe("theme-color meta tag", () => {
     document.querySelector("style").remove();
 
     palette.syncThemeColorMeta(true);
-    assert.strictEqual(themeColor(), "#0a0a0b");
+    assert.strictEqual(themeColor(), "#141517");
     palette.syncThemeColorMeta(false);
-    assert.strictEqual(themeColor(), "#D88D31");
+    assert.strictEqual(themeColor(), "#FF4F00");
   });
 });
 
@@ -240,6 +240,6 @@ describe("theme-color meta tag at first paint", () => {
 
   it("leaves the shipped value alone when there is no saved palette", async () => {
     await runBootstrap();
-    assert.strictEqual(themeColor(), "#D88D31");
+    assert.strictEqual(themeColor(), "#FF4F00");
   });
 });

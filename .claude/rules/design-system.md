@@ -12,7 +12,7 @@ paths:
 # Design System - Rules for Styling Work
 
 `frontend/styles.css` is what paints, with `activity.css` and `chat.css` cut
-from it. `docs/DESIGN.md` holds the rules for adding a token and the Liquid Glass contract (`docs/DESIGN.md#liquid-glass`).
+from it. `docs/DESIGN.md` holds the rules for adding a token and the contract every surface keeps (`docs/DESIGN.md#surfaces`).
 `docs/design-system.md` records where each token and pattern is used and every
 known defect - map it with `grep -n '^#\{2,3\} '`, list one area with
 `grep -n '^| BTN-'`. `frontend/styles/tokens.css` is an unloaded snapshot plus
@@ -24,12 +24,13 @@ proposals: never `@import` it.
 | :--- | :--- | :--- |
 | Ink on the page | `--text`, `--muted`, `--accent-text` | `--accent-fill`/`--accent-hover` as text |
 | Fill with ink on it | `--accent-fill` + `--on-accent`; `--color-*-fill` + `--on-error`/`--on-warning` | `--color-success`/`--color-error` as a background: they flip lighter in dark |
-| Surface & card fill | `var(--glass-sheen), var(--card-bg)` (`--surface`), `--surface-soft` (inputs), `var(--glass-sheen), var(--glass-dense)` (floating glass menus), `--glass-solid` (opaque dropdowns / reduced transparency) | non-existent `--bg-card` or `--surface-overlay` |
+| Surface & card fill | `--card-bg` (`--surface`), `--surface-soft`/`--skill-bg` (chips, controls inside a card), `--bg` (input fields), `--glass-dense` (menus, popovers), `--glass-dark-bg` (screens) | a translucent fill or a `backdrop-filter` on a panel; non-existent `--bg-card`, `--surface-overlay` or `--glass-solid` |
 | Interactive hover / raise | `linear-gradient(var(--sheen-wash) 0 0), var(--card-bg)` on cards; `var(--wash-raise)` on list items, calendar cells & option rows | non-existent `--surface-hover` or `--bg-elevated`; replacing `--card-bg` with a low-alpha wash (`A3`) |
-| Border & glass rim | `--border` (cards/surfaces), `--sheen-edge-strong` (floating glass menus), `--control-border` (form inputs), `--control-accent-border` (outline controls); `box-shadow: var(--glass-rim), var(--elev-N)` | non-existent `--border-soft` or `--border-hover`; `inset 0 0 0 1px var(--glass-rim)` (invalid CSS); `--glass-sheen` in `box-shadow` (invalid CSS) |
-| Space, radius | `--space-3xs`..`--space-2xl`; `--radius` (`--radius-xl`, 20px) for cards/modals, `--radius-lg` (16px), `--radius-md` (12px), `--radius-sm` (8px), `--radius-full` (`999px`) | non-existent `--space-4`/`--space-6` or `--radius-pill`; new px literals, `999px` |
+| Border & rim | `--border` (cards/surfaces), `--sheen-edge-strong` (menus), `--control-border` (form inputs), `--control-accent-border` (outline controls); `box-shadow: var(--glass-rim), var(--elev-N)` | non-existent `--border-soft` or `--border-hover`; `inset 0 0 0 1px var(--glass-rim)` (invalid CSS); `--glass-sheen` in `box-shadow` (invalid CSS) |
+| Space, radius | `--space-3xs`..`--space-2xl`; `--radius` (10px) for cards, dialogs, menus and the header, `--radius-pill` (8px) for buttons and chips, `--radius-md` (6px) inside those, `--radius-full` only for what is round (dots, meters, discs) | non-existent `--space-4`/`--space-6`; new px literals, `999px` |
 | Height vs accent | `--elev-1`..`--elev-4`; `--glow-*`, `--focus-ring` | literal shadows; `--shadow-sm/md/xl` |
 | Type | `--text-*`, `--weight-regular`/`--weight-semibold`/`--weight-bold`/`--weight-extrabold`, `--leading-tight`/`--leading-snug`/`--leading-relaxed`/`--leading-loose`, `--tracking-*` | non-existent `--weight-normal` or `--leading-normal`; literal weights; 500 does not ship |
+| Accent on an always-dark surface | `--accent-on-dark` | `--accent-text`, tuned for the theme's own ground |
 | Motion | `--motion-fast`/`--motion-medium`/`--motion-slow` + `--ease-standard`/`--ease-spring`/`--ease-enter`/`--ease-out-smooth`; JS uses `motionMs()` | non-existent `--trans-fast`; `ease`, raw ms |
 | Layer | an existing layer (`docs/design-system.md#layering`) | a new z-index number |
 
@@ -38,37 +39,25 @@ and how text and HTML may be inserted.
 
 ## Component Specifications
 
-### 1. Three Surface Tiers (Liquid Glass Contract — `docs/DESIGN.md#liquid-glass`)
-Never apply `backdrop-filter` indiscriminately. `frontend/tests/liquid-glass.test.js` enforces three distinct surface tiers:
-- **Tier A — Content Cards & Panels** (`.item`, `.stat-card`, `.skill-group`, `.hobby-card`, `.app-tile`, `.contact-section`, `.act-card`, `.act-bar`, `.ai-container`, `.admin-card`, `.privacy-card`):
-  - `background: var(--glass-sheen), var(--card-bg)` (where `--card-bg` is `var(--surface)`).
-  - `border: 1px solid var(--border)` and `box-shadow: var(--glass-rim), var(--elev-1)` (or `--elev-2` on hover).
-  - `border-radius: var(--radius)` (`20px`) and `isolation: isolate`.
-  - **No `backdrop-filter`** (`R15`): repeating cards sit over the static page canvas, not moving content, and blurring every card breaks scroll frame budgets.
-  - **Card Hover (`A3`)**: layer `background: linear-gradient(var(--sheen-wash) 0 0), var(--glass-sheen), var(--card-bg)` — never replace `--card-bg` with a low-alpha wash.
-- **Tier B — Modal Sheets Inside Blurred Overlays** (`.auth-modal-content`, `.confirm-modal-panel`, `.pdf-modal-panel`, `.keyboard-overlay-content`):
-  - The full-viewport backdrop scrim (`.auth-modal-overlay`, `.confirm-modal`, `.pdf-modal`, `.keyboard-overlay`) owns the blur (`backdrop-filter: var(--backdrop-blur)`).
-  - The inner modal sheet uses `background: var(--glass-sheen), var(--card-bg)` (or `--glass-dense`), `box-shadow: var(--glass-rim), var(--elev-4)`, `border-radius: var(--radius)`, and carries **no `backdrop-filter`** ("no glass on glass", `R5`).
-- **Tier C — Floating Functional Glass Surfaces** (`.header-content`, `.nav-dropdown-panel`, `.session-dropdown-menu`, `#nav-menu` mobile sheet, `.custom-color-popover`, `.admin-combo-menu`, `.admin-calendar-popover`, `.chat-dialog`, `.toast`, `.ptr-spinner`, page-level pills):
-  - `background: var(--glass-sheen), var(--glass-dense)` (`--glass-fill` on the header at rest).
-  - `backdrop-filter: var(--glass-filter); -webkit-backdrop-filter: var(--glass-filter);` (`R3`, `A4`, `A7`).
-  - `border: 1px solid var(--sheen-edge-strong)` and `box-shadow: var(--glass-rim), var(--elev-3)` (or `--elev-4`).
-  - **Exception, Hunter (2026-10-27, owner's request):** every Hunter dropdown, listbox and popover container (`.hunter-select-menu`, `.hunter-multi-menu`, `.hunter-section-menu`) is **opaque** — `background: var(--glass-solid)` with a `body.dark-theme` value, and no `backdrop-filter`.
-- **Single-Line Pills & Capsules (`A5`)**:
-  - Use `border-radius: var(--radius-full)` (`999px`) and `box-shadow: var(--glass-rim)`.
-  - **Never put `--glass-sheen` on a single-line pill** (at `<=44px` height, a `38%` gradient stop reads as a horizontal split line through the label).
-- **Always-Dark Surfaces (`A2` — `.glass-dark`, `.terminal-panel`, `.cmd-palette-box`, `.terminal-chip`)**:
-  - Must use `--glass-rim-dark`, `--glass-sheen-dark`, `--glass-dark-bg`, and `--terminal-*` ink tokens — never light-theme `--glass-rim`, `--glass-sheen`, or `--text`.
+### 1. Surfaces (`docs/DESIGN.md#surfaces`)
+Every panel is opaque. `frontend/tests/liquid-glass.test.js` holds the material tokens to that and keeps surfaces naming them.
+- **Cards** (`.item`, `.stat-card`, `.skill-group`, `.hobby-card`, `.app-tile`, `.contact-section`, `.act-card`, `.act-bar`, `.ai-container`, `.admin-card`, `.privacy-card`):
+  `background: var(--card-bg)`, `border: 1px solid var(--border)`, `box-shadow: var(--glass-rim), var(--elev-1)` (`--elev-2` on hover), `border-radius: var(--radius)`, `isolation: isolate`. No `backdrop-filter`.
+  - **Hover (`A3`)**: layer `linear-gradient(var(--sheen-wash) 0 0), var(--card-bg)`; never replace `--card-bg` with a low-alpha wash.
+- **Dialogs** (`.auth-modal-content`, `.confirm-modal-panel`, `.pdf-modal-panel`, `.keyboard-overlay-content`): a card with `--elev-4`. Only the full-viewport overlay behind one blurs.
+- **What floats** (`header`, menus, popovers, `.chat-dialog`, `.toast`): `--glass-dense` (`--glass-fill` for the header at rest) with `--glass-rim` and `--elev-3` or `--elev-4`. The header has the cards' `--radius` at every width.
+- **Buttons, pills and chips (`A6`)**: `--radius-pill`, `--wash-raise` or `--surface-soft`, `1px solid var(--border)`, `--glass-rim`.
+- **Dark in both themes (`A2`)** (`.glass-dark`, `.terminal-panel`, `.cmd-palette-box`, `.terminal-chip`): `--glass-rim-dark`, `--glass-dark-bg` and `--terminal-*` or `--accent-on-dark` ink, never `--glass-rim` or `--text`. `.admin-card--traffic` redeclares the card tokens instead.
+- No gradient fill, glow or bloom as decoration.
 
-### 2. Dropdowns & Comboboxes (Liquid Glass Combobox)
+### 2. Dropdowns & Comboboxes
 - **Wrapper (`.hunter-select-wrap` / `.admin-combo`)**: Encapsulates the component with `position: relative`.
 - **Trigger (`.hunter-select-trigger` / `.admin-combo-trigger`)**:
   - Minimum touch target: `min-height: var(--min-touch-target)` (`44px`).
   - Accessibility: `aria-haspopup="listbox"`, `aria-expanded="false"|"true"`.
-  - Visual: Liquid Glass styling with active label, animated chevron arrow, and standard focus ring (`var(--focus-ring)`). When open (`[aria-expanded="true"]`), use `box-shadow: var(--glass-rim), var(--elev-2)`.
+  - Visual: active label, animated chevron arrow, and standard focus ring (`var(--focus-ring)`). When open (`[aria-expanded="true"]`), use `box-shadow: var(--glass-rim), var(--elev-2)`.
 - **Popover Menu (`[role="listbox"]`)**:
-  - Admin (`.admin-combo-menu`): floating anchored popover using `background: var(--glass-sheen), var(--glass-dense)`, `backdrop-filter: var(--glass-filter); -webkit-backdrop-filter: var(--glass-filter)`, `box-shadow: var(--glass-rim), var(--elev-3)`, `border-radius: var(--radius-md)`.
-  - Hunter (`.hunter-select-menu`): opaque `background: var(--glass-solid)` with `box-shadow: var(--glass-rim), var(--elev-3)` and no `backdrop-filter`.
+  - Admin (`.admin-combo-menu`): floating anchored popover using `background: var(--glass-dense)`, `box-shadow: var(--glass-rim), var(--elev-3)`, `border-radius: var(--radius-md)`.
 - **Options (`[role="option"]`)**:
   - Hover and keyboard focus states use `background: var(--wash-raise)`, plus `outline: 2px solid var(--focus-ring); outline-offset: -2px` on `:focus-visible`.
   - Active selection marked with `aria-selected="true"` (and `.is-selected`).
@@ -89,7 +78,7 @@ Never apply `backdrop-filter` indiscriminately. `frontend/tests/liquid-glass.tes
 - **Validation**: Visual error border using `--color-error` and `aria-invalid="true"`.
 
 ### 5. Floating Popovers & Pickers
-- Tier C material, plus click-outside (`pointerdown` / `click`) and `Escape` dismissal
+- The floating surface above, plus click-outside (`pointerdown` / `click`) and `Escape` dismissal
   with focus restoration.
 
 ## Placement
@@ -137,11 +126,11 @@ translating it (`docs/design-system.md#app-vocabularies`). `ucl.html` and
 
 ## Dead tokens - do not build on them
 
-`--accent-hue`, `--accent-sat`, `--on-accent-inverse`, `--code-action`,
-`--code-action-hover`, `--blur-md`, `--blur-xl`, `--fam-nav-soft`, `--shadow-sm`,
+`--on-accent-inverse`, `--blur-md`, `--blur-xl`, `--fam-nav-soft`, `--shadow-sm`,
 `--shadow-md`, `--shadow-xl`: declared in the SPA and used by nothing in it (the app
 pages have a `--shadow-sm` and a `--shadow-md` of their own). The rest of the old list
-(`--fam-*-soft` but nav, `--text-5xl`, `--text-h2`, `--color-accent`, `--text-primary`,
+(`--accent-hue`, `--accent-sat`, `--code-action*`, `--glass-solid`, `--glass-saturate`,
+`--bg-gradient`, `--backdrop-tint`, `--backdrop-scrim`, `--fam-*-soft` but nav, `--text-5xl`, `--text-h2`, `--color-accent`, `--text-primary`,
 `--border-color`) and drifted agent names (`--bg-card`, `--surface-overlay`,
 `--surface-hover`, `--border-soft`, `--border-hover`, `--bg-elevated`,
 `--amber`, `--trans-fast`, `--weight-normal`, `--leading-normal`,

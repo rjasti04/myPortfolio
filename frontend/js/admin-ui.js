@@ -289,7 +289,7 @@ export function pager({ offset, limit, total, noun, onChange, compact = false })
   return nav;
 }
 
-/** A labelled Liquid Glass combobox over a hidden <select>; `onChange(value)` fires on change. */
+/** A labelled combobox over a hidden <select>; `onChange(value)` fires on change. */
 export function selectField({ id, label, options, value, onChange }) {
   const wrap = el("label", "admin-field");
   wrap.htmlFor = id;

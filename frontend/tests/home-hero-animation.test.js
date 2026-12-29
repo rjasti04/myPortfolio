@@ -29,27 +29,15 @@ describe("Home Hero Cinematic Entrance Animation", () => {
     assert.ok(hero.querySelector(".home-socials"), "expected .home-socials");
   });
 
-  it("includes decorative ambient, beam, and shimmer elements marked aria-hidden", () => {
-    const hero = doc.querySelector("#home .home-hero");
-    const ambient = hero.querySelector(".home-hero-ambient");
-    const beam = hero.querySelector(".home-hero-beam");
-    const shimmer = hero.querySelector(".home-hero-shimmer");
-
-    assert.ok(ambient, "expected .home-hero-ambient element");
-    assert.ok(beam, "expected .home-hero-beam element");
-    assert.ok(shimmer, "expected .home-hero-shimmer element");
-
-    assert.strictEqual(ambient.getAttribute("aria-hidden"), "true");
-    assert.strictEqual(beam.getAttribute("aria-hidden"), "true");
-    assert.strictEqual(shimmer.getAttribute("aria-hidden"), "true");
+  it("carries no decorative glow layers", () => {
+    assert.deepEqual(
+      [...doc.querySelector("#home .home-hero").children].map((child) => child.className),
+      ["home-portrait", "home-intro"],
+    );
   });
 
-  it("defines the keyframe animations inspired by portfolio-intro.mp4 in styles.css", () => {
+  it("defines the keyframes of the entrance in styles.css", () => {
     assert.match(css, /@keyframes hero-card-entrance/);
-    assert.match(css, /@keyframes hero-ambient-bloom/);
-    assert.match(css, /@keyframes hero-beam-fade/);
-    assert.match(css, /@keyframes hero-beam-spin/);
-    assert.match(css, /@keyframes hero-shimmer-sweep/);
     assert.match(css, /@keyframes hero-portrait-enter/);
     assert.match(css, /@keyframes hero-greeting-enter/);
     assert.match(css, /@keyframes hero-item-rise/);
@@ -63,11 +51,10 @@ describe("Home Hero Cinematic Entrance Animation", () => {
     }
   });
 
-  it("suppresses hero animations and hides decorative elements under prefers-reduced-motion", () => {
-    assert.match(
-      css,
-      /\.home-hero-ambient,\s*\.home-hero-beam,\s*\.home-hero-shimmer\s*\{[^}]*display:\s*none !important/,
-    );
+  it("suppresses the hero's entrance under prefers-reduced-motion", () => {
+    const list = css.match(/\.hero-char,\s*\.home-hero,[^{]*\{[^}]*animation:\s*none !important/)?.[0] ?? "";
+    for (const part of [".home-portrait", ".home-greeting", ".home-role", ".home-actions", ".home-socials"])
+      assert.ok(list.includes(part), `${part} still animates`);
   });
 
   it("holds the plain home name until hero-title.js has split it, with a CSS deadline", () => {
@@ -80,7 +67,7 @@ describe("Home Hero Cinematic Entrance Animation", () => {
     assert.strictEqual((js.match(/classList\.add\("is-split"\)/g) || []).length, 3);
   });
 
-  it("keeps the kinetic title out of a shared 3D context (WebKit mispositions it in the glass frame)", () => {
+  it("keeps the kinetic title out of a shared 3D context (WebKit mispositions it in the animating frame)", () => {
     for (const selector of ["\\.home-name", "\\.hero-word", "\\.hero-char"]) {
       const rule = css.match(new RegExp(`\\n${selector} \\{([^}]*)\\}`));
       assert.ok(rule, `expected a base rule for ${selector}`);
@@ -93,11 +80,5 @@ describe("Home Hero Cinematic Entrance Animation", () => {
     assert.match(css, /\.hero-char\.kinetic-settled\s*\{[^}]*transform:\s*none/);
     // Each letter's 3D look comes from the perspective() inside its own transform.
     assert.match(css, /@keyframes kinetic-optical-rollup[\s\S]*?perspective\(800px\)/);
-  });
-
-  it("binds hero animation colors to theme custom properties rather than hardcoded hex/rgba", () => {
-    assert.match(css, /\.home-hero-ambient\s*\{[^}]*var\(--accent-fill\)[^}]*var\(--secondary-fill\)/s);
-    assert.match(css, /\.home-hero-beam::after\s*\{[^}]*var\(--secondary-fill\)[^}]*var\(--accent-fill\)/s);
-    assert.match(css, /\.home-hero-shimmer::after\s*\{[^}]*var\(--accent-fill\)[^}]*var\(--secondary-fill\)/s);
   });
 });

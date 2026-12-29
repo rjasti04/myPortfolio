@@ -1,5 +1,7 @@
 # Technical Specification: Bespoke Data-Engineering Circuit Schematic Backdrop Redesign
 
+> **Superseded on 2026-12-29** by `2026-12-29-instrument-look.md` (ADR-040). Kept for its reasoning.
+
 **Related Intent**: [.claude/intents/2026-09-17-circuit-backdrop-redesign.md](file:///c:/Users/inbox_inm6dkz/OneDrive/Documents/GitHub/rjWebApp/.claude/intents/2026-09-17-circuit-backdrop-redesign.md)  
 **Target Audience**: Visitor / Recruiter (uncompromising aesthetic beauty, instant engineering authority), Work Sample (clean vanilla CSS architecture, zero framework bloat)
 

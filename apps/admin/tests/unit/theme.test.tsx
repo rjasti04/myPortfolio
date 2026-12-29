@@ -111,7 +111,7 @@ describe("Theme", () => {
       type(hex("secondary"), bad);
       expect(hex("secondary"), bad).toHaveAttribute("aria-invalid", "true");
       expect(errorOf(hex("secondary"))).toBeVisible();
-      expect(errorOf(hex("secondary"))).toHaveTextContent("Enter # and six hex digits, for example #D88D31.");
+      expect(errorOf(hex("secondary"))).toHaveTextContent("Enter # and six hex digits, for example #FF4F00.");
     }
 
     await person.click(button("Save"));
@@ -161,7 +161,7 @@ describe("Theme", () => {
     const [put] = writes(sent);
     expect(put?.route).toBe(PUT);
     expect(put?.token).toBe(`Bearer ${tokenFor(user().id)}`);
-    expect(put?.json).toEqual({ mode: "dark", primary: "#c02645", secondary: "#36c987", accent: "#9442d7" });
+    expect(put?.json).toEqual({ mode: "dark", primary: "#c02645", secondary: "#111214", accent: "#8b9098" });
     // Published now, so there is something to reset; what was typed stays.
     expect(button("Reset to built-in")).toBeEnabled();
     expect(hex("primary")).toHaveValue("#C02645");

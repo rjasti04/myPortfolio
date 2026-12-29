@@ -10,7 +10,7 @@
    Derived from the implementation, not designed:
 
      Part 1  The live token layer of frontend/styles.css, copied value for
-             value and in source order, and counted again on 2026-12-22.
+             value and in source order, and counted again on 2026-12-29.
              Order matters: two blocks set the same token and the later one
              wins. If this part and styles.css disagree, styles.css is right -
              fix this file. The rationale for each group lives beside it in
@@ -40,96 +40,80 @@
    PART 1 - MIRROR OF THE LIVE TOKEN LAYER (styles.css)
    ========================================================================== */
 
-/* ---- Block 1 of 14: :root - 152 tokens + color-scheme ---- */
+/* ---- Block 1 of 11: :root - 145 tokens + color-scheme ---- */
 :root {
   /* Theme: the UA colour scheme */
   color-scheme: light;
 
   /* Colour: accent, secondary and data - fills, text variants, inks */
-  --accent-hue: 33; /* DEAD */
-  --accent-sat: 68%; /* DEAD */
-  --accent-fill: #d88d31; /* n=113 js=8 W */
-  --accent-text: hsl(33, 68%, 30%); /* n=130 js=9 W */
-  --accent-hover: hsl(33, 68%, 37.6%); /* n=18 js=4 W */
-  --accent-soft: hsla(33, 68%, 52%, 0.15); /* n=92 js=4 W */
-  --accent-mild: hsla(33, 68%, 52%, 0.58); /* n=55 js=4 W */
-  --secondary-fill: #36c987; /* n=17 js=6 W */
-  --secondary-text: hsl(153, 58%, 28%); /* n=9 js=5 W */
-  --data-fill: #9442d7; /* n=3 js=6 W */
-  --data-text: hsl(273, 65%, 42%); /* n=1 js=5 W */
-  --on-accent: #14100a; /* n=53 js=4 W */
+  --accent-fill: #ff4f00; /* n=84 js=8 W */
+  --accent-text: #a53000; /* n=103 js=9 W */
+  --accent-hover: #b53500; /* n=19 js=4 W */
+  --accent-soft: rgb(255 79 0 / 14%); /* n=66 js=4 W */
+  --accent-mild: rgb(255 79 0 / 55%); /* n=40 js=4 W */
+  --secondary-fill: #111214; /* n=1 js=6 W */
+  --secondary-text: #111214; /* n=1 js=5 W */
+  --data-fill: #8b9098; /* n=1 js=6 W */
+  --data-text: #4d5158; /* via=--badge-ink, --fam-pref js=5 W */
+  --on-accent: #111214; /* n=47 js=4 W */
   --on-accent-inverse: #fff; /* DEAD */
-  --on-accent-hover: #fff; /* n=10 js=4 W */
+  --on-accent-hover: #fff; /* n=13 js=4 W */
 
   /* Colour: page ground and backdrop */
-  --bg: #f8fafb; /* n=18 js=2 */
-  --bg-gradient: radial-gradient(
-    ellipse at top left,
-    #ffffff,
-    hsl(33, 55%, 95%) 35%,
-    hsl(153, 50%, 96%) 70%,
-    #fdfdfd
-  ); /* n=2 js=4 W */
-  --backdrop-scrim: radial-gradient(
-    ellipse 75% 65% at 50% 50%,
-    color-mix(in srgb, var(--bg) 92%, transparent) 0%,
-    color-mix(in srgb, var(--bg) 78%, transparent) 100%
-  ); /* n=1 */
+  --bg: #dfe1e4; /* n=16 js=1 */
+  --bg-dot: #b4b8be; /* n=1 */
 
   /* Colour: ink, surfaces, borders */
-  --text: #0f172a; /* n=160 js=2 */
-  --muted: #3f4b5a; /* n=214 */
-  --border: hsl(220, 39%, 11%, 0.13); /* n=186 js=1 */
-  --control-border: #64748b; /* n=20 */
-  --surface: hsl(0, 0%, 100%, 0.92); /* n=16 js=1 */
-  --surface-soft: hsl(0, 0%, 100%, 0.7); /* n=23 */
-  --card-bg: var(--surface); /* n=35 js=1 */
-  --skill-bg: hsl(33, 40%, 97%, 0.85); /* n=22 js=4 W */
+  --text: #111214; /* n=115 js=5 */
+  --muted: #494c52; /* n=148 */
+  --border: #c0c4c9; /* n=124 */
+  --control-border: #767b83; /* n=14 */
+  --surface: #f2f3f4; /* n=11 */
+  --surface-soft: #e6e8ea; /* n=13 */
+  --card-bg: var(--surface); /* n=20 */
+  --skill-bg: var(--surface-soft); /* n=22 */
 
   /* Layout: header and page padding */
-  --header-height: 72px; /* n=17 */
+  --header-height: 72px; /* n=13 */
   --header-sticky-offset: calc(16px + env(safe-area-inset-top, 0px)); /* n=5 */
   --page-pad-block-start: clamp(20px, 2.6vw, 34px); /* n=2 */
   --page-pad-inline: clamp(14px, 4vw, 56px); /* n=3 */
   --page-card-offset: 24px; /* n=1 */
 
   /* Radius */
-  --radius: var(--radius-xl); /* n=20 */
+  --radius: var(--radius-xl); /* n=22 */
 
   /* Colour: ink, surfaces, borders */
-  --select-bg: #fff; /* n=8 */
+  --select-bg: #f2f3f4; /* n=4 */
 
   /* Colour: terminal and code */
-  --terminal-border: #313244; /* n=2 */
-  --terminal-text: #cdd6f4; /* n=8 */
-  --terminal-muted: #bac2de; /* n=8 */
-  --terminal-green: #a6e3a1; /* n=10 */
+  --terminal-border: #44474d; /* n=2 */
+  --terminal-text: #e4e6e9; /* n=8 */
+  --terminal-muted: #b3b7bd; /* n=8 */
   --terminal-error: #f38ba8; /* n=2 */
-  --code-action: #0f172a; /* DEAD */
-  --code-action-hover: #020617; /* DEAD */
 
   /* Colour: activity event families; the accent-derived ones are on body */
-  --fam-sys: #475569; /* n=3 */
+  --fam-sys: #494c52; /* n=3 */
 
   /* Colour: status */
-  --color-success: #047857; /* n=42 js=2 */
-  --color-warning: #b45309; /* n=20 js=2 */
-  --color-error: #be123c; /* n=60 js=2 */
+  --color-success: #03664a; /* n=30 js=2 */
+  --color-warning: #974307; /* n=8 js=2 */
+  --color-error: #be123c; /* n=43 js=2 */
   --color-success-fill: #047857; /* n=3 */
   --color-warning-fill: #f59e0b; /* n=6 */
   --color-error-fill: #be123c; /* n=13 */
   --on-error: #fff; /* n=7 */
-  --on-warning: #0f172a; /* n=3 */
+  --on-warning: #111214; /* n=3 */
   --color-matrix: #50fa7b; /* n=5 */
 
   /* Type: size ramp (Major Second) and fluid steps */
-  --text-2xs: 0.703rem; /* n=58 */
-  --text-xs: 0.79rem; /* n=133 */
-  --text-sm: 0.889rem; /* n=127 */
-  --text-base: 1rem; /* n=33 */
-  --text-lg: 1.125rem; /* n=12 */
-  --text-xl: 1.266rem; /* n=16 */
-  --text-2xl: 1.424rem; /* n=11 */
+  --text-2xs: 0.703rem; /* n=52 */
+  --text-xs: 0.79rem; /* n=87 */
+  --text-sm: 0.889rem; /* n=71 */
+  --text-base: 1rem; /* n=21 */
+  --text-lg: 1.125rem; /* n=10 */
+  --text-xl: 1.266rem; /* n=11 */
+  --text-2xl: 1.424rem; /* n=10 */
   --text-3xl: 1.602rem; /* n=6 */
   --text-4xl: 1.802rem; /* n=2 */
   --text-6xl: 2.281rem; /* n=1 */
@@ -149,100 +133,87 @@
   --text-body-xs: var(--text-xs); /* n=15 */
 
   /* Type: weight */
-  --weight-regular: 400; /* n=8 */
-  --weight-medium: var(--weight-semibold); /* n=5 (alias: no 500 face ships) */
-  --weight-semibold: 600; /* n=99 */
-  --weight-bold: 700; /* n=56 */
-  --weight-extrabold: 800; /* n=8 */
+  --weight-regular: 400; /* n=7 */
+  --weight-medium: var(--weight-semibold); /* n=2 */
+  --weight-semibold: 600; /* n=65 */
+  --weight-bold: 700; /* n=35 */
+  --weight-extrabold: 800; /* n=3 */
 
   /* Type: line height and tracking */
-  --leading-tight: 1.15; /* n=15 */
-  --leading-snug: 1.3; /* n=32 */
+  --leading-tight: 1.15; /* n=12 */
+  --leading-snug: 1.3; /* n=27 */
   --leading-body: 1.6; /* n=16 */
-  --leading-relaxed: 1.75; /* n=23 */
-  --tracking-tight: -0.02em; /* n=17 */
+  --leading-relaxed: 1.75; /* n=5 */
+  --tracking-tight: -0.02em; /* n=18 */
   --tracking-normal: 0; /* n=3 */
-  --tracking-wide: 0.04em; /* n=18 */
-  --tracking-caps: 0.09em; /* n=10 */
+  --tracking-wide: 0.04em; /* n=13 */
+  --tracking-caps: 0.09em; /* n=9 */
   --line-height-body: var(--leading-body); /* n=3 */
 
   /* Elevation */
-  --shadow-ring: 0 0 0 1px hsl(220, 39%, 11%, 0.06); /* n=0 via=--elev-1,--elev-2,+2 */
-  --shadow-ambient: 220, 39%, 11%; /* n=0 via=--elev-1,--elev-2,+2 */
-  --elev-1:
-    var(--shadow-ring), 0 1px 2px -0.5px hsl(var(--shadow-ambient), 0.06), 0 2px 5px hsl(var(--shadow-ambient), 0.03); /* n=38 */
-  --elev-2:
-    var(--shadow-ring), 0 2px 4px -1px hsl(var(--shadow-ambient), 0.06),
-    0 6px 16px -2px hsl(var(--shadow-ambient), 0.07); /* n=22 */
-  --elev-3:
-    var(--shadow-ring), 0 4px 8px -2px hsl(var(--shadow-ambient), 0.07),
-    0 14px 32px -4px hsl(var(--shadow-ambient), 0.1); /* n=16 */
-  --elev-4:
-    var(--shadow-ring), 0 8px 16px -4px hsl(var(--shadow-ambient), 0.08),
-    0 24px 64px -6px hsl(var(--shadow-ambient), 0.13); /* n=16 */
+  --elev-1: 0 1px 2px rgb(20 22 26 / 18%); /* n=28 */
+  --elev-2: 0 1px 3px rgb(20 22 26 / 22%); /* n=12 */
+  --elev-3: 0 1px 3px rgb(20 22 26 / 22%), 0 8px 20px -6px rgb(20 22 26 / 24%); /* n=19 */
+  --elev-4: 0 2px 4px rgb(20 22 26 / 20%), 0 20px 48px -12px rgb(20 22 26 / 34%); /* n=11 */
 
   /* Blur and glass */
-  --blur-sm: 8px; /* n=18 */
+  --blur-sm: 8px; /* n=14 */
   --blur-md: 12px; /* DEAD */
   --blur-lg: 16px; /* n=2 */
   --blur-xl: 24px; /* DEAD */
-  --glass-saturate: 180%; /* n=2 */
-  --glass-filter: blur(var(--blur-lg)) saturate(var(--glass-saturate)); /* n=38 */
-  --glass-fill: hsl(0, 0%, 100%, 0.65); /* n=2 */
+  --glass-filter: none; /* n=32 */
+  --glass-fill: var(--surface); /* n=2 */
   --glass-dense: var(--surface); /* n=8 */
-  --glass-solid: #fff; /* n=4 (fallbacks only) */
-  --glass-rim: inset 0 1px 0 hsl(0, 0%, 100%, 0.9), inset 0 -1px 0 hsl(220, 39%, 11%, 0.06); /* n=106 */
-  --glass-sheen: linear-gradient(hsl(0, 0%, 100%, 0.6), transparent var(--space-lg)); /* n=39 */
-  /* The dark rim and glint, theme-invariant, for the surfaces that are dark in
-     both themes; the dark theme aliases --glass-rim and --glass-sheen to them
-     (glass consistency audit, 2026-10-02). The translucent light-tile fill,
-     edge and blur and the dark panel blur were retired the same day: no
-     consumer was left. */
-  --glass-rim-dark: inset 0 1px 0 hsl(0, 0%, 100%, 0.16), inset 0 -1px 0 hsl(0, 0%, 100%, 0.05); /* n=4 */
-  --glass-sheen-dark: linear-gradient(hsl(0, 0%, 100%, 0.1), transparent var(--space-lg)); /* n=2 */
-  --glass-dark-bg: rgba(15, 23, 42, 0.86); /* n=2 */
-  --glass-dark-border: rgba(255, 255, 255, 0.12); /* n=5 */
+  --glass-rim: inset 0 1px 0 #fff; /* n=81 */
+  --glass-sheen: none; /* n=26 */
+  --glass-rim-dark: inset 0 1px 0 rgb(255 255 255 / 8%); /* n=4 */
+  --glass-sheen-dark: none; /* n=2 */
+  --glass-dark-bg: #17181a; /* n=2 */
+  --glass-dark-border: #44474d; /* n=10 */
 
   /* Sheen and wash */
-  --sheen-edge: hsl(220, 39%, 11%, 0.1); /* n=2 */
-  --sheen-edge-strong: hsl(220, 39%, 11%, 0.14); /* n=11 */
-  --wash-raise: hsl(0, 0%, 0%, 0.04); /* n=52 */
-  --wash-sink: hsl(0, 0%, 0%, 0.035); /* n=31 */
+  --sheen-edge: #c0c4c9; /* n=2 */
+  --sheen-edge-strong: #a9adb3; /* n=11 */
+  --wash-raise: hsl(0, 0%, 0%, 0.04); /* n=39 */
+  --wash-sink: hsl(0, 0%, 0%, 0.035); /* n=11 */
+  --sheen-wash: rgb(255 255 255 / 45%); /* n=1 */
+  --sheen-wash-strong: rgb(255 255 255 / 70%); /* n=2 */
 
   /* Radius */
   --radius-2xs: 2px; /* n=11 */
-  --radius-xs: 6px; /* n=24 */
-  --radius-sm: 8px; /* n=69 */
-  --radius-md: 12px; /* n=32 */
-  --radius-lg: 16px; /* n=19 */
-  --radius-xl: 20px; /* n=1 */
-  --radius-2xl: 28px; /* n=2 */
-  --radius-full: 999px; /* n=84 */
+  --radius-xs: 6px; /* n=20 */
+  --radius-sm: 6px; /* n=60 */
+  --radius-md: 6px; /* n=29 */
+  --radius-lg: 10px; /* n=14 */
+  --radius-xl: 10px; /* n=1 */
+  --radius-2xl: 10px; /* n=1 */
+  --radius-pill: 8px; /* n=47 */
+  --radius-full: 999px; /* n=21 */
 
   /* Spacing */
-  --space-3xs: 2px; /* n=51 */
-  --space-2xs: 4px; /* n=100 */
-  --space-xs: 6px; /* n=202 */
-  --space-sm: 8px; /* n=308 */
-  --space-md: 12px; /* n=227 */
-  --space-lg: 16px; /* n=158 */
-  --space-xl: 24px; /* n=56 */
-  --space-2xl: 32px; /* n=29 */
+  --space-3xs: 2px; /* n=22 */
+  --space-2xs: 4px; /* n=61 */
+  --space-xs: 6px; /* n=83 */
+  --space-sm: 8px; /* n=155 */
+  --space-md: 12px; /* n=137 */
+  --space-lg: 16px; /* n=104 */
+  --space-xl: 24px; /* n=39 */
+  --space-2xl: 32px; /* n=26 */
 
   /* Layout constants */
   --app-tile-min: 320px; /* n=1 */
   --measure: 68ch; /* n=1 */
 
   /* Motion */
-  --motion-fast: 120ms; /* n=129 */
-  --motion-base: 180ms; /* n=226 js=2 */
-  --motion-medium: 240ms; /* n=84 js=3 */
+  --motion-fast: 120ms; /* n=90 */
+  --motion-base: 180ms; /* n=225 js=3 */
+  --motion-medium: 240ms; /* n=80 js=3 */
   --motion-slow: 320ms; /* n=7 */
   --motion-page: 200ms; /* n=2 */
-  --motion-reveal: 520ms; /* n=3 */
+  --motion-reveal: 520ms; /* n=2 */
   --motion-shimmer: 1400ms; /* n=3 */
-  --ease-standard: cubic-bezier(0.2, 0, 0, 1); /* n=394 js=1 */
-  --ease-enter: cubic-bezier(0.22, 1, 0.36, 1); /* n=40 js=2 */
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1); /* n=350 js=1 */
+  --ease-enter: cubic-bezier(0.22, 1, 0.36, 1); /* n=38 js=2 */
   --ease-press: cubic-bezier(0.34, 1.2, 0.64, 1); /* n=15 */
   --ease-overshoot-soft: cubic-bezier(0.2, 0.9, 0.3, 1.2); /* n=1 */
   --ease-overshoot: cubic-bezier(0.34, 1.56, 0.64, 1); /* n=1 */
@@ -251,10 +222,10 @@
   --ease-ripple: cubic-bezier(0.16, 1, 0.3, 1); /* n=1 */
 
   /* Touch target */
-  --min-touch-target: 44px; /* n=113 */
+  --min-touch-target: 44px; /* n=82 */
 
   /* Fixed chrome: bottom nav switch and bottom-left rail */
-  --mobile-bottom-nav: 0; /* n=0 js=1 */
+  --mobile-bottom-nav: 0; /* js=2 */
   --rail-inset-block: 30px; /* n=2 */
   --rail-inset-inline: 30px; /* n=2 */
   --rail-gap: 12px; /* n=1 */
@@ -266,7 +237,7 @@
   --chat-fab-clearance: calc(var(--chat-fab-offset) + var(--chat-fab-size) + var(--space-lg)); /* n=2 */
 }
 
-/* ---- Block 2 of 14: @media (width <=640px) :root - 1 token ---- */
+/* ---- Block 2 of 11: @media (width <=640px) :root - 1 token ---- */
 @media (width <=640px) {
   :root {
     /* Touch target */
@@ -274,52 +245,48 @@
   }
 }
 
-/* ---- Block 3 of 14: body.dark-theme - 54 tokens + color-scheme ---- */
+/* ---- Block 3 of 11: body.dark-theme - 47 tokens + color-scheme ---- */
 body.dark-theme {
   /* Theme: the UA colour scheme */
   color-scheme: dark;
 
   /* Colour: page ground and backdrop */
-  --bg: #0a0e14;
-  --bg-gradient: radial-gradient(ellipse at 20% 40%, #0f1419 0%, #0a0e14 50%, #0d0b1a 100%);
-  --backdrop-scrim: radial-gradient(
-    ellipse 75% 65% at 50% 50%,
-    color-mix(in srgb, var(--bg) 88%, transparent) 0%,
-    color-mix(in srgb, var(--bg) 74%, transparent) 100%
-  );
-  --backdrop-tint: color-mix(in srgb, var(--accent-text) 30%, #66768a); /* n=1 */
+  --bg: #141517;
+  --bg-dot: #2c2f33;
 
   /* Colour: ink, surfaces, borders */
-  --text: #f0f4f8;
-  --muted: #cbd5e1;
-  --border: hsl(210, 20%, 98%, 0.14);
-  --control-border: #7a7a83;
-  --surface: rgba(15, 23, 42, 0.92);
-  --surface-soft: rgba(15, 23, 42, 0.7);
+  --text: #f1f2f3;
+  --muted: #b0b4ba;
+  --border: #383b40;
+  --control-border: #7f858e;
+  --surface: #1f2124;
+  --surface-soft: #2a2c30;
   --card-bg: var(--surface);
-  --skill-bg: hsl(210, 20%, 14%, 0.72);
+  --skill-bg: var(--surface-soft);
 
   /* Sheen and wash */
   --wash-raise: hsl(0, 0%, 100%, 0.06);
   --wash-sink: hsl(0, 0%, 0%, 0.28);
 
   /* Colour: ink, surfaces, borders */
-  --select-bg: #0f1419;
+  --select-bg: #1f2124;
 
   /* Colour: accent, secondary and data - fills, text variants, inks */
-  --accent-fill: hsl(33, 68%, 55%);
-  --accent-text: hsl(33, 68%, 65%);
-  --accent-hover: hsl(33, 68%, 45%);
+  --accent-fill: #ff5a14;
+  --accent-text: #ff8a52;
+  --accent-hover: #ff8a52;
   --on-accent-hover: var(--on-accent);
-  --accent-soft: hsla(33, 68%, 55%, 0.2);
-  --accent-mild: hsla(33, 68%, 55%, 0.58);
+  --accent-soft: rgb(255 90 20 / 18%);
+  --accent-mild: rgb(255 90 20 / 55%);
 
   /* Focus ring and control edge */
-  --control-accent-border: var(--accent-fill); /* n=25 */
+  --control-accent-border: var(--accent-fill); /* n=14 */
 
   /* Colour: accent, secondary and data - fills, text variants, inks */
-  --secondary-text: hsl(153, 58%, 55%);
-  --data-text: hsl(273, 65%, 75%);
+  --secondary-fill: #e4e6e9;
+  --secondary-text: #e4e6e9;
+  --data-fill: #868c95;
+  --data-text: #b9bec6;
 
   /* Colour: status */
   --color-success: #34d399;
@@ -330,54 +297,39 @@ body.dark-theme {
   --fam-nav: var(--accent-text); /* n=6 */
   --fam-tap: var(--secondary-text); /* n=3 */
   --fam-pref: var(--data-text); /* n=3 */
-  --fam-reach: oklch(0.8 0.12 var(--fam-reach-hue, 230)); /* n=3 (hue set by js/activity.js) */
-  --fam-sys: #94a3b8;
+  --fam-reach: oklch(0.8 0.12 var(--fam-reach-hue, 230)); /* n=3 */
+
+  /* Colour: activity event families; the accent-derived ones are on body */
+  --fam-sys: #b0b4ba;
+
+  /* Colour: activity event families */
   --fam-nav-soft: var(--accent-soft); /* DEAD */
 
-  /* Colour: terminal and code */
-  --code-action: #93c5fd;
-  --code-action-hover: #fff;
-
-  /* Liquid Glass, dark (2026-10-02) */
-  --glass-fill: rgba(15, 23, 42, 0.72);
-  --glass-dense: rgba(15, 23, 42, 0.92);
-  --glass-solid: #0f172a;
+  /* Blur and glass */
+  --glass-fill: #2a2c30;
+  --glass-dense: #2a2c30;
   --glass-rim: var(--glass-rim-dark);
   --glass-sheen: var(--glass-sheen-dark);
+  --glass-dark-bg: #0a0b0c;
+  --glass-dark-border: #383b40;
 
   /* Sheen and wash */
-  --sheen-edge: rgba(255, 255, 255, 0.12);
-  --sheen-edge-strong: rgba(255, 255, 255, 0.14);
-  --sheen-wash: rgba(255, 255, 255, 0.1); /* n=2 */
-  --sheen-wash-strong: rgba(255, 255, 255, 0.16); /* n=2 */
+  --sheen-edge: #3f4248;
+  --sheen-edge-strong: #4d5056;
+  --sheen-wash: rgb(255 255 255 / 5%);
+  --sheen-wash-strong: rgb(255 255 255 / 10%);
 
   /* Elevation */
-  --shadow-ring: 0 0 0 1px hsl(210, 20%, 98%, 0.1);
-  --shadow-ambient: 0, 0%, 0%;
-  --elev-1:
-    var(--shadow-ring), 0 1px 2px -0.5px hsl(var(--shadow-ambient), 0.35), 0 2px 6px hsl(var(--shadow-ambient), 0.25);
-  --elev-2:
-    var(--shadow-ring), 0 3px 6px -1px hsl(var(--shadow-ambient), 0.4), 0 8px 20px -2px hsl(var(--shadow-ambient), 0.35);
-  --elev-3:
-    var(--shadow-ring), 0 6px 12px -2px hsl(var(--shadow-ambient), 0.45),
-    0 16px 40px -4px hsl(var(--shadow-ambient), 0.45);
-  --elev-4:
-    var(--shadow-ring), 0 10px 24px -4px hsl(var(--shadow-ambient), 0.5),
-    0 28px 72px -6px hsl(var(--shadow-ambient), 0.6);
-
-  /* Landing hero glass frame (signature surface) */
-  --hero-frame-bg: color-mix(in srgb, var(--surface) 6%, transparent); /* n=1 */
-  --hero-frame-edge: var(--accent-fill); /* n=1 */
-  --hero-frame-rim: linear-gradient(150deg, var(--accent-fill) 0%, var(--accent-soft) 60%, transparent 100%); /* n=1 */
-  --hero-frame-glow:
-    var(--elev-4), 0 0 22px -10px var(--accent-mild), 0 0 52px -12px var(--accent-mild),
-    0 0 110px -18px var(--accent-mild); /* n=1 */
+  --elev-1: 0 1px 2px rgb(0 0 0 / 50%);
+  --elev-2: 0 1px 3px rgb(0 0 0 / 55%);
+  --elev-3: 0 1px 3px rgb(0 0 0 / 55%), 0 10px 24px -6px rgb(0 0 0 / 60%);
+  --elev-4: 0 2px 4px rgb(0 0 0 / 55%), 0 24px 56px -12px rgb(0 0 0 / 75%);
 }
 
-/* ---- Block 4 of 14: body - 28 tokens ---- */
+/* ---- Block 4 of 11: body - 21 tokens ---- */
 body {
   /* Focus ring */
-  --focus-ring: var(--accent-text); /* n=57 */
+  --focus-ring: var(--accent-text); /* n=42 */
 
   /* Colour: activity event families */
   --fam-nav: var(--accent-text);
@@ -386,13 +338,18 @@ body {
   --fam-reach: oklch(0.48 0.13 var(--fam-reach-hue, 230));
   --fam-nav-soft: var(--accent-soft);
 
-  /* Control edge */
+  /* Focus ring and control edge */
   --control-accent-border: var(--accent-text);
 
   /* Aliases for older names and theme-resolved tokens */
-  --accent: var(--accent-fill); /* n=2 */
+  --accent: var(--accent-fill); /* n=2 js=2 */
   --primary-strong: var(--accent-text); /* n=1 */
-  --backdrop-tint: color-mix(in srgb, var(--accent-text) 32%, #79899a);
+  --accent-on-dark: var(--terminal-text); /* via=--accent-text, --focus-ring, --terminal-green */
+
+  /* Colour: terminal and code */
+  --terminal-green: var(--accent-on-dark); /* n=10 */
+
+  /* Aliases for older names and theme-resolved tokens */
   --shadow-sm: var(--elev-2); /* DEAD */
   --shadow-md: var(--elev-2); /* DEAD */
   --shadow-xl: var(--elev-4); /* DEAD */
@@ -400,26 +357,22 @@ body {
   --glass-dark-shadow: var(--elev-3); /* n=2 */
   --text-muted: var(--muted); /* n=4 js=2 */
 
-  /* Sheen and wash */
-  --sheen-wash: var(--accent-soft);
-  --sheen-wash-strong: var(--accent-mild);
-
   /* Glow (focus and hover, not height) */
-  --glow-sm: 0 2px 8px var(--accent-soft); /* n=1 */
-  --glow-md: 0 4px 14px var(--accent-soft); /* n=11 */
-  --glow-lg: 0 8px 24px var(--accent-mild); /* n=3 */
+  --glow-sm: var(--elev-1); /* n=1 */
+  --glow-md: var(--elev-1); /* n=10 */
+  --glow-lg: var(--elev-3); /* n=2 */
   --glow-ring: 0 0 0 3px var(--accent-soft); /* n=3 */
-
-  /* Landing hero glass frame (signature surface) */
-  --hero-frame-bg: color-mix(in srgb, var(--surface) 8%, transparent);
-  --hero-frame-blur: 2px; /* n=2 */
-  --hero-frame-edge: var(--accent-mild);
-  --hero-frame-rim: linear-gradient(150deg, var(--accent-mild) 0%, var(--accent-soft) 62%, transparent 100%);
-  --hero-frame-glow: var(--elev-4), 0 0 34px -14px var(--accent-mild);
-  --hero-frame-sheen: radial-gradient(120% 128% at 16% -8%, var(--sheen-wash) 0%, transparent 62%); /* n=1 */
 }
 
-/* ---- Block 5 of 14: @media (width <=1150px) :root - 8 tokens ---- */
+/* ---- Block 5 of 11: @supports (color: oklch(from red l c h)) body - 1 token ---- */
+@supports (color: oklch(from red l c h)) {
+  body {
+    /* Aliases for older names and theme-resolved tokens */
+    --accent-on-dark: oklch(from var(--accent-fill) max(l, 0.74) c h);
+  }
+}
+
+/* ---- Block 6 of 11: @media (width <=1150px) :root - 8 tokens ---- */
 @media (width <=1150px) {
   :root {
     /* Layout: header and page padding */
@@ -436,16 +389,18 @@ body {
   }
 }
 
-/* ---- Block 6 of 14: @media (width <=640px) :root - 1 token ---- */
+/* ---- Block 7 of 11: @media (width <=640px) :root - 1 token ---- */
 @media (width <=640px) {
   :root {
+    /* Layout: header and page padding */
     --header-height: 52px;
   }
 }
 
-/* ---- Block 7 of 14: @media (prefers-reduced-motion: reduce) :root - 6 tokens ---- */
+/* ---- Block 8 of 11: @media (prefers-reduced-motion: reduce) :root - 6 tokens ---- */
 @media (prefers-reduced-motion: reduce) {
   :root {
+    /* Motion */
     --motion-fast: 0ms;
     --motion-base: 0ms;
     --motion-medium: 0ms;
@@ -455,90 +410,43 @@ body {
   }
 }
 
-/* ---- Block 8 of 14: @media (pointer: coarse) :root - 1 token ---- */
+/* ---- Block 9 of 11: @media (pointer: coarse) :root - 1 token ---- */
 @media (pointer: coarse) {
   :root {
+    /* Fixed chrome: bottom nav switch and bottom-left rail */
     --scroll-to-top-size: var(--min-touch-target);
   }
 }
 
-/* ---- Block 9 of 14: @media (prefers-contrast: more), (prefers-contrast: high) :root - 3 tokens ---- */
+/* ---- Block 10 of 11: @media (prefers-contrast: more), (prefers-contrast: high) :root - 3 tokens ---- */
 @media (prefers-contrast: more), (prefers-contrast: high) {
   :root {
     /* Colour: accent, secondary and data - fills, text variants, inks */
-    --accent-text: hsl(33, 68%, 22%);
+    --accent-text: #7a2400;
 
     /* Colour: ink, surfaces, borders */
-    --border: hsl(220, 39%, 11%, 0.3);
-    --muted: #334155;
+    --border: #767b83;
+    --muted: #2b2d31;
   }
 }
 
-/* ---- Block 10 of 14: @media (prefers-contrast: more), (prefers-contrast: high) body.dark-theme - 4 tokens ---- */
+/* ---- Block 11 of 11: @media (prefers-contrast: more), (prefers-contrast: high) body.dark-theme - 4 tokens ---- */
 @media (prefers-contrast: more), (prefers-contrast: high) {
   body.dark-theme {
     /* Colour: accent, secondary and data - fills, text variants, inks */
-    --accent-text: hsl(33, 100%, 76%);
+    --accent-text: #ffb38f;
 
     /* Colour: ink, surfaces, borders */
-    --border: hsl(60, 9%, 98%, 0.3);
-    --muted: #e2e8f0;
+    --border: #7f858e;
+    --muted: #e4e6e9;
     --text: #ffffff;
-  }
-}
-
-/* ---- Block 11 of 14: @media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (prefers-contrast: high) :root, body.dark-theme - 7 tokens ----
-   Less glass: the Liquid Glass material goes solid and loses its blur. One
-   rule names both selectors, so each resolves --glass-solid in its own theme.
-   --glass-dark-bg is the exception: its surfaces are dark in both themes, so it
-   goes to the dark solid rather than to the theme's --glass-solid. */
-@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (prefers-contrast: high) {
-  :root,
-  body.dark-theme {
-    --surface: var(--glass-solid);
-    --glass-fill: var(--glass-solid);
-    --glass-dense: var(--glass-solid);
-    --glass-dark-bg: #0f172a;
-    --glass-sheen: none;
-    --glass-sheen-dark: none;
-    --glass-filter: none;
-  }
-}
-
-/* ---- Block 12 of 14: @media (width <=900px) :root - 1 token ---- */
-@media (width <=900px) {
-  :root {
-    --backdrop-scrim: radial-gradient(
-      ellipse 75% 65% at 50% 50%,
-      color-mix(in srgb, var(--bg) 97%, transparent) 0%,
-      color-mix(in srgb, var(--bg) 88%, transparent) 100%
-    );
-  }
-}
-
-/* ---- Block 13 of 14: @media (width <=900px) body.dark-theme - 1 token ---- */
-@media (width <=900px) {
-  body.dark-theme {
-    --backdrop-scrim: radial-gradient(
-      ellipse 75% 65% at 50% 50%,
-      color-mix(in srgb, var(--bg) 95%, transparent) 0%,
-      color-mix(in srgb, var(--bg) 84%, transparent) 100%
-    );
-  }
-}
-
-/* ---- Block 14 of 14: @supports not (backdrop-filter) :root, body.dark-theme - 1 token ---- */
-@supports not ((backdrop-filter: blur(var(--blur-sm))) or (-webkit-backdrop-filter: blur(var(--blur-sm)))) {
-  :root,
-  body.dark-theme {
-    --glass-fill: var(--glass-solid);
   }
 }
 
 /* ---- Not mirrored: scoped and runtime custom properties --------------------
    Declared on component selectors, so they are component API, not tokens:
    --header-height on header.scrolled, --reveal-delay on .reveal:nth-child(1)
-   and its siblings, --home-shell-gap, --hero-ambient-opacity,
+   and its siblings, --home-shell-gap,
    --hero-frame-pad-block and --hero-frame-pad-inline, --card-pad-block and
    --card-pad-inline on #resume .item, --route-shift, --header-action-size, --act-flow-cycle, the --ai-* layout set
    on #ai, --bottom-nav-idle and --bottom-nav-active on .mobile-bottom-nav;
@@ -564,10 +472,8 @@ body {
 :root {
   /* Type: the body stack, named. Declared once, on body, and inherited. The
      app pages already use this name (cron.css, crypto.css, diff.css, json.css)
-     for a stack without the metric-matched 'Jakarta Fallback' face. */
-  --font-sans:
-    "Plus Jakarta Sans", "Jakarta Fallback", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
-    sans-serif;
+     for Plus Jakarta Sans, which they still use. */
+  --font-sans: "Geist", "Geist Fallback", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
 
   /* Type: the monospace stack most code surfaces share, letter case aside:
      pre code.highlighted-code, .terminal-panel, .cmd-palette. admin.css

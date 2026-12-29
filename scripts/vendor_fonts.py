@@ -11,8 +11,10 @@ enough. Measured with the CDNs stalling, first contentful paint was 3.2s against
 Self-hosting removes both, and subsetting makes the local copies far smaller
 than the originals:
 
-  * Plus Jakarta Sans ships as 16 faces across four subsets. The site is
-    English, so only latin and latin-ext are fetched.
+  * Geist sets the portfolio and its privacy page; Plus Jakarta Sans sets the
+    standalone apps. Each ships as 16 or more faces across several subsets. The
+    site is English, so only latin and latin-ext are fetched, and a page only
+    downloads the family it names.
   * Font Awesome ships ~2000 icons in a 148 KB solid face and a 108 KB brands
     face. This scans the source for the `fa-*` classes actually used and cuts
     the fonts down to those glyphs.
@@ -41,10 +43,9 @@ FRONTEND = ROOT / "frontend"
 FONT_DIR = FRONTEND / "fonts"
 FA_PKG = ROOT / "node_modules" / "@fortawesome" / "fontawesome-free"
 
-GOOGLE_CSS = (
-    "https://fonts.googleapis.com/css2"
-    "?family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap"
-)
+# Both under the SIL OFL 1.1.
+FAMILIES = ("Geist", "Plus Jakarta Sans")
+GOOGLE_CSS = "https://fonts.googleapis.com/css2?family={}:wght@400;600;700;800&display=swap"
 # Latin only: the site's copy is English, and the CV's accented characters
 # (é, í) live in the base latin range.
 WANTED_SUBSETS = {"latin", "latin-ext"}
@@ -74,12 +75,12 @@ def fetch(url: str) -> bytes:
         return response.read()
 
 
-def vendor_google_fonts() -> str:
-    """Downloads the wanted subsets and returns local @font-face CSS."""
-    css = fetch(GOOGLE_CSS).decode("utf-8")
+def vendor_google_font(family: str) -> str:
+    """Downloads the wanted subsets of a family and returns local @font-face CSS."""
+    css = fetch(GOOGLE_CSS.format(family.replace(" ", "+"))).decode("utf-8")
     blocks = re.findall(r"/\* (\S+) \*/\s*(@font-face \{.*?\})", css, re.S)
     out: list[str] = []
-    # Plus Jakarta Sans is a variable font: Google serves byte-identical files
+    # Both families are variable fonts: Google serves byte-identical files
     # for every weight of a given subset and varies only the `font-weight`
     # declaration. Keying by content rather than by weight means one file per
     # subset instead of one per weight - four downloads instead of sixteen, and
@@ -94,12 +95,12 @@ def vendor_google_fonts() -> str:
         digest = hashlib.sha256(payload).hexdigest()[:8]
         name = by_digest.get(digest)
         if name is None:
-            name = f"plus-jakarta-sans-{subset}-{digest}.woff2"
+            name = f"{family.lower().replace(' ', '-')}-{subset}-{digest}.woff2"
             (FONT_DIR / name).write_bytes(payload)
             by_digest[digest] = name
         out.append(block.replace(url, f"fonts/{name}"))
         kept += 1
-    print(f"  Plus Jakarta Sans: {kept} of {len(blocks)} faces kept, "
+    print(f"  {family}: {kept} of {len(blocks)} faces kept, "
           f"sharing {len(by_digest)} unique files")
     return "\n".join(out)
 
@@ -254,7 +255,7 @@ def main() -> int:
     FONT_DIR.mkdir(parents=True, exist_ok=True)
 
     print("Vendoring fonts...")
-    google_css = vendor_google_fonts()
+    google_css = "\n".join(vendor_google_font(family) for family in FAMILIES)
     wordmark_css = vendor_wordmark_font()
     icons = used_icon_classes()
     print(f"  found {len(icons)} distinct fa-* class names in the source")
