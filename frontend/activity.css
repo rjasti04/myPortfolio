@@ -1,0 +1,1655 @@
+/* The Activity section's styles (index.html #activity).
+ *
+ * Linked `disabled` straight after styles.css, so a visitor who never opens
+ * Activity does not download them; main.js switches them on
+ * (js/lazy-styles.js). styles.css keeps the section unseen until then, and
+ * keeps the rules Activity shares with other sections.
+ */
+
+/* Loading Skeleton Styles */
+.skeleton {
+  background: linear-gradient(
+    90deg,
+    var(--skill-bg) 0%,
+    color-mix(in srgb, var(--accent-soft) 20%, var(--skill-bg)) 50%,
+    var(--skill-bg) 100%
+  );
+  background-size: 200% 100%;
+  animation: skeleton-loading 1.5s ease-in-out infinite;
+  border-radius: var(--radius-sm);
+}
+
+@keyframes skeleton-loading {
+  0% {
+    background-position: 200% 0;
+  }
+
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+.skeleton-text {
+  height: 1em;
+  margin-bottom: 0.5em;
+  border-radius: 4px;
+}
+
+.skeleton-text:last-child {
+  width: 80%;
+}
+
+/* #region ACTIVITY SECTION --------------------------------------------*/
+/* ── Activity Section ──
+   Three zones, in the order a reader asks for them: who you are to the site
+   right now (the bar), what shape your visit had (the strip and the paths),
+   then the events themselves. Exactly one card elevation throughout - the
+   hierarchy is carried by size and position, not by stacking shadows, which
+   is what made the previous six panels read at equal weight. */
+
+/* One card face, one elevation, one border token. .act-bar used to restate
+   all four of these rather than share them. */
+.act-card,
+.act-bar {
+  background: var(--glass-sheen), var(--card-bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--glass-rim), var(--elev-1);
+  isolation: isolate;
+}
+
+/* Card titles were --text-2xs uppercase --muted - 11px of grey, quieter than
+   the connection status and quieter than their own contents. They are the
+   section's second-level headings, so they read as headings now. The caps
+   treatment they used to carry survives where it earns its keep: .act-group,
+   the log's time separators, which are labels rather than titles. */
+.act-card-title {
+  margin: 0;
+  font-size: var(--text-base);
+  font-weight: var(--weight-bold);
+  letter-spacing: var(--tracking-tight);
+  color: var(--text);
+}
+
+/* ── Tabs ─────────────────────────────────────────────────────────────
+   One row: Session activity and App activity on the left, App activity's
+   window and refresh on the right, on a shared hairline the selected tab's
+   underline sits on. The old admin page's .admin-nav and .admin-tab, restated
+   because admin.css only arrives once App activity is opened; the controls
+   themselves are admin.css's. */
+.act-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-sm) var(--space-lg);
+  margin-bottom: var(--space-lg);
+  border-bottom: 1px solid var(--border);
+}
+
+.act-tabs {
+  display: flex;
+  gap: var(--space-2xs);
+}
+
+.act-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-sm);
+  min-height: var(--min-touch-target);
+  margin-bottom: -1px;
+  padding: var(--space-sm) var(--space-lg);
+  font: inherit;
+  font-weight: var(--weight-semibold);
+  color: var(--muted);
+  white-space: nowrap;
+  background: transparent;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+  cursor: pointer;
+  transition:
+    color var(--motion-fast) var(--ease-standard),
+    background-color var(--motion-fast) var(--ease-standard),
+    border-color var(--motion-fast) var(--ease-standard),
+    box-shadow var(--motion-fast) var(--ease-standard);
+}
+
+.act-tab:hover {
+  color: var(--text);
+  background: var(--wash-raise);
+  box-shadow: var(--glass-rim);
+}
+
+/* No rim: the selected tab has no fill, only its underline, and a lit edge
+   belongs to a surface. The hover above paints a wash, so it carries one. */
+.act-tab[aria-selected="true"] {
+  color: var(--text);
+  border-bottom-color: var(--accent-fill);
+}
+
+.act-tab[aria-selected="true"] .fas {
+  color: var(--accent-text);
+}
+
+/* The controls scope App activity alone. On Session activity they keep
+   their place, so the tabs hold still as the views switch. */
+.act-nav:has(#act-tab-app[aria-selected="false"]) #app-act-controls {
+  visibility: hidden;
+}
+
+/* Stacked, as on the old admin page: the tabs, then the controls, each a full
+   row - which on Session activity the controls give up. */
+@media (width <= 768px), (orientation: portrait) {
+  .act-nav {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--space-md);
+    border-bottom: 0;
+  }
+
+  .act-tabs {
+    border-bottom: 1px solid var(--border);
+  }
+
+  .act-nav:has(#act-tab-app[aria-selected="false"]) #app-act-controls {
+    display: none;
+  }
+}
+
+/* ── Zone 1: session bar ─────────────────────────────────────────────── */
+
+/* One line, and it never wraps: Refresh keeps the identity's row at every
+   width. The chain is the one item that gives - it is already a scroll
+   container, so a few px short costs a scroll, not a row. Below 1280px it
+   takes a row of its own when the row cannot hold all three; see "Narrow
+   viewports". */
+.act-bar {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: var(--space-md) var(--space-lg);
+  margin-bottom: var(--space-lg);
+}
+
+.act-bar-identity {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 14px;
+}
+
+.act-live {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-sm);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-bold);
+  color: var(--text);
+
+  &[data-status="connected"] .act-live-dot {
+    background: var(--color-success);
+    animation: actBeat 2.4s var(--ease-standard) infinite;
+  }
+
+  /* The stream used to map onerror back to "connecting", so a permanently dead
+     connection read as permanently connecting. It gives up now, and says so. */
+  &[data-status="error"] {
+    color: var(--color-error);
+
+    & .act-live-dot {
+      background: var(--color-error);
+    }
+  }
+}
+
+.act-live-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: var(--radius-full);
+  background: var(--muted);
+  flex: none;
+}
+
+/* Tracks the theme. These three stops used to hardcode rgb(4 120 87), which
+   is the light theme's --color-success frozen - so the dark theme's #34d399
+   dot pulsed a ring in the other theme's green. */
+@keyframes actBeat {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--color-success) 45%, transparent);
+  }
+
+  70% {
+    box-shadow: 0 0 0 var(--space-sm) transparent;
+  }
+
+  100% {
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
+
+/* ── Control tiers ──────────────────────────────────────────────────────
+   Six near-identical treatments used to share this section: Refresh, the
+   session pill, the family chips, Show more, the payload toggle and its copy
+   button were all --text-2xs / --weight-semibold / --muted on a 1px --border,
+   differing only in radius. Nothing read as an action - and the section's own
+   error copy names Refresh three times as the way out of a failure
+   ("Refresh to try again", "then use Refresh"), so the styling was arguing
+   with the words.
+
+   Three tiers, and the tier is the whole vocabulary:
+     1  .act-refresh - the accent. Outline at rest, filled while any surface
+        here reports a failure; never more than one fill on the page.
+     2  .act-fam, .act-path - toggles. The pressed
+        state changes colour, fill, border AND weight together, because
+        hover used to set border-color: currentcolor and so did pressed.
+     3  .act-session, .act-more, .act-ev-json, .act-copy-json - utilities.
+        No border until hover.
+   Tiers 1 and 2 take --min-touch-target; the visitor's own controls used to
+   sit at ~30px. */
+
+/* Tier 1. --accent-fill is a fill and never text - 2.58:1 on the light --bg
+   (#d88d31 on #f8fafb), under the 4.5:1 text needs - so --on-accent is the
+   pair that makes it legible. */
+.act-refresh {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: var(--space-sm);
+  /* Trails the bar, whichever row the chain is on. */
+  margin-left: auto;
+  min-height: var(--min-touch-target);
+  padding: var(--space-sm) var(--space-lg);
+  font: inherit;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-bold);
+  color: var(--on-accent);
+  background: var(--accent-fill);
+  border: 1px solid var(--accent-fill);
+  border-radius: var(--radius-full);
+  box-shadow: var(--glass-rim);
+  cursor: pointer;
+  transition:
+    color var(--motion-fast) var(--ease-standard),
+    background-color var(--motion-fast) var(--ease-standard),
+    border-color var(--motion-fast) var(--ease-standard),
+    box-shadow var(--motion-fast) var(--ease-standard),
+    opacity var(--motion-fast) var(--ease-standard);
+}
+
+.act-refresh:hover:not(:disabled) {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+  color: var(--on-accent-hover);
+}
+
+.act-refresh:disabled {
+  cursor: progress;
+  opacity: 0.65;
+}
+
+body:not(.dark-theme) .act-refresh {
+  border-color: var(--accent-fill);
+  box-shadow: var(--elev-1);
+}
+
+body:not(.dark-theme) .act-refresh:hover:not(:disabled) {
+  border-color: var(--accent-hover);
+  box-shadow: var(--glow-md);
+}
+
+/* At rest Refresh wears the outline. The stream keeps this page current, so
+   while nothing has failed the page's one fill would be advertising a
+   fallback - and on a phone it was the largest filled area on the screen. It
+   fills again the moment any surface here reports an error, which is exactly
+   when that surface's copy says "use Refresh": the stream giving up, the log
+   failing, or the paths failing (both set data-state="error"). Keyed to
+   failure rather than to "connected" on purpose - keyed to connected, every
+   load would open on a fill that fades out a moment later.
+
+   The outline's hover is a wash, not --accent-hover, so hovering the resting
+   control never fills it. --control-accent-border is the theme-split edge:
+   5.76:1 on the light card, 10.28:1 on the dark. */
+#activity:not(:has(#act-live[data-status="error"], [data-state="error"])) .act-refresh {
+  color: var(--accent-text);
+  background: transparent;
+  border-color: var(--control-accent-border);
+}
+
+#activity:not(:has(#act-live[data-status="error"], [data-state="error"])) .act-refresh:hover:not(:disabled) {
+  background: var(--accent-soft);
+}
+
+body:not(.dark-theme) #activity:not(:has(#act-live[data-status="error"], [data-state="error"])) .act-refresh {
+  border-color: var(--control-accent-border);
+  box-shadow: none;
+}
+
+body:not(.dark-theme)
+  #activity:not(:has(#act-live[data-status="error"], [data-state="error"]))
+  .act-refresh:hover:not(:disabled) {
+  border-color: var(--control-accent-border);
+  box-shadow: none;
+}
+
+/* Tier 3. */
+.act-session {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-sm);
+  min-height: var(--min-touch-target);
+  padding: var(--space-xs) var(--space-md);
+  font: inherit;
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+  color: var(--muted);
+  background: var(--wash-raise);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-full);
+  box-shadow: var(--glass-rim);
+  cursor: pointer;
+  transition:
+    color var(--motion-fast) var(--ease-standard),
+    border-color var(--motion-fast) var(--ease-standard),
+    background-color var(--motion-fast) var(--ease-standard),
+    box-shadow var(--motion-fast) var(--ease-standard);
+}
+
+.act-session:hover:not(:disabled) {
+  color: var(--text);
+  border-color: var(--muted);
+  box-shadow: var(--glass-rim), var(--elev-1);
+}
+
+.act-session:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.act-session-label {
+  color: var(--muted);
+}
+
+.act-session-value {
+  font-family: ui-monospace, sfmono-regular, consolas, "Liberation Mono", menlo, monospace;
+  color: var(--text);
+  /* A UUID is 36 characters and is shown in full - it is the one identifier a
+     reader can match against their own copy, so it must never be elided. */
+  overflow-wrap: anywhere;
+}
+
+.act-session[data-copy-state="copied"] {
+  color: var(--color-success);
+  border-color: var(--color-success);
+}
+
+.act-session[data-copy-state="failed"] {
+  color: var(--color-error);
+  border-color: var(--color-error);
+}
+
+/* The four stages are real infrastructure, so they stay - but as context.
+   A chain of labelled dots says "healthy, end to end" in 32px; the card it
+   replaced spent 200px saying the same thing less clearly. */
+.act-chain {
+  --act-flow-cycle: 2.6s;
+
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  padding: var(--space-xs) var(--space-md);
+  background: var(--wash-raise);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-full);
+  /* No blur of its own: it sits on .act-bar's 0.92 fill, where a blur
+     shows nothing (see .app-filter-chip). */
+  box-shadow: var(--glass-rim);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.act-chain::-webkit-scrollbar {
+  display: none;
+}
+
+.act-stage {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+  color: var(--muted);
+  white-space: nowrap;
+  cursor: help;
+
+  &[data-health="ok"] .act-stage-dot {
+    background: var(--color-success);
+  }
+
+  &[data-health="warn"] .act-stage-dot {
+    background: var(--color-warning-fill);
+  }
+
+  &[data-health="error"] .act-stage-dot {
+    background: var(--color-error);
+  }
+
+  /* A bypassed broker is a configuration, not a fault: it reads as deliberate
+     rather than as the bare dash a missing snapshot used to print. */
+  &[data-health="bypass"] .act-stage-dot {
+    background: transparent;
+    border: 1.5px dashed var(--muted);
+  }
+}
+
+.act-stage-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: var(--radius-full);
+  background: var(--muted);
+  flex: none;
+}
+
+/* ---- The stream ---------------------------------------------------------
+   The coloured dots say the pipeline is healthy; this says it is moving. A
+   pulse crosses the three connectors in turn - out of Browser, past the API,
+   past Kafka, into Postgres - so one packet appears to travel the length
+   of the chain in the direction the events really go.
+
+   It is gated rather than run unconditionally. Everything else on this card
+   is a measured value, and a stream pouring out of a browser that has not
+   captured an event yet would be the one invented signal on it - so the
+   pulse runs only while the source stage is actually passing traffic ("ok",
+   or "warn", which is slow but still moving) and holds still on "idle". The
+   whole stream hangs off that one stage, which is also what keeps the three
+   segments in step: they unpause together on the same repaint, so the chase
+   always starts from a shared zero rather than drifting apart.
+
+   Paused parks each pulse at its first keyframe, off the left edge of a
+   clipped track, so a resting chain is exactly the hairline it was before.
+   The blanket prefers-reduced-motion rule already caps this at one
+   near-instant iteration, and the pulse ends up off-track either way. */
+.act-chain-link {
+  position: relative;
+  width: 12px;
+  height: 1px;
+  background: var(--border);
+  flex: none;
+  overflow: hidden;
+}
+
+.act-chain-link::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  /* The theme-split edge, not --accent-fill: the fill is 1.55:1 on the light
+     pill, which left the pulse invisible on light. 5.28:1 here; on dark this
+     resolves to the fill, unchanged. */
+  background: linear-gradient(90deg, transparent, var(--control-accent-border), transparent);
+  transform: translateX(-100%);
+  animation: act-chain-flow var(--act-flow-cycle) var(--ease-standard) infinite;
+  animation-play-state: paused;
+}
+
+/* The packet is as long as its link, so at 12px it is a flicker rather than
+   a movement. From 1280px, where main stops growing, the bar has ~140px it
+   never uses, and the wires spend it: 32px links carry the pulse 64px per hop
+   instead of 24. With the longest status label that still leaves ~20px, and
+   the bar is built to spend a shortfall on the chain's scroll, never on
+   Refresh's row. Below 1280 the links stay short, so the chain can share
+   the row for longer before it needs one of its own. */
+@media (width >= 1280px) {
+  .act-chain-link {
+    width: var(--space-2xl);
+  }
+}
+
+/* Each hop starts about the time the one before it clears its segment, so
+   the row reads as a packet travelling rather than three lights blinking
+   together. The links are the 2nd, 4th and 6th children of the chain. */
+.act-chain-link:nth-child(4)::after {
+  animation-delay: calc(var(--act-flow-cycle) * 0.12);
+}
+
+.act-chain-link:nth-child(6)::after {
+  animation-delay: calc(var(--act-flow-cycle) * 0.24);
+}
+
+/* "~" is the whole gate: every connector downstream of the source stage,
+   which is precisely the stream from Browser to Postgres. */
+#act-stage-browser[data-health="ok"] ~ .act-chain-link::after,
+#act-stage-browser[data-health="warn"] ~ .act-chain-link::after {
+  animation-play-state: running;
+}
+
+@keyframes act-chain-flow {
+  0% {
+    transform: translateX(-100%);
+    opacity: 0;
+  }
+
+  12% {
+    opacity: 1;
+  }
+
+  30% {
+    opacity: 1;
+  }
+
+  38% {
+    transform: translateX(100%);
+    opacity: 0;
+  }
+
+  100% {
+    transform: translateX(100%);
+    opacity: 0;
+  }
+}
+
+.act-chain-latency {
+  padding-left: 10px;
+  border-left: 1px solid var(--border);
+  font-size: var(--text-xs);
+  color: var(--muted);
+  white-space: nowrap;
+  cursor: help;
+}
+
+.act-chain-latency b {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── Zone 2: the shape of the visit ──────────────────────────────────── */
+
+.act-shape {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-lg);
+  margin-bottom: var(--space-lg);
+}
+
+@media (width >=901px) {
+  .act-shape {
+    grid-template-columns: minmax(0, 1fr) 300px;
+  }
+}
+
+/* 18px on top where the paths card has 16, deliberately. The figures below sit
+   at line-height 1, so this lands the ink of "22" 1.5px from the ink of
+   "Where you went" beside it; at 16px they would be 3.5px apart. */
+.act-visit {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 18px var(--space-lg) var(--space-lg);
+}
+
+.act-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2xl);
+  align-items: flex-end;
+}
+
+.act-stat {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+}
+
+.act-stat-value {
+  font-size: var(--text-fluid-2xl);
+  font-weight: var(--weight-extrabold);
+  line-height: 1;
+  letter-spacing: var(--tracking-tight);
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+
+.act-stat-lead .act-stat-value {
+  color: var(--accent-text);
+}
+
+.act-stat-label {
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+  color: var(--muted);
+}
+
+/* Session strip. Buckets span the whole visit rather than a fixed window: a
+   visit is the unit the reader cares about, and its length is not known in
+   advance. Bars are buttons because each one is a filter. */
+.act-timeline {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  flex: 1;
+  min-height: 0;
+  /* Only for the key's @container rule below. The strip's width comes from
+     the card it stretches across, never from its content, so inline-size
+     containment changes nothing else here. */
+  container-type: inline-size;
+}
+
+.act-timeline-head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-md);
+  flex-wrap: wrap;
+}
+
+.act-timeline-hint {
+  margin-left: auto;
+  font-size: var(--text-xs);
+  color: var(--muted);
+}
+
+.act-timeline-plot {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-3xs);
+  /* No max-height. The cards in zone 2 stretch to one height, and a capped
+     plot left the rest to the key's auto margin: the legend sat 35px under
+     its axis, more with every path row. Uncapped, the plot takes the slack
+     and the key sits 8px under the axis at every height. The funnel's
+     8-row limit bounds it at ~222px. */
+  flex: 1;
+  min-height: 92px;
+  padding-bottom: var(--space-3xs);
+  border-bottom: 1px solid var(--border);
+}
+
+.act-tl-bar {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: var(--space-3xs);
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-2xs) var(--radius-2xs) 0 0;
+  cursor: pointer;
+  transition: background var(--motion-fast) var(--ease-standard);
+}
+
+.act-tl-bar:hover:not([data-empty="true"]),
+.act-tl-bar:focus-visible {
+  background: var(--accent-soft);
+}
+
+.act-tl-bar[data-empty="true"] {
+  cursor: default;
+}
+
+/* The wash alone is what hover paints (1.08:1 on light), so the rule is what
+   says "selected". --accent-fill made it 1.69:1 there; the theme-split edge
+   is 5.76:1, and the fill itself on dark. */
+.act-tl-bar[aria-pressed="true"] {
+  background: var(--accent-soft);
+  box-shadow: inset 0 -2px 0 var(--control-accent-border);
+}
+
+.act-tl-seg {
+  display: block;
+  min-height: 2px;
+  border-radius: var(--radius-2xs);
+  background: var(--fam-nav);
+}
+
+.act-timeline-plot[data-empty="true"] {
+  opacity: 0.45;
+}
+
+.act-timeline-axis {
+  display: flex;
+  justify-content: space-between;
+  font-size: var(--text-xs);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.act-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm) var(--space-lg);
+  margin: auto 0 0;
+  padding: var(--space-2xs) 0 0;
+  list-style: none;
+}
+
+/* Two columns only once the row cannot take all five. The four original
+   entries need 354.6px on one line (79.6 + 80.2 + 82.1 + 64.7 plus three 16px
+   gaps); "System" (20260928-C2) adds about 62px and a fourth gap, ~433px.
+   Below that a plain wrap strands the last entry on a line of its own, so the
+   key becomes a two-column grid instead - 178px wide, which holds from 320px
+   up. The labels are rem but the gaps px, so the threshold takes whichever is
+   larger: 27.5rem tracks a bigger default font size, and the px floor holds
+   under a smaller one (at a 14px root, rem alone widowed the last entry).
+   440px leaves ~7px for font rendering. Without container queries the key
+   keeps the plain wrap. */
+@container (width < 27.5rem) or (width < 440px) {
+  .act-key {
+    display: grid;
+    grid-template-columns: repeat(2, max-content);
+  }
+}
+
+.act-key li {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  font-size: var(--text-xs);
+  color: var(--muted);
+}
+
+.act-key i {
+  width: 9px;
+  height: 9px;
+  border-radius: var(--radius-2xs);
+  display: block;
+  background: var(--fam-nav);
+}
+
+/* One rule set colours both family swatches: the strip segment and the
+   legend's key. The chips, stream dots and path bars carry their own rules.
+   The segment carries data-fam itself - it used to be matched as a
+   descendant of a data-fam ancestor, which it never has. */
+.act-tl-seg[data-fam="nav"],
+.act-key li[data-fam="nav"] i {
+  background: var(--fam-nav);
+}
+
+.act-tl-seg[data-fam="tap"],
+.act-key li[data-fam="tap"] i {
+  background: var(--fam-tap);
+}
+
+.act-tl-seg[data-fam="pref"],
+.act-key li[data-fam="pref"] i {
+  background: var(--fam-pref);
+}
+
+.act-tl-seg[data-fam="reach"],
+.act-key li[data-fam="reach"] i {
+  background: var(--fam-reach);
+}
+
+.act-tl-seg[data-fam="sys"],
+.act-key li[data-fam="sys"] i {
+  background: var(--fam-sys);
+}
+
+/* Paths. The bar is the row's own background rather than a separate column:
+   name and magnitude then read in one pass, instead of a label on the left and
+   an unlabelled bar 150px to its right. */
+.act-paths {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+  padding: var(--space-lg);
+}
+
+.act-paths-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2xs);
+}
+
+.act-path {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: var(--space-sm) 10px;
+  font: inherit;
+  text-align: left;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  overflow: hidden;
+  /* Same 120ms as the family chips beside it: the two tier-2 toggles in
+     this zone used to move differently, one fading and one snapping. */
+  transition:
+    background-color var(--motion-fast) var(--ease-standard),
+    border-color var(--motion-fast) var(--ease-standard);
+}
+
+.act-path-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: var(--accent-soft);
+  border-radius: inherit;
+  z-index: 0;
+}
+
+.act-path-name {
+  position: relative;
+  z-index: 1;
+  transition: color var(--motion-fast) var(--ease-standard);
+  flex: 1;
+  min-width: 0;
+  font-family: ui-monospace, sfmono-regular, consolas, "Liberation Mono", menlo, monospace;
+  font-size: var(--text-sm);
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.act-path-hits {
+  position: relative;
+  z-index: 1;
+  font-size: var(--text-xs);
+  font-weight: var(--weight-bold);
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.act-path-share {
+  position: relative;
+  z-index: 1;
+  width: 34px;
+  text-align: right;
+  font-size: var(--text-xs);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.act-path:hover .act-path-name {
+  color: var(--accent-text);
+}
+
+.act-paths-empty {
+  font-size: var(--text-sm);
+  color: var(--muted);
+}
+
+/* Failure reads differently from emptiness: the panel says it could not load
+   and what to do, instead of claiming nothing happened. */
+.act-paths-empty[data-state="error"] {
+  color: var(--color-error);
+}
+
+.act-paths-empty[data-state="error"] span {
+  display: block;
+  margin-top: var(--space-2xs);
+  color: var(--muted);
+  font-weight: var(--weight-regular);
+}
+
+/* Figures the summary endpoint could not confirm. */
+/* Loading. The grid ships aria-busy="true" and literal zeroes; paintHeadline
+   now leaves the attribute in place until the first real answer, so the value
+   reads as a pending measurement rather than as "nothing happened". */
+.act-stats[aria-busy="true"] .act-stat-value {
+  color: transparent;
+  border-radius: var(--radius-2xs);
+}
+
+/* One placeholder face for the figures and the log rows. The figures used to
+   run skeleton-loading over a flat colour - it animates background-position,
+   so nothing moved - while the rows used the shared .skeleton gradient on
+   --skill-bg, 1.03:1 on the light card. This is the apps shelf's sweep
+   (.app-tile-media::before) on the two surface washes: 1.08:1 at rest with a
+   visible pass, in both themes. Reduced motion leaves it static. */
+.act-stats[aria-busy="true"] .act-stat-value,
+.act-ev-skeleton .skeleton-text {
+  background: linear-gradient(100deg, transparent 20%, var(--wash-raise) 50%, transparent 80%) 0 0 / 300% 100%
+    var(--wash-sink);
+  animation: app-media-loading var(--motion-shimmer) var(--ease-standard) infinite;
+}
+
+.act-stats[data-stale="true"] .act-stat-value {
+  opacity: 0.55;
+}
+
+/* ── Zone 3: filters and the log ─────────────────────────────────────── */
+
+.act-filters {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  /* 14px sides where every other card has 16: at 1024px the search field and
+     the six chips have 2px of slack in here, and 16px wraps the chips onto a
+     second row. The filter card is the one 2px outlier, on purpose. */
+  padding: var(--space-md) 14px;
+  /* 8px to the log against 16px between zones, so the filters read as the
+     log's toolbar rather than as a fourth band. */
+  margin-bottom: var(--space-sm);
+}
+
+.act-search {
+  position: relative;
+  flex: 1;
+  min-width: 190px;
+  display: flex;
+  align-items: center;
+}
+
+.act-search i {
+  position: absolute;
+  left: 12px;
+  font-size: var(--text-xs);
+  color: var(--muted);
+  pointer-events: none;
+}
+
+.act-search input {
+  width: 100%;
+  padding: var(--space-sm) var(--space-md) var(--space-sm) var(--space-2xl);
+  font: inherit;
+  font-size: var(--text-sm);
+  color: var(--text);
+  /* Sunken rather than outlined. The field sits inside .act-filters, which is
+     already a bordered card, so its own --control-border made a box inside a
+     box; the wash is the affordance and the focus ring does the rest. */
+  background: var(--wash-sink);
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+}
+
+.act-search input::placeholder {
+  color: var(--muted);
+}
+
+.act-search input:focus-visible {
+  outline: 2px solid transparent;
+  border-color: var(--accent-fill);
+  box-shadow: var(--glow-ring);
+}
+
+/* The chips are the filter and the type breakdown at once. Previously these
+   were two surfaces: a chip bar that displayed counts, and an undiscoverable
+   click-to-filter behaviour attached to it. */
+.act-families {
+  display: flex;
+  gap: var(--space-xs);
+  flex-wrap: wrap;
+}
+
+/* Tier 2. */
+/* Shape, size and transition come from the shared filter pill in the SECTION
+   TITLES & CARD PRIMITIVES region. What stays here is what is specific to the
+   activity log: the per-family colours, the disabled state and the hover
+   below. */
+
+/* Hover moves the border one step towards the text and stops there. It used
+   to go to currentcolor - which is exactly what pressed did - so applying a
+   filter produced almost no confirmation that anything had happened. */
+.act-fam:hover:not(:disabled) {
+  color: var(--text);
+  border-color: var(--muted);
+  box-shadow: var(--glass-rim), var(--elev-1);
+}
+
+.act-fam:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+
+.act-fam-count {
+  font-weight: var(--weight-bold);
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+/* The family hue is the glyph's, not the label's. Five labels in five hues
+   made this the most saturated line of text on the page, under a strip and a
+   legend already speaking in those hues; a hued mark on a --muted label is
+   the legend's own treatment. It also survives pressing, which recolours the
+   label and used to take the hue with it. */
+.act-fam[data-family="nav"] i {
+  color: var(--fam-nav);
+}
+
+.act-fam[data-family="tap"] i {
+  color: var(--fam-tap);
+}
+
+.act-fam[data-family="pref"] i {
+  color: var(--fam-pref);
+}
+
+.act-fam[data-family="reach"] i {
+  color: var(--fam-reach);
+}
+
+.act-fam[data-family="sys"] i {
+  color: var(--fam-sys);
+}
+
+.act-fam-all {
+  color: var(--text);
+}
+
+/* Pressed changes four things at once - fill, border, text colour and weight -
+   so it cannot be confused with hover, which changes two. The family hue stays
+   on the chip's icon via the [data-family] rules above; the accent carries
+   "this one is on". */
+.act-fam[aria-pressed="true"],
+.act-path[aria-pressed="true"] {
+  color: var(--text);
+  font-weight: var(--weight-bold);
+  background: var(--accent-soft);
+  border-color: var(--accent-text);
+  box-shadow: var(--glass-rim);
+}
+
+.act-fam[aria-pressed="true"] .act-fam-count {
+  color: inherit;
+}
+
+.act-active-wrap:empty {
+  display: none;
+}
+
+.act-active {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: var(--space-sm) 14px;
+  margin-bottom: var(--space-sm);
+  font-size: var(--text-sm);
+  color: var(--text);
+  background: var(--accent-soft);
+  border-radius: var(--radius-md);
+}
+
+.act-active i {
+  color: var(--accent-text);
+}
+
+.act-active-clear {
+  margin-left: auto;
+  padding: 0;
+  font: inherit;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  color: var(--accent-text);
+  background: none;
+  border: 0;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+/* The log. One list, one renderer - the table, the mobile card layout and the
+   drawer that duplicated both are gone, so a row change is one edit. */
+.act-log {
+  padding: var(--space-2xs) 0 10px;
+  overflow: hidden;
+}
+
+.act-stream {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.act-group {
+  padding: var(--space-lg) var(--space-lg) var(--space-xs);
+  font-size: var(--text-2xs);
+  font-weight: var(--weight-bold);
+  letter-spacing: var(--tracking-caps);
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.act-ev {
+  display: grid;
+  grid-template-columns: 62px 20px minmax(0, 1fr);
+  gap: var(--space-md);
+  align-items: start;
+  padding: var(--space-sm) var(--space-lg);
+  transition: background-color var(--motion-fast) var(--ease-standard);
+}
+
+.act-ev:hover {
+  background: var(--wash-raise);
+}
+
+.act-ev-time {
+  padding-top: var(--space-2xs);
+  white-space: nowrap;
+  font-family: ui-monospace, sfmono-regular, consolas, "Liberation Mono", menlo, monospace;
+  font-size: var(--text-xs);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.act-ev-rail {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  height: 100%;
+  padding-top: var(--space-xs);
+}
+
+.act-ev-rail::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: -9px;
+  width: 1.5px;
+  background: var(--border);
+}
+
+.act-ev:last-child .act-ev-rail::before {
+  bottom: auto;
+  height: 9px;
+}
+
+.act-ev-dot {
+  position: relative;
+  z-index: 1;
+  width: 9px;
+  height: 9px;
+  border-radius: var(--radius-full);
+  background: var(--fam-nav);
+  box-shadow: 0 0 0 3px var(--card-bg);
+}
+
+.act-ev[data-fam="nav"] .act-ev-dot {
+  background: var(--fam-nav);
+}
+
+.act-ev[data-fam="tap"] .act-ev-dot {
+  background: var(--fam-tap);
+}
+
+.act-ev[data-fam="pref"] .act-ev-dot {
+  background: var(--fam-pref);
+}
+
+.act-ev[data-fam="reach"] .act-ev-dot {
+  background: var(--fam-reach);
+}
+
+.act-ev[data-fam="sys"] .act-ev-dot {
+  background: var(--fam-sys);
+}
+
+.act-ev-say {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: var(--text-sm);
+  line-height: var(--leading-snug);
+  color: var(--text);
+}
+
+.act-ev-text {
+  min-width: 0;
+}
+
+.act-ev-text b {
+  font-weight: var(--weight-bold);
+}
+
+.act-ev-code {
+  padding: var(--space-3xs) var(--space-xs);
+  font-family: ui-monospace, sfmono-regular, consolas, "Liberation Mono", menlo, monospace;
+  font-size: 0.9em;
+  /* Full ink: the path or command is what the row is about. Mono, the sunken
+     face and the hairline already set it apart; muted ink on top of those
+     made the object the quietest thing in its own sentence. */
+  color: var(--text);
+  background: var(--wash-sink);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+}
+
+.act-ev-side {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-sm);
+  margin-left: auto;
+  padding-left: 10px;
+}
+
+.act-ev-aside,
+.act-ev-ago {
+  font-size: var(--text-xs);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* The payload is a developer's view of a row the reader has already understood
+   from the sentence, so it stays quiet - but it no longer starts at opacity 0.
+   Hidden-until-row-hover meant a desktop visitor never learned it existed,
+   while the touch breakpoint un-hid it unconditionally: the most technical
+   thing on the page was discoverable only on phones. Tier 3 at rest, full
+   strength once it is hovered, focused or open. */
+.act-ev-json {
+  padding: var(--space-2xs) var(--space-sm);
+  font-family: ui-monospace, sfmono-regular, consolas, "Liberation Mono", menlo, monospace;
+  font-size: var(--text-xs);
+  color: var(--muted);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-xs);
+  cursor: pointer;
+  opacity: 0.7;
+  transition:
+    opacity var(--motion-fast) var(--ease-standard),
+    color var(--motion-fast) var(--ease-standard),
+    border-color var(--motion-fast) var(--ease-standard);
+}
+
+.act-ev:hover .act-ev-json,
+.act-ev-json:focus-visible,
+.act-ev-json[aria-expanded="true"] {
+  opacity: 1;
+}
+
+.act-ev-json:hover,
+.act-ev-json[aria-expanded="true"] {
+  color: var(--text);
+  border-color: var(--border);
+}
+
+.act-ev-panel {
+  grid-column: 3 / -1;
+  margin: var(--space-sm) 0 var(--space-2xs);
+}
+
+.act-ev-panel-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-bottom: var(--space-xs);
+}
+
+.act-ev-panel-label {
+  font-family: ui-monospace, sfmono-regular, consolas, "Liberation Mono", menlo, monospace;
+  font-size: var(--text-xs);
+  color: var(--muted);
+}
+
+.act-copy-json {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  margin-left: auto;
+  padding: var(--space-2xs) var(--space-sm);
+  font: inherit;
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+  color: var(--muted);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-xs);
+  cursor: pointer;
+}
+
+.act-copy-json:hover {
+  color: var(--text);
+  border-color: var(--border);
+}
+
+.act-copy-json[data-copy-state="copied"] {
+  color: var(--color-success);
+  border-color: var(--color-success);
+}
+
+.act-copy-json[data-copy-state="failed"] {
+  color: var(--color-error);
+  border-color: var(--color-error);
+}
+
+.act-ev-pre {
+  margin: 0;
+  padding: var(--space-md) var(--space-md);
+  font-family: ui-monospace, sfmono-regular, consolas, "Liberation Mono", menlo, monospace;
+  font-size: var(--text-xs);
+  line-height: var(--leading-body);
+  color: var(--muted);
+  background: var(--wash-sink);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  overflow-x: auto;
+}
+
+.act-ev-arriving {
+  animation: actArrive var(--motion-medium) var(--ease-enter) both;
+}
+
+@keyframes actArrive {
+  from {
+    opacity: 0;
+    transform: translateY(-7px);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.act-ev-skeleton .skeleton-text {
+  height: 13px;
+  width: 100%;
+  max-width: 320px;
+}
+
+/* Block, or the width never applies: this span sits inline in the time
+   column, and the placeholder did not render at all. */
+.act-ev-skeleton .act-ev-time .skeleton-text {
+  display: block;
+  width: 46px;
+}
+
+/* A placeholder claims no family. The rows inherited .act-ev-dot's Navigation
+   default, so six orange dots were the loudest marks in a loading log. */
+.act-ev-skeleton .act-ev-dot {
+  background: var(--border);
+}
+
+.act-empty {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  padding: var(--space-2xl) var(--space-xl);
+  text-align: center;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.act-empty b {
+  color: var(--text);
+  font-size: var(--text-base);
+  font-weight: var(--weight-bold);
+}
+
+/* An error is not an empty state. Both used to render as the same centred
+   grey .act-empty block, so "we could not reach the API" and "you have not
+   done anything yet" were indistinguishable. Matches the treatment
+   .act-paths-empty[data-state="error"] already had. */
+.act-stream[data-state="error"] .act-empty {
+  align-items: flex-start;
+  text-align: left;
+  padding: var(--space-lg) var(--space-xl);
+  margin: var(--space-md);
+  background: var(--wash-raise);
+  border-left: var(--space-2xs) solid var(--color-error);
+  border-radius: var(--radius-2xs) var(--radius-md) var(--radius-md) var(--radius-2xs);
+}
+
+.act-stream[data-state="error"] .act-empty b {
+  color: var(--color-error);
+}
+
+.act-stream-foot {
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+  flex-wrap: wrap;
+  padding: var(--space-md) var(--space-lg) var(--space-3xs);
+  margin-top: var(--space-xs);
+  border-top: 1px solid var(--border);
+}
+
+/* Nothing to report and nothing to load - the error and empty states - so no
+   rule under an empty row. It collapses rather than hides: the status is a
+   live region, and one that reappears already holding its text is not
+   reliably announced. It can only be empty while Show more is hidden too. */
+.act-stream-foot:has(> .act-stream-status:empty) {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.act-stream-status {
+  margin: 0;
+  font-size: var(--text-xs);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Appending rather than paging: reading a log backwards through numbered pages
+   loses your place every time a live event shifts the offset. */
+.act-more {
+  margin-left: auto;
+  min-height: var(--min-touch-target);
+  padding: var(--space-sm) 14px;
+  font: inherit;
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+  color: var(--muted);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-xs);
+  cursor: pointer;
+  transition:
+    color var(--motion-fast) var(--ease-standard),
+    border-color var(--motion-fast) var(--ease-standard);
+}
+
+.act-more:hover {
+  color: var(--text);
+  border-color: var(--border);
+}
+
+/* Keyboard focus. The site styles focus per component rather than from one
+   global rule, so the section carries its own - matching the 3px accent ring
+   used across the header, buttons and chat. */
+.act-tab:focus-visible,
+.act-session:focus-visible,
+.act-refresh:focus-visible,
+.act-fam:focus-visible,
+.act-path:focus-visible,
+.act-more:focus-visible,
+.act-ev-json:focus-visible,
+.act-copy-json:focus-visible,
+.act-active-clear:focus-visible {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: 3px;
+}
+
+/* The bars sit 2px apart, so the ring is tucked in rather than offset out -
+   at +3px each ring would sit on top of its neighbours. */
+.act-tl-bar:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+/* ── Narrow viewports ─────────────────────────────────────────────────
+   The same list, reflowed. There is no second card layout and no drawer to
+   keep in sync with it. */
+
+/* Two rows when one will not do: the identity and Refresh on the first, the
+   chain alone on the second. The three items used to wrap wherever they ran
+   out of room - Refresh alone on a row at 700px and again at 1100px, under
+   the chain on every phone - because the live label alone runs from 45px
+   ("Live") to 159px ("Not live · use Refresh") and main's padding steps up
+   near 1150px, so no single breakpoint under 1280px held in every state.
+   Moving the chain is what keeps Refresh put: the identity's zero basis
+   means its own width can never push Refresh off row 1, it takes whatever
+   Refresh leaves.
+
+   Since no breakpoint can say when the chain fits, watchSessionBarFit() in
+   activity.js measures it and sets data-chain-inline, and the bar keeps its
+   one line. Without that attribute - before the script runs, or where
+   ResizeObserver is missing - the chain takes its own row, the layout that
+   holds at every width. */
+@media (width < 1280px) {
+  .act-bar:not([data-chain-inline]) {
+    flex-wrap: wrap;
+  }
+
+  .act-bar:not([data-chain-inline]) .act-bar-identity {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  /* Centre the chain on the row it has to itself. "safe" is load-bearing,
+     not decoration: this is a scroll container, and on a 320-390px phone
+     the four stages plus the latency read overflow it by 40-110px. Plain
+     "center" would centre that overflow too, pushing "Browser" past the left
+     edge with no way to scroll back to it. "safe" centres while the row fits
+     and falls back to start the moment it does not, so nothing is ever
+     stranded. Browsers too old to parse it drop the declaration and keep
+     flex-start. */
+  .act-bar:not([data-chain-inline]) .act-chain {
+    order: 1;
+    flex-basis: 100%;
+    justify-content: safe center;
+  }
+}
+
+/* Icon-only below 768px, where the label's ~65px would come out of the
+   session value. The label is clipped rather than removed (the .sr-only
+   recipe), so "Refresh" stays the button's accessible name and the name the
+   error copy points at; the title carries it for pointer users. */
+@media (width <=767px) {
+  .act-refresh {
+    justify-content: center;
+    width: var(--min-touch-target);
+    padding: 0;
+  }
+
+  .act-refresh-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  /* When the row is still short, the UUID gives first, ellipsized - the full
+     value stays in the DOM and is what gets copied on click. The pill grows
+     from a zero basis into whatever the status label leaves, up to its
+     max-content, and never below its min-width: the pill with the value
+     spent ("Session" and the copy glyph, 102px at --text-xs). The min-width
+     sits a few px under that, inside the pill's own padding, so a spent value
+     is gone rather than a clipped sliver of its ellipsis. Once the row
+     is too short even for that, flexbox freezes the pill at its min-width
+     before anything else shrinks, so only then does the status label
+     ellipsize - "Not live · use Refresh" on a 320px phone, with Refresh
+     itself right beside it. Shrink weights cannot give that order: the label
+     always takes some share, and text-overflow fires on a fraction of a
+     pixel. */
+  .act-bar-identity > .act-live {
+    min-width: 0;
+    white-space: nowrap;
+  }
+
+  #act-live-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .act-session {
+    flex: 1 1 0;
+    min-width: 7.5em;
+    max-width: max-content;
+  }
+
+  .act-session-value {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+@media (width <=640px) {
+  /* Two equal halves of the row rather than a scroller the section swipe
+     would fight over. */
+  .act-tab {
+    flex: 1 1 0;
+    justify-content: center;
+    padding-inline: var(--space-sm);
+  }
+
+  .act-bar {
+    gap: var(--space-md);
+    padding: var(--space-md) var(--space-md);
+  }
+
+  .act-bar-identity {
+    gap: var(--space-sm);
+  }
+
+  .act-session {
+    border-radius: var(--radius-md);
+  }
+
+  /* Cap the UUID at 14ch even where the row has room for more. */
+  .act-session-value {
+    max-width: 14ch;
+  }
+
+  .act-visit {
+    padding: var(--space-lg) var(--space-md);
+  }
+
+  .act-stats {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: var(--space-md);
+    align-items: start;
+  }
+
+  .act-stat-value {
+    font-size: var(--text-xl);
+  }
+
+  .act-paths {
+    padding: var(--space-md);
+  }
+
+  .act-filters {
+    padding: var(--space-md);
+  }
+
+  /* 62px, as on desktop: "12:33 PM" needs 61px in the mono face, and at
+     52px every 12-hour time broke into "5:33" over "AM". */
+  .act-ev {
+    grid-template-columns: 62px 18px minmax(0, 1fr);
+    gap: var(--space-sm);
+    padding: var(--space-sm) var(--space-md);
+  }
+
+  .act-ev-side {
+    margin-left: 0;
+    padding-left: 0;
+  }
+
+  .act-group,
+  .act-stream-foot {
+    padding-left: var(--space-md);
+    padding-right: var(--space-md);
+  }
+}
+
+/* Both labels and their icons stop fitting side by side near 400px; the
+   words are the names, so the icons go. */
+@media (width <=400px) {
+  .act-tab .fas {
+    display: none;
+  }
+}
+
+/* #endregion */
+
+.act-panel-intro {
+  margin: 0 0 var(--space-lg);
+  color: var(--muted);
+  font-size: var(--text-sm);
+  line-height: var(--leading-snug);
+}

@@ -80,7 +80,7 @@ describe("build: caching contract", () => {
     // .claude/specs/2026-12-29-critical-path-diet.md R1. The list is built from
     // the entry's static imports, so a static import of any of these, however
     // indirect, puts it back in every first load and fails here.
-    it("holds none of the account code, its stylesheet or the chat's vendored scripts", () => {
+    it("holds none of the account code, the vendored scripts or the stylesheets fetched on demand", () => {
       const lazy = ["auth-ui.js", "auth.js", "confirm-dialog.js", "chat.js", "activity.js", "app-activity.js"];
       const held = sw.precache
         .filter((url) => url.endsWith(".js") && existsSync(join(DIST, `${url}.map`)))
@@ -91,7 +91,7 @@ describe("build: caching contract", () => {
         [],
       );
       assert.deepEqual(
-        sw.precache.filter((url) => /auth-modal|vendor\/|purify|marked/.test(url)),
+        sw.precache.filter((url) => /auth-modal|activity-|chat-|vendor\/|purify|marked/.test(url)),
         [],
       );
     });
@@ -264,6 +264,49 @@ describe("build: caching contract", () => {
       const link = html.match(/<link rel="stylesheet" href="(assets\/admin-[^"]+\.css)" id="admin-css" disabled \/>/);
       assert.ok(link, "index.html must link the built admin stylesheet, disabled");
       assert.ok(existsSync(join(DIST, link[1])), `dist/${link[1]} is missing`);
+    });
+  });
+
+  // .claude/specs/2026-12-29-critical-path-diet.md, R14 and R17.
+  describe("the Activity section's and the chat's stylesheets", () => {
+    const html = () => readFileSync(join(DIST, "index.html"), "utf8");
+    const stylesheet = () => readdirSync(join(DIST, "assets")).find((name) => /^styles-.*\.css$/.test(name));
+
+    for (const name of ["activity", "chat"]) {
+      it(`links ${name}.css disabled, straight after styles.css, and outright without JavaScript`, () => {
+        const link = html().match(
+          new RegExp(`<link rel="stylesheet" href="(assets/${name}-[^"]+\\.css)" id="${name}-css" disabled />`),
+        );
+        assert.ok(link, `index.html must link the built ${name} stylesheet, disabled`);
+        assert.ok(existsSync(join(DIST, link[1])), `dist/${link[1]} is missing`);
+        assert.ok(
+          html()
+            .match(/<noscript>[\s\S]*?<\/noscript>/)[0]
+            .includes(`href="${link[1]}"`),
+        );
+        const order = [...html().matchAll(/<link rel="stylesheet" href="assets\/([a-z-]+?)-[^"]{8}\.css"/g)];
+        assert.deepEqual(
+          order.slice(0, 3).map((match) => match[1]),
+          ["styles", "activity", "chat"],
+        );
+      });
+    }
+
+    it("hold every rule named after them: styles.css keeps the launcher and shared lists", () => {
+      const own = /\.(act|chat|ai|activity)-[\w-]+|#(activity|ai|chat-[\w-]+)\b/;
+      const kept = /\.chat-(widget|toggle-btn)\b|\.(activity|chat)-styled/;
+      const css = readFileSync(join(DIST, "assets", stylesheet()), "utf8");
+      const left = [...css.matchAll(/([^{};]+)\{/g)]
+        .map((match) => match[1])
+        // Lists inside :is(), :where() and :has() are one selector.
+        .filter((list) => !list.startsWith("@"))
+        .filter((list) =>
+          list
+            .replace(/\((?:[^()]|\([^()]*\))*\)/g, (inner) => inner.replaceAll(",", " "))
+            .split(",")
+            .every((selector) => own.test(selector) && !kept.test(selector)),
+        );
+      assert.deepEqual(left, []);
     });
   });
 

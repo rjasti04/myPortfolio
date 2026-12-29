@@ -19,6 +19,9 @@ const REPLACED: Record<string, string> = {
 
 const HEAD_REPLACED: Record<string, string> = {
   'link[rel="preload"][as="style"]': "the stylesheet link is itself in the head",
+  "#activity-css": "bundled into the one stylesheet",
+  "#chat-css": "bundled into the one stylesheet",
+  "head > noscript": "the one stylesheet applies without scripts",
   "#admin-css": "loaded by the Activity tab that needs it",
   "#auth-modal-css": "bundled into the one stylesheet",
   'link[rel="stylesheet"][href="fonts.css"]': "bundled into the one stylesheet",

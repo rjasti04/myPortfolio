@@ -11,8 +11,8 @@ paths:
 
 # Design System - Rules for Styling Work
 
-`frontend/styles.css` is what paints. `docs/DESIGN.md` holds the rules for
-adding a token and the Liquid Glass contract (`docs/DESIGN.md#liquid-glass`).
+`frontend/styles.css` is what paints, with `activity.css` and `chat.css` cut
+from it. `docs/DESIGN.md` holds the rules for adding a token and the Liquid Glass contract (`docs/DESIGN.md#liquid-glass`).
 `docs/design-system.md` records where each token and pattern is used and every
 known defect - map it with `grep -n '^#\{2,3\} '`, list one area with
 `grep -n '^| BTN-'`. `frontend/styles/tokens.css` is an unloaded snapshot plus

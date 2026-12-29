@@ -263,7 +263,7 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
   // composer now gets its own recognition object and its own state, built by
   // one helper rather than two copies of the same block.
 
-  // Bar geometry, kept in step with .voice-wave in styles.css: a 4px bar on a
+  // Bar geometry, kept in step with .voice-wave in chat.css: a 4px bar on a
   // 3px gap. The count is measured from the composer rather than fixed, so the
   // row fills the page's wide input and the widget's narrow one alike.
   const VOICE_BAR_PITCH = 7;

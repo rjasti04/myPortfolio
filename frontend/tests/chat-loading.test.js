@@ -59,7 +59,7 @@ describe("Chat loading", () => {
     assert.deepEqual(vendorScripts(), []);
   });
 
-  it("waits for both, and opens the chat even when one of them failed", async () => {
+  it("waits for both and for its stylesheet, and opens even when one of them failed", async () => {
     document.getElementById("chat-toggle-btn").click();
     // chat.js itself is a real import here: long enough for it to have arrived.
     for (let i = 0; i < 10; i += 1) await settle();
@@ -75,7 +75,23 @@ describe("Chat loading", () => {
 
     scriptFor("purify.min.js").dispatchEvent(new Event("error"));
     for (let i = 0; i < 100 && !isOpen(); i += 1) await settle();
+    for (let i = 0; i < 5; i += 1) await settle();
+    assert.equal(isOpen(), false, "the window would open unstyled");
+
+    document.getElementById("chat-css").dispatchEvent(new Event("load"));
+    for (let i = 0; i < 100 && !isOpen(); i += 1) await settle();
     assert.equal(isOpen(), true);
+    assert.ok(document.documentElement.classList.contains("chat-styled"));
+  });
+
+  it("fetches Activity's stylesheet when a link to it is pointed at, not before", async () => {
+    const sheet = document.getElementById("activity-css");
+    assert.ok(sheet.hasAttribute("disabled"));
+    document
+      .querySelector('a[data-target="activity"]')
+      .dispatchEvent(new window.Event("pointerover", { bubbles: true }));
+    assert.equal(sheet.hasAttribute("disabled"), false);
+    sheet.dispatchEvent(new Event("load"));
   });
 
   it("shows a reply as escaped text while either script is missing", async () => {

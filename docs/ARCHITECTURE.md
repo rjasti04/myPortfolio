@@ -200,7 +200,8 @@ never starts or stops it. Neither is the Quant worker.
 | Path | Role |
 | :--- | :--- |
 | `index.html` | The whole page. Meta CSP (with three `sha256-` pinned inline scripts), JSON-LD structured data, and eight sections: `home`, `about`, `resume`, `hobbies`, `apps`, `activity`, `contact`, `ai` |
-| `styles.css` | Global stylesheet, ~15.5k lines across 28 `#region` blocks. `grep -n '#region' frontend/styles.css` gives a live map |
+| `styles.css` | Global stylesheet, ~11k lines across 25 `#region` blocks. `grep -n '#region' frontend/styles.css` gives a live map |
+| `activity.css`, `chat.css` | The Activity section; the chat window and AI page. Linked `disabled`; `js/main.js` switches them on |
 | `auth-modal.css` | Account modal, password meter, 2FA and session UI. Linked `disabled`; `js/auth-loader.js` switches it on |
 | `fonts.css`, `fonts/` | **Generated** by `scripts/vendor_fonts.py` — subset Plus Jakarta Sans + Font Awesome |
 | `sw.js` | Service worker: precache install, network-first for documents, stale-while-revalidate for hashed assets, API responses never cached |
@@ -413,6 +414,7 @@ or `require_session_access` (analytics capability token) — before the handler.
    ripple, scroll-to-top and the theme customizer.
 6. **Lazy modules** — `chat.js` loads on first interaction with the chat toggle
    or the `#ai` section, with `vendor/purify.min.js` and `vendor/marked.min.js`; `activity.js` on first interaction with `#activity`.
+   Each waits for its stylesheet (`chat.css`, `activity.css`), which pointing at a link to it already requests.
    Both use `AbortController` so the delegated document listeners are removed
    once the module has loaded.
 7. **Background layer** — *static, and not part of the boot at all*. The

@@ -49,7 +49,7 @@ capability token, and `trackEvent`. Anything talking to the API imports from it.
 
 ## Entry points
 
-### `main.js` (494 lines)
+### `main.js` (510 lines)
 
 Wires everything on `DOMContentLoaded` and owns the lazy-loading policy.
 
@@ -236,12 +236,19 @@ page and settles once each has loaded or failed; one already here is not fetched
 again. The build writes their hashed names into it. A module of its own so that a change to it, unlike one to `main.js`, counts
 as security-sensitive (`.claude/hooks/_risk_paths.py`).
 
-### `lazy-styles.js` (43 lines)
+### `lazy-styles.js` (75 lines)
 
 `enableStylesheet(link, { timeoutMs })` switches on a stylesheet that `index.html`
 links `disabled` and resolves `true` once its rules apply, or `false` when it failed
 or was too slow; it never rejects. A failed link is switched off again so a later
 call fetches it again. Used by `auth-loader.js` and `app-activity.js`.
+
+`loadSectionStyles(name)` does that for `activity.css` or `chat.css` and then puts
+`<name>-styled` on `<html>`, which is what `styles.css` waits for to show the section.
+It does so after a failure as well, since a section without its styles is better than
+none, asks for the file again the next time, and raises `rj:stale-build` (once per file, when online), as
+`loadLazyModule` does. `main.js` calls it when a link to the
+section is pointed at or focused, and again when the section opens.
 
 ### `app-logic.js` (46 lines)
 
@@ -253,7 +260,7 @@ via `module.exports` so the Node test runner can `require` it.
 | `setActiveSection(target, sections, navLinks)` | Toggle `.active` and manage `aria-current` |
 | `getValidHashTarget(hash, getElementById, fallback = "about")` | Resolve a hash to a real section id |
 
-### `theme-bootstrap.js` (112 lines)
+### `theme-bootstrap.js` (133 lines)
 
 Classic script, external so it needs no CSP hash (loaded by `index.html` and
 `privacy.html`). Replays a saved custom palette from
@@ -282,6 +289,10 @@ theme.
 ---
 
 ## Core services
+
+It also requests `activity.css` or `chat.css` when the address is `#activity` or `#ai`,
+and puts `<name>-styled` on `<html>` once it is in. `main.js` would only get to that after
+the page and its modules have arrived.
 
 ### `config.js` (51 lines)
 

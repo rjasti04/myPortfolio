@@ -49,6 +49,7 @@ import { initHomePortrait } from "./home-portrait.js";
 import { PullToRefresh } from "./swipe-handler.js";
 import { initAuthLoader } from "./auth-loader.js";
 import { loadChatLibraries } from "./chat-libraries.js";
+import { loadSectionStyles } from "./lazy-styles.js";
 
 /* Fired when a lazily imported chunk cannot be fetched. Answered below with
    the update banner; activity.js fires it too, for the owner panel's chunk. */
@@ -84,15 +85,20 @@ let chatReady = false;
 let chatModulePromise = null;
 
 function loadChatModule() {
+  void loadSectionStyles("chat"); // again if it failed last time
   if (chatLoaded) return chatModulePromise;
   chatLoaded = true;
   chatModulePromise = loadLazyModule(
     // The last two are chat.js's own imports, which the browser would otherwise
     // ask for only once chat.js has arrived.
     () =>
-      Promise.all([import("./chat.js"), loadChatLibraries(), import("./auth.js"), import("./confirm-dialog.js")]).then(
-        ([module]) => module,
-      ),
+      Promise.all([
+        import("./chat.js"),
+        loadSectionStyles("chat"),
+        loadChatLibraries(),
+        import("./auth.js"),
+        import("./confirm-dialog.js"),
+      ]).then(([module]) => module),
     (module) => {
       module.initChat();
       chatReady = true;
@@ -132,10 +138,11 @@ let activityLoaded = false;
 let activityModulePromise = null;
 
 function loadActivityModule() {
+  void loadSectionStyles("activity"); // again if it failed last time
   if (activityLoaded) return activityModulePromise;
   activityLoaded = true;
   activityModulePromise = loadLazyModule(
-    () => import("./activity.js"),
+    () => Promise.all([import("./activity.js"), loadSectionStyles("activity")]).then(([module]) => module),
     (module) => module.initActivity(),
   ).catch((err) => {
     activityLoaded = false;
@@ -279,6 +286,15 @@ document.addEventListener("DOMContentLoaded", () => {
   // the fallback is for anything that has not, jsdom included.
   const pageScroller = document.scrollingElement || document.documentElement;
   new PullToRefresh(pageScroller, () => window.location.reload());
+
+  // Pointing at a way into Activity or a chat fetches its stylesheet, so that
+  // the section is usually styled by the time it opens.
+  const headStart = ({ target }) => {
+    if (!(target instanceof Element)) return;
+    if (target.closest('[data-target="activity"], a[href="#activity"]')) void loadSectionStyles("activity");
+    if (target.closest('[data-target="ai"], a[href="#ai"], #chat-toggle-btn')) void loadSectionStyles("chat");
+  };
+  for (const type of ["pointerover", "focusin"]) document.addEventListener(type, headStart, { passive: true });
 
   // Lazy-load chat on first interaction with chat widget or AI section
   const chatToggle = document.getElementById("chat-toggle-btn");

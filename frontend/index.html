@@ -194,12 +194,19 @@
     imagesizes="(width <= 900px) min(72vw, 450px), clamp(375px, 40.5vw, 450px)" />
   <link rel="preload" href="styles.css" as="style" />
   <link rel="stylesheet" href="styles.css" />
-  <!-- The account dialog's and the App activity report's styles. A `disabled`
-       stylesheet is not fetched at all until a module removes the attribute
-       (auth-loader.js, app-activity.js), so a visitor who opens neither never
-       downloads them. -->
+  <!-- Styles for the parts most visits never open: Activity, the chat, the
+       account dialog and the App activity report. A `disabled` stylesheet is
+       not fetched at all until a module removes the attribute (main.js,
+       auth-loader.js, app-activity.js). The first two follow styles.css
+       directly because their rules were cut from it. -->
+  <link rel="stylesheet" href="./activity.css" id="activity-css" disabled />
+  <link rel="stylesheet" href="./chat.css" id="chat-css" disabled />
   <link rel="stylesheet" href="./auth-modal.css" id="auth-modal-css" disabled />
   <link rel="stylesheet" href="./admin.css" id="admin-css" disabled />
+  <noscript>
+    <link rel="stylesheet" href="./activity.css" />
+    <link rel="stylesheet" href="./chat.css" />
+  </noscript>
 
   <!-- Self-hosted, subset fonts. These were two render-blocking stylesheets on
        two more origins (fonts.googleapis.com and cdnjs), either of which being
@@ -2017,7 +2024,7 @@
              is the anchor: it sits directly under the greeting while the
              thread is empty and docks to the bottom edge the moment a turn
              exists. The shell mechanics are documented in the AI PAGE region
-             of styles.css. -->
+             of chat.css. -->
         <!-- Visually hidden, and it cannot be the "Ask me anything" heading
              below: that one lives in .ai-empty-view, which is display:none
              the moment a conversation has a turn in it, so promoting it would

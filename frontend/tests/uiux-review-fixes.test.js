@@ -117,7 +117,8 @@ const sheet = (file) => parse(stripComments(source(file)));
 const inlineSheet = (file) =>
   parse(stripComments([...source(file).matchAll(/<style>([\s\S]*?)<\/style>/g)].map((m) => m[1]).join("\n")));
 
-const STYLES = sheet("styles.css");
+// With the two sections cut from it, in the order the page links them.
+const STYLES = ["styles.css", "activity.css", "chat.css"].flatMap(sheet);
 const CHROME = sheet("app-chrome.css");
 const APPS = { crypto: sheet("crypto.css"), json: sheet("json.css"), diff: sheet("diff.css"), cron: sheet("cron.css") };
 

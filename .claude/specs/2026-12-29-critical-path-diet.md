@@ -32,7 +32,7 @@
 | ID | Requirement | Deterministic check |
 | :--- | :--- | :--- |
 | R14 | `styles.css` holds no rule used only by the Activity section; `activity.css` does, linked `disabled`. The same for the chat window and AI page in `chat.css`. The chat launcher button stays in `styles.css` | Build test on the built files |
-| R15 | Activity, the AI page and the chat window look the same as before, in both themes, at 390, 820 and 1440 px, with reduced motion, and with forced colors | `test:visual`; browser comparison against `main` |
+| R15 | Activity, the AI page and the chat window look the same as before, in both themes, at 390, 820 and 1440 px, with reduced motion, and with forced colors. On paper, one that was never opened is left out: it has no styles, and nothing in it but controls (*amended while building*) | `test:visual`; browser comparison against `main` |
 | R16 | A direct visit to `#activity` or `#ai` never paints the section unstyled, and shows it within 4 s if the stylesheet fails | jsdom test; browser check with the file delayed and blocked |
 | R17 | The AI page and Activity are styled with JavaScript off | Browser check |
 | R18 | The critical CSS ceiling is the measured size plus at most 2%, and at most 158 KiB if both parts ship | `npm run build` |
@@ -116,9 +116,15 @@ after `.header-icon-btn`, because both set the same properties at equal weight.
 - Rules for these sections in later regions (mobile fixes, overlays, forced colors,
   reduced motion, blur fallback) move with them, so that nothing in `styles.css` has to win
   over a file that now comes after it.
-- `styles.css` holds a section invisible until its file is ready, under `.js-enabled` only.
-  The link's load, its error or a 4 s timer releases it.
-- `apps/portfolio/index.html` links both new files directly.
+- `styles.css` clips a section (`clip-path`) until its file is ready, under `.js-enabled`
+  only. The link's load, its error or a 4 s timer releases it by putting `activity-styled`
+  or `chat-styled` on `<html>`; a CSS animation does after 4 s if no script runs. *Amended
+  while building: `visibility: hidden` would refuse the focus that opening a section moves
+  to it.*
+- Pointing at or focusing a link to a section requests its file. A visit that opens on one
+  has `theme-bootstrap.js` request it before the first paint. *Added after measuring: left
+  to `main.js`, it came 0.9 s later than today on a slow line.*
+- `apps/portfolio/index.html` links both new files directly, and its `<html>` has both classes.
 - **Stop rule**: if moving the chat rules changes any pixel that one round of fixes does
   not settle, 3b ships with Activity alone, and R14 and R18 are amended to say so.
 

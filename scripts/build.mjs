@@ -406,7 +406,10 @@ const BUDGETS_KIB = { js: 518, css: 378 };
    auth.js, DOMPurify, marked and auth-modal.css are fetched when they are first
    needed. 226.8 -> 111.0 KiB of JS and 227.8 -> 215.1 KiB of CSS (the header's
    account rules moved into styles.css), plus under 2%: 112 and 219. */
-const CRITICAL_BUDGETS_KIB = { js: 112, css: 219 };
+/* Activity's, the AI page's and the chat window's rules moved into activity.css and
+   chat.css, fetched when first wanted (same spec, R18): 215.1 -> 154.3 KiB of CSS.
+   What fetches them is 0.9 KiB of JS on 111.9. Measured plus under 2%: 114 and 157. */
+const CRITICAL_BUDGETS_KIB = { js: 114, css: 157 };
 /* Quant moved out of frontend/ into its own React/TS/Vite app under apps/quant/
    (ADR-038), built into dist/quant/ at deploy time and budgeted independently
    in apps/quant/scripts/check-budget.mjs. */
@@ -699,6 +702,8 @@ async function main() {
   const cssAssets = new Set();
   for (const css of [
     "styles.css",
+    "activity.css",
+    "chat.css",
     "auth-modal.css",
     "fonts.css",
     "admin.css",
