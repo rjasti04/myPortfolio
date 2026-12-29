@@ -120,6 +120,16 @@ function withRefreshLock<T>(fn: () => Promise<T>): Promise<T> {
   return fn();
 }
 
+/** Ends a session nobody holds, so its failure is nobody's to handle. */
+function endSession(refreshToken: string): void {
+  fetch(`${getApiBaseUrl()}/auth/logout`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ refresh_token: refreshToken }),
+    keepalive: true,
+  }).catch(() => {});
+}
+
 function refreshAccessTokenOnce(sentRefreshToken: string | null): Promise<RefreshOutcome> {
   if (refreshInFlight) return refreshInFlight;
 
@@ -151,6 +161,12 @@ function refreshAccessTokenOnce(sentRefreshToken: string | null): Promise<Refres
 
       const data = (await response.json()) as { access_token?: string; refresh_token?: string };
       if (!data.access_token) return { token: null, rejected: false };
+      // Somebody signed out, or in, on some page of the site while this was on its way.
+      // Keeping the pair would undo that. Signing out ended the token before this one.
+      if (getRefreshToken() !== refreshToken) {
+        if (data.refresh_token) endSession(data.refresh_token);
+        return { token: null, rejected: false };
+      }
       setTokens(data.access_token, data.refresh_token);
       return { token: data.access_token, rejected: false };
     } catch {
