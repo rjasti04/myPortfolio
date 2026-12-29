@@ -522,20 +522,22 @@ which carries the account id and role ARN, is only logged.
 - **Markdown is sanitised, and carries no images, form controls or inline
   styles.** `renderBotHTML()` is `finishCodeBlocks(sanitizeReply(marked.parse(text)))`;
   `sanitizeReply` runs `DOMPurify.sanitize(…, RENDER_SANITIZE_CONFIG)`, which
-  sets `FORBID_TAGS` to `img`, `image`, `form`, `input`, `button`, `textarea`,
-  `select`, `option` and `style`, and `FORBID_ATTR` to `style`, `hidden` and `id`. A marked renderer turns a markdown image into a
-  link, and the whole thing degrades to escaped plain text with `<br>` if either
+  allows only the tags and attributes markdown makes and models write
+  (`ALLOWED_TAGS`, `ALLOWED_ATTR`, no `aria-*` or `data-*`) and keeps the text of
+  anything else. A marked renderer turns a markdown image into a link, and the whole thing degrades to escaped plain text with `<br>` if either
   global is missing. DOMPurify's default kept `<img>`, so a reply could make the
   page fetch any URL it named - a tracking pixel, or conversation text carried
   out in the URL; `img-src 'self' data:` backs that. It also kept form controls
   and `style` attributes, which `style-src-attr 'unsafe-inline'` lets through,
   so a prompt-injected reply could draw a full-page "session expired" form
-  posting a password to any path on `formsubmit.co`. `marked` emits neither, so
+  posting a password to any path on `formsubmit.co`. A list of forbidden tags
+  stopped those and still let through `<audio>`, `background=` and a
+  `<label for>` that presses the page's own button. `marked` emits none of it, so
   no legitimate answer loses anything, and the pinned `form-action` (below)
   backs it. A DOMPurify `uponSanitizeAttribute` hook, added and removed around
   that one call (other `DOMPurify.sanitize` callers are untouched), keeps
-  `class` only when every token matches `^(language-|hljs)`; `FORBID_ATTR`
-  drops `hidden` and `id`, so a reply
+  `class` only when every token matches `^(language-|hljs)`; `hidden`
+  and `id` are not on the list, so a reply
   cannot borrow the site's own classes to draw a convincing panel or hide
   content from the reader.
 - **Site theme colours** (ADR-033) reach CSS custom properties only after
@@ -891,7 +893,7 @@ Structured JSON via structlog, with `request_id` on every line.
 | Analytics click tracking records shape, not content | tag name, whether an id exists, link origin — not text or href |
 | A deleted account is deleted | `auth_service.run_account_purger` — 30 days after deletion the row and everything cascading from it goes. "Scheduled for deletion" used to delete nothing |
 | Contact-form messages are stored, with nothing about the sender beyond what they typed | `contact_messages` (`POST /contact`) keeps the name, address and message only - no IP, user agent, session or user link. Rows are deleted 365 days after they arrived (`contact_service.run_contact_retention`), and no contact log line - route, service or `send_contact_email` - carries the name, address or message: they log ids, statuses, exception types, the SMTP host and code, never an exception's text (a driver or SMTP error can echo bound parameters or the address). Storage is capped at `CONTACT_STORE_DAILY_CAP` (200) rows per rolling 24 hours, beyond which nothing is stored (`contact_store_capped`, email still sent), and the count and insert are bounded by `CONTACT_PERSIST_TIMEOUT_SECONDS` (2.0) - the global guard on what an anonymous writer can store, alongside the per-IP `CONTACT_RATE_LIMIT_PER_HOUR`. A honeypot hit stores nothing. Disclosed on `/privacy` ("If you use the contact form") |
-| An account's chat history leaves the browser at sign-out | `chat.js` `dropForeignSessions()` — rows are tagged with the owning account; anonymous conversations stay |
+| An account's chat history leaves the browser at sign-out | `chat.js` `dropForeignSessions()` — rows are tagged with the owning account; anonymous conversations stay. A sign-out in another tab counts (`storage` listener), and an answer that lands after the account changed is discarded |
 | Log lines shown in the admin Logs tab are redacted server-side, before serialization | `log_service.sanitize_text` / `sanitize_data`: whole `Authorization`/`Cookie` values, bearer tokens, bare JWTs, AWS key ids, and password/token/secret/api-key values and keys, applied to the message, host and `raw` alike. It is pattern redaction, so a secret in an unrecognised shape can still show. The API's own lines also pass `redact_registered_secrets` before they are written; the Hunter worker's (`hunter-worker.service`, shipped by Vector since 2026-11-03) and httpd's do not, so the patterns are their only filter. Admin-only (`require_admin`) |
 
 The `robots.txt` disallows `/api/`.

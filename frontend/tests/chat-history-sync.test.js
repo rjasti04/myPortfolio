@@ -720,6 +720,112 @@ describe("Chat history belongs to one account", () => {
     assert.deepEqual(titles(), ["Anonymous"]);
   });
 
+  // The account can change while an answer is on its way: it is then the
+  // previous account's, whoever is signed in when it lands.
+  const signInAs = (sub) => {
+    dom.window.localStorage.setItem(AUTH_TOKEN_KEY, jwt(sub));
+    dom.window.dispatchEvent(new dom.window.Event("auth-changed"));
+  };
+  const held = () => {
+    const waiting = [];
+    const handler = () => new Promise((resolve) => waiting.push(resolve));
+    return { handler, waiting };
+  };
+  const ok = (body) => ({ ok: true, status: 200, json: async () => body });
+  const phoneChat = conversation("99999999-9999-4999-8999-999999999999", "First account", "2026-01-01T00:00:00Z");
+
+  for (const [label, move] of [
+    ["somebody signs out", () => signOut()],
+    ["another account signs in", () => signInAs("user-2")],
+  ]) {
+    it(`discards a history list that answers after ${label}`, async () => {
+      dom.window.localStorage.setItem(AUTH_TOKEN_KEY, jwt("user-1"));
+      dom.window.localStorage.setItem(STORAGE_KEY, JSON.stringify([local("1700000000001", "Anonymous")]));
+      const { handler, waiting } = held();
+      handlers["/chat/history"] = handler;
+      initChat();
+      await settle();
+      handlers["/chat/history"] = listing();
+      move();
+      waiting[0](ok({ conversations: [phoneChat] }));
+      await settle();
+
+      assert.deepEqual(titles(), ["Anonymous"]);
+      assert.equal(stored()[0].ownerId, undefined, "nor is a row given to the wrong account");
+    });
+
+    it(`discards a transcript that answers after ${label}`, async () => {
+      dom.window.localStorage.setItem(AUTH_TOKEN_KEY, jwt("user-1"));
+      // Untagged, from before tagging: another account signing in keeps the row.
+      const stub = local("1700000000002", "Old stub", { remote: true, messages: [] });
+      dom.window.localStorage.setItem(STORAGE_KEY, JSON.stringify([stub, local("1700000000001", "Anonymous")]));
+      const { handler, waiting } = held();
+      handlers["/chat/history/"] = handler;
+      handlers["/chat/history"] = listing();
+      initChat();
+      await settle();
+      assert.equal(waiting.length, 1, "the active stub is fetched on load");
+      move();
+      waiting[0](ok({ messages: [{ role: "assistant", content: "A private answer" }] }));
+      await settle();
+
+      assert.doesNotMatch(dom.window.localStorage.getItem(STORAGE_KEY), /A private answer/);
+      assert.doesNotMatch(document.getElementById("ai-page-messages").textContent, /A private answer/);
+    });
+  }
+
+  /* Another tab's sign-in or sign-out reaches this one only as a `storage` event. */
+  const fromAnotherTab = (key) =>
+    dom.window.dispatchEvent(new dom.window.StorageEvent("storage", { key, storageArea: dom.window.localStorage }));
+
+  for (const [label, key] of [
+    ["signs out", AUTH_TOKEN_KEY],
+    ["clears the site's storage", null],
+  ]) {
+    it(`drops the account's rows when another tab ${label}`, async () => {
+      dom.window.localStorage.setItem(AUTH_TOKEN_KEY, jwt("user-1"));
+      dom.window.localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify([local("1700000000002", "Mine", { ownerId: "user-1" }), local("1700000000001", "Anonymous")]),
+      );
+      initChat();
+      await settle();
+      assert.match(document.getElementById("ai-page-messages").textContent, /Mine/);
+
+      dom.window.localStorage.removeItem(AUTH_TOKEN_KEY);
+      if (key === null) dom.window.localStorage.clear();
+      fromAnotherTab(key);
+      await settle();
+
+      assert.deepEqual(titles(), ["Anonymous"]);
+      assert.doesNotMatch(document.getElementById("ai-page-messages").textContent, /Mine/);
+      assert.ok(![...document.querySelectorAll(".history-item-open")].some((b) => b.textContent === "Mine"));
+    });
+  }
+
+  it("lists the new account's chats when another tab switches, and nothing on a renewed token", async () => {
+    let lists = 0;
+    dom.window.localStorage.setItem(AUTH_TOKEN_KEY, jwt("user-1"));
+    handlers["/chat/history"] = async () => {
+      lists += 1;
+      return ok({ conversations: getTokenSubject() === "user-2" ? [{ ...phoneChat, title: "Second account" }] : [] });
+    };
+    initChat();
+    await settle();
+    assert.equal(lists, 1);
+
+    dom.window.localStorage.setItem(AUTH_TOKEN_KEY, `${jwt("user-1")}renewed`);
+    fromAnotherTab(AUTH_TOKEN_KEY);
+    await settle();
+    assert.equal(lists, 1, "the same account: nothing to fetch");
+
+    dom.window.localStorage.setItem(AUTH_TOKEN_KEY, jwt("user-2"));
+    fromAnotherTab(AUTH_TOKEN_KEY);
+    await settle();
+    assert.equal(lists, 2);
+    assert.ok(titles().includes("Second account"));
+  });
+
   it("drops server stubs stored before tagging when nobody is signed in", async () => {
     dom.window.localStorage.setItem(
       STORAGE_KEY,
