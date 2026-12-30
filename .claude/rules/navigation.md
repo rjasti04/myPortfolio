@@ -29,11 +29,11 @@ these files the number here has to move with it.
 | `frontend/index.html` | 2,813 | ~43,500 | `grep -n '<section id=' frontend/index.html` for the 8-section map. |
 | `frontend/js/chat.js` | 3,005 | ~33,500 | One large `initChat()`; almost nothing is top-level. Map it with `grep -nE '^\s{2,6}(async )?function \w+' frontend/js/chat.js` (64 hits). |
 | `frontend/js/auth-ui.js` | 2,220 | ~25,500 | Same shape — one `initAuthUI()`. Use `grep -nE '^\s{2,6}(async )?function \w+' frontend/js/auth-ui.js` (28 hits). |
-| `apps/quant/package-lock.json` | 6,709 | ~63,000 | Never read. `apps/quant/package.json` lists every direct dep. |
-| `apps/quant/src/pages/DeploymentWorkspacePage.tsx` | 1,967 | ~23,000 | The page is its last component. `grep -nE '^(export )?function \w+' apps/quant/src/pages/DeploymentWorkspacePage.tsx` (7 hits), then `sed -n`. |
-| `apps/quant/src/pages/ValidationPage.tsx` | 962 | ~11,500 | Same shape: `grep -nE '^(export )?function \w+' apps/quant/src/pages/ValidationPage.tsx` (5 hits). |
-| `apps/quant/src/pages/RiskPage.tsx` | 1,109 | ~11,500 | One component per panel: `grep -nE '^(export )?function \w+' apps/quant/src/pages/RiskPage.tsx` (5 hits). |
-| `apps/quant/src/components/charts/QuantCharts.tsx` | 1,115 | ~10,500 | One component per chart: `grep -nE '^(export )?function \w+' apps/quant/src/components/charts/QuantCharts.tsx` (9 hits). |
+| `apps/quant/package-lock.json` | 6,636 | ~62,500 | Never read. `apps/quant/package.json` lists every direct dep. |
+| `apps/quant/src/pages/DeploymentWorkspacePage.tsx` | 1,263 | ~14,500 | The page is its last component. `grep -nE '^(export )?function \w+' apps/quant/src/pages/DeploymentWorkspacePage.tsx` (6 hits), then `sed -n`. |
+| `apps/quant/src/pages/ValidationPage.tsx` | 794 | ~9,000 | Same shape: `grep -nE '^(export )?function \w+' apps/quant/src/pages/ValidationPage.tsx` (7 hits). |
+| `apps/quant/src/pages/RiskPage.tsx` | 906 | ~9,000 | One component per panel: `grep -nE '^(export )?function \w+' apps/quant/src/pages/RiskPage.tsx` (7 hits). |
+| `apps/quant/src/components/charts/QuantCharts.tsx` | 863 | ~8,000 | One component per chart: `grep -nE '^(export )?function \w+' apps/quant/src/components/charts/QuantCharts.tsx` (13 hits). |
 
 `server/.venv/`, **once you have created one locally**, holds thousands of
 dependency files, far more than the repository's own. It is gitignored, so ripgrep-backed

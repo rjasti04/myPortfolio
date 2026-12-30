@@ -516,16 +516,16 @@ test("drives Paper Trading charts, 25-row Risk Matrix (Step-Up), Data Explorer, 
 
   // 1. Paper Trading -> live Account Equity & Drawdown canvases + Deployment NAV canvas
   await page.goto("/quant/paper");
-  await expect(page.getByRole("heading", { level: 1, name: "Paper Trading" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Paper book" })).toBeVisible();
   await expect(page.locator("canvas")).toHaveCount(2);
-  await page.getByRole("tab", { name: /Deployment NAV/i }).click();
+  await page.getByRole("tab", { name: /^By strategy/ }).click();
   await expect(page.locator("canvas")).toHaveCount(1);
 
   // 2. Risk & Limits -> 25-row C2 Portfolio Matrix with Step-Up save
   await page.goto("/quant/risk");
-  await expect(page.getByRole("heading", { level: 1, name: "Risk & Limits" })).toBeVisible();
-  await page.getByRole("tab", { name: /Portfolio Matrix \(25\)/i }).click();
-  const grossSoft = page.getByLabel("Gross exposure (soft)");
+  await expect(page.getByRole("heading", { level: 1, name: "Limits" })).toBeVisible();
+  await page.getByRole("tab", { name: "Portfolio limits (25)" }).click();
+  const grossSoft = page.getByLabel("Everything held (soft)");
   await grossSoft.fill("0.85");
   await page.getByRole("button", { name: /Save portfolio limits \(1\)/i }).click();
   await expect(page.getByRole("heading", { name: "Confirm it is you" })).toBeVisible();
@@ -536,15 +536,15 @@ test("drives Paper Trading charts, 25-row Risk Matrix (Step-Up), Data Explorer, 
 
   // 3. Data & Instruments -> ?q=SPY auto-search
   await page.goto("/quant/data?q=SPY");
-  await expect(page.getByRole("heading", { level: 1, name: "Data & Instruments" })).toBeVisible();
-  await expect(page.getByText("#199059 · SFP")).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Data" })).toBeVisible();
+  await expect(page.getByText("Tradable, in fractions too")).toBeVisible();
 
   // 4. Alerts -> Acknowledge decrements Open (1) -> Open (0)
   await page.goto("/quant/alerts");
-  await expect(page.getByRole("button", { name: "Open (1)" })).toBeVisible();
-  await page.getByLabel(/Acknowledgement note/i).fill("Reconciled after fill");
-  await page.getByRole("button", { name: "Acknowledge: Paper position drift detected" }).click();
-  await expect(page.getByRole("button", { name: "Open (0)" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Open 1" })).toBeVisible();
+  await page.getByLabel("Note (optional)").fill("Reconciled after fill");
+  await page.getByRole("button", { name: "Mark as seen: Paper position drift detected" }).click();
+  await expect(page.getByRole("button", { name: "Open 0" })).toBeVisible();
 
   expect(consoleErrors).toEqual([]);
   expect(thirdPartyRequests).toEqual([]);
@@ -653,12 +653,12 @@ test("enforces ADR-037 read-only Risk & Alerts views for research-only superuser
   );
 
   await page.goto("/quant/risk");
-  await expect(page.getByText("Research access — read-only view")).toBeVisible();
+  await expect(page.getByText(/You can read them, not change them/i)).toBeVisible();
   await expect(page.getByRole("button", { name: /Save account limits/i })).toHaveCount(0);
 
   await page.goto("/quant/alerts");
-  await expect(page.getByText("Research access — read-only inbox")).toBeVisible();
-  await expect(page.getByRole("button", { name: /Acknowledge/i })).toHaveCount(0);
+  await expect(page.getByText(/You can read alerts\. The site owner marks them as seen/i)).toBeVisible();
+  await expect(page.getByRole("button", { name: /Mark as seen/i })).toHaveCount(0);
 
   expect(consoleErrors).toEqual([]);
   expect(thirdPartyRequests).toEqual([]);

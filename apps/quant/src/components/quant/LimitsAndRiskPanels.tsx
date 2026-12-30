@@ -1,22 +1,30 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowRight, Check, Shield, Sliders, Wand2 } from "lucide-react";
+import { Wand2 } from "lucide-react";
 import { quantSend } from "@/api/client";
 import { quantKeys, quantQueries } from "@/api/queries";
 import type { BudgetsOut, DeploymentOut, DollarLimitsIn, RiskThresholdsIn } from "@/api/types";
 import { useAuth } from "@/auth/AuthContext";
 import { useStepUp } from "@/auth/StepUpContext";
-import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent, CardHeader } from "@/components/ui/Card";
+import { Facts } from "@/components/ui/Facts";
+import { Field } from "@/components/ui/Field";
 import { buildReturnHref } from "@/components/ui/ReturnToBanner";
 import { Select } from "@/components/ui/Select";
 import { InlineAlert } from "@/components/ui/States";
 import { Switch } from "@/components/ui/Switch";
 import { useToast } from "@/components/ui/Toast";
-import { fmtMoney, fmtNum, fmtPct, humanize } from "@/lib/format";
+import { fmtMoney, fmtNum, fmtPct } from "@/lib/format";
 import { validateNumberString } from "@/lib/params-schema";
+
+const MONEY_LABELS = {
+  capital: "Money this strategy may use",
+  order: "Largest single order",
+  daily: "Most it may trade in a day",
+  position: "Largest single holding",
+} as const;
 
 const MONEY_RULE = { min: 0.01, max: 10_000_000_000, decimals: 2 };
 const FRACTION_RULE = { above: 0, below: 1, decimals: 6 };
@@ -166,96 +174,57 @@ export function LimitsAndRiskPanels({
   }, [isDirty, onDirtyChange, limitsSyncKey, riskSyncKey]);
 
   if (isResearchOnly) {
+    const { limits, budget } = deployment;
     return (
-      <div className="space-y-4">
-        <InlineAlert tone="info" title="Owner-managed controls (ADR-037)">
-          Dollar limits, risk budgets, and risk thresholds are configured by the site owner. Current values are shown
-          read-only below.
-        </InlineAlert>
-        <div className="grid gap-4 lg:grid-cols-2">
-          <Card>
-            <CardHeader title="Dollar limits &amp; risk budget" icon={<Sliders className="h-4 w-4" />} />
-            <CardContent className="space-y-2 text-xs">
-              {deployment.limits ? (
-                <dl className="grid grid-cols-2 gap-2">
-                  <div>
-                    <dt className="text-[var(--q-text-muted)]">Allocated capital</dt>
-                    <dd className="q-num font-medium">{fmtMoney(deployment.limits.allocated_capital)}</dd>
-                  </div>
-                  <div>
-                    <dt className="text-[var(--q-text-muted)]">Max per order</dt>
-                    <dd className="q-num font-medium">{fmtMoney(deployment.limits.max_order_notional)}</dd>
-                  </div>
-                  <div>
-                    <dt className="text-[var(--q-text-muted)]">Max per day</dt>
-                    <dd className="q-num font-medium">{fmtMoney(deployment.limits.max_daily_notional)}</dd>
-                  </div>
-                  <div>
-                    <dt className="text-[var(--q-text-muted)]">Max per position</dt>
-                    <dd className="q-num font-medium">{fmtMoney(deployment.limits.max_position_notional)}</dd>
-                  </div>
-                </dl>
-              ) : (
-                <p className="text-[var(--q-text-secondary)]">Dollar limits are not set yet.</p>
-              )}
-              <div className="border-t border-[var(--q-border-subtle)] pt-2">
-                <p className="text-[var(--q-text-muted)]">
-                  Risk budget:{" "}
-                  <span className="q-num text-[var(--q-text-primary)]">
-                    {deployment.budget.is_default
-                      ? "Equal per cluster (default)"
-                      : fmtPct(deployment.budget.budget_vol)}
-                  </span>
-                  {deployment.budget.cluster_override ? ` · Cluster: ${deployment.budget.cluster_override}` : ""}
-                </p>
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader
-              title="Risk thresholds"
-              description={r.is_default ? "Using standard defaults" : "Custom stored thresholds"}
-              icon={<Shield className="h-4 w-4" />}
-            />
-            <CardContent>
-              <dl className="grid grid-cols-2 gap-2 text-xs">
-                <div>
-                  <dt className="text-[var(--q-text-muted)]">Stop-loss</dt>
-                  <dd className="q-num font-medium">{r.stop_loss_pct !== null ? fmtPct(r.stop_loss_pct) : "Off"}</dd>
-                </div>
-                <div>
-                  <dt className="text-[var(--q-text-muted)]">Trailing stop</dt>
-                  <dd className="q-num font-medium">
-                    {r.trailing_stop_kind === "pct"
-                      ? `Percentage, ${fmtPct(r.trailing_stop_value)}`
+      <div className="space-y-5">
+        <InlineAlert tone="info">The site owner sets these. You can read them, not change them.</InlineAlert>
+        <Card>
+          <CardHeader title="What it may spend" />
+          <CardContent className="pt-3">
+            {limits ? (
+              <Facts
+                items={[
+                  { label: MONEY_LABELS.capital, value: fmtMoney(limits.allocated_capital) },
+                  { label: MONEY_LABELS.order, value: fmtMoney(limits.max_order_notional) },
+                  { label: MONEY_LABELS.daily, value: fmtMoney(limits.max_daily_notional) },
+                  { label: MONEY_LABELS.position, value: fmtMoney(limits.max_position_notional) },
+                ]}
+              />
+            ) : (
+              <p>No money limits yet.</p>
+            )}
+            <p className="mt-4 text-[var(--q-text-secondary)]">
+              Risk budget: {budget.is_default ? "an equal share for each group" : `${fmtPct(budget.budget_vol)} a year`}
+              {budget.cluster_override ? `. Group: ${budget.cluster_override}` : ""}
+            </p>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader title="Automatic brakes" meta={r.is_default ? "Standard settings" : "Custom settings"} />
+          <CardContent className="pt-3">
+            <Facts
+              items={[
+                { label: "Stop-loss", value: r.stop_loss_pct !== null ? fmtPct(r.stop_loss_pct) : "Off" },
+                {
+                  label: "Trailing stop",
+                  value:
+                    r.trailing_stop_kind === "pct"
+                      ? fmtPct(r.trailing_stop_value)
                       : r.trailing_stop_kind === "atr"
-                        ? `${fmtNum(r.trailing_stop_value)} × ATR(20)`
-                        : "Off"}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-[var(--q-text-muted)]">Daily loss limit</dt>
-                  <dd className="q-num font-medium">{r.daily_loss_pct !== null ? fmtPct(r.daily_loss_pct) : "Off"}</dd>
-                </div>
-                <div>
-                  <dt className="text-[var(--q-text-muted)]">Stop check</dt>
-                  <dd className="font-medium">{humanize(r.stop_check)}</dd>
-                </div>
-                <div>
-                  <dt className="text-[var(--q-text-muted)]">Drawdown ladder</dt>
-                  <dd className="font-medium">{r.drawdown_ladder ? "On" : "Off"}</dd>
-                </div>
-                <div>
-                  <dt className="text-[var(--q-text-muted)]">Active breakdown</dt>
-                  <dd className="q-num font-medium">
-                    {r.active_breakdown ? `On (${r.breakdown_multiple ?? "—"}×)` : "Off"}
-                  </dd>
-                </div>
-              </dl>
-            </CardContent>
-          </Card>
-        </div>
+                        ? `${fmtNum(r.trailing_stop_value)} × the average daily range`
+                        : "Off",
+                },
+                { label: "Daily loss limit", value: r.daily_loss_pct !== null ? fmtPct(r.daily_loss_pct) : "Off" },
+                { label: "Stops are checked", value: r.stop_check === "close" ? "At the close" : "During the day" },
+                { label: "Drawdown ladder", value: r.drawdown_ladder ? "On" : "Off" },
+                {
+                  label: "Loss compared with the test",
+                  value: r.breakdown_multiple !== null ? `${fmtNum(r.breakdown_multiple)} ×` : "Off",
+                },
+              ]}
+            />
+          </CardContent>
+        </Card>
       </div>
     );
   }
@@ -291,19 +260,19 @@ export function LimitsAndRiskPanels({
   const saveLimitsAndBudget = async () => {
     setLimitsError(null);
     const allocated = validateNumberString(allocatedText, {
-      label: "Allocated capital",
+      label: MONEY_LABELS.capital,
       ...MONEY_RULE,
     });
     const maxOrder = validateNumberString(maxOrderText, {
-      label: "Max per order",
+      label: MONEY_LABELS.order,
       ...MONEY_RULE,
     });
     const maxDaily = validateNumberString(maxDailyText, {
-      label: "Max traded per day",
+      label: MONEY_LABELS.daily,
       ...MONEY_RULE,
     });
     const maxPos = validateNumberString(maxPosText, {
-      label: "Max per position",
+      label: MONEY_LABELS.position,
       ...MONEY_RULE,
     });
     const budgetVol = validateNumberString(budgetVolText, {
@@ -320,16 +289,16 @@ export function LimitsAndRiskPanels({
       return;
     }
     if (maxOrder.value! > maxDaily.value!) {
-      setLimitsError("The per-order cap cannot be above the daily cap.");
+      setLimitsError("The largest single order cannot be above what it may trade in a day.");
       return;
     }
     if (maxPos.value! > allocated.value!) {
-      setLimitsError("The position cap cannot be above the allocated capital.");
+      setLimitsError("The largest single holding cannot be above the money this strategy may use.");
       return;
     }
     const cleanCluster = clusterOverride.trim() || null;
     if (cleanCluster && cleanCluster.length > 64) {
-      setLimitsError("Cluster override must be at most 64 characters.");
+      setLimitsError("The group name can have at most 64 characters.");
       return;
     }
 
@@ -353,7 +322,7 @@ export function LimitsAndRiskPanels({
     }
     if (!limitsRes.ok || !limitsRes.data) {
       setSavingLimits(false);
-      setLimitsError(limitsRes.message || "Could not save dollar limits.");
+      setLimitsError(limitsRes.message || "Could not save the money limits.");
       return;
     }
 
@@ -385,7 +354,7 @@ export function LimitsAndRiskPanels({
       if (!budgetRes.ok) {
         setSavingLimits(false);
         onUpdated(latestDep);
-        setLimitsError(budgetRes.message || "Dollar limits saved, but risk budget failed.");
+        setLimitsError(budgetRes.message || "The money limits are saved, but the risk budget is not.");
         return;
       }
       const refreshed = await quantSend<DeploymentOut>(`/deployments/${encodeURIComponent(deployment.id)}`);
@@ -396,34 +365,34 @@ export function LimitsAndRiskPanels({
 
     setSavingLimits(false);
     onUpdated(latestDep);
-    notify({ title: "Dollar limits saved", tone: "positive" });
+    notify({ title: "Money limits saved", tone: "positive" });
   };
 
   const saveRiskThresholds = async () => {
     setRiskError(null);
     const stopLoss = stopLossOn
-      ? validateNumberString(stopLossText, { label: "Stop-loss", ...FRACTION_RULE })
+      ? validateNumberString(stopLossText, { label: "Stop-loss fraction", ...FRACTION_RULE })
       : { value: null, error: null };
     const dailyLoss = dailyLossOn
-      ? validateNumberString(dailyLossText, { label: "Daily loss limit", ...FRACTION_RULE })
+      ? validateNumberString(dailyLossText, { label: "Daily loss fraction", ...FRACTION_RULE })
       : { value: null, error: null };
     const breakdown = breakdownOn
-      ? validateNumberString(breakdownText, { label: "Breakdown multiple", ...MULTIPLE_RULE })
+      ? validateNumberString(breakdownText, { label: "Times the worst tested fall", ...MULTIPLE_RULE })
       : { value: null, error: null };
     const volBreach = volBreachOn
       ? validateNumberString(volBreachText, {
-          label: "Volatility breach multiple",
+          label: "Times the risk budget",
           ...MULTIPLE_RULE,
         })
       : { value: null, error: null };
     const reentry = validateNumberString(reentryText, {
-      label: "Re-entry cooldown",
+      label: "Wait after a stop",
       integer: true,
       min: 0,
       max: 63,
     });
     const losing = validateNumberString(losingText, {
-      label: "Losing stop cooldown",
+      label: "Wait after a loss",
       integer: true,
       min: 0,
       max: 63,
@@ -477,228 +446,153 @@ export function LimitsAndRiskPanels({
     setSavingRisk(false);
     if (!res) return;
     if (!res.ok || !res.data) {
-      setRiskError(res.message || "Could not save risk thresholds.");
+      setRiskError(res.message || "Could not save the automatic brakes.");
       return;
     }
     onUpdated(res.data);
-    notify({ title: "Risk thresholds saved", tone: "positive" });
+    notify({ title: "Automatic brakes saved", tone: "positive" });
+  };
+
+  const brake = {
+    inputMode: "decimal" as const,
+    numeric: true,
   };
 
   return (
     <div className="space-y-5">
-      {/* Dollar limits & risk budget */}
       <Card>
         <CardHeader
-          title="Dollar limits &amp; risk budget"
-          description="Required only before activating on paper. Raising a stored limit or budget requires Step-Up re-authentication."
-          icon={<Sliders className="h-4 w-4" />}
-          actions={
-            canQuickFillCaps ? (
-              <Button
-                variant="outline"
-                size="sm"
-                leftIcon={<Wand2 className="h-3.5 w-3.5" />}
-                onClick={quickFillStandardCaps}
-              >
-                Auto-fill caps from capital
-              </Button>
-            ) : undefined
-          }
+          title="What it may spend"
+          description="Needed before it can run on paper. Raising one later asks for your password and authenticator code."
         />
-        <CardContent className="space-y-4">
+        <CardContent className="space-y-5">
           {globalLimits ? (
-            <div className="flex flex-wrap gap-4 rounded-[var(--q-radius-sm)] border border-[var(--q-border-subtle)] bg-[var(--q-bg-inset)] px-3.5 py-2.5 text-xs">
-              <span>
-                <span className="text-[var(--q-text-muted)]">Account cap: </span>
-                <span className="q-num font-medium">{fmtMoney(globalLimits.total_capital_cap)}</span>
-              </span>
-              <span>
-                <span className="text-[var(--q-text-muted)]">Available room: </span>
-                <span className="q-num font-semibold text-[var(--q-positive)]">{fmtMoney(remainingCap)}</span>
-              </span>
-              <span>
-                <span className="text-[var(--q-text-muted)]">Order cap: </span>
-                <span className="q-num font-medium">{fmtMoney(globalLimits.max_order_notional)}</span>
-              </span>
-              <span>
-                <span className="text-[var(--q-text-muted)]">Daily cap: </span>
-                <span className="q-num font-medium">{fmtMoney(globalLimits.max_daily_notional)}</span>
-              </span>
-            </div>
+            <p>
+              The account has <strong className="q-num font-semibold">{fmtMoney(remainingCap)}</strong> free of{" "}
+              <span className="q-num">{fmtMoney(globalLimits.total_capital_cap, 0)}</span>. Its own limits are{" "}
+              <span className="q-num">{fmtMoney(globalLimits.max_order_notional, 0)}</span> an order and{" "}
+              <span className="q-num">{fmtMoney(globalLimits.max_daily_notional, 0)}</span> a day.
+            </p>
           ) : globalLimitsQuery.isSuccess ? (
-            <InlineAlert tone="warning" title="Account-wide limits not set yet">
-              Set your account-wide capital and order caps first before activating this strategy on simulated paper.{" "}
+            <InlineAlert tone="warning" title="The account has no limits yet">
+              Set the limits for the whole account first. This strategy has to fit inside them.{" "}
               <Link
                 to={buildReturnHref("/risk", `/deployments/${deployment.id}?step=limits`, deployment.name)}
-                className="inline-flex items-center gap-0.5 font-medium text-[var(--q-accent)] underline"
+                className="font-semibold text-[var(--q-accent)] underline underline-offset-4"
               >
-                <span>Open Risk &amp; Limits</span>
-                <ArrowRight className="h-3 w-3" aria-hidden="true" />
+                Open Limits
               </Link>
             </InlineAlert>
           ) : null}
 
-          <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
-            <div className="space-y-1">
-              <label
-                htmlFor={`${idPrefix}-allocated`}
-                className="block text-xs font-medium text-[var(--q-text-secondary)]"
+          <div className="grid gap-x-6 gap-y-5 sm:grid-cols-2">
+            <Field
+              id={`${idPrefix}-allocated`}
+              label={MONEY_LABELS.capital}
+              hint="In dollars. It starts with a quarter of this and grows each month it behaves."
+              inputMode="decimal"
+              numeric
+              disabled={disabled}
+              value={allocatedText}
+              onValueChange={setAllocatedText}
+            />
+            <div className="flex flex-col items-start justify-end">
+              <Button
+                leftIcon={<Wand2 className="h-4 w-4" />}
+                disabled={!canQuickFillCaps}
+                onClick={quickFillStandardCaps}
               >
-                Allocated capital ($)
-              </label>
-              <input
-                id={`${idPrefix}-allocated`}
-                type="text"
-                inputMode="decimal"
-                disabled={disabled}
-                placeholder="e.g. 25000"
-                value={allocatedText}
-                onChange={(e) => setAllocatedText(e.target.value)}
-                className="q-num h-9 w-full rounded-[var(--q-radius-sm)] border border-[var(--q-border-default)] bg-[var(--q-bg-inset)] px-2.5 text-sm text-[var(--q-text-primary)]"
-              />
-            </div>
-
-            <div className="space-y-1">
-              <label
-                htmlFor={`${idPrefix}-max-order`}
-                className="block text-xs font-medium text-[var(--q-text-secondary)]"
-              >
-                Max per order ($)
-              </label>
-              <input
-                id={`${idPrefix}-max-order`}
-                type="text"
-                inputMode="decimal"
-                disabled={disabled}
-                placeholder="≤ daily cap"
-                value={maxOrderText}
-                onChange={(e) => setMaxOrderText(e.target.value)}
-                className="q-num h-9 w-full rounded-[var(--q-radius-sm)] border border-[var(--q-border-default)] bg-[var(--q-bg-inset)] px-2.5 text-sm text-[var(--q-text-primary)]"
-              />
-            </div>
-
-            <div className="space-y-1">
-              <label
-                htmlFor={`${idPrefix}-max-daily`}
-                className="block text-xs font-medium text-[var(--q-text-secondary)]"
-              >
-                Max traded per day ($)
-              </label>
-              <input
-                id={`${idPrefix}-max-daily`}
-                type="text"
-                inputMode="decimal"
-                disabled={disabled}
-                placeholder="e.g. 10000"
-                value={maxDailyText}
-                onChange={(e) => setMaxDailyText(e.target.value)}
-                className="q-num h-9 w-full rounded-[var(--q-radius-sm)] border border-[var(--q-border-default)] bg-[var(--q-bg-inset)] px-2.5 text-sm text-[var(--q-text-primary)]"
-              />
-            </div>
-
-            <div className="space-y-1">
-              <label
-                htmlFor={`${idPrefix}-max-pos`}
-                className="block text-xs font-medium text-[var(--q-text-secondary)]"
-              >
-                Max per position ($)
-              </label>
-              <input
-                id={`${idPrefix}-max-pos`}
-                type="text"
-                inputMode="decimal"
-                disabled={disabled}
-                placeholder="≤ allocated capital"
-                value={maxPosText}
-                onChange={(e) => setMaxPosText(e.target.value)}
-                className="q-num h-9 w-full rounded-[var(--q-radius-sm)] border border-[var(--q-border-default)] bg-[var(--q-bg-inset)] px-2.5 text-sm text-[var(--q-text-primary)]"
-              />
-            </div>
-          </div>
-
-          <div className="grid gap-3.5 border-t border-[var(--q-border-subtle)] pt-4 sm:grid-cols-2">
-            <div className="space-y-1">
-              <label
-                htmlFor={`${idPrefix}-budget-vol`}
-                className="block text-xs font-medium text-[var(--q-text-secondary)]"
-              >
-                Risk budget (annual vol fraction, optional)
-              </label>
-              <input
-                id={`${idPrefix}-budget-vol`}
-                type="text"
-                inputMode="decimal"
-                disabled={disabled}
-                placeholder="Equal per cluster (default)"
-                value={budgetVolText}
-                onChange={(e) => setBudgetVolText(e.target.value)}
-                className="q-num h-9 w-full rounded-[var(--q-radius-sm)] border border-[var(--q-border-default)] bg-[var(--q-bg-inset)] px-2.5 text-sm text-[var(--q-text-primary)]"
-              />
-              <p className="text-[11px] text-[var(--q-text-muted)]">
-                In (0, 0.25]. Leave blank for equal-per-cluster budget.
+                Fill in the other three
+              </Button>
+              <p className="mt-1 text-xs text-[var(--q-text-secondary)]">
+                Uses 10% an order, 25% a day and 25% a holding.
               </p>
             </div>
+            <Field
+              id={`${idPrefix}-max-order`}
+              label={MONEY_LABELS.order}
+              hint="In dollars. No higher than the daily limit."
+              inputMode="decimal"
+              numeric
+              disabled={disabled}
+              value={maxOrderText}
+              onValueChange={setMaxOrderText}
+            />
+            <Field
+              id={`${idPrefix}-max-daily`}
+              label={MONEY_LABELS.daily}
+              hint="In dollars, buys and sells together."
+              inputMode="decimal"
+              numeric
+              disabled={disabled}
+              value={maxDailyText}
+              onValueChange={setMaxDailyText}
+            />
+            <Field
+              id={`${idPrefix}-max-pos`}
+              label={MONEY_LABELS.position}
+              hint="In dollars. No higher than the money it may use."
+              inputMode="decimal"
+              numeric
+              disabled={disabled}
+              value={maxPosText}
+              onValueChange={setMaxPosText}
+            />
+          </div>
 
-            <div className="space-y-1">
-              <label
-                htmlFor={`${idPrefix}-cluster`}
-                className="block text-xs font-medium text-[var(--q-text-secondary)]"
-              >
-                Cluster override (optional)
-              </label>
-              <input
+          <details open={budgetVolText !== "" || clusterOverride !== "" || undefined}>
+            <summary className="min-h-6 cursor-pointer text-sm font-semibold">Share of the risk (optional)</summary>
+            <div className="mt-3 grid gap-x-6 gap-y-5 sm:grid-cols-2">
+              <Field
+                id={`${idPrefix}-budget-vol`}
+                label="Risk budget"
+                hint="Yearly volatility as a fraction, up to 0.25. Empty means an equal share for each group."
+                inputMode="decimal"
+                numeric
+                disabled={disabled}
+                value={budgetVolText}
+                onValueChange={setBudgetVolText}
+              />
+              <Field
                 id={`${idPrefix}-cluster`}
-                type="text"
+                label="Group"
+                hint="Strategies in one group share its risk. Empty lets the worker group them."
                 maxLength={64}
                 disabled={disabled}
-                placeholder="Worker clustering (default)"
                 value={clusterOverride}
-                onChange={(e) => setClusterOverride(e.target.value)}
-                className="h-9 w-full rounded-[var(--q-radius-sm)] border border-[var(--q-border-default)] bg-[var(--q-bg-inset)] px-2.5 text-sm text-[var(--q-text-primary)]"
+                onValueChange={setClusterOverride}
               />
             </div>
-          </div>
+          </details>
 
           {limitsError && <InlineAlert tone="negative">{limitsError}</InlineAlert>}
-
-          <div className="flex justify-end">
-            <Button
-              variant="primary"
-              leftIcon={<Check className="h-4 w-4" />}
-              loading={savingLimits}
-              disabled={disabled}
-              onClick={() => void saveLimitsAndBudget()}
-            >
-              Save dollar limits
-            </Button>
-          </div>
+          <Button
+            variant="primary"
+            loading={savingLimits}
+            disabled={disabled}
+            onClick={() => void saveLimitsAndBudget()}
+          >
+            Save money limits
+          </Button>
         </CardContent>
       </Card>
 
-      {/* Risk thresholds */}
       <Card>
         <CardHeader
-          title="Risk thresholds"
-          description={
-            r.is_default
-              ? "Currently using standard defaults. Loosening any threshold requires Step-Up re-authentication."
-              : "Stored thresholds. Loosening any threshold requires Step-Up re-authentication."
-          }
-          icon={<Shield className="h-4 w-4" />}
-          meta={r.is_default ? <Badge tone="neutral">Standard defaults</Badge> : undefined}
+          title="Automatic brakes"
+          description="What the worker does without asking you. Loosening one asks for your password and authenticator code."
+          meta={r.is_default ? "Standard settings" : "Custom settings"}
         />
-        <CardContent className="space-y-4">
+        <CardContent className="space-y-5">
           {deployment.family === "trend" && (
-            <InlineAlert tone="info" title="Trend template exit guidance">
-              Trend templates ({deployment.template_label}) already embed protective exits inside their signal rule.
-              Leave per-position stops off unless explicitly pre-registered, as additional stops alter what the backtest
-              measured.
+            <InlineAlert tone="info">
+              Trend strategies already sell when the trend ends. Leave the two stops off unless you planned them,
+              because they change what the test measured.
             </InlineAlert>
           )}
 
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {/* Stop-loss */}
-            <div className="space-y-2 rounded-[var(--q-radius-sm)] border border-[var(--q-border-subtle)] bg-[var(--q-bg-inset)] p-3">
+          <div className="grid gap-x-8 gap-y-7 sm:grid-cols-2">
+            <Brake help="Sells a holding that falls this far below its average buying price.">
               <Switch
                 id={`${idPrefix}-sl-on`}
                 label="Stop-loss"
@@ -706,22 +600,18 @@ export function LimitsAndRiskPanels({
                 disabled={disabled}
                 onCheckedChange={setStopLossOn}
               />
-              <label htmlFor={`${idPrefix}-sl-val`} className="block text-[11px] text-[var(--q-text-muted)]">
-                Fraction of entry price (e.g. 0.08)
-              </label>
-              <input
+              <Field
+                {...brake}
                 id={`${idPrefix}-sl-val`}
-                type="text"
-                inputMode="decimal"
+                label="Stop-loss fraction"
+                hint="0.08 means 8%."
                 disabled={disabled || !stopLossOn}
                 value={stopLossText}
-                onChange={(e) => setStopLossText(e.target.value)}
-                className="q-num h-8 w-full rounded-[var(--q-radius-sm)] border border-[var(--q-border-default)] bg-[var(--q-bg-surface)] px-2 text-xs text-[var(--q-text-primary)] disabled:opacity-50"
+                onValueChange={setStopLossText}
               />
-            </div>
+            </Brake>
 
-            {/* Trailing stop */}
-            <div className="space-y-2 rounded-[var(--q-radius-sm)] border border-[var(--q-border-subtle)] bg-[var(--q-bg-inset)] p-3">
+            <Brake help="Sells a holding that falls this far below its highest close since you bought it.">
               <Select
                 id={`${idPrefix}-trail-kind`}
                 label="Trailing stop"
@@ -730,26 +620,22 @@ export function LimitsAndRiskPanels({
                 onValueChange={(v) => setTrailingKind(v as "off" | "pct" | "atr")}
                 options={[
                   { value: "off", label: "Off" },
-                  { value: "pct", label: "Percentage (< 1)" },
-                  { value: "atr", label: "ATR multiple (× ATR 20)" },
+                  { value: "pct", label: "A fraction of the price" },
+                  { value: "atr", label: "A multiple of the average daily range" },
                 ]}
               />
-              <label htmlFor={`${idPrefix}-trail-val`} className="block text-[11px] text-[var(--q-text-muted)]">
-                Trailing stop value
-              </label>
-              <input
+              <Field
+                {...brake}
                 id={`${idPrefix}-trail-val`}
-                type="text"
-                inputMode="decimal"
+                label="Trailing stop value"
+                hint={trailingKind === "atr" ? "3 means three times the 20-day range." : "0.10 means 10%."}
                 disabled={disabled || trailingKind === "off"}
                 value={trailingValText}
-                onChange={(e) => setTrailingValText(e.target.value)}
-                className="q-num h-8 w-full rounded-[var(--q-radius-sm)] border border-[var(--q-border-default)] bg-[var(--q-bg-surface)] px-2 text-xs text-[var(--q-text-primary)] disabled:opacity-50"
+                onValueChange={setTrailingValText}
               />
-            </div>
+            </Brake>
 
-            {/* Daily loss limit */}
-            <div className="space-y-2 rounded-[var(--q-radius-sm)] border border-[var(--q-border-subtle)] bg-[var(--q-bg-inset)] p-3">
+            <Brake help="Pauses the strategy when it loses this much in one day.">
               <Switch
                 id={`${idPrefix}-dl-on`}
                 label="Daily loss limit"
@@ -757,144 +643,127 @@ export function LimitsAndRiskPanels({
                 disabled={disabled}
                 onCheckedChange={setDailyLossOn}
               />
-              <label htmlFor={`${idPrefix}-dl-val`} className="block text-[11px] text-[var(--q-text-muted)]">
-                Positive fraction of NAV (e.g. 0.05)
-              </label>
-              <input
+              <Field
+                {...brake}
                 id={`${idPrefix}-dl-val`}
-                type="text"
-                inputMode="decimal"
+                label="Daily loss fraction"
+                hint="0.05 means 5% of the strategy's value."
                 disabled={disabled || !dailyLossOn}
                 value={dailyLossText}
-                onChange={(e) => setDailyLossText(e.target.value)}
-                className="q-num h-8 w-full rounded-[var(--q-radius-sm)] border border-[var(--q-border-default)] bg-[var(--q-bg-surface)] px-2 text-xs text-[var(--q-text-primary)] disabled:opacity-50"
+                onValueChange={setDailyLossText}
               />
-            </div>
+            </Brake>
 
-            {/* Breakdown multiple */}
-            <div className="space-y-2 rounded-[var(--q-radius-sm)] border border-[var(--q-border-subtle)] bg-[var(--q-bg-inset)] p-3">
+            <Brake help="Pauses the strategy when it falls this many times further than the worst fall in its test.">
               <Switch
                 id={`${idPrefix}-bd-on`}
-                label="Breakdown multiple"
+                label="Loss compared with the test"
                 checked={breakdownOn}
                 disabled={disabled}
                 onCheckedChange={setBreakdownOn}
               />
-              <label htmlFor={`${idPrefix}-bd-val`} className="block text-[11px] text-[var(--q-text-muted)]">
-                Multiple in [1, 5] (e.g. 1.25)
-              </label>
-              <input
+              <Field
+                {...brake}
                 id={`${idPrefix}-bd-val`}
-                type="text"
-                inputMode="decimal"
+                label="Times the worst tested fall"
+                hint="From 1 to 5."
                 disabled={disabled || !breakdownOn}
                 value={breakdownText}
-                onChange={(e) => setBreakdownText(e.target.value)}
-                className="q-num h-8 w-full rounded-[var(--q-radius-sm)] border border-[var(--q-border-default)] bg-[var(--q-bg-surface)] px-2 text-xs text-[var(--q-text-primary)] disabled:opacity-50"
+                onValueChange={setBreakdownText}
               />
-            </div>
+            </Brake>
 
-            {/* Volatility breach */}
-            <div className="space-y-2 rounded-[var(--q-radius-sm)] border border-[var(--q-border-subtle)] bg-[var(--q-bg-inset)] p-3">
+            <Brake help="Shrinks the strategy when its 20-day swings go above this many times its risk budget.">
               <Switch
                 id={`${idPrefix}-vb-on`}
-                label="Volatility breach multiple"
+                label="Volatility limit"
                 checked={volBreachOn}
                 disabled={disabled}
                 onCheckedChange={setVolBreachOn}
               />
-              <label htmlFor={`${idPrefix}-vb-val`} className="block text-[11px] text-[var(--q-text-muted)]">
-                Multiple in [1, 5] (e.g. 1.5)
-              </label>
-              <input
+              <Field
+                {...brake}
                 id={`${idPrefix}-vb-val`}
-                type="text"
-                inputMode="decimal"
+                label="Times the risk budget"
+                hint="From 1 to 5."
                 disabled={disabled || !volBreachOn}
                 value={volBreachText}
-                onChange={(e) => setVolBreachText(e.target.value)}
-                className="q-num h-8 w-full rounded-[var(--q-radius-sm)] border border-[var(--q-border-default)] bg-[var(--q-bg-surface)] px-2 text-xs text-[var(--q-text-primary)] disabled:opacity-50"
+                onValueChange={setVolBreachText}
               />
-            </div>
+            </Brake>
 
-            {/* Cooldowns & stop check */}
-            <div className="space-y-2 rounded-[var(--q-radius-sm)] border border-[var(--q-border-subtle)] bg-[var(--q-bg-inset)] p-3">
+            <Brake help="How often the two stops are checked, and how many trading days pass before it may buy the same thing again.">
               <Select
                 id={`${idPrefix}-stop-check`}
-                label="Stops checked at"
+                label="Stops are checked"
                 value={stopCheck}
                 disabled={disabled}
                 onValueChange={(v) => setStopCheck(v as "close" | "intraday")}
                 options={[
-                  { value: "close", label: "Close" },
-                  { value: "intraday", label: "Intraday" },
+                  { value: "close", label: "At the close" },
+                  { value: "intraday", label: "During the day" },
                 ]}
               />
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label htmlFor={`${idPrefix}-reentry`} className="block text-[11px] text-[var(--q-text-muted)]">
-                    Re-entry (0–63)
-                  </label>
-                  <input
-                    id={`${idPrefix}-reentry`}
-                    type="text"
-                    inputMode="numeric"
-                    disabled={disabled}
-                    value={reentryText}
-                    onChange={(e) => setReentryText(e.target.value)}
-                    className="q-num mt-0.5 h-8 w-full rounded-[var(--q-radius-sm)] border border-[var(--q-border-default)] bg-[var(--q-bg-surface)] px-2 text-xs text-[var(--q-text-primary)]"
-                  />
-                </div>
-                <div>
-                  <label htmlFor={`${idPrefix}-losing`} className="block text-[11px] text-[var(--q-text-muted)]">
-                    Losing stop (0–63)
-                  </label>
-                  <input
-                    id={`${idPrefix}-losing`}
-                    type="text"
-                    inputMode="numeric"
-                    disabled={disabled}
-                    value={losingText}
-                    onChange={(e) => setLosingText(e.target.value)}
-                    className="q-num mt-0.5 h-8 w-full rounded-[var(--q-radius-sm)] border border-[var(--q-border-default)] bg-[var(--q-bg-surface)] px-2 text-xs text-[var(--q-text-primary)]"
-                  />
-                </div>
+              <div className="grid grid-cols-2 gap-4">
+                <Field
+                  id={`${idPrefix}-reentry`}
+                  label="Wait after a stop"
+                  hint="0 to 63 days."
+                  inputMode="numeric"
+                  numeric
+                  disabled={disabled}
+                  value={reentryText}
+                  onValueChange={setReentryText}
+                />
+                <Field
+                  id={`${idPrefix}-losing`}
+                  label="Wait after a loss"
+                  hint="0 to 63 days."
+                  inputMode="numeric"
+                  numeric
+                  disabled={disabled}
+                  value={losingText}
+                  onValueChange={setLosingText}
+                />
               </div>
-            </div>
-          </div>
+            </Brake>
 
-          <div className="flex flex-wrap items-center gap-6 border-t border-[var(--q-border-subtle)] pt-3">
-            <Switch
-              id={`${idPrefix}-ladder`}
-              label="Drawdown ladder"
-              checked={drawdownLadder}
-              disabled={disabled}
-              onCheckedChange={setDrawdownLadder}
-            />
-            <Switch
-              id={`${idPrefix}-active-bd`}
-              label="Active breakdown circuit breaker"
-              checked={activeBreakdown}
-              disabled={disabled}
-              onCheckedChange={setActiveBreakdown}
-            />
+            <Brake help="Cuts the strategy's size once it is down 10%, to a quarter by 25% down, and restores it the same way.">
+              <Switch
+                id={`${idPrefix}-ladder`}
+                label="Drawdown ladder"
+                checked={drawdownLadder}
+                disabled={disabled}
+                onCheckedChange={setDrawdownLadder}
+              />
+            </Brake>
+
+            <Brake help="Pauses a stock-picking strategy that falls much further behind its benchmark than its test did.">
+              <Switch
+                id={`${idPrefix}-active-bd`}
+                label="Falling behind the benchmark"
+                checked={activeBreakdown}
+                disabled={disabled}
+                onCheckedChange={setActiveBreakdown}
+              />
+            </Brake>
           </div>
 
           {riskError && <InlineAlert tone="negative">{riskError}</InlineAlert>}
-
-          <div className="flex justify-end">
-            <Button
-              variant="primary"
-              leftIcon={<Check className="h-4 w-4" />}
-              loading={savingRisk}
-              disabled={disabled}
-              onClick={() => void saveRiskThresholds()}
-            >
-              Save risk thresholds
-            </Button>
-          </div>
+          <Button loading={savingRisk} disabled={disabled} onClick={() => void saveRiskThresholds()}>
+            Save automatic brakes
+          </Button>
         </CardContent>
       </Card>
+    </div>
+  );
+}
+
+function Brake({ help, children }: { help: string; children: ReactNode }) {
+  return (
+    <div className="space-y-3 border-t border-[var(--q-rule)] pt-4">
+      {children}
+      <p className="text-xs text-[var(--q-text-secondary)]">{help}</p>
     </div>
   );
 }

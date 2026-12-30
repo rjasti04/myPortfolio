@@ -8,35 +8,32 @@
 
 export const QUANT_GLOSSARY = {
   sharpe:
-    "Annualised excess return divided by annualised return volatility over the 1–3 month T-bill cash benchmark (BIL).",
-  sharpe_lo: "Lo (2002) autocorrelation-adjusted Sharpe ratio, correcting for serial correlation in daily returns.",
-  sortino: "Annualised excess return divided by downside deviation (penalising negative return volatility only).",
-  calmar: "Compound annual growth rate (CAGR) divided by worst peak-to-trough drawdown.",
-  max_dd: "Deepest peak-to-trough percentage decline from a running high-water mark.",
-  dsr: "Deflated Sharpe Ratio (Bailey & López de Prado): probability that true Sharpe beats the best Sharpe expected by luck across all N trials in this family.",
+    "Return above cash for each unit of ups and downs, per year. Cash is the return of short US Treasury bills (BIL).",
+  sharpe_lo:
+    "The Sharpe ratio corrected for days that tend to follow each other, after Lo (2002). Streaks make a plain Sharpe look better than it is.",
+  sortino: "Like the Sharpe ratio, but it only counts the downs.",
+  calmar: "Growth per year (CAGR) divided by the deepest fall.",
+  max_dd: "The deepest fall from a high point to the low that followed it.",
+  dsr: "Deflated Sharpe ratio (Bailey and López de Prado): the chance that the true Sharpe beats the best one luck alone would give across all trials in this family.",
   psr_zero:
-    "Probabilistic Sharpe Ratio: statistical confidence that true Sharpe exceeds zero after adjusting for skewness, fat tails, and track-record length.",
-  pbo: "Probability of Backtest Overfitting: cross-validated probability that an in-sample winner underperforms out of sample (passes <= 0.20; > 0.50 rejects).",
+    "Probabilistic Sharpe ratio: the chance that the true Sharpe is above zero, given how long the record is and how extreme its days are.",
+  pbo: "Probability of backtest overfitting: how often the settings that looked best on one part of history did worse than average on the rest. Up to 0.20 passes, and above 0.50 fails the strategy.",
   min_trl:
-    "Minimum Track Record Length: time or sessions required for the observed Sharpe to be statistically significant above zero at 95% confidence.",
-  cdar95: "Conditional Drawdown at Risk (95%): average depth of the worst 5% of underwater drawdown observations.",
-  ulcer: "Ulcer Index: root-mean-square drawdown depth capturing both severity and duration spent underwater.",
-  nw_t: "Newey-West HAC t-statistic: heteroskedasticity and autocorrelation-robust significance score (>= 2.0 is typically significant).",
+    "Minimum track record length: how long a record must be before this Sharpe is above zero with 95% confidence.",
+  cdar95: "Conditional drawdown at risk: the average depth of the worst 5% of days spent below a high point.",
+  ulcer: "Ulcer index: how deep the falls are and how long they last, in one number. Lower is better.",
+  nw_t: "A t-statistic that allows for streaks and uneven volatility (Newey-West). 2 or more usually counts as real.",
   break_even_cost_multiple:
-    "Multiplier on modeled spread, market-impact, and borrow costs at which net Sharpe drops to zero (passes >= 3.0×).",
-  cost_drag_bp:
-    "Annualised return reduction in basis points (1 bp = 0.01%) from spreads, market impact, sell fees, and borrow costs.",
-  turnover_annual_one_way:
-    "Average one-way portfolio fraction traded per year (100% means turning over the book once per year).",
-  n_trials:
-    "Total distinct configurations + declared offline trials counted in this strategy family when deflating the Sharpe ratio.",
+    "How many times higher the costs could be before the Sharpe drops to zero. 3 times or more passes.",
+  cost_drag_bp: "Return lost to costs each year, in basis points. 1 bp is 0.01%.",
+  turnover_annual_one_way: "How much of the book is replaced in a year. 100% means all of it once.",
+  n_trials: "Every different set of settings tried in this strategy family, plus the ones you said you ran elsewhere.",
   hindsight_selected:
-    "Custom or derived ticker lists chosen after observing historical performance carry selection bias that statistical tests cannot remove.",
+    "You picked these tickers knowing how they had done. No test can remove that advantage, so this mark stays.",
   offline_trials:
-    "Number of parameter or universe variations tested outside this desk before creating v1; included in Deflated Sharpe trial counts.",
-  ramp: "Paper sizing ramp: starts at 25% of target allocation and steps up 25 percentage points per month while tracking error vs. shadow stays within 2%.",
-  internal_cross:
-    "Internal cross fill: opposite buy and sell orders from active deployments netted internally without crossing the broker spread.",
+    "How many versions of this idea you tried outside Quant before making it. They count as trials, which makes the test stricter.",
+  ramp: "Paper trading starts with 25% of the money and adds 25 points a month while the strategy stays within 2% of its shadow.",
+  internal_cross: "One strategy buys what another sells, so Quant matches the two and sends no order to the broker.",
 } as const satisfies Record<string, string>;
 
 const GLOSSARY_MAP: Record<string, string> = QUANT_GLOSSARY;

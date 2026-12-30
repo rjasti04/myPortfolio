@@ -1,7 +1,7 @@
 # Intent: Quant Frontend Redesign — Chartroom
 
 **Date**: 2026-12-25
-**Status**: Approved
+**Status**: Superseded by `.claude/intents/2026-12-30-quant-signal-box.md`
 **Companion spec**: `.claude/specs/2026-12-25-quant-redesign.md`
 
 ## 1. Problem & Persona Context

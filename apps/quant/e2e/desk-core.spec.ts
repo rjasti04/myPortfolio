@@ -184,6 +184,20 @@ test("completes Overview Kill Switch engage + Step-Up release and 4-step Wizard 
   await page.route("**/api/auth/me", (route) =>
     route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(MOCK_ADMIN) }),
   );
+  await page.route("**/api/quant/nav", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ account: [], deployments: [] }),
+    }),
+  );
+  await page.route("**/api/quant/alerts?*", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ alerts: [], open_count: 0 }),
+    }),
+  );
   await page.route("**/api/quant/overview", (route) =>
     route.fulfill({
       status: 200,
@@ -354,31 +368,32 @@ test("completes Overview Kill Switch engage + Step-Up release and 4-step Wizard 
 
   // 1. Overview Kill Switch engage -> confirm -> Step-Up release
   await page.goto("/quant/");
-  await expect(page.getByRole("heading", { name: "Desk Overview" })).toBeVisible();
-  await page.getByLabel("Reason (optional)").fill("E2E drill");
-  await page.getByRole("button", { name: "Engage kill switch" }).click();
-  await expect(page.getByRole("dialog", { name: "Engage the kill switch?" })).toBeVisible();
-  await page.getByRole("button", { name: "Engage" }).click();
-  await expect(page.getByText("Engaged: no new orders")).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: /waiting for you/i })).toBeVisible();
+  await page.getByRole("button", { name: "Stop all trading" }).click();
+  const stopDialog = page.getByRole("dialog", { name: "Stop all trading?" });
+  await expect(stopDialog).toBeVisible();
+  await stopDialog.getByLabel("Reason (optional)").fill("E2E drill");
+  await stopDialog.getByRole("button", { name: "Stop all trading" }).click();
+  await expect(page.getByText("On, no new orders")).toBeVisible();
 
-  await page.getByRole("button", { name: "Release kill switch" }).click();
+  await page.getByRole("button", { name: "Allow trading again" }).click();
   await expect(page.getByRole("heading", { name: "Confirm it is you" })).toBeVisible();
   await page.getByLabel("Password").fill("owner-pw");
   await page.getByLabel("6-digit authenticator code").fill("654321");
   await page.getByRole("button", { name: "Confirm" }).click();
-  await expect(page.getByText("Released: trading allowed")).toBeVisible();
+  await expect(page.getByText("Off, trading allowed")).toBeVisible();
 
   // 2. 4-Step Creation Wizard -> redirects into Deployment Workspace
-  await page.getByRole("button", { name: "New deployment" }).first().click();
-  await expect(page.getByRole("heading", { level: 1, name: "New Deployment" })).toBeVisible();
-  await page.getByRole("radio", { name: /T1 · Multi-Asset Time-Series Trend/i }).click();
-  await page.getByRole("button", { name: /Next: Universe/i }).click();
-  await page.getByRole("button", { name: /Next: Name & Parameters/i }).click();
+  await page.locator("header").getByRole("button", { name: "New strategy" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "New strategy" })).toBeVisible();
+  await page.getByRole("radio", { name: /Multi-Asset Time-Series Trend/i }).click();
+  await page.getByRole("button", { name: "Next: tickers" }).click();
+  await page.getByRole("button", { name: "Next: name and settings" }).click();
 
-  await page.getByLabel("Deployment name").fill("Multi-Asset Trend E2E");
+  await page.getByLabel("Strategy name").fill("Multi-Asset Trend E2E");
   await page.getByLabel("Lookback sessions").fill("90");
-  await page.getByRole("button", { name: /Next: Review/i }).click();
-  await page.getByRole("button", { name: "Create deployment" }).click();
+  await page.getByRole("button", { name: "Next: review" }).click();
+  await page.getByRole("button", { name: "Create strategy" }).click();
 
   await expect(page.getByRole("heading", { level: 1, name: "Multi-Asset Trend E2E" })).toBeVisible();
   // R9: Newly created deployment lands directly on ?step=prereg
@@ -386,19 +401,25 @@ test("completes Overview Kill Switch engage + Step-Up release and 4-step Wizard 
   await expect(page.getByLabel("Hypothesis")).toBeVisible();
 
   // 3. In-place PATCH rename + Pre-registration lock
-  await page.getByRole("button", { name: /Configuration \(v1\)/i }).click();
-  await page.getByLabel("Deployment name").fill("Multi-Asset Trend Final");
-  await page.getByRole("button", { name: "Save changes" }).click();
+  await page
+    .getByRole("navigation", { name: "Steps to paper" })
+    .getByRole("button", { name: /^Set up/ })
+    .click();
+  await page.getByLabel("Strategy name").fill("Multi-Asset Trend Final");
+  await page.getByRole("button", { name: "Save the new name" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Multi-Asset Trend Final" })).toBeVisible();
 
-  await page.getByRole("button", { name: /Pre-Registration/i }).click();
+  await page
+    .getByRole("navigation", { name: "Steps to paper" })
+    .getByRole("button", { name: /^Write it down/ })
+    .click();
   await page
     .getByLabel("Hypothesis")
     .fill("Macro trend persistence across diversified multi-asset ETFs captures regime moves.");
-  await page.getByLabel("Max drawdown limit (required)").fill("0.2");
-  await page.getByRole("button", { name: /Pre-register v1/i }).click();
-  await page.getByRole("button", { name: "Pre-register", exact: true }).click();
-  await expect(page.getByText(/Pre-registration locked \(write-once\)/i)).toBeVisible();
+  await page.getByLabel("Deepest fall you accept").fill("0.2");
+  await page.getByRole("button", { name: "Lock it for version 1" }).click();
+  await page.getByRole("button", { name: "Lock it", exact: true }).click();
+  await expect(page.getByText(/Nobody can change it, so the test stays honest/i)).toBeVisible();
 
   // Exclude only Chromium's built-in 403 network log caused by the intentional
   // `403 step_up_required` probe that triggers the Step-Up modal; CSP/runtime errors fail.
@@ -418,6 +439,20 @@ test("enforces ADR-037 read-only Kill Switch for research-only superuser with ze
 
   await page.route("**/api/auth/me", (route) =>
     route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(MOCK_RESEARCH) }),
+  );
+  await page.route("**/api/quant/nav", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ account: [], deployments: [] }),
+    }),
+  );
+  await page.route("**/api/quant/alerts?*", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ alerts: [], open_count: 0 }),
+    }),
   );
   await page.route("**/api/quant/overview", (route) =>
     route.fulfill({
@@ -450,10 +485,10 @@ test("enforces ADR-037 read-only Kill Switch for research-only superuser with ze
   );
 
   await page.goto("/quant/");
-  await expect(page.getByRole("heading", { name: "Desk Overview" })).toBeVisible();
-  await expect(page.getByText("Released: trading allowed")).toBeVisible();
-  await expect(page.getByRole("button", { name: /Engage kill switch/i })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: /Release kill switch/i })).toHaveCount(0);
+  await expect(page.getByRole("heading", { level: 1, name: /waiting for you/i })).toBeVisible();
+  await expect(page.getByText("Off, trading allowed")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Stop all trading" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Allow trading again" })).toHaveCount(0);
 
   expect(consoleErrors).toEqual([]);
   expect(thirdPartyRequests).toEqual([]);

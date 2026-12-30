@@ -27,10 +27,10 @@ import {
   LoadingState,
   MetricCard,
   PairedViewSwitch,
-  ReadinessList,
   ReturnToBanner,
   Select,
   SeverityBadge,
+  SignalChecks,
   StageBadge,
   Switch,
   Tabs,
@@ -41,11 +41,12 @@ import {
   Tooltip,
   TooltipProvider,
   VerdictBadge,
-  WaypointRail,
+  StepTrack,
   useToast,
 } from "@/components/ui";
 import { AppShell } from "@/layout/AppShell";
 import { CommandPalette } from "@/layout/CommandPalette";
+import { lineFromSummary } from "@/lib/pipeline";
 import { PreferencesProvider, QUANT_THEME_KEY } from "@/lib/theme";
 import { AlertsPage } from "@/pages/AlertsPage";
 import { BacktestsPage } from "@/pages/BacktestsPage";
@@ -162,6 +163,8 @@ describe("Quant WCAG 2.2 AA accessibility (vitest-axe, R8)", () => {
                               { id: "draft", label: "Draft", status: "done" },
                               { id: "paper", label: "Paper", status: "current" },
                             ]}
+                            onSelect={() => {}}
+                            ariaLabel="Setup steps"
                           />
                           <OverviewPage />
                         </AppShell>
@@ -175,7 +178,7 @@ describe("Quant WCAG 2.2 AA accessibility (vitest-axe, R8)", () => {
         </PreferencesProvider>,
       );
 
-      expect(await screen.findByRole("heading", { name: "Desk Overview" })).toBeInTheDocument();
+      expect(await screen.findByRole("heading", { level: 1, name: /waiting for you/i })).toBeInTheDocument();
       expect(await screen.findByRole("button", { name: /Account menu for rajeev/i })).toBeInTheDocument();
       const results = await axe(container);
       expect(results).toHaveNoViolations();
@@ -294,7 +297,7 @@ describe("Quant WCAG 2.2 AA accessibility (vitest-axe, R8)", () => {
         </PreferencesProvider>,
       );
 
-      expect(await screen.findByText(/T1 · Multi-Asset Time-Series Trend/i)).toBeInTheDocument();
+      expect(await screen.findByText(/Multi-Asset Time-Series Trend/i)).toBeInTheDocument();
       const results = await axe(container);
       expect(results).toHaveNoViolations();
     });
@@ -384,12 +387,12 @@ describe("Quant WCAG 2.2 AA accessibility (vitest-axe, R8)", () => {
           </QueryClientProvider>
         </PreferencesProvider>,
       );
-      expect(await screen.findByText("Normalized Equity Comparison (Base = 100)")).toBeInTheDocument();
+      expect(await screen.findByText("Growth side by side", { selector: "figcaption" })).toBeInTheDocument();
       expect(await axe(cmp.container)).toHaveNoViolations();
       cmp.unmount();
     });
 
-    it(`All inline UI primitives (Button, Badges, Cards, DataTable, Tabs, Select, Switch, Tooltip, Toast, States, ReadinessList, LifecycleStepper) pass axe in ${theme} mode`, async () => {
+    it(`All inline UI primitives (Button, Badges, Cards, DataTable, Tabs, Select, Switch, Tooltip, Toast, States, SignalChecks, LifecycleStepper) pass axe in ${theme} mode`, async () => {
       window.localStorage.setItem(QUANT_THEME_KEY, theme);
 
       const { container } = render(
@@ -410,8 +413,8 @@ describe("Quant WCAG 2.2 AA accessibility (vitest-axe, R8)", () => {
                     />
                     <div className="flex flex-wrap gap-2">
                       <Button variant="primary">Primary</Button>
-                      <Button variant="secondary">Secondary</Button>
                       <Button variant="outline">Outline</Button>
+                      <Button variant="stop">Stop</Button>
                       <Button variant="danger">Danger</Button>
                       <Tooltip content="Additional quantitative detail">
                         <Button variant="ghost">With tooltip</Button>
@@ -457,8 +460,15 @@ describe("Quant WCAG 2.2 AA accessibility (vitest-axe, R8)", () => {
                         { id: "prereg", label: "Pre-registration", status: "current" },
                         { id: "holdout", label: "Holdout", status: "blocked" },
                       ]}
+                      onSelect={() => {}}
+                      ariaLabel="Test steps"
                     />
-                    <ReadinessList label="Paper activation checklist" blockers={["Run one-time holdout first."]} />
+                    <SignalChecks
+                      checks={[
+                        { key: "test", state: "clear", label: "Passed its test" },
+                        { key: "holdout", state: "stop", label: "Run the one-time holdout first." },
+                      ]}
+                    />
                     <LoadingState message="Loading desk telemetry…" />
                     <EmptyState title="No risk events" description="No limit breaches recorded in the last 30 days." />
                     <ErrorState message="Could not load snapshot." onRetry={() => {}} />
@@ -587,7 +597,7 @@ describe("Quant WCAG 2.2 AA accessibility (vitest-axe, R8)", () => {
           </QueryClientProvider>
         </PreferencesProvider>,
       );
-      expect(await screen.findByRole("heading", { level: 1, name: "Paper Trading" })).toBeInTheDocument();
+      expect(await screen.findByRole("heading", { level: 1, name: "Paper book" })).toBeInTheDocument();
       expect(await axe(paper.container)).toHaveNoViolations();
       paper.unmount();
 
@@ -610,7 +620,7 @@ describe("Quant WCAG 2.2 AA accessibility (vitest-axe, R8)", () => {
           </QueryClientProvider>
         </PreferencesProvider>,
       );
-      expect(await screen.findByRole("heading", { level: 1, name: "Risk & Limits" })).toBeInTheDocument();
+      expect(await screen.findByRole("heading", { level: 1, name: "Limits" })).toBeInTheDocument();
       expect(await axe(risk.container)).toHaveNoViolations();
       risk.unmount();
 
@@ -631,7 +641,7 @@ describe("Quant WCAG 2.2 AA accessibility (vitest-axe, R8)", () => {
           </QueryClientProvider>
         </PreferencesProvider>,
       );
-      expect(await screen.findByRole("heading", { level: 1, name: "Data & Instruments" })).toBeInTheDocument();
+      expect(await screen.findByRole("heading", { level: 1, name: "Data" })).toBeInTheDocument();
       expect(await axe(data.container)).toHaveNoViolations();
       data.unmount();
 
@@ -657,7 +667,7 @@ describe("Quant WCAG 2.2 AA accessibility (vitest-axe, R8)", () => {
       alerts.unmount();
     });
 
-    it(`Top Pipeline Masthead AppShell and open CommandPalette combobox pass axe in ${theme} mode`, async () => {
+    it(`AppShell masthead, StepTrack and open CommandPalette combobox pass axe in ${theme} mode`, async () => {
       window.localStorage.setItem(QUANT_THEME_KEY, theme);
       window.localStorage.setItem("rj_access_token", makeJwt());
       const overview = makeOverview({ open_alerts: 2, open_p1_alerts: 1 });
@@ -683,7 +693,7 @@ describe("Quant WCAG 2.2 AA accessibility (vitest-axe, R8)", () => {
                     <JobTrackerProvider>
                       <MemoryRouter initialEntries={["/risk?returnTo=%2Fdeployments%2Fdep-1%3Fstep%3Dlimits"]}>
                         <AppShell>
-                          <h1>Chartroom Masthead A11y</h1>
+                          <h1>Masthead</h1>
                           <ReturnToBanner contextHint="save account-wide limits below, then return" />
                           <PairedViewSwitch
                             ariaLabel="Sample paired views"
@@ -692,14 +702,17 @@ describe("Quant WCAG 2.2 AA accessibility (vitest-axe, R8)", () => {
                               { to: "/compare", label: "Compare Runs", active: false },
                             ]}
                           />
-                          <WaypointRail
-                            waypoints={[
-                              { id: "config", code: "DEF", label: "Define", state: "done" },
-                              { id: "prereg", code: "PRG", label: "Pre-reg", state: "done" },
-                              { id: "research", code: "TST", label: "Test", state: "current" },
-                              { id: "limits", code: "CAP", label: "Caps", state: "blocked" },
-                              { id: "lifecycle", code: "RUN", label: "Run", state: "pending" },
-                            ]}
+                          <StepTrack
+                            line={lineFromSummary(makeDeploymentSummary())}
+                            notes={{
+                              config: "Version 2",
+                              prereg: "Locked",
+                              research: "Passed",
+                              limits: "$25,000",
+                              lifecycle: "On paper",
+                            }}
+                            active="research"
+                            onSelect={() => {}}
                           />
                         </AppShell>
                         <CommandPalette open onOpenChange={() => {}} />

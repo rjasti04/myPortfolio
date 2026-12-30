@@ -127,6 +127,20 @@ test("completes Password + 2FA login with zero CSP/console errors and zero third
       body: JSON.stringify(MOCK_ADMIN),
     }),
   );
+  await page.route("**/api/quant/nav", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ account: [], deployments: [] }),
+    }),
+  );
+  await page.route("**/api/quant/alerts?*", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ alerts: [], open_count: 0 }),
+    }),
+  );
   await page.route("**/api/quant/overview", (route) =>
     route.fulfill({
       status: 200,
@@ -139,8 +153,7 @@ test("completes Password + 2FA login with zero CSP/console errors and zero third
   await expect(page.getByRole("heading", { name: "Sign in to Quant" })).toBeVisible();
   // R1: Headerless 50-50 split landing gate with local first-party trading showcase & theme toggle
   await expect(page.locator("header")).toHaveCount(0);
-  await expect(page.getByRole("region", { name: "Quant institutional desk showcase" })).toBeVisible();
-  await expect(page.locator('img[src="/quant/images/quant-hero-bg.jpg"]')).toBeVisible();
+  await expect(page.getByRole("region", { name: "About Quant" })).toBeVisible();
   await expect(page.getByText("Paper trading only")).toBeVisible();
   await expect(page.getByRole("button", { name: /Theme:/i })).toBeVisible();
 
@@ -148,11 +161,11 @@ test("completes Password + 2FA login with zero CSP/console errors and zero third
   await page.getByLabel("Password").fill("test-password");
   await page.getByRole("button", { name: "Sign in" }).click();
 
-  await expect(page.getByRole("heading", { name: "Two-factor verification" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "One more check" })).toBeVisible();
   await page.getByLabel("Authenticator or recovery code").fill("123456");
-  await page.getByRole("button", { name: "Verify & enter" }).click();
+  await page.getByRole("button", { name: "Check the code" }).click();
 
-  await expect(page.getByRole("heading", { name: "Desk Overview" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: /waiting for you/i })).toBeVisible();
   await expect(page.getByText("Multi-Asset Trend Core")).toBeVisible();
   expect(errors).toEqual([]);
   expect(thirdParty).toEqual([]);
@@ -170,6 +183,20 @@ test("renders neutral unavailable gate on 404 (QUANT_ENABLED=false)", async ({ p
       body: JSON.stringify(MOCK_ADMIN),
     }),
   );
+  await page.route("**/api/quant/nav", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ account: [], deployments: [] }),
+    }),
+  );
+  await page.route("**/api/quant/alerts?*", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ alerts: [], open_count: 0 }),
+    }),
+  );
   await page.route("**/api/quant/overview", (route) =>
     route.fulfill({
       status: 404,
@@ -181,8 +208,8 @@ test("renders neutral unavailable gate on 404 (QUANT_ENABLED=false)", async ({ p
   await page.goto("/quant/");
   await expect(page.getByRole("heading", { name: "Quant is not available" })).toBeVisible();
   await expect(page.locator("header")).toHaveCount(0);
-  await expect(page.getByRole("region", { name: "Quant institutional desk showcase" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Desk Overview" })).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "About Quant" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: /waiting for you/i })).toHaveCount(0);
 });
 
 test("shows ADR-037 Research access banner for Quant superuser", async ({ page }) => {
@@ -197,6 +224,20 @@ test("shows ADR-037 Research access banner for Quant superuser", async ({ page }
       body: JSON.stringify(MOCK_RESEARCHER),
     }),
   );
+  await page.route("**/api/quant/nav", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ account: [], deployments: [] }),
+    }),
+  );
+  await page.route("**/api/quant/alerts?*", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ alerts: [], open_count: 0 }),
+    }),
+  );
   await page.route("**/api/quant/overview", (route) =>
     route.fulfill({
       status: 200,
@@ -206,5 +247,5 @@ test("shows ADR-037 Research access banner for Quant superuser", async ({ page }
   );
 
   await page.goto("/quant/");
-  await expect(page.getByText(/Research access \(ADR-037\)/i)).toBeVisible();
+  await expect(page.getByText("You have research access")).toBeVisible();
 });

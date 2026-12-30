@@ -6,10 +6,9 @@ import {
   Eye,
   Info,
   MinusCircle,
+  OctagonAlert,
   PauseCircle,
   Send,
-  ShieldAlert,
-  Sparkles,
   Square,
   XCircle,
 } from "lucide-react";
@@ -18,7 +17,7 @@ import { cn } from "@/lib/cn";
 import { QUANT_GLOSSARY } from "@/lib/glossary";
 import { Tooltip } from "./Tooltip";
 
-export type BadgeTone = "neutral" | "accent" | "positive" | "negative" | "warning" | "info" | "violet";
+export type BadgeTone = "neutral" | "accent" | "positive" | "negative" | "warning";
 
 export interface BadgeProps {
   tone?: BadgeTone;
@@ -29,13 +28,11 @@ export interface BadgeProps {
 }
 
 const TONE_CLASSES: Record<BadgeTone, string> = {
-  neutral: "bg-[var(--q-bg-subtle)] text-[var(--q-text-secondary)] border-[var(--q-border-default)]",
-  accent: "bg-[var(--q-accent-soft)] text-[var(--q-accent)] border-[var(--q-accent-border)]",
-  positive: "bg-[var(--q-positive-soft)] text-[var(--q-positive)] border-[var(--q-positive-border)]",
-  negative: "bg-[var(--q-negative-soft)] text-[var(--q-negative)] border-[var(--q-negative-border)]",
-  warning: "bg-[var(--q-warning-soft)] text-[var(--q-warning)] border-[var(--q-warning-border)]",
-  info: "bg-[var(--q-info-soft)] text-[var(--q-info)] border-[var(--q-info-border)]",
-  violet: "bg-[var(--q-violet-soft)] text-[var(--q-violet)] border-[var(--q-violet-border)]",
+  neutral: "bg-[var(--q-bg-hover)] text-[var(--q-text-primary)]",
+  accent: "bg-[var(--q-accent-soft)] text-[var(--q-accent)]",
+  positive: "bg-[var(--q-positive-soft)] text-[var(--q-positive)]",
+  negative: "bg-[var(--q-negative-soft)] text-[var(--q-negative)]",
+  warning: "bg-[var(--q-warning-soft)] text-[var(--q-warning)]",
 };
 
 export function Badge({ tone = "neutral", icon, title, children, className }: BadgeProps) {
@@ -43,7 +40,7 @@ export function Badge({ tone = "neutral", icon, title, children, className }: Ba
     <span
       title={title}
       className={cn(
-        "inline-flex items-center gap-1.5 rounded-[var(--q-radius-xs)] border px-2 py-0.5 text-[11px] font-semibold leading-tight whitespace-nowrap tracking-[0.01em]",
+        "q-display inline-flex items-center gap-1.5 whitespace-nowrap px-2 py-0.5 text-xs font-semibold [&_svg]:size-3.5",
         TONE_CLASSES[tone],
         className,
       )}
@@ -58,46 +55,36 @@ export function Badge({ tone = "neutral", icon, title, children, className }: Ba
   );
 }
 
+const STAGES: Record<DeploymentStage, { label: string; tone: BadgeTone; icon: ReactNode }> = {
+  paper: { label: "On paper", tone: "accent", icon: <Send /> },
+  shadow: { label: "In shadow", tone: "positive", icon: <Eye /> },
+  backtested: { label: "Tested", tone: "neutral", icon: <CheckCircle2 /> },
+  paused: { label: "Paused", tone: "warning", icon: <PauseCircle /> },
+  stopped: { label: "Stopped", tone: "neutral", icon: <Square /> },
+  draft: { label: "Draft", tone: "neutral", icon: <CircleDashed /> },
+};
+
 export function StageBadge({ stage }: { stage: DeploymentStage }) {
-  switch (stage) {
-    case "paper":
-      return (
-        <Badge tone="positive" icon={<Send className="h-3 w-3" />}>
-          Paper
-        </Badge>
-      );
-    case "shadow":
-      return (
-        <Badge tone="info" icon={<Eye className="h-3 w-3" />}>
-          Shadow
-        </Badge>
-      );
-    case "backtested":
-      return (
-        <Badge tone="accent" icon={<Sparkles className="h-3 w-3" />}>
-          Backtested
-        </Badge>
-      );
-    case "paused":
-      return (
-        <Badge tone="warning" icon={<PauseCircle className="h-3 w-3" />}>
-          Paused
-        </Badge>
-      );
-    case "stopped":
-      return (
-        <Badge tone="neutral" icon={<Square className="h-3 w-3" />}>
-          Stopped
-        </Badge>
-      );
-    default:
-      return (
-        <Badge tone="neutral" icon={<CircleDashed className="h-3 w-3" />}>
-          Draft
-        </Badge>
-      );
-  }
+  const { label, tone, icon } = STAGES[stage] ?? STAGES.draft;
+  return (
+    <Badge tone={tone} icon={icon}>
+      {label}
+    </Badge>
+  );
 }
+
+/** The verdict in one or two words. The server's names are validated, unvalidated and rejected. */
+export const VERDICT_WORDS: Record<Verdict, string> = {
+  validated: "Passed",
+  unvalidated: "Not proven",
+  rejected: "Failed",
+};
+
+const VERDICTS: Record<Verdict, { tone: BadgeTone; icon: ReactNode }> = {
+  validated: { tone: "positive", icon: <CheckCircle2 /> },
+  unvalidated: { tone: "warning", icon: <AlertTriangle /> },
+  rejected: { tone: "negative", icon: <XCircle /> },
+};
 
 export function VerdictBadge({
   verdict,
@@ -111,67 +98,39 @@ export function VerdictBadge({
   prefix?: string;
 }) {
   const label = (text: string) => (prefix ? `${prefix}: ${text}` : text);
-  if (verdict === "validated") {
+  if (verdict) {
     return (
-      <Badge tone="positive" icon={<CheckCircle2 className="h-3 w-3" />}>
-        {label("Validated")}
+      <Badge tone={VERDICTS[verdict].tone} icon={VERDICTS[verdict].icon}>
+        {label(VERDICT_WORDS[verdict])}
       </Badge>
     );
   }
-  if (verdict === "unvalidated") {
-    return (
-      <Badge tone="warning" icon={<AlertTriangle className="h-3 w-3" />}>
-        {label("Unvalidated")}
-      </Badge>
-    );
-  }
-  if (verdict === "rejected") {
-    return (
-      <Badge tone="negative" icon={<XCircle className="h-3 w-3" />}>
-        {label("Rejected")}
-      </Badge>
-    );
-  }
-  if (verdictState === "none") {
-    return (
-      <Badge tone="neutral" icon={<MinusCircle className="h-3 w-3" />} title={verdictNote ?? undefined}>
-        {label("No backtest")}
-      </Badge>
-    );
-  }
-  if (verdictState === "not_judged") {
+  if (verdictState === "none" || verdictState === "not_judged") {
     const badge = (
-      <Badge tone="neutral" icon={<MinusCircle className="h-3 w-3" />} title={verdictNote ?? undefined}>
-        {label("Not judged")}
+      <Badge icon={<MinusCircle />} title={verdictNote ?? undefined}>
+        {label(verdictState === "none" ? "Not tested" : "No verdict")}
       </Badge>
     );
     return verdictNote ? <Tooltip content={verdictNote}>{badge}</Tooltip> : badge;
   }
   return (
-    <Badge tone="neutral" icon={<CircleDashed className="h-3 w-3" />} title={verdictNote ?? undefined}>
-      {label("Pending")}
+    <Badge icon={<CircleDashed />} title={verdictNote ?? undefined}>
+      {label("Verdict pending")}
     </Badge>
   );
 }
 
+const SEVERITIES = {
+  P1: { tone: "negative", icon: <OctagonAlert />, word: "Act now" },
+  P2: { tone: "warning", icon: <AlertTriangle />, word: "Look today" },
+  P3: { tone: "accent", icon: <Info />, word: "For information" },
+} as const;
+
 export function SeverityBadge({ severity }: { severity: "P1" | "P2" | "P3" }) {
-  if (severity === "P1") {
-    return (
-      <Badge tone="negative" icon={<ShieldAlert className="h-3 w-3" />}>
-        P1
-      </Badge>
-    );
-  }
-  if (severity === "P2") {
-    return (
-      <Badge tone="warning" icon={<AlertTriangle className="h-3 w-3" />}>
-        P2
-      </Badge>
-    );
-  }
+  const { tone, icon, word } = SEVERITIES[severity] ?? SEVERITIES.P3;
   return (
-    <Badge tone="info" icon={<Info className="h-3 w-3" />}>
-      P3
+    <Badge tone={tone} icon={icon}>
+      {word} ({severity})
     </Badge>
   );
 }
@@ -180,8 +139,8 @@ export function HindsightBadge() {
   return (
     <Tooltip content={QUANT_GLOSSARY.hindsight_selected}>
       <span className="inline-flex">
-        <Badge tone="violet" icon={<AlertTriangle className="h-3 w-3" />}>
-          Hindsight selected
+        <Badge tone="warning" icon={<AlertTriangle />}>
+          Picked with hindsight
         </Badge>
       </span>
     </Tooltip>

@@ -1,4 +1,6 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "@/App";
@@ -10,6 +12,10 @@ import {
   extractSensitivityPlateau,
   normalizeRunsForComparison,
 } from "@/lib/analytics";
+import { gateLabel } from "@/lib/gates";
+import { humanize } from "@/lib/format";
+import { VERDICT_WORDS } from "@/components/ui";
+import { VERDICT_MEANING } from "@/lib/run-words";
 import { getValidationPollInterval } from "@/pages/ValidationPage";
 import {
   jsonResponse,
@@ -128,29 +134,29 @@ describe("Quant PR 3 Research, ECharts Tables, Backtests, Validation Tearsheet &
     render(<App basename="/" />);
 
     expect(await screen.findByRole("heading", { level: 1, name: "Backtests" })).toBeInTheDocument();
-    expect(screen.getByText("Not judged")).toBeInTheDocument();
-    // R14: Un-preregistered draft deployment shows direct Pre-register link
-    expect(screen.getByRole("link", { name: /Pre-register/i })).toHaveAttribute(
+    expect(screen.getByText("No verdict")).toBeInTheDocument();
+    // R14: Un-preregistered draft deployment links straight to the hypothesis step
+    expect(screen.getByRole("link", { name: "Write it down first" })).toHaveAttribute(
       "href",
       "/deployments/dep-draft?step=prereg",
     );
 
-    // Selecting 0 deployments shows validation error
-    await user.click(screen.getByRole("button", { name: "Queue backtest" }));
-    expect(await screen.findByText(/Choose at least one deployment/i)).toBeInTheDocument();
+    // Choosing no strategy shows validation error
+    await user.click(screen.getByRole("button", { name: "Start the full test" }));
+    expect(await screen.findByText(/Choose at least one strategy/i)).toBeInTheDocument();
 
-    // Select Trend Core and queue Single backtest -> enters persistent JobTracker
-    await user.click(screen.getByRole("checkbox", { name: /Trend Core.*T1/i }));
-    await user.click(screen.getByRole("button", { name: "Queue backtest" }));
-    expect(await screen.findByText(/Queued 1 backtest job/i)).toBeInTheDocument();
-    expect(screen.getByText(/Single · Trend Core/i)).toBeInTheDocument();
+    // Select Trend Core and start a full test, which enters persistent JobTracker
+    await user.click(screen.getByRole("checkbox", { name: /^Trend Core version 2/ }));
+    await user.click(screen.getByRole("button", { name: "Start the full test" }));
+    expect(await screen.findByText("Test started")).toBeInTheDocument();
+    expect(screen.getByText(/Full test of Trend Core: waiting/i)).toBeInTheDocument();
 
     // Select 1 run -> R14 contextual compare bar shows 1-selected hint, then 2nd run enables Compare
-    await user.click(screen.getByLabelText(/Select Trend Core v2 for comparison/i));
-    expect(screen.getByText(/1 of 2–4 runs selected/i)).toBeInTheDocument();
-    await user.click(screen.getByLabelText(/Select Factor Core v2 for comparison/i));
-    await user.click(screen.getAllByRole("button", { name: /Compare selected \(2\)/i })[0]!);
-    expect(await screen.findByRole("heading", { level: 1, name: "Compare Runs" })).toBeInTheDocument();
+    await user.click(screen.getByLabelText(/Compare Trend Core version 2/i));
+    expect(screen.getByText(/1 test chosen\. Choose one more to compare them/i)).toBeInTheDocument();
+    await user.click(screen.getByLabelText(/Compare Factor Core version 2/i));
+    await user.click(screen.getByRole("button", { name: "Compare 2 tests" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Compare" })).toBeInTheDocument();
   });
 
   it("renders all 5 Validation Tearsheet tabs, ECharts data-table fallbacks, 60+ B2 diagnostics filter, and one-time Holdout (R17, R19)", async () => {
@@ -238,63 +244,65 @@ describe("Quant PR 3 Research, ECharts Tables, Backtests, Validation Tearsheet &
       }),
     ).toBeInTheDocument();
     expect(container.querySelector("script")).toBeNull();
-    // R13: Direct Deployment workspace link, data_quality + snapshot warnings, and Failed-only gate filter
-    expect(screen.getByRole("link", { name: /Deployment workspace/i })).toHaveAttribute(
+    // R13: A direct link to the strategy, data_quality + snapshot warnings, and Failed-only gate filter
+    expect(screen.getByRole("link", { name: /^Back to Multi-Asset Trend/ })).toHaveAttribute(
       "href",
-      `/deployments/${encodeURIComponent(run.deployment_id)}`,
+      `/deployments/${encodeURIComponent(run.deployment_id)}?step=research`,
     );
-    expect(screen.getByText(/Snapshot data-quality caveat/i)).toBeInTheDocument();
+    expect(screen.getByText(/Some of the prices behind this test are doubtful/i)).toBeInTheDocument();
     expect(screen.getByText(/Unexplained moves/i)).toBeInTheDocument();
-    expect(screen.getByText(/Corporate action gap \(SEP: 1\)/i)).toBeInTheDocument();
-    expect(screen.getByText("Trial-family holdout already spent")).toBeInTheDocument();
+    expect(screen.getByText(/Corporate action gap in SEP \(1\)/i)).toBeInTheDocument();
+    expect(screen.getByText("The one-time holdout is already spent")).toBeInTheDocument();
     expect(screen.getByText("Exceeds 0.95 floor across 4 trials")).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: /Failed only \(1\)/i }));
+    await user.click(screen.getByRole("switch", { name: "Only the 1 that failed" }));
     expect(screen.getByText("Exceeded 20% ceiling")).toBeInTheDocument();
     expect(screen.queryByText("Exceeds 0.95 floor across 4 trials")).not.toBeInTheDocument();
 
     // Tab 2: Performance & Curves -> Equity, Drawdown, Monthly Returns, Rolling 36m Sharpe + <details> tables + PNG buttons
-    await user.click(screen.getByRole("tab", { name: /Performance & Curves/i }));
+    await user.click(screen.getByRole("tab", { name: "Charts" }));
     expect(window.location.search).toContain("tab=curves");
-    expect(screen.getByText("Equity Curve (Net vs Frictionless NAV)")).toBeInTheDocument();
-    expect(screen.getByText("Underwater Drawdown")).toBeInTheDocument();
-    expect(screen.getByText("Monthly & Annual Returns (%)")).toBeInTheDocument();
-    expect(screen.getByText("Rolling 36-Month Sharpe")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Export Equity Curve/i })).toBeInTheDocument();
-    expect(screen.getByText(/Data table: Equity Curve/i)).toBeInTheDocument();
+    expect(screen.getByText("Growth", { selector: "figcaption" })).toBeInTheDocument();
+    expect(screen.getByText("Drawdown", { selector: "figcaption" })).toBeInTheDocument();
+    expect(screen.getByText("Return in each month and year", { selector: "figcaption" })).toBeInTheDocument();
+    expect(screen.getByText("Sharpe over the 3 years before", { selector: "figcaption" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: 'Save "Growth" as a picture' })).toBeInTheDocument();
+    expect(screen.getByRole("table", { name: "Growth", hidden: true })).toBeInTheDocument();
 
     // Tab 3: Robustness & Sensitivity -> Unwraps real nested `run.sensitivity.plateau` payload (R15 cleaned labels)
-    await user.click(screen.getByRole("tab", { name: /Robustness & Sensitivity/i }));
-    expect(screen.getByText("Parameter plateau summary")).toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: "Nearby settings" }));
+    expect(screen.getByText("Does it still work when the settings move?")).toBeInTheDocument();
     expect(screen.getByText("97%")).toBeInTheDocument();
-    expect(screen.getByText("0.91")).toBeInTheDocument();
-    expect(screen.getByText("Sensitivity Tornado (Ratio to Default)")).toBeInTheDocument();
-    expect(screen.getByText("Heatmap: Lookback days × Cost multiplier")).toBeInTheDocument();
+    expect(screen.getByText("91%")).toBeInTheDocument();
+    expect(screen.getByText("One setting at a time", { selector: "figcaption" })).toBeInTheDocument();
+    expect(
+      screen.getByText("Lookback days and cost multiplier together", { selector: "figcaption" }),
+    ).toBeInTheDocument();
 
     // Tab 4: Analytical Diagnostics -> Structured sections (incl. significance.skew/kurtosis), Subperiods, Factor Betas, IC Decay, Quintiles, Filter
-    await user.click(screen.getByRole("tab", { name: /Analytical Diagnostics/i }));
-    expect(screen.getByText("Return & Risk")).toBeInTheDocument();
-    expect(screen.getByText("Tail Risk & Distribution")).toBeInTheDocument();
-    expect(screen.getByText("Return skewness (PSR/DSR)")).toBeInTheDocument();
-    expect(screen.getByText("Return kurtosis (PSR/DSR)")).toBeInTheDocument();
-    expect(screen.getByText("Stationary Block Bootstrap")).toBeInTheDocument();
-    expect(screen.getByText("Regime Subperiods")).toBeInTheDocument();
-    expect(screen.getByText("Factor Regression Betas")).toBeInTheDocument();
-    expect(screen.getByText("Return Attribution by Asset Class")).toBeInTheDocument();
-    expect(screen.getByText("Signal IC Decay (1–12 Months)")).toBeInTheDocument();
-    expect(screen.getByText("Signal Quintile Returns (Q1 → Q5)")).toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: "All figures" }));
+    expect(screen.getByText("Return and risk")).toBeInTheDocument();
+    expect(screen.getByText("Bad days and months")).toBeInTheDocument();
+    expect(screen.getByText("Skewness of returns")).toBeInTheDocument();
+    expect(screen.getByText("Kurtosis of returns")).toBeInTheDocument();
+    expect(screen.getByText("Replayed with its days reshuffled")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Period by period" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Known effects behind the return" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Where the return came from" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "How long the signal lasts" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Weakest to strongest signal" })).toBeInTheDocument();
 
-    await user.type(screen.getByLabelText("Filter analytical diagnostics"), "ulcer");
+    await user.type(screen.getByLabelText("Find a figure"), "ulcer");
     expect(screen.getByText("Ulcer index")).toBeInTheDocument();
-    expect(screen.queryByText("Stationary Block Bootstrap")).not.toBeInTheDocument();
+    expect(screen.queryByText("Replayed with its days reshuffled")).not.toBeInTheDocument();
 
-    // Tab 5: Pre-Reg & Holdout -> ConfirmDialog -> queues holdout into JobTracker
-    await user.click(screen.getByRole("tab", { name: /Pre-Reg & Holdout/i }));
+    // Tab 5: Hypothesis and holdout -> ConfirmDialog -> queues holdout into JobTracker
+    await user.click(screen.getByRole("tab", { name: "Hypothesis and holdout" }));
     expect(screen.getByText(/Moskowitz, Ooi & Pedersen \(2012\)/i)).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Run one-time holdout" }));
-    expect(await screen.findByRole("dialog", { name: /Run one-time holdout/i })).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Run holdout once" }));
-    expect(await screen.findByText(/One-time holdout queued/i)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Run the one-time holdout" }));
+    expect(await screen.findByRole("dialog", { name: /^Run the holdout for/ })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Run it once" }));
+    expect(await screen.findByText("One-time holdout started")).toBeInTheDocument();
   });
 
   it("shows live sensitivity grid progress when sensitivity_status is in_progress (R19)", async () => {
@@ -318,7 +326,7 @@ describe("Quant PR 3 Research, ECharts Tables, Backtests, Validation Tearsheet &
 
     render(<App basename="/" />);
 
-    expect(await screen.findByText(/Sensitivity grid running: 42 of 120 configurations complete/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Testing nearby settings: 42 of 120 done/i)).toBeInTheDocument();
 
     // Polling runs at 3s only when healthy + unsettled, and halts immediately on query error.
     expect(getValidationPollInterval("success", null, pendingRun)).toBe(3000);
@@ -357,14 +365,13 @@ describe("Quant PR 3 Research, ECharts Tables, Backtests, Validation Tearsheet &
 
     render(<App basename="/" />);
 
-    expect(await screen.findByText("Normalized Equity Comparison (Base = 100)")).toBeInTheDocument();
-    expect(screen.getByText("(+0.25)")).toBeInTheDocument();
-    // R14: Run header links directly to tearsheet and lower max_dd (-5.00%) is marked Improved vs Run #1
-    expect(screen.getByRole("link", { name: /#2 Trend Beta v2/i })).toHaveAttribute("href", "/validation/run-cmp-2");
-    const ddDelta = screen.getByText("(−5.00%)").closest("span[title]");
-    expect(ddDelta).toHaveAttribute("title", "Improved vs Run #1");
+    expect(await screen.findByText("Growth side by side", { selector: "figcaption" })).toBeInTheDocument();
+    expect(screen.getByText("+0.25, better")).toBeInTheDocument();
+    // R14: Run header links directly to tearsheet and lower max_dd (-5.00%) is marked better than the first test
+    expect(screen.getByRole("link", { name: "2. Trend Beta" })).toHaveAttribute("href", "/validation/run-cmp-2");
+    expect(screen.getByText("−5.00%, better")).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Export diff CSV" }));
+    await user.click(screen.getByRole("button", { name: "Download CSV" }));
     await waitFor(() => expect(createUrlSpy).toHaveBeenCalledTimes(1));
     expect(anchorClickSpy).toHaveBeenCalledTimes(1);
     expect(revokeUrlSpy).toHaveBeenCalledWith("blob:compare-csv");
@@ -524,13 +531,63 @@ describe("Quant PR 3 Research, ECharts Tables, Backtests, Validation Tearsheet &
     });
 
     render(<App basename="/" />);
-    await user.click(await screen.findByRole("tab", { name: /Pre-Reg & Holdout/i }));
-    // R13: Both Holdout summary and Committed metrics vs. achieved results table render 1.12 cleanly
-    expect(screen.getByText(/Committed metrics vs\. achieved results/i)).toBeInTheDocument();
+    await user.click(await screen.findByRole("tab", { name: "Hypothesis and holdout" }));
+    // R13: Both Holdout summary and the table of promised figures render 1.12 cleanly
+    expect(screen.getByText(/The numbers you said you would judge it by/i)).toBeInTheDocument();
     expect(screen.getAllByText("1.12").length).toBeGreaterThanOrEqual(2);
     expect(screen.getByText("+11.40%")).toBeInTheDocument();
     expect(screen.getAllByText("8.50%").length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText(/net excess Sharpe > 0/i)).toBeInTheDocument();
     expect(document.body.textContent).not.toContain("[object Object]");
+  });
+
+  it("leads a report with the verdict in words, shows each headline figure once and names every server check plainly (R10)", async () => {
+    const source = readFileSync(
+      resolve(__dirname, "../../../../server/quant_worker/engine/validation/gates.py"),
+      "utf8",
+    );
+    const names = [...source.matchAll(/_Gate\("(\w+)"/g)].map((match) => match[1]!);
+    expect(names).toEqual(expect.arrayContaining(["dsr", "pbo", "max_drawdown", "plateau_joint"]));
+
+    const run = makeBacktestOut({
+      id: "77777777-1111-2222-3333-444444444444",
+      gate_results: names.map((name) => ({
+        name,
+        value: 1,
+        threshold: 0.5,
+        passed: true,
+        applicable: true,
+        note: null,
+      })),
+    });
+    window.history.replaceState({}, "", `/validation/${run.id}`);
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.endsWith("/auth/me")) return jsonResponse(makeAdminUser());
+      if (url.endsWith("/quant/overview")) return jsonResponse(makeOverview());
+      if (url.endsWith(`/quant/backtests/${run.id}`)) return jsonResponse(run);
+      return jsonResponse({}, 404);
+    });
+
+    render(<App basename="/" />);
+    const summary = await screen.findByRole("tabpanel", { name: "Summary" });
+    const words = screen.getByText(`Verdict: ${VERDICT_WORDS[run.verdict!]}`);
+    // In the page's heading block, ahead of every figure
+    expect(summary).not.toContainElement(words);
+    expect(words.compareDocumentPosition(summary) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    expect(within(summary).getByText(VERDICT_MEANING[run.verdict!])).toBeInTheDocument();
+
+    for (const figure of ["Sharpe", "Max drawdown"]) {
+      // A check in the list below may carry the server's own name in small print; that is no figure.
+      const shown = screen.getAllByText(figure, { exact: true }).filter((label) => !label.closest("li"));
+      expect(shown).toHaveLength(1);
+    }
+    for (const name of names) {
+      const label = gateLabel(name);
+      expect(label, `${name} has no plain name`).not.toBe(humanize(name));
+      expect(within(summary).getAllByText(label, { selector: "strong" })).toHaveLength(1);
+    }
+    expect(summary).not.toHaveTextContent(/dsr[ _]min|_/i);
   });
 });

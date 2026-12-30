@@ -30,37 +30,36 @@ its own design system, component library, build, tests, and bundle budget.
 
 ## Design System & Quantitative UX
 
-- **Aesthetic**: **Chartroom** — calibrated nautical-instrument research and paper
-  desk built on midnight-navy dark surfaces (`#0C1424` canvas / `#162033` card /
-  `#080E1A` inset / `#25344E` hairlines) and WCAG 2.2 AA nautical-daylight light
-  surfaces (`#F2F5FA` canvas / `#FFFFFF` card / `#E9F0F8` inset / `#BCCAD9`
-  hairlines). Semantic palette: cobalt blue (`#1D8CF8` highlight, `#1570D6`
-  filled CTA on dark; `#0B54B3` on light), emerald gain (`#22D38E` / `#066644`),
-  international orange loss/danger (`#FF5000` highlight, `#C73B00` filled CTA on
-  dark; `#AD3200` on light), and nautical gold paper/warning accent (`#F5C542` /
-  `#784F00`). 1px hairline borders, restrained elevation, zero glassmorphism.
-- **Typography**: Self-hosted `Space Grotesk Variable` (`--q-font-display`,
-  `.q-display` for headings and KPI display figures), `IBM Plex Sans Variable`
-  (`--q-font-sans` for body prose and controls), and `JetBrains Mono Variable`
-  (`--q-font-mono`). Every currency, percentage, ratio, Sharpe/DSR, quantity,
-  date, and hash uses `.q-num` (`font-variant-numeric: tabular-nums`).
-- **Layout & Signature Elements**: Full-width **2-Tier Top Pipeline Masthead**
-  (utility/safety bar + pipeline-stage navigation bar across `Desk`, `Research`,
-  `Execution`, `Ops` with a persistent `+ New strategy` CTA and a `< 1024px`
-  slide-over mobile drawer; no desktop sidebar), paired-view sub-navigation for
-  `Backtests ↔ Compare` and `Data ↔ Alerts`, the **5-Point Waypoint Rail**
-  (`DEF · PRG · TST · CAP · RUN` with distinct non-color SVG geometry plus a
-  plain-English `Next:` directive), and the **Split Launchpad Dossier** on
-  `/deployments/:id` with contextual blockers and safe allowlisted `?returnTo=`
-  round-trip banners.
-- **Never color-only**: Every financial delta, verdict, stage, alert severity,
-  waypoint state, and chart series combines color with an explicit sign
-  (`+`/`−`), distinct geometric marker/icon, text label, or stroke dash pattern.
-- **Paper-only framing**: Never remove the persistent `Paper trading only`
-  indicator or introduce live-trading controls.
-- **Charting**: Tree-shaken Apache ECharts (`echarts/core`, Canvas renderer,
-  lazy-loaded async chunk) with Chartroom dark/light tokens, PNG export, and a
-  `<details>` accessible data-table fallback beneath every chart.
+The design is **Signal Box**: a strategy travels one railway line from an idea to
+paper trading, and a signal guards every step. `docs/QUANT_DESIGN.md` has the detail.
+
+- **Colour**: every colour is a `--q-*` token with a dark and a light value in
+  `tokens.css`; a component never holds one. Dark is the default (`#0e1814` canvas,
+  `#e9f0e6` ink), light is `#cbd6c8` and `#121c17`. `design-system.test.ts` computes
+  the contrast of each pair, so add a new pair to its list.
+- **Type**: self-hosted Barlow for text, Barlow Semi Condensed (`.q-display`) for
+  headings, navigation, buttons, labels and figures. Six sizes, none under 14px.
+  Sentence case. Every amount, ratio, date and hash has tabular numerals (`.q-num`).
+- **Shape**: square corners, flat panels, no panel inside a panel, a shadow only on a
+  layer that floats, a 2px ink border on a control.
+- **Signature**: `components/ui/Signals.tsx`. The four states (`clear`, `wait`, `stop`,
+  `idle`) each have a shape, a colour and words. The five steps are always `Set up`,
+  `Write it down`, `Test`, `Money limits` and `Start`; their state and next action come
+  from `lib/pipeline.ts` alone.
+- **Layout**: one masthead with six pages and no sidebar, a drawer below 1024px, and
+  `SectionNav` for Results and for Data and alerts. No page scrolls sideways.
+- **Say what is in the way**: a locked button is dashed, its label or the list beside it
+  gives the reason, and each reason links to the page that clears it. `?returnTo=` stays
+  allowlisted.
+- **Words**: text on screen says "strategy", never "deployment"; no step code, spec code
+  or ADR number shows. `ui-copy.test.ts` enforces it. Plain names for server keys live in
+  `lib/gates.ts`, `portfolio-limits.ts`, `risk-words.ts` and `run-words.ts`.
+- **Never colour alone**: every delta, verdict, stage, severity, signal and chart series
+  also has a sign (`+`/`−`), shape, icon, label or dash pattern.
+- **Paper only**: never remove the persistent `Paper trading only` plate or add a
+  live-trading control.
+- **Charts**: tree-shaken Apache ECharts (`echarts/core`, Canvas, lazy chunk) coloured
+  from the tokens, one scale per axis, each with a PNG export and a `<details>` table.
 
 ## Security, CSP & RBAC (ADR-016, ADR-035, ADR-037)
 
@@ -90,5 +89,5 @@ npm --prefix apps/quant test
 npm --prefix apps/quant run build
 npm --prefix apps/quant run check:budget
 npm --prefix apps/quant run check:boundaries
-npm --prefix apps/quant run test:e2e
+npm --prefix apps/quant run test:e2e   # cloud session: CHROMIUM_PATH=/opt/pw-browsers/chromium
 ```

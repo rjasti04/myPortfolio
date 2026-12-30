@@ -63,6 +63,17 @@ export function fmtBps(value: number | null | undefined, decimals = 1): string {
   return `${fmtNum(value, decimals)} bp`;
 }
 
+/**
+ * Axis labels. They keep up to four decimals and drop trailing zeros, so the steps between
+ * them decide how precise they are and no label shows twice.
+ */
+export function fmtAxis(value: number, kind: "pct" | "num" | "money" = "num"): string {
+  const scaled = kind === "pct" ? value * 100 : value;
+  const digits = Math.abs(scaled).toLocaleString("en-US", { maximumFractionDigits: 4 });
+  const sign = scaled < 0 && digits !== "0" ? "−" : "";
+  return `${sign}${kind === "money" ? "$" : ""}${digits}${kind === "pct" ? "%" : ""}`;
+}
+
 export function fmtDate(value: string | Date | null | undefined, { time = true } = {}): string {
   if (!value) return "—";
   const date = value instanceof Date ? value : new Date(value);
@@ -83,6 +94,14 @@ export function fmtDate(value: string | Date | null | undefined, { time = true }
   });
 }
 
+/** A session date (`YYYY-MM-DD`) as "Dec 18", read as a calendar day and never shifted by time zone. */
+export function fmtDay(value: string | null | undefined, { year = false } = {}): string {
+  if (!value) return "—";
+  const date = new Date(`${value.slice(0, 10)}T00:00:00`);
+  if (Number.isNaN(date.getTime())) return value;
+  return date.toLocaleDateString("en-US", { month: "short", day: "numeric", year: year ? "numeric" : undefined });
+}
+
 export function fmtAge(seconds: number | null | undefined): string {
   if (!isFiniteNum(seconds)) return "—";
   const s = Math.max(0, Math.round(seconds));
@@ -95,11 +114,25 @@ export function fmtAge(seconds: number | null | undefined): string {
   return `${d}d ago`;
 }
 
+/** Words a stored key shortens, or spells in small letters. */
+const KEY_WORDS: Record<string, string> = {
+  dd: "drawdown",
+  dsr: "DSR",
+  etf: "ETF",
+  etfs: "ETFs",
+  inv: "inverse",
+  pbo: "PBO",
+  sma: "SMA",
+  us: "US",
+  vol: "volatility",
+};
+
+/** A stored key such as `inv_vol` as words: "Inverse volatility". */
 export function humanize(value: string | null | undefined): string {
-  if (!value) return "—";
-  const cleaned = value.replace(/[_-]+/g, " ").trim();
-  if (!cleaned) return "—";
-  return cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
+  const words = value?.split(/[_\-\s]+/).filter(Boolean) ?? [];
+  if (words.length === 0) return "—";
+  const text = words.map((word) => (Object.hasOwn(KEY_WORDS, word) ? KEY_WORDS[word] : word)).join(" ");
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 export function escapeCsvCell(value: unknown): string {

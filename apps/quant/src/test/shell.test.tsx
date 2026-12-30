@@ -84,31 +84,33 @@ describe("Quant AppShell, Command Palette & XSS inertness (R5, R12)", () => {
     });
 
     render(<App basename="/" />);
-    expect(await screen.findByRole("heading", { name: "Desk Overview" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: /waiting for you/i })).toBeInTheDocument();
 
     // Open with Ctrl+K shortcut and jump to a backtest run via keyboard ArrowDown/Enter (R7)
     await user.keyboard("{Control>}k{/Control}");
     const searchInput = await screen.findByRole("combobox", {
-      name: "Search commands, deployments, runs, and tickers",
+      name: "Search pages, strategies, runs and tickers",
     });
     await user.type(searchInput, "99999999");
 
     const runOpt = await screen.findByRole("option", { name: /99999999/i });
     expect(runOpt).toHaveAttribute("aria-selected", "true");
     await user.keyboard("{Enter}");
-    expect(await screen.findByRole("heading", { level: 1, name: /Multi-Asset Trend Core · v2/i })).toBeInTheDocument();
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Multi-Asset Trend Core, version 2" }),
+    ).toBeInTheDocument();
 
-    // Re-open with button, search live ticker, use ArrowDown/ArrowUp, and navigate to Data & Instruments
+    // Re-open with button, search live ticker, use ArrowDown/ArrowUp, and navigate to Data
     await user.click(screen.getByRole("button", { name: "Open quick jump command palette" }));
     const tickerInput = await screen.findByRole("combobox", {
-      name: "Search commands, deployments, runs, and tickers",
+      name: "Search pages, strategies, runs and tickers",
     });
     await user.type(tickerInput, "SPY");
 
     expect(await screen.findByText("SPY")).toBeInTheDocument();
     await user.keyboard("{ArrowDown}{ArrowUp}");
     await user.click(screen.getByRole("option", { name: /SPY/i }));
-    expect(await screen.findByRole("heading", { level: 1, name: "Data & Instruments" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "Data" })).toBeInTheDocument();
   });
 
   it("opens Job Tracker popover and Account Menu with role badge and product links", async () => {
@@ -121,12 +123,12 @@ describe("Quant AppShell, Command Palette & XSS inertness (R5, R12)", () => {
     });
 
     render(<App basename="/" />);
-    expect(await screen.findByRole("heading", { name: "Desk Overview" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: /waiting for you/i })).toBeInTheDocument();
 
     // Job Tracker popover
     await user.click(screen.getByRole("button", { name: /Jobs/i }));
     expect(await screen.findByText("Background jobs")).toBeInTheDocument();
-    expect(screen.getByText(/No queued backtest or holdout jobs in this session/i)).toBeInTheDocument();
+    expect(screen.getByText(/Tests you start show up here/i)).toBeInTheDocument();
 
     // Account Menu links
     await user.click(screen.getByRole("button", { name: /Account menu for rajeev/i }));
@@ -135,7 +137,7 @@ describe("Quant AppShell, Command Palette & XSS inertness (R5, R12)", () => {
     expect(screen.getByRole("menuitem", { name: /Back to portfolio/i })).toHaveAttribute("href", "/");
   });
 
-  it("renders the 2-Tier Top Pipeline Masthead with stage links, + New strategy CTA, and alert pill without a desktop sidebar", async () => {
+  it("renders the masthead with six links, New strategy and the alert count, without a desktop sidebar", async () => {
     const overview = makeOverview({ open_alerts: 3, open_p1_alerts: 1 });
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const url = String(input);
@@ -145,23 +147,22 @@ describe("Quant AppShell, Command Palette & XSS inertness (R5, R12)", () => {
     });
 
     const { container } = render(<App basename="/" />);
-    expect(await screen.findByRole("heading", { name: "Desk Overview" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: /waiting for you/i })).toBeInTheDocument();
 
     const header = container.querySelector("header")!;
     expect(header).not.toBeNull();
     expect(container.querySelector("aside[data-sidebar-mode]")).toBeNull();
-    expect(within(header).getByRole("link", { name: "Quant Research Desk home" })).toBeInTheDocument();
+    expect(within(header).getByRole("link", { name: "Quant home" })).toBeInTheDocument();
     expect(within(header).getByRole("button", { name: /3 open alerts/i })).toBeInTheDocument();
     expect(within(header).getByRole("button", { name: /New strategy/i })).toBeInTheDocument();
 
     const nav = within(header).getByRole("navigation", { name: "Quant navigation" });
     expect(within(nav).getByRole("link", { name: "Overview" })).toHaveAttribute("href", "/");
     expect(within(nav).getByRole("link", { name: "Strategies" })).toHaveAttribute("href", "/deployments");
-    expect(within(nav).getByRole("link", { name: "Backtests & Compare" })).toHaveAttribute("href", "/backtests");
-    expect(within(nav).getByRole("link", { name: "Validation" })).toHaveAttribute("href", "/validation");
-    expect(within(nav).getByRole("link", { name: "Paper" })).toHaveAttribute("href", "/paper");
-    expect(within(nav).getByRole("link", { name: "Risk & Limits" })).toHaveAttribute("href", "/risk");
-    expect(within(nav).getByRole("link", { name: /Data & Alerts/i })).toHaveAttribute("href", "/data");
+    expect(within(nav).getByRole("link", { name: "Results" })).toHaveAttribute("href", "/backtests");
+    expect(within(nav).getByRole("link", { name: "Paper book" })).toHaveAttribute("href", "/paper");
+    expect(within(nav).getByRole("link", { name: "Limits" })).toHaveAttribute("href", "/risk");
+    expect(within(nav).getByRole("link", { name: "Data and alerts" })).toHaveAttribute("href", "/data");
   });
 
   it("hydrates running jobs from heartbeat.running, routes settled holdout jobs to ?step=research, fires completion toast, and closes Jobs popover (R8)", async () => {
@@ -214,7 +215,7 @@ describe("Quant AppShell, Command Palette & XSS inertness (R5, R12)", () => {
     });
 
     render(<App basename="/" />);
-    expect(await screen.findByRole("heading", { name: "Desk Overview" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: /waiting for you/i })).toBeInTheDocument();
 
     await waitFor(() => {
       expect(screen.getByRole("button", { name: "Background jobs (1 active)" })).toBeInTheDocument();
@@ -224,13 +225,13 @@ describe("Quant AppShell, Command Palette & XSS inertness (R5, R12)", () => {
     expect(await screen.findByText(/finished/i, {}, { timeout: 4500 })).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Background jobs (0 active)" }));
-    const viewBtn = await screen.findByRole("button", { name: /Open holdout results/i });
+    const viewBtn = await screen.findByRole("button", { name: /See the holdout/i });
     await user.click(viewBtn);
 
     await waitFor(() => {
       expect(screen.queryByText("Background jobs")).not.toBeInTheDocument();
     });
     expect(window.location.search).toContain("step=research");
-    expect(await screen.findByText("Backtest & validation")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Test on past data" })).toBeInTheDocument();
   }, 10000);
 });

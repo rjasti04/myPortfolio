@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "@/App";
@@ -319,7 +319,7 @@ describe("Quant Deployments Table & Workspace Lifecycle Rail (R15)", () => {
 
     // Back to All and open Paper Trend Core workspace
     await user.click(screen.getByRole("button", { name: /^All/i }));
-    await user.click(screen.getByRole("button", { name: "Open Paper Trend Core" }));
+    await user.click(screen.getByRole("link", { name: "Paper Trend Core" }));
     expect(await screen.findByRole("heading", { level: 1, name: "Paper Trend Core" })).toBeInTheDocument();
   });
 
@@ -329,37 +329,80 @@ describe("Quant Deployments Table & Workspace Lifecycle Rail (R15)", () => {
 
     expect(await screen.findByRole("heading", { level: 1, name: "Multi-Asset Trend Core" })).toBeInTheDocument();
     // Persistent Readiness blockers rendered as human sentences
-    expect(
-      screen.getAllByText(/Pre-register the hypothesis and gates for the current version first/i).length,
-    ).toBeGreaterThan(0);
+    expect(screen.getAllByText("Write down what you expect of this version and lock it.").length).toBeGreaterThan(0);
 
-    const nameInput = screen.getByLabelText("Deployment name");
+    const nameInput = screen.getByLabelText("Strategy name");
     await user.clear(nameInput);
     await user.type(nameInput, "Trend Core Renamed");
-    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await user.click(screen.getByRole("button", { name: "Save the new name" }));
     expect(await screen.findByRole("heading", { level: 1, name: "Trend Core Renamed" })).toBeInTheDocument();
     expect(calls.patchBodies).toEqual([{ name: "Trend Core Renamed" }]);
 
     // Blocked: Activate and Shadow must be disabled (A11)
-    await user.click(screen.getByRole("button", { name: /Lifecycle & Activation/i }));
-    expect(screen.getByRole("button", { name: "Start in shadow" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: /Activate on paper/i })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: /^Start/ }));
+    // R7: the label of a locked button gives the reason
+    expect(screen.getByRole("button", { name: /^Start in shadow, locked by (one thing|\d+ things)$/ })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /^Start on paper, locked by (one thing|\d+ things)$/ })).toBeDisabled();
+  });
+
+  it("lists each thing that locks a start once, with its own signal and a way to clear it, and names each step once (R7)", async () => {
+    const user = userEvent.setup();
+    openDraft("lifecycle");
+
+    const start = await screen.findByRole("button", { name: "Start on paper, locked by 3 things" });
+    const card = start.closest("section")!;
+    // Beside the button, and tied to it for a screen reader
+    expect(within(card).getByText("Locked by 3 things:")).toBeInTheDocument();
+    const list = document.getElementById(start.getAttribute("aria-describedby")!)!;
+    expect(card).toContainElement(list);
+
+    const items = within(list).getAllByRole("listitem");
+    expect(items.map((item) => item.textContent)).toEqual([
+      expect.stringContaining("Write down what you expect of this version and lock it."),
+      expect.stringContaining("Test this version on past data."),
+      expect.stringContaining("Save this strategy's money limits, above $0."),
+    ]);
+    for (const item of items) {
+      expect(item.querySelectorAll("svg")).toHaveLength(1);
+      expect(item).toHaveTextContent(/^(waiting for you|stopped|not reached yet): /);
+    }
+    const fixes = items.map((item) => within(item).getByRole("button").textContent);
+    expect(fixes).toEqual(["Write it down", "Test it", "Set limits"]);
+
+    // Shadow has its own, shorter list
+    expect(screen.getByRole("button", { name: "Start in shadow, locked by 2 things" })).toBeDisabled();
+
+    // Each step's name shows once on every step, and no heading repeats
+    for (const step of ["Set up", "Write it down", "Test", "Money limits", "Start"]) {
+      const track = screen.getByRole("navigation", { name: /steps/i });
+      await user.click(within(track).getByRole("button", { name: new RegExp(`^${step}\\b`) }));
+      expect(within(track).getAllByText(step, { exact: true })).toHaveLength(1);
+      expect(screen.queryAllByRole("heading", { name: step })).toHaveLength(0);
+      const headings = screen.getAllByRole("heading").map((heading) => heading.textContent);
+      expect(new Set(headings).size, headings.join(" | ")).toBe(headings.length);
+    }
+
+    // The way to clear a lock opens the step that does it
+    await user.click(screen.getByRole("button", { name: "Set limits" }));
+    expect(window.location.search).toContain("step=limits");
   });
 
   it("checks dollar limits in the form, then saves them through a Step-Up grant", async () => {
     const user = userEvent.setup();
     const calls = openDraft("limits");
 
-    await user.type(await screen.findByLabelText("Allocated capital ($)"), "25000");
-    await user.type(screen.getByLabelText("Max per order ($)"), "15000");
-    await user.type(screen.getByLabelText("Max traded per day ($)"), "10000");
-    await user.type(screen.getByLabelText("Max per position ($)"), "10000");
-    await user.click(screen.getByRole("button", { name: "Save dollar limits" }));
-    expect(await screen.findByText(/The per-order cap cannot be above the daily cap/i)).toBeInTheDocument();
+    await user.type(await screen.findByLabelText("Money this strategy may use"), "25000");
+    await user.type(screen.getByLabelText("Largest single order"), "15000");
+    await user.type(screen.getByLabelText("Most it may trade in a day"), "10000");
+    await user.type(screen.getByLabelText("Largest single holding"), "10000");
+    await user.click(screen.getByRole("button", { name: "Save money limits" }));
+    expect(
+      await screen.findByText(/The largest single order cannot be above what it may trade in a day/i),
+    ).toBeInTheDocument();
 
-    await user.clear(screen.getByLabelText("Max per order ($)"));
-    await user.type(screen.getByLabelText("Max per order ($)"), "5000");
-    await user.click(screen.getByRole("button", { name: "Save dollar limits" }));
+    await user.clear(screen.getByLabelText("Largest single order"));
+    await user.type(screen.getByLabelText("Largest single order"), "5000");
+    await user.click(screen.getByRole("button", { name: "Save money limits" }));
 
     await confirmStepUp(user, "123456");
     await waitFor(() => expect(calls.limitsAttempts).toBe(2));
@@ -373,14 +416,14 @@ describe("Quant Deployments Table & Workspace Lifecycle Rail (R15)", () => {
       await screen.findByLabelText("Hypothesis"),
       "Time-series momentum across diversified ETFs persists due to slow institutional capital flows.",
     );
-    await user.type(screen.getByLabelText("Max drawdown limit (required)"), "0.2");
-    await user.click(screen.getByRole("button", { name: /Pre-register v1/i }));
-    expect(await screen.findByRole("dialog", { name: /Pre-register v1\?/i })).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Pre-register" }));
-    expect(await screen.findByText(/Pre-registration locked \(write-once\)/i)).toBeInTheDocument();
+    await user.type(screen.getByLabelText("Deepest fall you accept"), "0.2");
+    await user.click(screen.getByRole("button", { name: "Lock it for version 1" }));
+    expect(await screen.findByRole("dialog", { name: "Lock this for version 1?" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Lock it" }));
+    expect(await screen.findByText(/Nobody can change it, so the test stays honest/i)).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: /Lifecycle & Activation/i }));
-    const activateBtn = screen.getByRole("button", { name: /Activate on paper/i });
+    await user.click(screen.getByRole("button", { name: /^Start/ }));
+    const activateBtn = screen.getByRole("button", { name: "Start on paper" });
     expect(activateBtn).toBeEnabled();
   });
 
@@ -388,27 +431,27 @@ describe("Quant Deployments Table & Workspace Lifecycle Rail (R15)", () => {
     const user = userEvent.setup();
     openDraft("research", PREREGISTERED);
 
-    await user.click(await screen.findByRole("button", { name: /Run backtest/i }));
-    expect(await screen.findByText(/Backtest queued/i)).toBeInTheDocument();
+    await user.click(await screen.findByRole("button", { name: "Run the test again" }));
+    expect(await screen.findByText("Test started")).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Run one-time holdout" }));
-    expect(await screen.findByRole("dialog", { name: /Run one-time holdout/i })).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Run holdout once" }));
-    expect(await screen.findByText(/One-time holdout queued/i)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Run the one-time holdout" }));
+    expect(await screen.findByRole("dialog", { name: "Run the holdout for version 1?" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Run it once" }));
+    expect(await screen.findByText("One-time holdout started")).toBeInTheDocument();
   });
 
   it("activates a ready deployment on paper through a Step-Up grant", async () => {
     const user = userEvent.setup();
     const calls = openDraft("lifecycle", { ...PREREGISTERED, name: "Trend Core Renamed" });
 
-    const activateBtn = await screen.findByRole("button", { name: /Activate on paper/i });
+    const activateBtn = await screen.findByRole("button", { name: "Start on paper" });
     expect(activateBtn).toBeEnabled();
     await user.click(activateBtn);
 
     await confirmStepUp(user, "654321");
 
     await waitFor(() => expect(calls.activateAttempts).toBe(2));
-    expect(await screen.findByText(/Trend Core Renamed is active on paper/i)).toBeInTheDocument();
+    expect(await screen.findByText("Trend Core Renamed is running on paper")).toBeInTheDocument();
   });
 
   it("enforces ADR-037 research-only boundaries on Limits/Risk and paused Lifecycle actions", async () => {
@@ -436,16 +479,20 @@ describe("Quant Deployments Table & Workspace Lifecycle Rail (R15)", () => {
 
     render(<App basename="/" />);
 
-    expect(await screen.findByText(/Owner-managed controls \(ADR-037\)/i)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Save dollar limits" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Save risk thresholds" })).not.toBeInTheDocument();
+    expect(
+      await screen.findByText("The site owner sets these. You can read them, not change them."),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Save money limits" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Save automatic brakes" })).not.toBeInTheDocument();
 
     // Paused deployment must hide Start in shadow AND owner controls for ADR-037 research user
-    await user.click(screen.getByRole("button", { name: /Lifecycle & Activation/i }));
-    expect(await screen.findByText(/Owner-managed resume \(ADR-037\)/i)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /^Start/ }));
+    expect(
+      await screen.findByText(/The site owner starts, pauses, resumes and stops strategies on paper/i),
+    ).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Start in shadow" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Activate on paper/i })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Stop and hold/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Start on paper" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Stop/ })).not.toBeInTheDocument();
   });
 
   it("resets Limits and Pre-registration draft form state when navigating between deployments", async () => {
@@ -509,10 +556,10 @@ describe("Quant Deployments Table & Workspace Lifecycle Rail (R15)", () => {
     render(<App basename="/" />);
 
     expect(await screen.findByRole("heading", { level: 1, name: "Deployment Alpha" })).toBeInTheDocument();
-    expect(screen.getByLabelText("Allocated capital ($)")).toHaveValue("25000");
+    expect(screen.getByLabelText("Money this strategy may use")).toHaveValue("25000");
 
     // Draft an unsaved hypothesis on Deployment Alpha
-    await user.click(screen.getByRole("button", { name: /Pre-Registration/i }));
+    await user.click(screen.getByRole("button", { name: /^Write it down/ }));
     await user.type(screen.getByLabelText("Hypothesis"), "Unsaved Alpha hypothesis draft");
 
     // Jump directly to Deployment Beta via Command Palette
@@ -521,11 +568,11 @@ describe("Quant Deployments Table & Workspace Lifecycle Rail (R15)", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "Deployment Beta" })).toBeInTheDocument();
 
     // Beta must have empty Pre-registration draft (no Alpha leakage) and its own Limits ($40,000)
-    await user.click(screen.getByRole("button", { name: /Pre-Registration/i }));
+    await user.click(screen.getByRole("button", { name: /^Write it down/ }));
     expect(screen.getByLabelText("Hypothesis")).toHaveValue("");
 
-    await user.click(screen.getByRole("button", { name: /Limits & Risk/i }));
-    expect(screen.getByLabelText("Allocated capital ($)")).toHaveValue("40000");
+    await user.click(screen.getByRole("button", { name: /^Money limits/ }));
+    expect(screen.getByLabelText("Money this strategy may use")).toHaveValue("40000");
   });
 
   it("unwraps real worker nested holdout.metrics.summary without printing [object Object] (R15)", async () => {
@@ -585,17 +632,17 @@ describe("Quant Deployments Table & Workspace Lifecycle Rail (R15)", () => {
 
     expect(await screen.findByRole("heading", { level: 1, name: "Rejected Derived Trend" })).toBeInTheDocument();
 
-    // R11: Derived universe_provenance banner renders on Configuration step
-    expect(screen.getByText(/Derived universe provenance \(preset core_etf_5\)/i)).toBeInTheDocument();
+    // R11: The tickers left out of the ready-made list, and why, show on Set up
+    expect(screen.getByText(/^Left out: DBC/)).toBeInTheDocument();
 
     // R15: Reset modified Lookback sessions back to template default -> marks form dirty
     await user.click(screen.getByRole("button", { name: "Reset Lookback sessions to default" }));
     expect(screen.getByLabelText("Lookback sessions")).toHaveValue("126");
 
-    // R9: Clicking actionable ReadinessList "Pre-register" button while configDirty opens ConfirmDialog
-    await user.click(screen.getByRole("button", { name: "Pre-register" }));
-    expect(await screen.findByRole("dialog", { name: "Discard unsaved edits?" })).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Discard & switch" }));
+    // R9: Following a lock to another step with unsaved settings asks first
+    await user.click(screen.getByRole("button", { name: "Go to Write it down" }));
+    expect(await screen.findByRole("dialog", { name: "Leave without saving?" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Leave without saving" }));
     expect(await screen.findByLabelText("Hypothesis")).toBeInTheDocument();
   });
 
@@ -604,21 +651,21 @@ describe("Quant Deployments Table & Workspace Lifecycle Rail (R15)", () => {
     const calls = openRejectedDraft("prereg");
 
     // R5: PreregistrationView defaults to return_risk.sharpe and drawdown.max_dd (not return_risk.max_drawdown)
-    expect(await screen.findByText("drawdown.max_dd")).toBeInTheDocument();
-    expect(screen.queryByText("return_risk.max_drawdown")).not.toBeInTheDocument();
+    expect(await screen.findByTitle("drawdown.max_dd")).toBeInTheDocument();
+    expect(screen.queryByTitle("return_risk.max_drawdown")).not.toBeInTheDocument();
 
     // Search and add a B2 metric chip ("ulcer" -> drawdown.ulcer)
-    await user.type(screen.getByPlaceholderText(/Search diagnostic metrics/i), "ulcer");
+    await user.type(screen.getByPlaceholderText(/Find another/i), "ulcer");
     await user.click(screen.getByRole("button", { name: /Ulcer index/i }));
-    expect(screen.getByText("drawdown.ulcer")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Remove Ulcer index" })).toBeInTheDocument();
 
     await user.type(
       screen.getByLabelText("Hypothesis"),
       "Derived ETF trend basket maintains positive crisis convexity despite shorter commodity history.",
     );
-    await user.type(screen.getByLabelText("Max drawdown limit (required)"), "0.2");
-    await user.click(screen.getByRole("button", { name: /Pre-register v1/i }));
-    await user.click(screen.getByRole("button", { name: /^Pre-register$/ }));
+    await user.type(screen.getByLabelText("Deepest fall you accept"), "0.2");
+    await user.click(screen.getByRole("button", { name: "Lock it for version 1" }));
+    await user.click(screen.getByRole("button", { name: "Lock it" }));
     expect(calls.preregPayloads[0]).toMatchObject({
       metrics: ["return_risk.sharpe", "drawdown.max_dd", "drawdown.ulcer"],
     });
@@ -627,48 +674,48 @@ describe("Quant Deployments Table & Workspace Lifecycle Rail (R15)", () => {
   it("renders the family and source holdout notices (R12)", async () => {
     openRejectedDraft("research");
 
-    expect(await screen.findByText("Trial-family holdout already spent")).toBeInTheDocument();
-    expect(screen.getByText(/Source preset \(core_etf_5\) holdout note/i)).toBeInTheDocument();
+    expect(await screen.findByText("The one-time holdout is already spent")).toBeInTheDocument();
+    expect(screen.getByText(/The list Core ETF 5 was used in a holdout before/i)).toBeInTheDocument();
   });
 
   it("auto-fills the caps from capital (R15) and discards a dirty limits edit (R9)", async () => {
     const user = userEvent.setup();
     openRejectedDraft("limits");
 
-    expect(await screen.findByText(/Trend template exit guidance/i)).toBeInTheDocument();
-    const allocInput = screen.getByLabelText("Allocated capital ($)");
+    expect(await screen.findByText(/Trend strategies already sell when the trend ends/)).toBeInTheDocument();
+    const allocInput = screen.getByLabelText("Money this strategy may use");
     await user.clear(allocInput);
     await user.type(allocInput, "20000");
-    await user.click(screen.getByRole("button", { name: "Auto-fill caps from capital" }));
-    expect(screen.getByLabelText("Max per order ($)")).toHaveValue("2000");
+    await user.click(screen.getByRole("button", { name: "Fill in the other three" }));
+    expect(screen.getByLabelText("Largest single order")).toHaveValue("2000");
     // Discard dirty limits edit when moving to Lifecycle & Activation
-    await user.click(screen.getByRole("button", { name: /Lifecycle & Activation/i }));
-    await user.click(await screen.findByRole("button", { name: "Discard & switch" }));
-    expect(await screen.findByRole("button", { name: /Activate on paper/i })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /^Start/ }));
+    await user.click(await screen.findByRole("button", { name: "Leave without saving" }));
+    expect(await screen.findByRole("button", { name: "Start on paper" })).toBeInTheDocument();
   });
 
   it("hides Stop on a draft (R9) and requires an override_reason to activate a rejected backtest (R12)", async () => {
     const user = userEvent.setup();
     const calls = openRejectedDraft("lifecycle");
 
-    expect(await screen.findByRole("button", { name: /Activate on paper/i })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Start on paper" })).toBeInTheDocument();
     // R9: Draft deployment hides Stop and liquidate / Liquidate now buttons
-    expect(screen.queryByRole("button", { name: /Stop and liquidate/i })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Liquidate now/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Stop and sell" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Sell everything now" })).not.toBeInTheDocument();
 
     // R12: Activating rejected backtest enforces 20–500 char override_reason before Step-Up
-    await user.click(screen.getByRole("button", { name: /Activate on paper/i }));
-    expect(await screen.findByText(/Write a 20 to 500 character override reason/i)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Start on paper" }));
+    expect(await screen.findByText(/write 20 to 500 characters on why/i)).toBeInTheDocument();
 
     await user.type(
-      screen.getByLabelText(/Rejected backtest override rationale/i),
+      screen.getByLabelText("Why run it even though it failed its test?"),
       "Intentional small-allocation paper test of derived basket.",
     );
-    await user.click(screen.getByRole("button", { name: /Activate on paper/i }));
+    await user.click(screen.getByRole("button", { name: "Start on paper" }));
     expect(calls.activatePayloads[0]).toEqual({
       override_reason: "Intentional small-allocation paper test of derived basket.",
     });
-    expect(await screen.findByText(/Activated with rejected-verdict override/i)).toBeInTheDocument();
+    expect(await screen.findByText("It runs even though it failed its test")).toBeInTheDocument();
   });
 
   it("auto-resumes on the next incomplete Launchpad stage when ?step= is omitted", async () => {
@@ -696,33 +743,33 @@ describe("Quant Deployments Table & Workspace Lifecycle Rail (R15)", () => {
 
     render(<App basename="/" />);
     expect(await screen.findByRole("heading", { level: 1, name: "Auto Resume Trend" })).toBeInTheDocument();
-    // Pre-reg and backtest are complete, limits are missing -> auto-lands on Limits & Risk
-    expect(await screen.findByLabelText("Allocated capital ($)")).toBeInTheDocument();
+    // Pre-reg and backtest are complete, limits are missing -> auto-lands on Money limits
+    expect(await screen.findByLabelText("Money this strategy may use")).toBeInTheDocument();
   });
 
   it("preserves unsaved Risk Threshold edits when saving Dollar Limits independently", async () => {
     const user = userEvent.setup();
     openDraft("limits");
 
-    const allocInput = await screen.findByLabelText("Allocated capital ($)");
+    const allocInput = await screen.findByLabelText("Money this strategy may use");
     await user.type(allocInput, "25000");
-    await user.type(screen.getByLabelText("Max per order ($)"), "5000");
-    await user.type(screen.getByLabelText("Max traded per day ($)"), "10000");
-    await user.type(screen.getByLabelText("Max per position ($)"), "10000");
+    await user.type(screen.getByLabelText("Largest single order"), "5000");
+    await user.type(screen.getByLabelText("Most it may trade in a day"), "10000");
+    await user.type(screen.getByLabelText("Largest single holding"), "10000");
 
     // Edit Risk Thresholds before saving Dollar Limits
-    const stopLossInput = screen.getByLabelText(/Fraction of entry price/i);
+    const stopLossInput = screen.getByLabelText("Stop-loss fraction");
     await user.clear(stopLossInput);
     await user.type(stopLossInput, "0.12");
 
-    await user.click(screen.getByRole("button", { name: "Save dollar limits" }));
+    await user.click(screen.getByRole("button", { name: "Save money limits" }));
     await confirmStepUp(user, "123456");
-    expect(await screen.findByText("Dollar limits saved")).toBeInTheDocument();
+    expect(await screen.findByText("Money limits saved")).toBeInTheDocument();
 
     // Unsaved risk threshold edit AND dirty-navigation guard must survive the independent limits save
-    expect(screen.getByLabelText(/Fraction of entry price/i)).toHaveValue("0.12");
-    await user.click(screen.getByRole("button", { name: /Lifecycle & Activation/i }));
-    expect(await screen.findByRole("dialog", { name: /Discard unsaved edits/i })).toBeInTheDocument();
+    expect(screen.getByLabelText("Stop-loss fraction")).toHaveValue("0.12");
+    await user.click(screen.getByRole("button", { name: /^Start/ }));
+    expect(await screen.findByRole("dialog", { name: "Leave without saving?" })).toBeInTheDocument();
   });
 
   it("splits Account-wide blockers with safe ?returnTo= round-trip to Risk & Limits", async () => {
@@ -754,10 +801,10 @@ describe("Quant Deployments Table & Workspace Lifecycle Rail (R15)", () => {
     });
 
     render(<App basename="/" />);
-    expect(await screen.findByText("Account-wide")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: /Risk & Limits/i }));
-    expect(await screen.findByRole("heading", { level: 1, name: "Risk & Limits" })).toBeInTheDocument();
-    const backLink = screen.getByRole("link", { name: /Return to Global Blocked Strategy/i });
+    expect(await screen.findByText("Set the limits for the whole account on the Limits page.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Open Limits" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Limits" })).toBeInTheDocument();
+    const backLink = screen.getByRole("link", { name: "Back to Global Blocked Strategy" });
     expect(backLink).toHaveAttribute("href", "/deployments/dep-global-blocked?step=lifecycle");
   });
 });

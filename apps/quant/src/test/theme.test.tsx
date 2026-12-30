@@ -28,7 +28,7 @@ describe("Quant independent theme & density preferences (R7)", () => {
     if (!existingMeta) {
       const meta = document.createElement("meta");
       meta.name = "theme-color";
-      meta.content = "#0C1424";
+      meta.content = "#070D0A";
       document.head.appendChild(meta);
     }
   });
@@ -43,7 +43,7 @@ describe("Quant independent theme & density preferences (R7)", () => {
 
     expect(screen.getByTestId("theme")).toHaveTextContent("dark");
     expect(document.documentElement.getAttribute("data-quant-theme")).toBe("dark");
-    expect(document.querySelector('meta[name="theme-color"]')?.getAttribute("content")).toBe("#0C1424");
+    expect(document.querySelector('meta[name="theme-color"]')?.getAttribute("content")).toBe("#070D0A");
     expect(document.body.classList.contains("dark-theme")).toBe(false);
 
     await user.click(screen.getByRole("button", { name: "Toggle theme" }));
@@ -51,7 +51,7 @@ describe("Quant independent theme & density preferences (R7)", () => {
     expect(screen.getByTestId("theme")).toHaveTextContent("light");
     expect(document.documentElement.getAttribute("data-quant-theme")).toBe("light");
     expect(window.localStorage.getItem(QUANT_THEME_KEY)).toBe("light");
-    expect(document.querySelector('meta[name="theme-color"]')?.getAttribute("content")).toBe("#F2F5FA");
+    expect(document.querySelector('meta[name="theme-color"]')?.getAttribute("content")).toBe("#121C17");
     expect(document.body.classList.contains("dark-theme")).toBe(false);
   });
 

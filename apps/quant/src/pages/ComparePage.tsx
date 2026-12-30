@@ -1,22 +1,24 @@
 import { useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useQueries, useQuery } from "@tanstack/react-query";
-import { ArrowDownRight, ArrowUpRight, Download, FlaskConical, GitCompare, Search, X } from "lucide-react";
+import { Download, X } from "lucide-react";
 import { quantKeys, quantQueries } from "@/api/queries";
 import type { BacktestOut } from "@/api/types";
 import { MultiRunOverlayChart } from "@/components/charts/QuantCharts";
+import { ResultsNav } from "@/components/quant/SectionNav";
 import {
-  Badge,
   Button,
   Card,
   CardContent,
   CardHeader,
   EmptyState,
   ErrorState,
+  Field,
   HindsightBadge,
   InlineAlert,
   LoadingState,
-  PairedViewSwitch,
+  PageHeader,
+  Switch,
   VerdictBadge,
 } from "@/components/ui";
 import {
@@ -27,11 +29,12 @@ import {
   type MetricFormatKind,
 } from "@/lib/analytics";
 import { cn } from "@/lib/cn";
-import { buildCsv, fmtDate, fmtSignedNum, fmtSignedPct, humanize } from "@/lib/format";
+import { buildCsv, fmtDate, fmtSignedNum, fmtSignedPct } from "@/lib/format";
+import { RUN_KIND_LABELS, runKind } from "@/lib/run-words";
 
 interface CompareMetricRow {
   id: string;
-  group: "Headline" | "Diagnostics";
+  group: "Main figures" | "More detail";
   label: string;
   format: MetricFormatKind;
   higherIsBetter?: boolean;
@@ -41,7 +44,7 @@ interface CompareMetricRow {
 const COMPARE_METRICS: ReadonlyArray<CompareMetricRow> = [
   {
     id: "sharpe",
-    group: "Headline",
+    group: "Main figures",
     label: "Sharpe",
     format: "num2",
     higherIsBetter: true,
@@ -49,7 +52,7 @@ const COMPARE_METRICS: ReadonlyArray<CompareMetricRow> = [
   },
   {
     id: "cagr",
-    group: "Headline",
+    group: "Main figures",
     label: "CAGR",
     format: "signedPct",
     higherIsBetter: true,
@@ -57,15 +60,15 @@ const COMPARE_METRICS: ReadonlyArray<CompareMetricRow> = [
   },
   {
     id: "vol",
-    group: "Headline",
-    label: "Annualised volatility",
+    group: "Main figures",
+    label: "Volatility",
     format: "pct",
     higherIsBetter: false,
     read: (r) => r.metrics?.vol,
   },
   {
     id: "sortino",
-    group: "Headline",
+    group: "Main figures",
     label: "Sortino",
     format: "num2",
     higherIsBetter: true,
@@ -73,7 +76,7 @@ const COMPARE_METRICS: ReadonlyArray<CompareMetricRow> = [
   },
   {
     id: "calmar",
-    group: "Headline",
+    group: "Main figures",
     label: "Calmar",
     format: "num2",
     higherIsBetter: true,
@@ -81,7 +84,7 @@ const COMPARE_METRICS: ReadonlyArray<CompareMetricRow> = [
   },
   {
     id: "max_dd",
-    group: "Headline",
+    group: "Main figures",
     label: "Max drawdown",
     format: "pct",
     higherIsBetter: false,
@@ -89,55 +92,55 @@ const COMPARE_METRICS: ReadonlyArray<CompareMetricRow> = [
   },
   {
     id: "dsr",
-    group: "Headline",
-    label: "Deflated Sharpe (DSR)",
+    group: "Main figures",
+    label: "Deflated Sharpe",
     format: "num3",
     higherIsBetter: true,
     read: (r) => r.metrics?.dsr,
   },
   {
     id: "psr_zero",
-    group: "Headline",
-    label: "PSR (Sharpe > 0)",
+    group: "Main figures",
+    label: "Chance Sharpe is above 0",
     format: "num3",
     higherIsBetter: true,
     read: (r) => r.metrics?.psr_zero,
   },
   {
     id: "turnover",
-    group: "Headline",
-    label: "Annual 1-way turnover",
+    group: "Main figures",
+    label: "Turnover a year",
     format: "pct",
     higherIsBetter: false,
     read: (r) => r.metrics?.turnover_annual_one_way,
   },
   {
     id: "cost_drag",
-    group: "Headline",
-    label: "Cost drag / yr",
+    group: "Main figures",
+    label: "Cost drag a year",
     format: "bp",
     higherIsBetter: false,
     read: (r) => r.metrics?.cost_drag_bp,
   },
   {
     id: "breakeven",
-    group: "Headline",
-    label: "Break-even cost multiple",
+    group: "Main figures",
+    label: "Break-even costs",
     format: "ratio",
     higherIsBetter: true,
     read: (r) => r.metrics?.break_even_cost_multiple,
   },
   {
     id: "sharpe_lo",
-    group: "Diagnostics",
-    label: "Lo (2002) Sharpe",
+    group: "More detail",
+    label: "Sharpe corrected for streaks",
     format: "num2",
     higherIsBetter: true,
     read: (r) => getDiagValue(r.diagnostics, "return_risk.sharpe_lo"),
   },
   {
     id: "ulcer",
-    group: "Diagnostics",
+    group: "More detail",
     label: "Ulcer index",
     format: "num3",
     higherIsBetter: false,
@@ -145,7 +148,7 @@ const COMPARE_METRICS: ReadonlyArray<CompareMetricRow> = [
   },
   {
     id: "cdar95",
-    group: "Diagnostics",
+    group: "More detail",
     label: "CDaR (95%)",
     format: "pct",
     higherIsBetter: false,
@@ -153,7 +156,7 @@ const COMPARE_METRICS: ReadonlyArray<CompareMetricRow> = [
   },
   {
     id: "cvar99",
-    group: "Diagnostics",
+    group: "More detail",
     label: "Daily CVaR (99%)",
     format: "pct",
     higherIsBetter: false,
@@ -161,39 +164,39 @@ const COMPARE_METRICS: ReadonlyArray<CompareMetricRow> = [
   },
   {
     id: "spy_beta",
-    group: "Diagnostics",
+    group: "More detail",
     label: "SPY beta",
     format: "num2",
     read: (r) => getDiagValue(r.diagnostics, "benchmark.equity.beta"),
   },
   {
     id: "factor_alpha",
-    group: "Diagnostics",
-    label: "Factor alpha (ann.)",
+    group: "More detail",
+    label: "Factor alpha a year",
     format: "signedPct",
     higherIsBetter: true,
     read: (r) => getDiagValue(r.diagnostics, "benchmark.factor.alpha"),
   },
   {
     id: "rolling36",
-    group: "Diagnostics",
-    label: "Rolling 36m Sharpe > 0",
+    group: "More detail",
+    label: "3-year stretches with Sharpe above 0",
     format: "pct",
     higherIsBetter: true,
     read: (r) => getDiagValue(r.diagnostics, "stability.rolling36_positive_share"),
   },
   {
     id: "boot_sr5",
-    group: "Diagnostics",
-    label: "Bootstrap Sharpe P5",
+    group: "More detail",
+    label: "Reshuffled Sharpe, unlucky 5%",
     format: "num2",
     higherIsBetter: true,
     read: (r) => getDiagValue(r.diagnostics, "bootstrap.sharpe_p5"),
   },
   {
     id: "boot_ploss",
-    group: "Diagnostics",
-    label: "Bootstrap P(loss)",
+    group: "More detail",
+    label: "Reshuffled chance of a loss",
     format: "pct",
     higherIsBetter: false,
     read: (r) => getDiagValue(r.diagnostics, "bootstrap.p_loss"),
@@ -208,7 +211,7 @@ function evaluateDelta(
 ): { text: string; outcome: "better" | "worse" | "neutral" } | null {
   if (!isFiniteNumber(value) || !isFiniteNumber(baseline)) return null;
   const diff = value - baseline;
-  if (Math.abs(diff) < 1e-9) return { text: "0", outcome: "neutral" };
+  if (Math.abs(diff) < 1e-9) return { text: "no difference", outcome: "neutral" };
   let text: string;
   if (format === "pct" || format === "signedPct") text = fmtSignedPct(diff, 2);
   else if (format === "bp") text = `${fmtSignedNum(diff, 1)} bp`;
@@ -226,6 +229,7 @@ export function ComparePage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [search, setSearch] = useState("");
   const [sameDeploymentOnly, setSameDeploymentOnly] = useState(false);
+  const [pickerOpen, setPickerOpen] = useState(() => (searchParams.get("runs") ?? "").split(",").length < 2);
 
   const selectedIds = useMemo(() => {
     const raw = searchParams.get("runs") ?? "";
@@ -309,7 +313,7 @@ export function ComparePage() {
     const headers = [
       "Group",
       "Metric",
-      ...loadedRuns.map((r) => `${r.deployment_name} v${r.version} (${r.id.slice(0, 6)})`),
+      ...loadedRuns.map((r) => `${r.deployment_name} version ${r.version} (${r.id.slice(0, 6)})`),
     ];
     const rows = COMPARE_METRICS.map((m) => [
       m.group,
@@ -329,204 +333,151 @@ export function ComparePage() {
   };
 
   if (runsQuery.isLoading) {
-    return <LoadingState message="Loading backtest runs for comparison…" />;
+    return <LoadingState message="Loading tests…" />;
   }
   if (runsQuery.isError) {
     return (
       <ErrorState
-        message={runsQuery.error instanceof Error ? runsQuery.error.message : "Could not load runs."}
+        message={runsQuery.error instanceof Error ? runsQuery.error.message : "Could not load the tests."}
         onRetry={() => void runsQuery.refetch()}
       />
     );
   }
 
+  const missing = 2 - selectedIds.length;
+
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div className="space-y-2">
-          <PairedViewSwitch
-            ariaLabel="Backtest views"
-            items={[
-              {
-                to: "/backtests",
-                label: "Runs & Queue",
-                icon: <FlaskConical className="h-3.5 w-3.5" />,
-                active: false,
-              },
-              {
-                to: "/compare",
-                label: "Compare Runs",
-                icon: <GitCompare className="h-3.5 w-3.5" />,
-                active: true,
-                badge: selectedIds.length > 0 ? `${selectedIds.length}/4` : undefined,
-              },
-            ]}
-          />
-          <div>
-            <h1 className="q-display text-2xl font-bold text-[var(--q-text-primary)]">Compare Runs</h1>
-            <p className="text-xs text-[var(--q-text-secondary)]">
-              Overlay normalized equity curves and diff headline metrics &amp; diagnostics across 2 to 4 succeeded
-              backtests.
-            </p>
-          </div>
-        </div>
-        {loadedRuns.length >= 2 && (
-          <Button
-            variant="outline"
-            size="sm"
-            leftIcon={<Download className="h-3.5 w-3.5" />}
-            onClick={exportComparisonCsv}
-          >
-            Export diff CSV
-          </Button>
-        )}
-      </div>
+      <ResultsNav />
+      <PageHeader
+        title="Compare"
+        description="Put 2 to 4 finished tests side by side. The first one you choose is the one the others are measured against."
+        actions={
+          loadedRuns.length >= 2 && (
+            <Button leftIcon={<Download className="h-4 w-4" />} onClick={exportComparisonCsv}>
+              Download CSV
+            </Button>
+          )
+        }
+      />
 
-      {/* Run Picker */}
       <Card>
         <CardHeader
-          title="Select runs to compare (2–4)"
-          description="Run #1 acts as the baseline for directional deltas in the comparison matrix."
-          meta={`${selectedIds.length} / 4`}
-          icon={<GitCompare className="h-4 w-4" />}
+          title="Tests to compare"
+          meta={`${selectedIds.length} of 4`}
           actions={
             selectedIds.length > 0 && (
               <Button variant="ghost" size="sm" onClick={() => setSelectedIds([])}>
-                Clear selection
+                Clear all
               </Button>
             )
           }
         />
-        <CardContent className="space-y-3">
+        <CardContent className="space-y-4">
           {selectedIds.length > 0 && (
-            <div className="flex flex-wrap gap-1.5">
+            <ol className="flex flex-wrap gap-2">
               {selectedIds.map((id, idx) => {
                 const summary = succeededRuns.find((r) => r.id === id) ?? loadedRuns.find((r) => r.id === id);
                 return (
-                  <span
-                    key={id}
-                    className="inline-flex items-center gap-1.5 rounded-[var(--q-radius-full)] border border-[var(--q-accent-border)] bg-[var(--q-accent-soft)] px-2.5 py-1 text-xs text-[var(--q-text-primary)]"
-                  >
-                    <span className="q-num font-semibold text-[var(--q-accent)]">#{idx + 1}</span>
-                    <span className="max-w-[180px] truncate">
-                      {summary ? `${summary.deployment_name} v${summary.version}` : id.slice(0, 8)}
-                    </span>
-                    <button
-                      type="button"
-                      aria-label={`Remove ${summary?.deployment_name ?? id} from comparison`}
+                  <li key={id} className="flex items-center gap-2 bg-[var(--q-bg-hover)] pl-3">
+                    <span className="q-display q-num font-semibold">{idx + 1}</span>
+                    <span>{summary ? `${summary.deployment_name}, version ${summary.version}` : id.slice(0, 8)}</span>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      aria-label={`Remove ${summary ? `${summary.deployment_name} version ${summary.version}` : id}`}
                       onClick={() => toggleRun(id)}
-                      className="rounded p-0.5 text-[var(--q-text-muted)] hover:text-[var(--q-text-primary)] cursor-pointer"
                     >
-                      <X className="h-3 w-3" aria-hidden="true" />
-                    </button>
-                  </span>
+                      <X className="h-4 w-4" aria-hidden="true" />
+                    </Button>
+                  </li>
                 );
               })}
-            </div>
+            </ol>
           )}
 
           {succeededRuns.length === 0 ? (
             <EmptyState
-              title="No succeeded backtest runs available"
-              description="Run at least two backtests to compare their performance and diagnostics."
+              title="There are no finished tests yet"
+              description="Finish at least two, then compare them here."
               action={
-                <Button variant="primary" size="sm" onClick={() => navigate("/backtests")}>
+                <Button variant="primary" onClick={() => navigate("/backtests")}>
                   Go to Backtests
                 </Button>
               }
             />
           ) : (
-            <>
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="relative min-w-[220px] max-w-xs flex-1">
-                  <Search
-                    className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--q-text-muted)]"
-                    aria-hidden="true"
-                  />
-                  <input
-                    type="search"
-                    value={search}
-                    onChange={(e) => setSearch(e.target.value)}
-                    placeholder="Filter succeeded runs…"
-                    aria-label="Filter succeeded runs"
-                    className="h-8 w-full rounded-[var(--q-radius-sm)] border border-[var(--q-border-default)] bg-[var(--q-bg-inset)] pl-8 pr-3 text-xs text-[var(--q-text-primary)]"
-                  />
-                </div>
+            <details open={pickerOpen} onToggle={(e) => setPickerOpen(e.currentTarget.open)}>
+              <summary className="min-h-6 cursor-pointer font-medium">Choose from finished tests</summary>
+              <div className="mt-3 flex flex-wrap items-end gap-x-6 gap-y-3">
+                <Field
+                  label="Search finished tests"
+                  type="search"
+                  value={search}
+                  onValueChange={setSearch}
+                  className="w-full max-w-xs"
+                />
                 {baselineDeploymentId && (
-                  <button
-                    type="button"
-                    aria-pressed={sameDeploymentOnly}
-                    onClick={() => setSameDeploymentOnly((v) => !v)}
-                    className={cn(
-                      "rounded-[var(--q-radius-sm)] border px-3 py-1 text-xs font-medium transition-colors cursor-pointer",
-                      sameDeploymentOnly
-                        ? "border-[var(--q-accent-border)] bg-[var(--q-accent-soft)] text-[var(--q-accent)]"
-                        : "border-[var(--q-border-default)] bg-[var(--q-bg-inset)] text-[var(--q-text-secondary)] hover:text-[var(--q-text-primary)]",
-                    )}
-                  >
-                    Same deployment as #1
-                  </button>
+                  <Switch
+                    className="min-h-11"
+                    checked={sameDeploymentOnly}
+                    onCheckedChange={setSameDeploymentOnly}
+                    label="Same strategy as the first"
+                  />
                 )}
               </div>
-
-              <div className="grid max-h-56 gap-2 overflow-y-auto pr-1 sm:grid-cols-2 lg:grid-cols-3">
-                {filteredRuns.map((run) => {
-                  const checked = selectedIds.includes(run.id);
-                  const disabled = !checked && selectedIds.length >= 4;
-                  return (
-                    <label
-                      key={run.id}
-                      className={cn(
-                        "flex cursor-pointer items-center justify-between gap-2 rounded-[var(--q-radius-sm)] border px-3 py-2 text-xs transition-colors",
-                        checked
-                          ? "border-[var(--q-accent-border)] bg-[var(--q-accent-soft)]"
-                          : "border-[var(--q-border-subtle)] bg-[var(--q-bg-inset)] hover:border-[var(--q-border-strong)]",
-                      )}
-                    >
-                      <span className="flex min-w-0 items-center gap-2">
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          disabled={disabled}
-                          onChange={() => toggleRun(run.id)}
-                          className="accent-[var(--q-accent-fill)]"
-                        />
-                        <span className="min-w-0">
-                          <span className="block truncate font-medium text-[var(--q-text-primary)]">
-                            {run.deployment_name} v{run.version}
+              {filteredRuns.length === 0 ? (
+                <p className="mt-4 text-[var(--q-text-secondary)]">No finished test matches.</p>
+              ) : (
+                <ul className="mt-3 grid max-h-72 gap-x-8 overflow-y-auto lg:grid-cols-2">
+                  {filteredRuns.map((run) => {
+                    const checked = selectedIds.includes(run.id);
+                    return (
+                      <li key={run.id} className="border-b border-[var(--q-rule)]">
+                        <label className="flex min-h-14 cursor-pointer items-center gap-3 py-1 has-disabled:cursor-not-allowed">
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            disabled={!checked && selectedIds.length >= 4}
+                            onChange={() => toggleRun(run.id)}
+                            className="size-5 shrink-0"
+                          />
+                          <span className="min-w-0 flex-1">
+                            <span className="block font-medium">
+                              {run.deployment_name}, version {run.version}
+                            </span>
+                            <span className="q-num text-xs text-[var(--q-text-secondary)]">
+                              {RUN_KIND_LABELS[runKind(run)]}, {fmtDate(run.created_at)}
+                            </span>
                           </span>
-                          <span className="q-num text-[11px] text-[var(--q-text-muted)]">
-                            {run.id.slice(0, 8)} · {fmtDate(run.created_at, { time: false })}
-                            {run.mode ? ` · ${humanize(run.mode)}` : ""}
-                          </span>
-                        </span>
-                      </span>
-                      <VerdictBadge
-                        verdict={run.verdict}
-                        verdictState={run.verdict_state}
-                        verdictNote={run.verdict_note}
-                      />
-                    </label>
-                  );
-                })}
-              </div>
-            </>
+                          <VerdictBadge
+                            verdict={run.verdict}
+                            verdictState={run.verdict_state}
+                            verdictNote={run.verdict_note}
+                          />
+                        </label>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </details>
           )}
         </CardContent>
       </Card>
 
       {selectedIds.length < 2 ? (
-        <InlineAlert tone="info" title="Choose at least two runs">
-          Select {2 - selectedIds.length} more succeeded run
-          {2 - selectedIds.length === 1 ? "" : "s"} above to overlay normalized equity curves and inspect metric diffs.
-        </InlineAlert>
+        succeededRuns.length > 0 && (
+          <InlineAlert tone="info">
+            Choose {missing === 1 ? "one more test" : "two tests"} to see them side by side.
+          </InlineAlert>
+        )
       ) : anyDetailLoading ? (
-        <LoadingState message="Loading selected backtest tearsheets…" />
+        <LoadingState message="Loading the tests you chose…" />
       ) : anyDetailError ? (
         <ErrorState
-          message={
-            anyDetailError instanceof Error ? anyDetailError.message : "Could not load one or more selected runs."
-          }
+          message={anyDetailError instanceof Error ? anyDetailError.message : "Could not load one of the tests."}
+          onRetry={() => detailQueries.forEach((q) => q.isError && void q.refetch())}
         />
       ) : (
         <>
@@ -534,95 +485,95 @@ export function ComparePage() {
 
           <Card>
             <CardHeader
-              title="Metrics &amp; diagnostics comparison"
-              description="Deltas shown relative to Run #1 baseline (↑ better / ↓ worse per metric direction)."
-              meta={`${loadedRuns.length} runs`}
+              title="Figures side by side"
+              description="Under each figure is how it differs from the first test."
             />
             <CardContent>
               <div className="overflow-x-auto">
-                <table className="w-full border-collapse text-left text-xs">
-                  <caption className="sr-only">Side-by-side metrics and diagnostics diff</caption>
+                <table className="w-full border-collapse text-left">
+                  <caption className="sr-only">Figures of the chosen tests, side by side</caption>
                   <thead>
-                    <tr className="border-b border-[var(--q-border-default)] text-[11px] uppercase tracking-[0.04em] text-[var(--q-text-muted)]">
-                      <th scope="col" className="px-3 py-2">
-                        Metric
+                    <tr className="border-b-2 border-[var(--q-track)] align-bottom">
+                      <th
+                        scope="col"
+                        className="sticky left-0 z-[1] bg-[var(--q-bg-surface)] py-2 pr-4 text-xs font-semibold text-[var(--q-text-secondary)]"
+                      >
+                        Figure
                       </th>
                       {loadedRuns.map((run, idx) => (
-                        <th key={run.id} scope="col" className="px-3 py-2 text-right">
-                          <div className="inline-flex flex-col items-end gap-0.5">
-                            <Link
-                              to={`/validation/${encodeURIComponent(run.id)}`}
-                              className="font-semibold text-[var(--q-accent)] hover:underline"
-                            >
-                              #{idx + 1} {run.deployment_name} v{run.version}
-                            </Link>
-                            <span className="inline-flex items-center gap-1 normal-case">
-                              <Badge tone="neutral">{run.id.slice(0, 6)}</Badge>
-                              {run.hindsight_selected && <HindsightBadge />}
-                            </span>
-                          </div>
+                        <th
+                          key={run.id}
+                          scope="col"
+                          className="min-w-25 px-2 py-2 text-right font-normal sm:min-w-36 sm:px-3"
+                        >
+                          <Link
+                            to={`/validation/${encodeURIComponent(run.id)}`}
+                            className="q-display font-semibold underline underline-offset-4"
+                          >
+                            {idx + 1}. {run.deployment_name}
+                          </Link>
+                          <span className="q-num block text-xs text-[var(--q-text-secondary)]">
+                            Version {run.version}, {fmtDate(run.created_at, { time: false })}
+                          </span>
+                          {run.hindsight_selected && <HindsightBadge />}
                         </th>
                       ))}
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[var(--q-border-subtle)]">
-                    {COMPARE_METRICS.map((metric) => {
-                      const baseVal = loadedRuns[0] ? metric.read(loadedRuns[0]) : null;
-                      return (
-                        <tr key={metric.id}>
-                          <th
-                            scope="row"
-                            className="whitespace-nowrap px-3 py-2 font-medium text-[var(--q-text-primary)]"
-                          >
-                            <span>{metric.label}</span>
-                            <span className="ml-1.5 text-[10px] font-normal text-[var(--q-text-muted)]">
-                              {metric.group}
-                            </span>
-                          </th>
-                          {loadedRuns.map((run, idx) => {
-                            const val = metric.read(run);
-                            const delta =
-                              idx > 0 ? evaluateDelta(val, baseVal, metric.format, metric.higherIsBetter) : null;
-                            return (
-                              <td
-                                key={run.id}
-                                className="q-num whitespace-nowrap px-3 py-2 text-right text-[var(--q-text-primary)]"
-                              >
-                                <span className="font-medium">{formatMetricValue(val, metric.format)}</span>
-                                {delta !== null && (
-                                  <span
-                                    title={
-                                      delta.outcome === "better"
-                                        ? "Improved vs Run #1"
-                                        : delta.outcome === "worse"
-                                          ? "Worse vs Run #1"
-                                          : "Relative to Run #1"
-                                    }
-                                    className={cn(
-                                      "ml-1.5 inline-flex items-center gap-0.5 text-[11px]",
-                                      delta.outcome === "better"
-                                        ? "font-medium text-[var(--q-positive)]"
-                                        : delta.outcome === "worse"
-                                          ? "font-medium text-[var(--q-negative)]"
-                                          : "text-[var(--q-text-muted)]",
-                                    )}
-                                  >
-                                    {delta.outcome === "better" && (
-                                      <ArrowUpRight className="h-3 w-3" aria-hidden="true" />
-                                    )}
-                                    {delta.outcome === "worse" && (
-                                      <ArrowDownRight className="h-3 w-3" aria-hidden="true" />
-                                    )}
-                                    <span>({delta.text})</span>
-                                  </span>
-                                )}
-                              </td>
-                            );
-                          })}
-                        </tr>
-                      );
-                    })}
-                  </tbody>
+                  {(["Main figures", "More detail"] as const).map((group) => (
+                    <tbody key={group} className="divide-y divide-[var(--q-rule)]">
+                      <tr>
+                        <th
+                          scope="rowgroup"
+                          colSpan={loadedRuns.length + 1}
+                          className="q-display pt-5 pb-1 text-base font-semibold"
+                        >
+                          {group}
+                        </th>
+                      </tr>
+                      {COMPARE_METRICS.filter((metric) => metric.group === group).map((metric) => {
+                        const baseVal = loadedRuns[0] ? metric.read(loadedRuns[0]) : null;
+                        return (
+                          <tr key={metric.id}>
+                            <th
+                              scope="row"
+                              className="sticky left-0 z-[1] bg-[var(--q-bg-surface)] py-2 pr-2 align-top text-sm font-medium max-sm:min-w-24 max-sm:max-w-[42vw]"
+                            >
+                              {metric.label}
+                            </th>
+                            {loadedRuns.map((run, idx) => {
+                              const val = metric.read(run);
+                              const delta =
+                                idx > 0 ? evaluateDelta(val, baseVal, metric.format, metric.higherIsBetter) : null;
+                              return (
+                                <td
+                                  key={run.id}
+                                  className="q-num whitespace-nowrap px-2 py-2 text-right align-top sm:px-3"
+                                >
+                                  <span className="block font-medium">{formatMetricValue(val, metric.format)}</span>
+                                  {delta && (
+                                    <span
+                                      className={cn(
+                                        "text-xs",
+                                        delta.outcome === "better"
+                                          ? "text-[var(--q-positive)]"
+                                          : delta.outcome === "worse"
+                                            ? "text-[var(--q-negative)]"
+                                            : "text-[var(--q-text-secondary)]",
+                                      )}
+                                    >
+                                      {delta.text}
+                                      {delta.outcome !== "neutral" && `, ${delta.outcome}`}
+                                    </span>
+                                  )}
+                                </td>
+                              );
+                            })}
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  ))}
                 </table>
               </div>
             </CardContent>

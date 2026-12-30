@@ -21,10 +21,10 @@ import {
   LoadingState,
   MetricCard,
   PairedViewSwitch,
-  ReadinessList,
   ReturnToBanner,
   Select,
   SeverityBadge,
+  SignalChecks,
   StageBadge,
   Switch,
   Tabs,
@@ -35,13 +35,13 @@ import {
   Tooltip,
   TooltipProvider,
   VerdictBadge,
-  WaypointRail,
+  MiniLine,
   buildReturnHref,
-  derivePipelineFromSummary,
   parseSafeReturnTo,
   useToast,
 } from "@/components/ui";
 import { buildCsv, fmtAge, fmtBps, fmtMoney, fmtPct, fmtSignedPct, humanize } from "@/lib/format";
+import { lineFromSummary } from "@/lib/pipeline";
 import { PreferencesProvider } from "@/lib/theme";
 import { makeDeploymentSummary } from "./fixtures";
 
@@ -133,9 +133,9 @@ describe("Quant formatters & UI primitives (R8)", () => {
     expect(onRowClick).toHaveBeenCalledWith(expect.objectContaining({ id: "2" }));
 
     // Toggle density
-    const densityBtn = screen.getByRole("button", { name: /Table density:/i });
+    const densityBtn = screen.getByRole("button", { name: /^Roomy rows/ });
     await user.click(densityBtn);
-    expect(screen.getByRole("button", { name: /Table density: compact/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Tight rows/ })).toBeInTheDocument();
 
     // Toggle column visibility
     await user.click(screen.getByRole("button", { name: "Columns" }));
@@ -146,7 +146,7 @@ describe("Quant formatters & UI primitives (R8)", () => {
     expect(screen.getByRole("columnheader", { name: "Sharpe" })).toBeInTheDocument();
 
     // CSV export
-    await user.click(screen.getByRole("button", { name: "CSV" }));
+    await user.click(screen.getByRole("button", { name: "Download CSV" }));
     expect(createUrlSpy).toHaveBeenCalledTimes(1);
     expect(anchorClickSpy).toHaveBeenCalledTimes(1);
     expect(revokeUrlSpy).toHaveBeenCalledWith("blob:strategies-csv");
@@ -159,7 +159,7 @@ describe("Quant formatters & UI primitives (R8)", () => {
 
     await user.clear(search);
     await user.type(search, "ZZZZ_NO_MATCH");
-    expect(screen.getByText(/No rows match/i)).toBeInTheDocument();
+    expect(screen.getByText('Nothing matches "ZZZZ_NO_MATCH"')).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Clear search" }));
     expect(screen.getByText("Alpha Trend")).toBeInTheDocument();
     expect(screen.getByText("Beta Factor")).toBeInTheDocument();
@@ -169,7 +169,7 @@ describe("Quant formatters & UI primitives (R8)", () => {
     revokeUrlSpy.mockRestore();
   });
 
-  it("renders LifecycleStepper, ReadinessList, Badges, Cards, and state components", async () => {
+  it("renders LifecycleStepper, SignalChecks, Badges, Cards, and state components", async () => {
     const user = userEvent.setup();
     const onSelect = vi.fn();
     const onRetry = vi.fn();
@@ -199,8 +199,12 @@ describe("Quant formatters & UI primitives (R8)", () => {
             { id: "backtest", label: "Backtest", status: "blocked" },
           ]}
           onSelect={onSelect}
+          ariaLabel="Setup steps"
         />
-        <ReadinessList id="ready-activate" label="To activate on paper" blockers={["Set account-wide limits first."]} />
+        <SignalChecks
+          id="ready-activate"
+          checks={[{ key: "limits", state: "stop", label: "Set the account limits first." }]}
+        />
         <LoadingState message="Fetching snapshots…" />
         <EmptyState title="No runs yet" description="Queue a backtest to begin." />
         <ErrorState message="Worker timed out." onRetry={onRetry} />
@@ -212,14 +216,14 @@ describe("Quant formatters & UI primitives (R8)", () => {
 
     await user.click(screen.getByRole("button", { name: /Pre-registration/i }));
     expect(onSelect).toHaveBeenCalledWith("prereg");
-    expect(screen.getByText("Set account-wide limits first.")).toBeInTheDocument();
+    expect(screen.getByText("Set the account limits first.")).toBeInTheDocument();
     expect(screen.getByText("Fetching snapshots…")).toBeInTheDocument();
     expect(screen.getByText("No runs yet")).toBeInTheDocument();
-    expect(screen.getByText("No backtest")).toBeInTheDocument();
-    expect(screen.getByText("Pending")).toBeInTheDocument();
-    expect(screen.getByText("Not judged")).toBeInTheDocument();
-    expect(screen.getByText("Validated")).toBeInTheDocument();
-    expect(screen.getByText("Hindsight selected")).toBeInTheDocument();
+    expect(screen.getByText("Not tested")).toBeInTheDocument();
+    expect(screen.getByText("Verdict pending")).toBeInTheDocument();
+    expect(screen.getByText("No verdict")).toBeInTheDocument();
+    expect(screen.getByText("Passed")).toBeInTheDocument();
+    expect(screen.getByText("Picked with hindsight")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Retry" }));
     expect(onRetry).toHaveBeenCalledTimes(1);
   });
@@ -319,19 +323,20 @@ describe("Quant formatters & UI primitives (R8)", () => {
     expect(screen.getByRole("dialog", { name: "Risk drawer" })).toBeInTheDocument();
   });
 
-  it("renders WaypointRail with non-color markers and derives plain-English next-step guidance", () => {
-    const draftGuidance = derivePipelineFromSummary(
-      makeDeploymentSummary({ stage: "draft", latest_verdict: null, allocated_capital: null }),
+  it("draws a strategy's line with named signals and says the next step in words", () => {
+    const draft = lineFromSummary(
+      makeDeploymentSummary({ stage: "draft", latest_verdict: null, verdict_state: "none", allocated_capital: null }),
     );
-    expect(draftGuidance.waypoints).toHaveLength(5);
-    expect(draftGuidance.recommendedStep).toBe("prereg");
+    expect(draft.steps).toHaveLength(5);
+    expect(draft.at).toBe("prereg");
+    expect(draft.instruction).toBe("Write down what you expect, then run its first test.");
 
-    const paperGuidance = derivePipelineFromSummary(makeDeploymentSummary({ stage: "paper" }));
-    expect(paperGuidance.waypoints.every((w) => w.state === "done")).toBe(true);
+    const paper = lineFromSummary(makeDeploymentSummary({ stage: "paper" }));
+    expect(paper.steps.every((step) => step.signal === "clear")).toBe(true);
 
-    const { container } = render(<WaypointRail waypoints={draftGuidance.waypoints} />);
-    expect(screen.getByRole("img", { name: /Pipeline progress:/i })).toBeInTheDocument();
-    expect(container.querySelectorAll("svg").length).toBeGreaterThanOrEqual(5);
+    const { container } = render(<MiniLine line={draft} />);
+    expect(screen.getByRole("img", { name: /Set up: clear, Write it down: waiting for you/i })).toBeInTheDocument();
+    expect(container.querySelectorAll("svg[data-signal]")).toHaveLength(4);
   });
 
   it("enforces strict allowlist on parseSafeReturnTo and renders ReturnToBanner & PairedViewSwitch cleanly", () => {
@@ -356,7 +361,7 @@ describe("Quant formatters & UI primitives (R8)", () => {
         <ReturnToBanner contextHint="save limits" />
       </MemoryRouter>,
     );
-    expect(screen.queryByRole("link", { name: /Return to deployment/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Back to the strategy" })).not.toBeInTheDocument();
     blockedView.unmount();
 
     render(
@@ -371,7 +376,7 @@ describe("Quant formatters & UI primitives (R8)", () => {
         />
       </MemoryRouter>,
     );
-    const backLink = screen.getByRole("link", { name: /Return to deployment/i });
+    const backLink = screen.getByRole("link", { name: "Back to the strategy" });
     expect(backLink).toHaveAttribute("href", "/deployments/dep-123?step=limits");
     expect(screen.getByRole("link", { name: /Runs & Queue/i })).toHaveAttribute("aria-current", "page");
   });

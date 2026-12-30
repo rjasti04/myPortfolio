@@ -23,7 +23,7 @@ describe("Quant API client & error message mapping (R9)", () => {
     const res = await quantSend("/deployments/1/preregistration", { method: "PUT", json: {} });
     expect(res.ok).toBe(false);
     expect(res.code).toBe("preregistration_locked");
-    expect(res.message).toContain("pre-registered");
+    expect(res.message).toContain("already locked");
     expect(res.message).not.toContain("{");
   });
 
@@ -44,7 +44,7 @@ describe("Quant API client & error message mapping (R9)", () => {
     expect(res.code).toBe("ticker_validation_failed");
     expect(res.issues).toHaveLength(1);
     expect(issueSentence(res.issues[0])).toBe(
-      "TQQQ is a leveraged or inverse fund (from a curated list, which is not exhaustive).",
+      "TQQQ is on our list of leveraged and inverse funds, which may miss some.",
     );
   });
 

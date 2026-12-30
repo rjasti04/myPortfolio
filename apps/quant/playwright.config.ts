@@ -10,6 +10,8 @@ export default defineConfig({
   use: {
     baseURL: "http://127.0.0.1:4173/quant/",
     trace: "on-first-retry",
+    // A cloud session has its own Chromium; elsewhere this is unset and Playwright's is used.
+    launchOptions: { executablePath: process.env.CHROMIUM_PATH || undefined },
   },
   projects: [
     {

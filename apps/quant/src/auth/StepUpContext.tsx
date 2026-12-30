@@ -11,10 +11,10 @@ import {
   type FormEvent,
   type ReactNode,
 } from "react";
-import { Lock } from "lucide-react";
 import { quantSend, type QuantApiResult } from "@/api/client";
 import { API_MESSAGES } from "@/api/messages";
 import { Button } from "@/components/ui/Button";
+import { Field } from "@/components/ui/Field";
 import { InlineAlert } from "@/components/ui/States";
 import { useAuth } from "./AuthContext";
 
@@ -153,52 +153,35 @@ export function StepUpProvider({ children }: { children: ReactNode }) {
             }}
             preventClose={submitting}
             title="Confirm it is you"
-            description="This action raises risk, so it requires your password and 6-digit authenticator code."
+            description={`This adds risk, so enter your password${needsCode ? " and a fresh code" : ""} first.`}
             maxWidthClass="max-w-md"
           >
             <form onSubmit={handleSubmit} noValidate className="space-y-4">
-              <div className="space-y-1">
-                <label
-                  htmlFor="quant-stepup-password"
-                  className="block text-xs font-medium text-[var(--q-text-secondary)]"
-                >
-                  Password
-                </label>
-                <input
-                  id="quant-stepup-password"
-                  name="password"
-                  type="password"
-                  autoComplete="current-password"
-                  maxLength={256}
-                  required
-                  autoFocus
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  className="h-9 w-full rounded-[var(--q-radius-sm)] border border-[var(--q-border-default)] bg-[var(--q-bg-inset)] px-3 text-sm text-[var(--q-text-primary)]"
-                />
-              </div>
-
+              <Field
+                id="quant-stepup-password"
+                label="Password"
+                name="password"
+                type="password"
+                autoComplete="current-password"
+                maxLength={256}
+                required
+                autoFocus
+                value={password}
+                onValueChange={setPassword}
+              />
               {needsCode && (
-                <div className="space-y-1">
-                  <label
-                    htmlFor="quant-stepup-code"
-                    className="block text-xs font-medium text-[var(--q-text-secondary)]"
-                  >
-                    6-digit authenticator code
-                  </label>
-                  <input
-                    id="quant-stepup-code"
-                    name="code"
-                    type="text"
-                    inputMode="numeric"
-                    pattern="\d{6}"
-                    maxLength={6}
-                    autoComplete="one-time-code"
-                    value={code}
-                    onChange={(e) => setCode(e.target.value)}
-                    className="q-num h-9 w-full rounded-[var(--q-radius-sm)] border border-[var(--q-border-default)] bg-[var(--q-bg-inset)] px-3 text-sm text-[var(--q-text-primary)]"
-                  />
-                </div>
+                <Field
+                  id="quant-stepup-code"
+                  label="6-digit authenticator code"
+                  name="code"
+                  inputMode="numeric"
+                  pattern="\d{6}"
+                  maxLength={6}
+                  autoComplete="one-time-code"
+                  numeric
+                  value={code}
+                  onValueChange={setCode}
+                />
               )}
 
               {error && <InlineAlert tone="negative">{error}</InlineAlert>}
@@ -207,12 +190,7 @@ export function StepUpProvider({ children }: { children: ReactNode }) {
                 <Button variant="outline" onClick={() => closeWith(false)} disabled={submitting}>
                   Cancel
                 </Button>
-                <Button
-                  type="submit"
-                  variant="primary"
-                  loading={submitting}
-                  leftIcon={<Lock className="h-3.5 w-3.5" />}
-                >
+                <Button type="submit" variant="primary" loading={submitting}>
                   Confirm
                 </Button>
               </div>

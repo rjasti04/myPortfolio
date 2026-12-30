@@ -20,11 +20,11 @@ export interface PortfolioLimitCategoryMeta {
 }
 
 export const PORTFOLIO_LIMIT_CATEGORIES: ReadonlyArray<PortfolioLimitCategoryMeta> = [
-  { id: "exposure", label: "Exposure & Asset Class" },
+  { id: "exposure", label: "Amount invested" },
   { id: "concentration", label: "Concentration" },
   { id: "liquidity", label: "Liquidity" },
-  { id: "volatility", label: "Volatility & Stress" },
-  { id: "drawdown", label: "Drawdown & Loss Triggers" },
+  { id: "volatility", label: "Volatility and crashes" },
+  { id: "drawdown", label: "Losses" },
   { id: "correlation", label: "Correlation" },
 ];
 
@@ -56,6 +56,49 @@ const KEY_TO_CATEGORY: Record<string, PortfolioLimitCategoryId> = {
   pairwise_correlation: "correlation",
 };
 
+/** Each limit in plain words. Shares are of the account's value unless the text says otherwise. */
+const LIMIT_WORDS: Record<string, { name: string; why: string }> = {
+  gross_exposure: { name: "Everything held", why: "All holdings added up." },
+  short_gross: { name: "Everything sold short", why: "All short holdings added up." },
+  net_beta: { name: "Pull from the US market", why: "How far the account moves when SPY moves 1 for 1." },
+  equity_asset_class: { name: "Stocks and stock funds", why: "All of them added up." },
+  commodities: { name: "Commodity funds", why: "All of them added up." },
+  single_country: { name: "One country outside the US", why: "Everything held in the largest one." },
+  ticker_broad_etf: { name: "One broad fund", why: "Such as SPY or QQQ." },
+  ticker_sector_etf: { name: "One sector or country fund", why: "Such as XLK or EWJ." },
+  ticker_stock: { name: "One stock", why: "The largest single stock." },
+  sector: { name: "One sector", why: "Stocks and sector funds added up." },
+  top10: { name: "The ten largest holdings", why: "Added up." },
+  order_adv: { name: "One order", why: "As a share of what the ticker trades in a normal day." },
+  position_adv: { name: "One holding", why: "As a share of what the ticker trades in a normal day." },
+  ex_ante_vol: { name: "Expected yearly volatility", why: "Forecast from the holdings of today." },
+  realised_vol_degross: {
+    name: "Volatility over the last 20 days",
+    why: "Above it, the whole account is scaled down.",
+  },
+  stress_loss: { name: "Loss in a past crisis", why: "The worst of October 2008, March 2020 and 2022 replayed." },
+  gap_loss: { name: "Loss in a one-day crash", why: "Stocks fall 20% and everything moves together." },
+  account_intraday_reduce_only: { name: "Down in one day: sell only", why: "No buying for the rest of that day." },
+  account_intraday_kill: { name: "Down in one day: stop", why: "The kill switch turns on." },
+  account_rolling_21d: { name: "Down over 21 days: half size", why: "Risk budgets are halved until it recovers." },
+  account_drawdown_75: { name: "Below its high: three-quarter size", why: "Risk budgets drop to 75%." },
+  account_drawdown_50: { name: "Below its high: half size", why: "Risk budgets drop to 50%." },
+  account_drawdown_kill: { name: "Below its high: stop", why: "The kill switch turns on." },
+  deployment_daily_loss: { name: "One strategy down in one day", why: "That strategy is paused." },
+  pairwise_correlation: {
+    name: "Strategies moving together",
+    why: "Average correlation over 20 days. Above it, they share one risk budget.",
+  },
+};
+
+export function limitName(limitKey: string): string {
+  return LIMIT_WORDS[limitKey]?.name ?? humanize(limitKey);
+}
+
+export function limitWhy(limitKey: string): string | null {
+  return LIMIT_WORDS[limitKey]?.why ?? null;
+}
+
 export function categoryForLimitKey(limitKey: string): PortfolioLimitCategoryId {
   return KEY_TO_CATEGORY[limitKey] ?? "exposure";
 }
@@ -81,13 +124,13 @@ function parseSingleBound(
   const trimmed = raw.trim();
   if (!trimmed) {
     if (defaultVal !== null && defaultVal !== undefined) {
-      return { value: null, error: `${label}: required (cannot switch off a baseline default).` };
+      return { value: null, error: `${label}: this one cannot be switched off. Enter a number.` };
     }
     return { value: null, error: null };
   }
   const num = Number(trimmed);
   if (!Number.isFinite(num)) {
-    return { value: null, error: `${label}: enter a valid number.` };
+    return { value: null, error: `${label}: enter a number.` };
   }
   const parts = trimmed.split(".");
   if (parts[1] && parts[1].length > 6) {
@@ -95,24 +138,24 @@ function parseSingleBound(
   }
   if (direction === "max") {
     if (num <= 0) {
-      return { value: null, error: `${label}: a maximum limit must be strictly positive.` };
+      return { value: null, error: `${label}: must be above 0.` };
     }
     const ceiling = defaultVal ?? 5;
     if (num > ceiling + 1e-12) {
       return {
         value: null,
-        error: `${label}: cannot exceed the baseline default (${ceiling}).`,
+        error: `${label}: cannot be looser than ${ceiling}.`,
       };
     }
   } else {
     if (num >= 0) {
-      return { value: null, error: `${label}: a loss trigger must be strictly negative.` };
+      return { value: null, error: `${label}: must be below 0, because it is a loss.` };
     }
     const floor = defaultVal ?? -1;
     if (num < floor - 1e-12) {
       return {
         value: null,
-        error: `${label}: cannot be looser than the baseline default (${floor}).`,
+        error: `${label}: cannot be looser than ${floor}.`,
       };
     }
   }
@@ -130,7 +173,7 @@ export function validatePortfolioLimitRow(
   softRaw: string,
   hardRaw: string,
 ): PortfolioLimitValidationResult {
-  const name = humanize(row.limit_key);
+  const name = limitName(row.limit_key);
   const softRes = parseSingleBound(softRaw, row.direction, row.default_soft, `${name} (soft)`);
   if (softRes.error) {
     return { soft: null, hard: null, error: softRes.error, field: "soft" };
@@ -146,7 +189,7 @@ export function validatePortfolioLimitRow(
       return {
         soft: softRes.value,
         hard: hardRes.value,
-        error: `${name}: the soft limit must be tighter than the hard one.`,
+        error: `${name}: the soft limit must be stricter than the hard one.`,
         field: "soft",
       };
     }

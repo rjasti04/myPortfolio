@@ -41,7 +41,6 @@ in `frontend/`:
 apps/quant/
 ├── index.html                   # Strict CSP, noindex/nofollow, no inline scripts
 ├── public/
-│   ├── images/quant-hero-bg.jpg # First-party access-gate trading backdrop ('self', ADR-016)
 │   ├── quant-prepaint.js        # External first-paint dark/light theme script
 │   └── .htaccess                # Apache SPA fallback + no-cache HTML / immutable assets
 ├── scripts/
@@ -52,48 +51,39 @@ apps/quant/
 │   ├── auth/                    # AuthContext.tsx, StepUpContext.tsx
 │   ├── components/
 │   │   ├── charts/              # echarts-core.ts, ChartCard.tsx, QuantCharts.tsx (lazy chunk)
-│   │   ├── quant/               # ParamsFormFields, UniversePicker, LimitsAndRiskPanels, PreregistrationView, B2DiagnosticsView
-│   │   └── ui/                  # Owned Radix UI + TanStack Table primitives
+│   │   ├── quant/               # StrategyBoard, ConfigEditor, ParamsFormFields, UniversePicker, LimitsAndRiskPanels, PreregistrationView, B2DiagnosticsView, HoldoutNotices, SectionNav
+│   │   └── ui/                  # Signals.tsx plus owned Radix UI + TanStack Table primitives
 │   ├── layout/                  # AppShell.tsx, CommandPalette.tsx, nav.ts
-│   ├── lib/                     # analytics.ts, portfolio-limits.ts, params-schema.ts, format.ts, glossary.ts, theme.tsx, csp-style-singleton.ts
+│   ├── lib/                     # pipeline.ts, analytics.ts, params-schema.ts, format.ts, glossary.ts, theme.tsx, csp-style-singleton.ts; words for server keys in gates.ts, portfolio-limits.ts, risk-words.ts, run-words.ts
 │   ├── pages/                   # LoginPage.tsx + lazy LoginScreenView.tsx & lazy route pages
 │   ├── styles/                  # tokens.css (--q-*), global.css
-│   └── test/                    # 13 Vitest + vitest-axe suites (91 tests)
-└── e2e/                         # 5 Playwright Chromium E2E specs (11 tests)
+│   └── test/                    # 16 Vitest + vitest-axe suites (117 tests)
+└── e2e/                         # 5 Playwright Chromium E2E specs (31 tests)
 ```
 
 - **Workspace Shell (`AppShell.tsx`, `CommandPalette.tsx`, `lib/theme.tsx`)**:
-  Full-width sticky top `<header>` (`h-14`) housing the static
-  `Q · Quant / Research Desk` brand block (never opens, closes, or shifts with
-  the sidebar), `Paper trading only` badge, `Kill switch` status, `Worker`
-  heartbeat (`<= 180s`), open-alerts pill, `Search ⌘K` (WAI-ARIA 1.2
-  `role="combobox"` + `role="listbox"` / `role="option"` with `ArrowDown` /
-  `ArrowUp` / `Home` / `End` / `Enter` navigation), `Jobs` popover, Dark/Light
-  theme toggle, and Account menu. Below-header desktop sidebar (`lg+`) exposes
-  a bottom-left `Sidebar control` Radix `DropdownMenu.RadioGroup` persisting
-  `localStorage.quant_sidebar_mode` (`"expanded" | "collapsed" | "hover"`,
-  default `"hover"` reserving a `w-14` rail without reflowing `<main>` or
-  ECharts canvases while overlaying `w-60` on pointer hover, `focus-within`, or
-  open menu). `<TooltipProvider>` mounts inside lazy `AppShell` with
-  `glossary.ts` definitions (`DSR`, `PSR`, `PBO`, `MinTRL`, `CDaR`, `Ulcer`,
-  `Lo Sharpe`, `NW t-stat`, `Hindsight selected`, `Ramp`, `Internal cross`) and
-  zero leaked internal spec codes.
+  One sticky 64px `<header>` with the six pages of `nav.ts` (a drawer below
+  1024px), the `Paper trading only` plate, the trading signal, open alerts, the
+  `Jobs` menu with the worker's heartbeat (`<= 180s`), quick jump (`⌘K`, a WAI-ARIA
+  1.2 combobox and listbox), the theme toggle, the account menu and `New strategy`.
+  There is no sidebar. `<TooltipProvider>` and `glossary.ts` load with the lazy
+  `AppShell`.
 
 ### Routes (`basename="/quant"`)
 
 | Path | Page Module | Purpose |
 | :--- | :--- | :--- |
-| `/` | `OverviewPage.tsx` | Kill Switch, Worker Heartbeat & Snapshot strip, 5 clickable KPI tiles, Deployment cards (`verdict_state`), Recent Risk Events |
-| `/deployments` | `DeploymentsPage.tsx` | Stage-filtered deployments `DataTable` with click-to-open rows and `VerdictBadge` (`verdict_state`) |
-| `/deployments/:id` | `DeploymentWorkspacePage.tsx` | Guided 5-step Lifecycle Rail (`1. Configuration → 2. Pre-Registration → 3. Backtest & Holdout → 4. Limits & Risk → 5. Lifecycle & Activation`), actionable `ReadinessList` jump buttons, unsaved-edit step-switch confirmation, duplicate `config_hash` preview, universe/broker checks, `PreregistrationView` (`return_risk.sharpe` + `drawdown.max_dd` default & searchable B2 metric chip picker), `family_holdout`/`source_holdout` notices, and admin `override_reason` activation flow |
-| `/new` | `NewDeploymentPage.tsx` | 4-step Creation Wizard (`Template → Parameters → Universe → Review & Create`) with starter pairings, duplicate `config_hash` preview, and universe/broker checks → redirects to `/deployments/:id?step=prereg` |
-| `/backtests` | `BacktestsPage.tsx` | Multi-deployment Single / Walk-Forward / Combined queue (2–10 cap, un-preregistered draft guard with `Pre-register →` link) into `JobTracker` + runs history & 2–4 run compare handoff |
-| `/validation`, `/validation/:runId` | `ValidationPage.tsx` | `?tab=`-synced 5-tab Tearsheet: workspace back-link, `data_quality` & `snapshot.warnings` notices, gate counts + `Failed only` filter, Curves, Sensitivity, 78/78 Diagnostics, Pre-Reg vs. achieved metrics & `family_holdout`/`source_holdout` notices |
-| `/compare` | `ComparePage.tsx` | URL-synced `?runs=id1,id2,...` (2–4 runs) Base-100 overlay, `Same deployment` filter, tearsheet header links, Headline + B2 diff table with `higherIsBetter` deltas vs Run #1, CSV export |
-| `/paper` | `PaperPage.tsx` | Paper Account Equity/Cash & Drawdown charts, Netted Exposure by Ticker, Allocations by Deployment, Orders, Fills, Deployment NAV |
-| `/risk` | `RiskPage.tsx` | Account Dollar Limits, 25-row C2 Portfolio Risk Matrix (directional + tightening-only validation), Risk Budgets, 200-row Risk Events ledger (deployment names + detail disclosure) |
-| `/data` | `DataPage.tsx` | Latest Snapshot + `SnapshotOut.tickers`-formatted issues/row counts, Worker Heartbeat (`<= 180s`), Recent 20 Snapshots, Instrument Reference Explorer (`?q=` + starter ticker chips) |
-| `/alerts` | `AlertsPage.tsx` | Open/All & P1–P3 filter, deployment-name resolution + inert details disclosure, Admin Acknowledge with note updating live badge count |
+| `/` | `OverviewPage.tsx` | How many strategies wait for the user, the board with each one's next step, account figures (`GET /nav` for the change), open alerts, kill switch, worker, snapshot and recent risk events |
+| `/deployments` | `DeploymentsPage.tsx` | "Strategies": every strategy with its line, stage and verdict (`verdict_state`), filtered by stage |
+| `/deployments/:id` | `DeploymentWorkspacePage.tsx` | One strategy in five steps (`Set up`, `Write it down`, `Test`, `Money limits`, `Start`; `?step=config\|prereg\|research\|limits\|lifecycle`), the list of what locks a start with a button that clears each, a question before leaving unsaved edits, duplicate `config_hash` preview, universe/broker checks, `PreregistrationView` (`return_risk.sharpe` + `drawdown.max_dd` default & searchable B2 metric chip picker), `family_holdout`/`source_holdout` notices, and admin `override_reason` activation flow |
+| `/new` | `NewDeploymentPage.tsx` | "New strategy" in four steps (`Method`, `Tickers`, `Name and settings`, `Review`) with starter pairings, duplicate `config_hash` preview, and universe/broker checks → redirects to `/deployments/:id?step=prereg` |
+| `/backtests` | `BacktestsPage.tsx` | Multi-deployment Single / Walk-Forward / Combined queue (2–10 cap, drafts with no locked hypothesis link to `?step=prereg`) into `JobTracker` + runs history & 2–4 run compare handoff |
+| `/validation`, `/validation/:runId` | `ValidationPage.tsx` | `?tab=`-synced 5-tab Report that leads with the verdict in words: link back to the strategy, `data_quality` & `snapshot.warnings` notices, gate counts + `Failed only` filter, Curves, Sensitivity, 78/78 Diagnostics, Pre-Reg vs. achieved metrics & `family_holdout`/`source_holdout` notices |
+| `/compare` | `ComparePage.tsx` | URL-synced `?runs=id1,id2,...` (2–4 runs) Base-100 overlay, `Same strategy as the first` filter, a link to each Report, headline + B2 diff table with `higherIsBetter` deltas vs Run #1, CSV export |
+| `/paper` | `PaperPage.tsx` | "Paper book": account value, cash and drawdown charts, holdings by ticker and by strategy, orders, fills, value by strategy |
+| `/risk` | `RiskPage.tsx` | "Limits": account dollar limits, 25 portfolio limits (directional + tightening-only validation), risk budgets, and the newest 200 risk events with strategy names and details |
+| `/data` | `DataPage.tsx` | Latest Snapshot + `SnapshotOut.tickers`-formatted issues/row counts, Worker Heartbeat (`<= 180s`), the newest 20 snapshots, ticker look-up (`?q=` + starter ticker chips) |
+| `/alerts` | `AlertsPage.tsx` | Open/All & P1–P3 filter, strategy names + inert details, admin "Mark as seen" with a note, updating the live count |
 
 ---
 
@@ -106,13 +96,11 @@ apps/quant/
 - **Same-Origin SSO & Split-Screen Access Gate (`LoginPage.tsx` + `LoginScreenView.tsx`)**:
   Rotates `rj_access_token` / `rj_refresh_token` in `localStorage` with
   `navigator.locks` single-flight refresh and cross-tab `storage` logout sync.
-  Unauthenticated and gate states render a headerless (`no <header>`)
-  full-viewport 50–50 split gate (`lg:grid-cols-2`, stacked below `lg`): left
-  50% dark showcase over self-hosted `/quant/images/quant-hero-bg.jpg` (`'self'`,
-  ADR-016) with `Q · QUANT` emblem, tagline, `Paper trading only` badge, and
-  footer; right 50% clean surface with `aria-hidden` finance corner line-art
-  motifs, floating theme toggle, and Password + 2FA (TOTP or 10-char Crockford
-  recovery code) sign-in. `LoginScreenView` is lazy-loaded via `React.lazy`;
+  Unauthenticated and gate states render a page with no `<header>`: one large
+  signal, the five steps and the `Paper trading only` plate on the left (on top
+  below 1024px), and on the right the theme toggle and Password + 2FA (TOTP or
+  10-char Crockford recovery code) sign-in. The signal stands at stop until sign-in
+  and waits for the second code. `LoginScreenView` is lazy-loaded via `React.lazy`;
   burned `pre_auth_token`s clear on HTTP refusal and persist across transient
   network errors.
 - **404-When-Off & ADR-037 RBAC**: `AccessGate` probes `/auth/me` and
@@ -179,7 +167,7 @@ apps/quant/
   formula triggers (`=`, `+`, `-`, `@`, `\t`, `\r`, CWE-1236) and immediately
   revoke Blob URLs.
 - **Budgets (`apps/quant/scripts/check-budget.mjs`)**: Initial JS `<= 120 KiB` gzip
-  (`117.2 KiB / 120 KiB`), initial CSS `<= 25 KiB` gzip (`9.1 KiB / 25 KiB`),
+  (`117.0 KiB / 120 KiB`), initial CSS `<= 25 KiB` gzip (`9.2 KiB / 25 KiB`),
   and `charts-echarts` strictly excluded from `apps/quant/dist/index.html`
   (`LoginScreenView`, `AppShell` `<TooltipProvider>`, `glossary.ts`, and
   `ops-queries.ts` remain isolated in lazy chunks).
@@ -188,8 +176,8 @@ apps/quant/
 
 ## Local Development, Build & Quality Gates
 
-Automated coverage spans **13 Vitest unit/accessibility files (91 tests)** and
-**5 Playwright Chromium E2E spec files (11 tests)**.
+Automated coverage spans **16 Vitest unit/accessibility files (117 tests)** and
+**5 Playwright Chromium E2E spec files (31 tests)**.
 
 ```bash
 # Development server (http://localhost:5173/quant/, proxies /api -> http://127.0.0.1:8000)
@@ -202,7 +190,7 @@ npm --prefix apps/quant test
 npm --prefix apps/quant run build
 npm --prefix apps/quant run check:budget
 npm --prefix apps/quant run check:boundaries
-npm --prefix apps/quant run test:e2e
+npm --prefix apps/quant run test:e2e   # on a cloud session, prefix CHROMIUM_PATH=/opt/pw-browsers/chromium
 ```
 
 `typescript-language-server` is an exact dev dependency for editor diagnostics and

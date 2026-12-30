@@ -80,7 +80,7 @@ function makeFullRun(id: string, name: string, sharpe: number, navEnd: number) {
       frictionless_nav: [1.0, 1.032, 1.014, 1.065, 1.16, 1.192, 1.225, navEnd + 0.02],
       drawdown: [0.0, 0.0, 0.019, 0.0, 0.0, 0.0, 0.0, 0.0],
     },
-    gate_results: [{ name: "dsr_min", value: 0.972, threshold: 0.95, passed: true, applicable: true, note: "Passed" }],
+    gate_results: [{ name: "dsr", value: 0.972, threshold: 0.95, passed: true, applicable: true, note: "Passed" }],
     sensitivity: {
       status: "complete",
       template: "tsmom_multi_asset",
@@ -282,12 +282,12 @@ test("renders live Canvas ECharts across Validation 5-tab tearsheet and Compare 
   // 1. Backtests history -> open Validation Tearsheet
   await page.goto("/quant/backtests");
   await expect(page.getByRole("heading", { level: 1, name: "Backtests" })).toBeVisible();
-  await page.getByRole("button", { name: /Open report for Trend Alpha/i }).click();
-  await expect(page.getByRole("heading", { level: 1, name: /Trend Alpha · v2/i })).toBeVisible();
-  await expect(page.getByRole("link", { name: /Deployment workspace/i })).toBeVisible();
+  await page.getByRole("button", { name: "Read the report for Trend Alpha version 2" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Trend Alpha, version 2" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Back to Trend Alpha" })).toBeVisible();
 
   // 2. Performance & Curves -> verify 4 live ECharts Canvas elements render cleanly in dark AND light mode
-  await page.getByRole("tab", { name: /Performance & Curves/i }).click();
+  await page.getByRole("tab", { name: "Charts" }).click();
   await expect(page).toHaveURL(/tab=curves/);
   const performanceCharts = page.locator("figure [role=img][aria-labelledby]");
   await expect(performanceCharts).toHaveCount(4);
@@ -307,9 +307,9 @@ test("renders live Canvas ECharts across Validation 5-tab tearsheet and Compare 
   }
 
   // 3. Robustness & Sensitivity -> Tornado + 2D Heatmap Canvas charts from real nested `sensitivity.plateau`
-  await page.getByRole("tab", { name: /Robustness & Sensitivity/i }).click();
+  await page.getByRole("tab", { name: "Nearby settings" }).click();
   await expect(page.getByText("96%")).toBeVisible();
-  await expect(page.getByText("Sensitivity Tornado (Ratio to Default)", { exact: true })).toBeVisible();
+  await expect(page.locator("figcaption", { hasText: "One setting at a time" })).toBeVisible();
   const sensitivityCharts = page.locator("figure [role=img][aria-labelledby]");
   await expect(sensitivityCharts).toHaveCount(2);
   for (const chart of await sensitivityCharts.all()) {
@@ -317,19 +317,19 @@ test("renders live Canvas ECharts across Validation 5-tab tearsheet and Compare 
   }
 
   // 4. Analytical Diagnostics -> structured cards + filter
-  await page.getByRole("tab", { name: /Analytical Diagnostics/i }).click();
-  await expect(page.getByText("Return & Risk")).toBeVisible();
-  await expect(page.getByText("Regime Subperiods")).toBeVisible();
-  await page.getByLabel("Filter analytical diagnostics").fill("ulcer");
+  await page.getByRole("tab", { name: "All figures" }).click();
+  await expect(page.getByRole("heading", { name: "Return and risk" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Period by period" })).toBeVisible();
+  await page.getByLabel("Find a figure").fill("ulcer");
   await expect(page.getByText("Ulcer index")).toBeVisible();
 
   // 5. Compare Runs -> normalized overlay Canvas + numeric deltas
   await page.goto("/quant/compare?runs=run-e2e-1,run-e2e-2");
-  await expect(page.getByText("Normalized Equity Comparison (Base = 100)", { exact: true })).toBeVisible();
+  await expect(page.locator("figcaption", { hasText: "Growth side by side" })).toBeVisible();
   const compareCharts = page.locator("figure [role=img][aria-labelledby]");
   await expect(compareCharts).toHaveCount(1);
   await expect(compareCharts.first().locator("canvas").first()).toBeVisible();
-  await expect(page.getByText("(+0.24)").first()).toBeVisible();
+  await expect(page.getByText("+0.24, better").first()).toBeVisible();
 
   expect(consoleErrors).toEqual([]);
   expect(thirdPartyRequests).toEqual([]);
