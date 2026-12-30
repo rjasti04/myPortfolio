@@ -4,7 +4,7 @@
 
 These are the facts that stop a wrong proposal. Each line names the doc with the rest.
 
-- **Shape**: a static SPA/PWA (`frontend/`), an optional FastAPI backend (`server/`, ASGI/Uvicorn), PostgreSQL and Amazon Bedrock, plus two optional workers on the same host: Hunter's browser worker (`server/hunter_worker/`, headless Chromium) and Quant's research and paper-trading worker (`server/quant_worker/`). Quant's frontend is `apps/quant/`, served at `/quant/` (ADR-038); the Apps pages move to `apps/shelf/` (ADR-041). `docs/ARCHITECTURE.md`
+- **Shape**: a static SPA/PWA (`frontend/`), an optional FastAPI backend (`server/`, ASGI/Uvicorn), PostgreSQL and Amazon Bedrock, plus two optional workers on the same host: Hunter's browser worker (`server/hunter_worker/`, headless Chromium) and Quant's research and paper-trading worker (`server/quant_worker/`). Quant's frontend is `apps/quant/`, served at `/quant/` (ADR-038), and the seven Apps pages are `apps/shelf/` (ADR-041). `docs/ARCHITECTURE.md`
 - **Languages**: HTML, CSS and JavaScript ES modules (`frontend/`), TypeScript + TSX (`apps/`), Python 3.11+
 - **Stack**: FastAPI, Pydantic v2, SQLAlchemy ORM (async engine, asyncpg), Alembic, boto3, orjson, structlog; vanilla JS modules, a service worker, DOMPurify and marked in the SPA; React, Vite 6 and Tailwind CSS v4 in `apps/quant/`. Some belong to one worker: Playwright to Hunter's, and Polars, DuckDB and NumPy to Quant's. The API never imports Polars or DuckDB
 - **Tooling**: Node.js 22+, npm, ESLint, Stylelint, Prettier, Node test runner, jsdom; Vitest and Playwright (`apps/`); ruff, pytest (+ pytest-asyncio, pytest-cov)
@@ -35,8 +35,8 @@ in priority order:
 3. **The owner** — the Activity dashboard and the AI chat are tools he uses and
    demos, not a product with external users.
 
-The standalone predictors under `/ucl` and `/worldcup` are side projects that
-share the domain and the build, not part of the SPA.
+The seven apps on the Apps page (`/ucl`, `/arcade` and the rest) are side projects
+that share the domain, not part of the SPA.
 
 ## Non-Goals
 
@@ -57,13 +57,6 @@ The inverse of that first row also holds, and matters more often: anything that
 reads or writes a user's own data takes `get_current_user`. `docs/SECURITY.md`
 ends with a pre-merge checklist — run it before touching auth, session tokens,
 rate limits, the CSP, or any user-controlled output.
-
-The two standalone predictors are the one deliberate exception to the
-third-party rule: `ucl.html` and `worldcup.html` each load Google Fonts, Font
-Awesome (via cdnjs) and FlagCDN directly — both of them, not just `ucl.html`.
-They are single self-contained files outside the SPA's CSP, and that is
-intentional — do not "fix" them to match the SPA, and do not cite them as
-precedent for the SPA.
 
 Five standalone operator/lab reference files under `scripts/` are also kept
 intentionally outside the automated runtime and CI suites:

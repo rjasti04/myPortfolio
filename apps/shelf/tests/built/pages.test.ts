@@ -104,11 +104,11 @@ describe("the files", () => {
       (name) =>
         /\.\w+$/.test(name) &&
         !pages.includes(name) &&
-        !["shelf-sw.js", "shelf/theme.js"].includes(name) &&
+        !["shelf-sw.js", "shelf/theme.js", "shelf/flag-icons-LICENSE.txt"].includes(name) &&
         !name.endsWith(".map"),
     );
     expect(assets.length).toBeGreaterThan(4);
-    for (const name of assets) expect(name).toMatch(/-[\w-]{8}\.(css|js|woff2)$/);
+    for (const name of assets) expect(name).toMatch(/-[\w-]{8}\.(css|js|svg|woff2)$/);
   });
 
   it("load only fonts from their stylesheets, and only this site's", () => {

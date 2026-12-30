@@ -4,11 +4,15 @@ The fonts in this folder. Archivo and Geist Mono are cut down to the letters, we
   geist-latin.woff2       Geist, the file the portfolio serves
   geist-mono-latin.woff2  Geist Mono, weights 400-600, Latin-1 and punctuation
   outfit-latin.woff2      Outfit, all weights, the package's Latin file
+  plus-jakarta-sans-latin.woff2  Plus Jakarta Sans, all weights, the package's Latin file
+  rubik-latin.woff2       Rubik, all weights, the package's Latin file
+  schibsted-grotesk-latin.woff2  Schibsted Grotesk, all weights, the package's Latin file
   sora-latin.woff2        Sora, all weights, the package's Latin file
 
 Archivo and Geist Mono come from the npm packages @fontsource-variable/archivo and
-@fontsource-variable/geist-mono 6.0.1, cut with subset-font. Outfit and Sora come from
-@fontsource-variable/outfit 6.0.0 and @fontsource-variable/sora 6.0.1.
+@fontsource-variable/geist-mono 6.0.1, cut with subset-font. The others come from
+@fontsource-variable/outfit 6.0.0, @fontsource-variable/plus-jakarta-sans 6.0.2, @fontsource-variable/rubik 6.0.1,
+@fontsource-variable/schibsted-grotesk 6.0.2 and @fontsource-variable/sora 6.0.1.
 
 == Archivo ==
 
@@ -205,6 +209,33 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 == Outfit ==
 
 Copyright 2021 The Outfit Project Authors (https://github.com/Outfitio/Outfit-Fonts)
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+This license is copied below, and is also available with a FAQ at:
+https://scripts.sil.org/OFL
+The licence's text is the one under Archivo above.
+
+== Plus Jakarta Sans ==
+
+Copyright 2020 The Plus Jakarta Sans Project Authors (https://github.com/tokotype/PlusJakartaSans)
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+This license is copied below, and is also available with a FAQ at:
+https://scripts.sil.org/OFL
+The licence's text is the one under Archivo above.
+
+== Rubik ==
+
+Copyright 2015 The Rubik Project Authors (https://github.com/googlefonts/rubik)
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+This license is copied below, and is also available with a FAQ at:
+https://scripts.sil.org/OFL
+The licence's text is the one under Archivo above.
+
+== Schibsted Grotesk ==
+
+Copyright 2023 The Schibsted-Grotesk Project Authors (https://github.com/schibsted/schibsted-grotesk)
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:

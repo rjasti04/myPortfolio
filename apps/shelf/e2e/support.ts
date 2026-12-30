@@ -1,5 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
-import { test as base, expect, type Page } from "@playwright/test";
+import { test as base, expect, type Locator, type Page } from "@playwright/test";
 
 /** Every page these tests can open, with each of its views. */
 export const VIEWS = {
@@ -7,6 +7,9 @@ export const VIEWS = {
   "/crypto": ["encoders", "generators", "jwt", "time"],
   "/json": ["recipe"],
   "/diff": ["compare", "patch"],
+  "/ucl": ["bracket"],
+  "/worldcup": ["bracket"],
+  "/arcade": ["breaker"],
 } as const;
 
 export const everyView = Object.entries(VIEWS).flatMap(([path, tabs]) => tabs.map((tab) => `${path}#${tab}`));
@@ -51,6 +54,37 @@ export async function holdScript(page: Page, path: string): Promise<() => void> 
   const waiting = new Promise<void>((resolve) => (release = resolve));
   await page.route(new RegExp(`/shelf${path}-.*\\.js$`), (route) => waiting.then(() => route.continue()));
   return release;
+}
+
+/** Presses at the first point, goes through the others and lets go at the last, with a finger or the mouse. */
+export async function drag(page: Page, points: readonly { x: number; y: number }[], isTouch: boolean): Promise<void> {
+  const [first, ...rest] = points;
+  if (!first) return;
+  if (!isTouch) {
+    await page.mouse.move(first.x, first.y);
+    await page.mouse.down();
+    for (const { x, y } of rest) await page.mouse.move(x, y, { steps: 5 });
+    return page.mouse.up();
+  }
+  const session = await page.context().newCDPSession(page);
+  const touch = (type: "touchStart" | "touchMove" | "touchEnd", touchPoints: { x: number; y: number }[]) =>
+    session.send("Input.dispatchTouchEvent", { type, touchPoints });
+  await touch("touchStart", [first]);
+  let { x, y } = first;
+  for (const to of rest) {
+    for (let step = 1; step <= 5; step += 1) {
+      await touch("touchMove", [{ x: x + ((to.x - x) * step) / 5, y: y + ((to.y - y) * step) / 5 }]);
+    }
+    ({ x, y } = to);
+  }
+  await touch("touchEnd", []);
+}
+
+/** The middle of an element. */
+export async function middleOf(element: Locator): Promise<{ x: number; y: number }> {
+  await element.scrollIntoViewIfNeeded();
+  const { x, y, width, height } = (await element.boundingBox())!;
+  return { x: x + width / 2, y: y + height / 2 };
 }
 
 /** The serious and critical rules the page breaks, with the elements that do (R15). */

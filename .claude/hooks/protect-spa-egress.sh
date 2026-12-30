@@ -27,12 +27,11 @@ REL_PATH="${FILE_PATH#$PROJECT_DIR/}"
 # new page is covered the moment it exists.
 #
 # Note `*` in a case pattern also matches `/`, so frontend/*.js covers
-# frontend/js/arcade/game-snake.js. Kept identical to SPA_GUARDED/SPA_EXEMPT in
+# frontend/js/terminal/history.js. Kept identical to SPA_GUARDED/SPA_EXEMPT in
 # protect-bash-writes.py.
 case "$REL_PATH" in
-    # ucl.html and worldcup.html are the deliberate ADR-016 exception: standalone
-    # single-file predictors outside the SPA's CSP (see AGENTS.md).
-    frontend/ucl.html|frontend/worldcup.html|frontend/tests/*|apps/quant/src/test/*|apps/quant/e2e/*)
+    # Test fixtures, which no visitor loads.
+    frontend/tests/*|apps/quant/src/test/*|apps/quant/e2e/*)
         exit 0
         ;;
     frontend/*.html|frontend/*.js|frontend/*.css|apps/quant/index.html|apps/quant/src/*.ts|apps/quant/src/*.tsx|apps/quant/src/*.js|apps/quant/src/*.jsx|apps/quant/src/*.mjs|apps/quant/src/*.css|apps/quant/public/*.js|apps/quant/public/*.mjs|apps/quant/public/*.html|apps/quant/public/*.css|apps/quant/public/*.svg)

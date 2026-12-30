@@ -1,0 +1,40 @@
+{
+  "firstVisit": {},
+  "tetrisOver": {
+    "score": 224,
+    "storage": {
+      "rj-arcade:best:tetris": "224"
+    }
+  },
+  "stackOver": {
+    "score": 1,
+    "storage": {
+      "rj-arcade:best:stack": "1",
+      "rj-arcade:best:tetris": "224"
+    }
+  },
+  "leftMidRun": {
+    "score": 240,
+    "storage": {
+      "rj-arcade:best:stack": "1",
+      "rj-arcade:best:tetris": "224",
+      "rj-arcade:best:2048": "240"
+    }
+  },
+  "soundOff": {
+    "rj-arcade:best:2048": "240",
+    "rj-arcade:muted": "1",
+    "rj-arcade:best:stack": "1",
+    "rj-arcade:best:tetris": "224"
+  },
+  "soundOn": {
+    "rj-arcade:best:2048": "240",
+    "rj-arcade:muted": "0",
+    "rj-arcade:best:stack": "1",
+    "rj-arcade:best:tetris": "224"
+  },
+  "cleared": {
+    "rj-arcade:muted": "1"
+  },
+  "clearedSaid": "Cleared 3 saved scores."
+}

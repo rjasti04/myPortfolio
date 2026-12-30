@@ -80,7 +80,7 @@ for (const path of Object.keys(VIEWS)) {
     test.skip(isPhone(project.name), "a keyboard's rule");
     await open(page, path);
     const reached = new Set<string>();
-    for (let i = 0; i < 80; i += 1) {
+    for (let i = 0; i < 240; i += 1) {
       await page.keyboard.press("Tab");
       const id = await page.evaluate(() => {
         const element = document.activeElement!;
@@ -127,9 +127,21 @@ for (const path of Object.keys(VIEWS)) {
     await page.getByRole("button", { name: "Switch between light and dark" }).click();
     await expect(html).not.toHaveAttribute("data-theme", before!);
     // Something the page would have kept.
-    const second = path === "/json" ? page.getByRole("button", { name: /^CSV to tidy/ }) : page.getByRole("tab").nth(1);
+    const [second, state] = {
+      "/json": [page.getByRole("button", { name: /^CSV to tidy/ }), "aria-current"] as const,
+      "/ucl": [
+        page
+          .getByRole("group", { name: /^Play-off 1,/ })
+          .last()
+          .getByRole("button")
+          .first(),
+        "aria-pressed",
+      ] as const,
+      "/worldcup": [page.getByRole("button", { name: "South Africa, RSA" }).last(), "aria-pressed"] as const,
+      "/arcade": [page.getByRole("button", { name: /^Tetris,/ }), "aria-pressed"] as const,
+    }[path] ?? [page.getByRole("tab").nth(1), "aria-selected"];
     await second.click();
-    await expect(second).toHaveAttribute(path === "/json" ? "aria-current" : "aria-selected", "true");
+    await expect(second).toHaveAttribute(state, "true");
   });
 
   test(`${path} takes the site's theme before it is painted`, async ({ page }) => {
@@ -177,6 +189,8 @@ for (const address of everyView) {
     test.skip(isPhone(project.name), "the same on every screen");
     await page.emulateMedia({ forcedColors: "active" });
     await open(page, address);
+    // A bracket has nothing chosen until something is picked.
+    if (address.endsWith("#bracket")) await page.getByRole("button", { name: "Fill the rest" }).click();
     const grounds = (selector: string) =>
       page.locator(selector).evaluateAll((all) => all.map((one) => getComputedStyle(one).backgroundColor));
     const on = await grounds('main [aria-pressed="true"], [aria-selected="true"], main [aria-current="true"]');
@@ -192,7 +206,7 @@ test("the page can be read before its script runs", async ({ browser, baseURL })
   for (const path of Object.keys(VIEWS)) {
     await page.goto(path);
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
-    await expect(page.locator("[data-main-input], [data-result]").first()).toBeVisible();
+    await expect(page.locator("[data-main-input], [data-result]").filter({ visible: true }).first()).toBeVisible();
   }
   await context.close();
 });

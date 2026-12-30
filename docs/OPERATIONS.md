@@ -42,7 +42,7 @@ What it produces:
 | `dist/assets/styles-<hash>.css` etc. | Minified CSS with hashed font assets and rewritten `url()` |
 | `dist/index.html` | Asset references rewritten to hashed paths |
 | `dist/sw.js` | `CACHE_NAME` and `PRECACHE_URLS` regenerated from what was built |
-| `dist/**` | Static files copied by extension allowlist, plus vendor scripts, `.htaccess`, `worldcup.html`, `ucl.html`, `arcade.html` |
+| `dist/**` | Static files copied by extension allowlist, plus vendor scripts and `.htaccess`. No app page: the deploy adds the seven from `apps/shelf/dist/` |
 
 The precache list is **generated**, not hand-maintained. The old 40-entry manual
 list both defeated the lazy loading in `main.js` and let a single renamed file
@@ -139,8 +139,8 @@ earlier in the same workflow run.
   - a copy of `dist/`, with `apps/quant/dist` as `dist/quant/`, and `apps/hunter/dist` and
     `apps/admin/dist` (each less its `.vite/` build manifest, which is for the budget
     check) as `dist/hunter/` and `dist/admin/`
-  - `apps/shelf/dist` copied into `dist/` itself, so `/cron`, `/crypto`, `/json` and `/diff` keep
-    their addresses (ADR-041). It ships no source maps. A file name both builds hold stops the step, rather than one
+  - `apps/shelf/dist` copied into `dist/` itself, so the seven apps (`/arcade`, `/cron`, `/crypto`, `/diff`,
+    `/json`, `/ucl`, `/worldcup`) keep their addresses (ADR-041). It ships no source maps. A file name both builds hold stops the step, rather than one
     replacing the other
   - `COMMIT`, holding the SHA
   - `dist.sha256`, a digest per file
@@ -373,8 +373,8 @@ tests read now that the old Admin page is gone. Both are required checks in
 
 ### `shelf-frontend-check` (20 min, Node 22)
 
-The redesigned apps (ADR-041), run from `apps/shelf/` and served at `/cron`,
-`/crypto`, `/json` and `/diff`. `shelf-changes` skips it on a pull request that touches neither `apps/shelf/`
+The redesigned apps (ADR-041), run from `apps/shelf/` and served at `/arcade`,
+`/cron`, `/crypto`, `/diff`, `/json`, `/ucl` and `/worldcup`. `shelf-changes` skips it on a pull request that touches neither `apps/shelf/`
 nor `ci.yml`, as above. Both are required checks in `.github/pr-autopilot.json`.
 
 1. `npm ci --no-audit --no-fund`
@@ -532,7 +532,7 @@ the job's `if:`; a failed, cancelled or still-running `ci`, `build` or
 | **Verify the release** | `COMMIT` equals `github.sha`; `sha256sum -c` over every listed file; the file count equals the manifest's | Runs before the SSH key exists. A file lost or altered between build and deploy fails here instead of on the site. The dotfile loss described [above](#how-the-release-is-bound-to-its-commit) is exactly what it catches |
 | Configure SSH | Writes the key from `env:` (never `${{ }}` inside `run:`); uses `EC2_HOST_KEY` if set, else `ssh-keyscan` with a warning | Pinned host key means the deploy refuses to talk to anything else |
 | **Snapshot** | `rsync` of `server/` and the web root into `deploy-backups/<UTC stamp>/`, records `alembic current`, repoints `current`, prunes to 10 | Everything after this is recoverable. A single `.prev` pair reached exactly one release back — two bad deploys and the last good one was gone |
-| Verify sources | Refuses if `server/` or `release/dist/` has fewer than 5 files, or if `index.html`, `assets/` or `.htaccess` is missing from the release, or `index.html` or `.htaccess` from `release/dist/quant/`, `release/dist/hunter/` or `release/dist/admin/`, or `cron.html`, `crypto.html`, `diff.html`, `json.html`, `shelf-sw.js` or `shelf/theme.js` from `release/dist/` | `rsync --delete` mirrors the source: an empty source doesn't fail, it **deletes the destination** — and one of them is Apache's document root |
+| Verify sources | Refuses if `server/` or `release/dist/` has fewer than 5 files, or if `index.html`, `assets/` or `.htaccess` is missing from the release, or `index.html` or `.htaccess` from `release/dist/quant/`, `release/dist/hunter/` or `release/dist/admin/`, or `arcade.html`, `cron.html`, `crypto.html`, `diff.html`, `json.html`, `ucl.html`, `worldcup.html`, `shelf-sw.js` or `shelf/theme.js` from `release/dist/` | `rsync --delete` mirrors the source: an empty source doesn't fail, it **deletes the destination** — and one of them is Apache's document root |
 | rsync `server/` | Excludes `.venv`, `venv`, `__pycache__`, `.env*`, `.git` | `.env*` exclusion is why a deploy can never clobber host configuration |
 | rsync `release/dist/` → web root | `--rsync-path="sudo rsync"` | Ships the verified build output, not the source tree |
 | Install + migrate (15 min) | Compare `server/requirements.txt` SHA-256 against `.venv/.requirements.sha256`; skip `pip` on a match, else clear the stamp, run `timeout --kill-after=30 14m pip install --require-hashes --only-binary=:all:`, write the stamp on exit 0; then `alembic upgrade head` | Skips a redundant reconcile when the lock is unchanged and clears the stamp first so an interrupted install never looks current. `--only-binary=:all:` refuses slow sdist compilation on EC2 while `--require-hashes` enforces the lock CI tested; the 14 min remote `timeout` stops `pip` cleanly on the host before Actions' 15 min step timeout kills `ssh`. `alembic/env.py` loads `.env` itself, since an SSH command does not inherit systemd's environment |

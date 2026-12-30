@@ -10,11 +10,6 @@ frontend/index.html
 # The React app's page pins the same scripts by the same hashes.
 apps/portfolio/index.html
 
-# The standalone bracket predictors: ~75-80 KB each, one large inline script,
-# no CSP of their own. Reformatting them is a large diff with no benefit.
-frontend/worldcup.html
-frontend/ucl.html
-
 # The Open Graph card sources. The portfolio card's terminal panel is a
 # `white-space: pre` block whose leading spaces are the column alignment, and
 # the two SVG motifs are hand-placed coordinate lists. Prettier reflows both.
@@ -54,5 +49,6 @@ frontend/js/search-index.js
 # code. Formatting it would be about a third of the diff for no benefit.
 tests/backend/
 server/services/hunter/question_catalog.json
+apps/shelf/tests/carry-over/bracket.json
 .claude/ecc/
 .claude/specs/

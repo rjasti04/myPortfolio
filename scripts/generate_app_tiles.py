@@ -1,8 +1,6 @@
 """Renders the Apps shelf thumbnails from each app's real UI.
 
-    /ucl       -> frontend/ucl-tile-640.webp   + ucl-tile-1280.webp
-    /worldcup  -> frontend/worldcup-tile-*.webp
-    /arcade, /cron, /crypto, /json, /diff  -> the same pair each
+    /ucl -> frontend/ucl-tile-640.webp + ucl-tile-1280.webp, and the same pair for the other six
 
 These are NOT the Open Graph cards. `scripts/generate_social_previews.py` still
 renders those to `frontend/*-preview.png`, and they stay text-heavy on purpose:
@@ -21,19 +19,17 @@ overlay, at the two widths the shelf's `<picture>` asks for.
 Needs a Chromium or Chrome binary, found the same way as the social-preview
 script: CHROME_BIN, then the usual install paths, then --chrome.
 
-/cron, /crypto, /diff and /json are React pages (ADR-041), served from apps/shelf/dist/. Build
-them first with `npm --prefix apps/shelf run build`.
+The apps are React pages (ADR-041), served from apps/shelf/dist/. Build them first with
+`npm --prefix apps/shelf run build`.
 
 The pages are served over HTTP from a throwaway local server rather than
-loaded over file://, because six of the seven are ES-module pages and a module
-script is blocked by CORS on a file:// origin - a file:// screenshot would
-catch each app before any of its JavaScript had run.
+loaded over file://, because they name their scripts and styles from the root of
+the site, and a module script is blocked by CORS on a file:// origin.
 """
 
 import argparse
 import functools
 import http.server
-import io
 import os
 import shutil
 import socketserver
@@ -41,7 +37,6 @@ import subprocess
 import sys
 import tempfile
 import threading
-import time
 from pathlib import Path
 
 from PIL import Image
@@ -78,14 +73,14 @@ APPS = {
     "diff": "/diff.html",
 }
 
-# Pages that paint something worth showing only once a control has been used.
-# The value is appended to the URL, so it goes through the app's own routing
-# rather than through anything this script knows about its internals.
-FRAGMENTS = {
-    "cron": "",
-    "crypto": "",
-    "json": "",
-    "diff": "",
+# Pages that paint something worth showing only once they have been used. The value
+# is appended to the URL, so it goes through the page's own reading of its address: a
+# share code is a whole bracket with made-up picks (apps/shelf/src/engines/bracket/).
+ADDRESSES = {
+    # The game that uses every control of the handheld.
+    "arcade": "#tetris",
+    "ucl": "?s=0123456789abcdefghijklmnopqrstuvwxyz-00001000-000100010001100",
+    "worldcup": "?s=012302133201023101231230203130213021231032011023-011011111100-01011000011011111001011100101100",
 }
 
 CHROME_CANDIDATES = [
@@ -117,8 +112,11 @@ def find_chrome(explicit: str | None) -> str:
     sys.exit("[ERROR] No Chromium or Chrome found. Set CHROME_BIN or pass --chrome.")
 
 
-class QuietServer(socketserver.TCPServer):
+class QuietServer(socketserver.ThreadingTCPServer):
+    # One thread a connection: a browser opens several at once, and one it leaves
+    # idle would hold up every other request.
     allow_reuse_address = True
+    daemon_threads = True
 
     def handle_error(self, request, client_address):
         # A screenshot run closes sockets early all the time; the default
@@ -126,35 +124,8 @@ class QuietServer(socketserver.TCPServer):
         pass
 
 
-# /ucl and /worldcup load Google Fonts and cdnjs directly. That is a standing
-# decision (ADR-016, AGENTS.md) and those pages are not changed here - but a
-# build machine or a CI runner has no route to either, and a tile rendered
-# without them would bake a fallback typeface and empty icon boxes into a
-# checked-in image. So the two <link>s are swapped for the self-hosted
-# equivalents *in the response only*, for the duration of the screenshot. The
-# files on disk are untouched.
-CDN_SUBSTITUTIONS = [
-    (
-        '<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans'
-        ':wght@400;500;600;700;800&display=swap"\n    rel="stylesheet">',
-        '<link rel="stylesheet" href="fonts.css">',
-    ),
-    (
-        '<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/'
-        'font-awesome/6.4.0/css/all.min.css">',
-        # fonts.css carries the vendored Font Awesome subset as well, so one
-        # substitution would have been enough - but naming both makes it
-        # obvious which of the page's two CDN origins each one replaces, and
-        # the warning above fires if either link is reworded.
-        "",
-    ),
-]
-
-LOCAL_FONT_PAGES = {"/ucl.html", "/worldcup.html"}
-
-
 class ShelfHandler(http.server.SimpleHTTPRequestHandler):
-    """Serves frontend/ and the redesigned apps, with the two predictors' CDN links localised."""
+    """Serves the apps, and from frontend/ what they share with the site, such as the tab icon."""
 
     def log_message(self, *args):
         pass
@@ -165,29 +136,6 @@ class ShelfHandler(http.server.SimpleHTTPRequestHandler):
             return translated
         in_shelf = SHELF_DIST / Path(translated).relative_to(self.directory)
         return str(in_shelf) if in_shelf.is_file() else translated
-
-    def send_head(self):
-        if self.path not in LOCAL_FONT_PAGES:
-            return super().send_head()
-
-        source = Path(self.directory) / self.path.lstrip("/")
-        if not source.is_file():
-            return super().send_head()
-
-        body = source.read_text(encoding="utf-8")
-        for needle, replacement in CDN_SUBSTITUTIONS:
-            if needle not in body:
-                print(f"[warn] {self.path}: CDN link not found to localise; "
-                      "rendering as-is")
-                continue
-            body = body.replace(needle, replacement)
-
-        encoded = body.encode("utf-8")
-        self.send_response(200)
-        self.send_header("Content-Type", "text/html; charset=utf-8")
-        self.send_header("Content-Length", str(len(encoded)))
-        self.end_headers()
-        return io.BytesIO(encoded)
 
 
 def serve(directory: Path):
@@ -260,7 +208,7 @@ def main() -> int:
     targets = args.apps or list(APPS)
     for name in targets:
         page = APPS[name].lstrip("/")
-        if not (WEB_ROOT / page).is_file() and not (SHELF_DIST / page).is_file():
+        if not (SHELF_DIST / page).is_file():
             sys.exit(f"[ERROR] {page} is not built: run `npm --prefix apps/shelf run build`")
 
     server, port = serve(WEB_ROOT)
@@ -269,7 +217,7 @@ def main() -> int:
     try:
         with tempfile.TemporaryDirectory() as tmp:
             for name in targets:
-                url = f"http://127.0.0.1:{port}{APPS[name]}{FRAGMENTS.get(name, '')}"
+                url = f"http://127.0.0.1:{port}{APPS[name]}{ADDRESSES.get(name, '')}"
                 shot = Path(tmp) / f"{name}.png"
                 screenshot(chrome, url, shot)
                 for out in emit(shot, name):

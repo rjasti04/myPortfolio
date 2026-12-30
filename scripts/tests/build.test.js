@@ -217,7 +217,11 @@ describe("build: caching contract", () => {
   describe("the redesigned apps", () => {
     it("are not built here, and what they link to is", () => {
       const pages = readdirSync(SHELF).filter((name) => name.endsWith(".html"));
-      assert.ok(pages.length > 0, "apps/shelf/ was not read");
+      assert.deepEqual(
+        pages.sort(),
+        ["arcade.html", "cron.html", "crypto.html", "diff.html", "json.html", "ucl.html", "worldcup.html"],
+        "an app was added or lost: the deploy's list of required pages names the same seven",
+      );
       for (const page of pages) {
         const name = page.replace(/\.html$/, "");
         const left = files.filter((rel) => rel === page || new RegExp(`(^|/)${name}-[\\w-]{8}\\.(js|css)$`).test(rel));
@@ -471,13 +475,21 @@ describe("build: caching contract", () => {
 
   // Codebase review U12: a page painted dark, then switched to a saved light
   // theme at DOMContentLoaded. The pre-paint script has to
-  // ship hashed, and run before the first stylesheet.
+  // ship hashed, and run before anything on the page.
   describe("theme pre-paint", () => {
     it("/privacy loads a hashed pre-paint script", () => {
       const text = readFileSync(join(DIST, "privacy.html"), "utf8");
       const script = text.match(/<script src="(assets\/theme-prepaint-[A-Za-z0-9_-]{8}\.js)"><\/script>/);
       assert.ok(script, "it does not load the hashed pre-paint script");
       assert.ok(existsSync(join(DIST, script[1])), `it names ${script[1]}, which did not ship`);
+      // Nothing may paint before the theme is known.
+      assert.ok(
+        text
+          .slice(text.indexOf("<body>") + "<body>".length)
+          .trimStart()
+          .startsWith(script[0]),
+        "something in the page comes before the pre-paint script",
+      );
     });
   });
 

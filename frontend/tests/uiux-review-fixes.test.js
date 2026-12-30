@@ -113,9 +113,6 @@ function valueIn(rules, selector, prop, at = "") {
 }
 
 const sheet = (file) => parse(stripComments(source(file)));
-/** The page's own inline <style>, for the two single-file predictors. */
-const inlineSheet = (file) =>
-  parse(stripComments([...source(file).matchAll(/<style>([\s\S]*?)<\/style>/g)].map((m) => m[1]).join("\n")));
 
 // With the two sections cut from it, in the order the page links them.
 const STYLES = ["styles.css", "activity.css", "chat.css"].flatMap(sheet);
@@ -299,16 +296,7 @@ describe("UI/UX review fixes (2026-12-11)", () => {
     });
   });
 
-  it("R16: /ucl and /worldcup hand the bar to their actions at <=430px", () => {
-    for (const page of ["ucl.html", "worldcup.html"]) {
-      const rules = inlineSheet(page);
-      assert.equal(valueIn(rules, ".header-left", "display", "@media (max-width: 430px)"), "none", page);
-      assert.equal(valueIn(rules, ".app-switcher", "margin-inline-end", "@media (max-width: 430px)"), "auto", page);
-    }
-  });
-
-  it("R20: names match across the shelf", () => {
-    assert.match(source("arcade.html"), /<a href="\/cron" class="footer-link">Cron &amp; Regex Visualizer<\/a>/);
+  it("R20: the hobby is called Food & Cooking", () => {
     assert.match(source("index.html"), /<h2 class="hobby-title">Food &amp; Cooking<\/h2>/);
   });
 });

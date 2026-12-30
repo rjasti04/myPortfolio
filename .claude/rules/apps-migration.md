@@ -50,7 +50,7 @@ nothing of React, and its pages send nothing over the network and use no `style`
 - `apps/admin/`: the same as `apps/hunter/` plus `test:visual`, with
   `tests/backend/unit/test_admin_app_labels_contract.py` and the same API contract test.
 - `apps/shelf/`: the same scripts as `apps/hunter/`.
-  `frontend/tests/app-shared.test.js` holds its list of apps to the portfolio's, and
+  `frontend/tests/apps-list.test.js` holds its list of apps to the portfolio's, and
   `scripts/tests/build.test.js` its pages to the sitemap.
 - A test or script that opens a page must refuse requests to other hosts: with no
   local API every page calls production.

@@ -11,7 +11,7 @@ When authoring or refactoring frontend code in `frontend/`:
 - **Vanilla ES Modules Only (ADR-001)**: Do not propose, install, or introduce frameworks (React, Vue, Svelte) or complex build abstractions. The plain ES-module architecture is an intentional portfolio design choice.
 - **Zero Third-Party Asset Requests (ADR-016)**:
   - The SPA must load zero third-party scripts, stylesheets, fonts, or images from external origins.
-  - Fonts (Geist; Plus Jakarta Sans on the app shelf) and icons (Font Awesome) are self-hosted subsets.
+  - Fonts (Geist) and icons (Font Awesome) are self-hosted subsets.
   - Vendored libraries (`DOMPurify`, `marked`) are checked into repo source; do not link to cdnjs, unpkg, or Google Fonts.
   - The sole permitted external network egress is the fallback contact form endpoint (`formsubmit.co`).
   - **Images are CSP-enforced.** `frontend/index.html` ships `img-src 'self'

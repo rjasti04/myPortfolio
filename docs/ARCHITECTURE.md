@@ -197,18 +197,14 @@ never starts or stops it. Neither is the Quant worker.
 | `styles.css` | Global stylesheet, ~11k lines across 25 `#region` blocks. `grep -n '#region' frontend/styles.css` gives a live map |
 | `activity.css`, `chat.css` | The Activity section; the chat window and AI page. Linked `disabled`; `js/main.js` switches them on |
 | `auth-modal.css` | Account modal, password meter, 2FA and session UI. Linked `disabled`; `js/auth-loader.js` switches it on |
-| `fonts.css`, `fonts/` | **Generated** by `scripts/vendor_fonts.py` — subset Geist (the portfolio), Plus Jakarta Sans (the app shelf) and Font Awesome |
+| `fonts.css`, `fonts/` | **Generated** by `scripts/vendor_fonts.py` — subset Geist and Font Awesome. The apps carry their own fonts in `apps/shelf/` |
 | `sw.js` | Service worker: precache install, network-first for documents, stale-while-revalidate for hashed assets, API responses never cached |
 | `manifest.json` | PWA metadata (`standalone`, dark splash background, amber `theme_color`, two icons) |
 | `.htaccess` | Apache canonical-URL rewrites (extensionless paths, apex host), compression, cache headers (immutable for hashed assets), security headers |
 | `js/` | ES modules; see [`JAVASCRIPT.md`](JAVASCRIPT.md) |
-| `js/arcade/` | The `/arcade` page's own modules — a shell, a loop/canvas helper, input binders, storage, a Web Audio synth and six games. Built as a separate esbuild entry point; shares nothing with the SPA |
 | `js/terminal/` | The command prompt, split into data (`registry`), DOM builders (`output`), `history`, `keymap`, `palette` and the `index` that owns all wiring |
 | `vendor/` | DOMPurify + marked, copied verbatim from the npm packages pinned in `package.json` |
 | `tests/` | Node test runner + jsdom suites (excluded from `dist/`) |
-| `worldcup.html` | Standalone side project, unrelated to the portfolio SPA, served at `/worldcup` (retired — the SPA links to it only from its **Apps** section) |
-| `arcade.html` + `arcade.css` | Standalone games page served at `/arcade` — 2048, Tetris, Flapper, Stack, Snake and Breaker, each addressable by fragment (`/arcade#snake`). Reached from the SPA's **Apps** section, which links out to it in a new tab. Unlike the two predictors it keeps the SPA's no-third-party rule: it links the site's own self-hosted `fonts.css` — for the body face and for the wordmark's own subset — and draws its icons as inline SVG, and its own CSP is `script-src 'self'` with no inline script to hash |
-| `ucl.html` | Standalone side project, unrelated to the portfolio SPA — the 2026/27 Champions League bracket predictor, served at `/ucl`. Reached from the SPA's **Apps** section, which links out to it in a new tab rather than routing to it |
 
 ### `apps/quant/` — the Quant frontend (ADR-038)
 
@@ -287,8 +283,8 @@ See its [README](../apps/admin/README.md).
 
 ### `apps/shelf/` — the redesigned apps (ADR-041)
 
-The Apps section's pages rebuilt in React, one release at a time: `/cron`, `/crypto`,
-`/json` and `/diff` so far, with React 19, strict TypeScript and Vite 6, its own lockfile and tests. Each page
+The seven pages of the Apps section, in React: `/arcade`, `/cron`, `/crypto`, `/diff`,
+`/json`, `/ucl` and `/worldcup`, with React 19, strict TypeScript and Vite 6, its own lockfile and tests. Each page
 is prerendered and React hydrates it. Its policy is `connect-src 'none'`, with no inline
 script and no `style` attribute. CI builds it, and the deploy copies `apps/shelf/dist/`
 into `release/dist/` itself, so each page keeps its address; a file name both builds hold
@@ -298,10 +294,13 @@ pattern, `/cron-search.worker-<hash>.js`. Each page registers its own offline wo
 
 | Path | What it is |
 | :--- | :--- |
-| `cron.html`, `crypto.html`, `json.html`, `diff.html` | Each page's entry, metadata and policy |
-| `src/engines/` | What computes: cron, regular expressions, digests, tokens, time, JSON (parse, repair, query, convert, recipes), line diffs and patches. No React |
+| `arcade.html`, `cron.html`, `crypto.html`, `diff.html`, `json.html`, `ucl.html`, `worldcup.html` | Each page's entry, metadata and policy |
+| `src/engines/` | What computes: cron, regular expressions, digests, tokens, time, JSON (parse, repair, query, convert, recipes), line diffs and patches, and the rules of both bracket predictors. No React |
 | `src/apps/<app>/`, `src/shell/` | One folder per page; the frame they share |
 | `src/code/` | The code field and read-only code view `/json` and `/diff` share |
+| `src/bracket/` | What `/ucl` and `/worldcup` share on the page: picks and their history, the reorderable list, a tie, the saved picture |
+| `src/games/` | The Arcade's six canvas games and the cabinet that runs one. Imports nothing outside itself, React included |
+| `src/assets/` | Each app's own font, and World Cup's flags |
 | `src/prerender.tsx`, `src/worker/` | The build's first-visit HTML; the offline worker |
 | `scripts/` | The size budget, the boundary check and the build's last step |
 

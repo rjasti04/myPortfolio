@@ -1,0 +1,234 @@
+/* What both predictors share. The colours are in each app's theme.css. */
+
+.tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  align-items: center;
+}
+
+.tools button {
+  display: inline-flex;
+  gap: 7px;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--target);
+  min-height: var(--target);
+  padding: 0 11px;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: transparent;
+  font-weight: var(--control-weight);
+  white-space: nowrap;
+}
+
+.tools button:not([aria-disabled="true"]):hover {
+  background: var(--hover);
+}
+
+.tools button[aria-disabled="true"] {
+  color: var(--faint);
+  cursor: default;
+}
+
+.shared {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  align-items: center;
+  margin-bottom: 12px;
+  padding: 8px 10px 8px 18px;
+  border: 1px solid var(--line);
+  border-radius: var(--card-radius);
+  background: var(--soft);
+}
+
+.shared p {
+  flex: 1 1 260px;
+}
+
+.shared button,
+.secondary {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 18px;
+  border: 2px solid currentcolor;
+  border-radius: var(--round);
+  background: transparent;
+  font-weight: 700;
+}
+
+.shared button:hover,
+.secondary:hover {
+  background: var(--hover);
+}
+
+.takeAway {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.primary {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: center;
+  min-height: 46px;
+  padding: 0 24px;
+  border: 0;
+  border-radius: var(--round);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 700;
+}
+
+.primary:hover {
+  background: var(--accent-hover);
+}
+
+.stages {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.stages button {
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid transparent;
+  border-radius: var(--round);
+  background: transparent;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.stages button:hover {
+  background: var(--hover);
+}
+
+.stages button[aria-current] {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.tie {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--tie-radius);
+  background: var(--tie);
+}
+
+.tie[data-next] {
+  border-color: var(--next);
+  box-shadow: 0 0 0 1px var(--next);
+}
+
+.tieHead {
+  display: flex;
+  gap: 4px 12px;
+  justify-content: space-between;
+  padding: 7px 12px 5px;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.tie button {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  width: 100%;
+  min-height: 40px;
+  padding: 4px 12px;
+  border: 0;
+  border-top: 1px solid var(--line);
+  background: transparent;
+  text-align: left;
+}
+
+.tie button:not(:disabled):hover {
+  background: var(--hover);
+}
+
+.tie button:focus-visible {
+  outline-offset: -3px;
+}
+
+.tie button[aria-pressed="true"] {
+  background: var(--won);
+  color: var(--on-won);
+  font-weight: 700;
+}
+
+.tie button[data-out],
+.tie button:disabled {
+  color: var(--muted);
+}
+
+.tieName {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* The browser would follow the row that moves, and scroll the list away from the finger. */
+[data-places] {
+  overflow-anchor: none;
+}
+
+.confetti {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  pointer-events: none;
+}
+
+@media (pointer: coarse) {
+  .tools button,
+  .tie button {
+    min-height: 44px;
+  }
+
+  .tools button {
+    min-width: 44px;
+  }
+}
+
+/* Their names say it, and there is no room for both. */
+@media (width < 900px) {
+  .tools button {
+    padding: 0 8px;
+  }
+
+  .tools button:not([aria-label]) svg {
+    display: none;
+  }
+}
+
+@media (width < 760px) {
+  .tools {
+    flex: 1;
+    justify-content: space-between;
+  }
+
+  .stages button {
+    padding: 0 8px;
+    font-size: 15px;
+  }
+
+  .takeAway > * {
+    flex: 1 1 auto;
+  }
+}
+
+@media (forced-colors: active) {
+  .primary {
+    border: 2px solid ButtonText;
+  }
+}

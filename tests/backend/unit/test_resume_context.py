@@ -64,8 +64,12 @@ def test_the_prompt_never_claims_a_framework_this_repo_does_not_use(absent):
     from server.services.bedrock_service import DEFAULT_SYSTEM_PROMPT
 
     denial = "no React, Vue, Svelte, jQuery, Three.js or CSS preprocessor"
-    assert denial in DEFAULT_SYSTEM_PROMPT
-    remainder = DEFAULT_SYSTEM_PROMPT.replace(denial, "")
+    # True since the seven apps moved to apps/shelf/ (ADR-041), and of them alone.
+    apps = "These three and the Dev Tools are React and TypeScript pages, built apart from the portfolio itself."
+    remainder = DEFAULT_SYSTEM_PROMPT
+    for allowed in (denial, apps):
+        assert allowed in remainder
+        remainder = remainder.replace(allowed, "")
     assert absent not in remainder
 
 

@@ -370,7 +370,7 @@ describe("Service worker navigation cache", () => {
     }
   });
 
-  it("leaves the apps of apps/shelf/ to their own workers, and still caches those that are here (ADR-041)", async () => {
+  it("leaves the apps of apps/shelf/ to their own workers, and still caches the pages that are here (ADR-041)", async () => {
     const fs = await import("node:fs");
     const vm = await import("node:vm");
     const source = fs.readFileSync(new URL("../sw.js", import.meta.url), "utf8");
@@ -426,7 +426,7 @@ describe("Service worker navigation cache", () => {
       assert.equal(send(href, "no-cors"), null, `sw.js must not intercept ${href}`);
     }
     assert.equal(stored.size, 0, "sw.js must not cache what another worker keeps");
-    assert.ok(send("https://rjasti.com/arcade", "navigate"), "sw.js must still serve /arcade");
+    assert.ok(send("https://rjasti.com/privacy", "navigate"), "sw.js must still serve /privacy");
     assert.ok(
       send("https://rjasti.com/cron-tile-640-abc12345.webp", "no-cors"),
       "the Apps page's pictures are the SPA's",

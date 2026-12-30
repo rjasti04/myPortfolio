@@ -60,7 +60,7 @@ QUANT_NAV_FILES = (
 )
 
 # Where JAVASCRIPT.md's `### `name.js`` headings resolve to on disk.
-JS_ROOTS = ["frontend/js/", "frontend/js/app-shared/", "frontend/js/terminal/", "frontend/js/arcade/", "frontend/"]
+JS_ROOTS = ["frontend/js/", "frontend/js/terminal/", "frontend/"]
 TEST_ROOTS = ["frontend/tests/", "scripts/tests/"]
 
 # Modules JAVASCRIPT.md deliberately does not cover as ES modules of the SPA.

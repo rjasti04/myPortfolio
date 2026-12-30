@@ -42,9 +42,6 @@ Binding context:
 - `POST /chat`, `POST /chat/summarize`, `POST /sessions`
   and `GET /theme` are deliberately anonymous. Not a
   finding.
-- `ucl.html` and `worldcup.html` load Google Fonts,
-  cdnjs and FlagCDN on purpose. Not a finding, and
-  not precedent for the SPA.
 - `scripts/sqls/activity.sql` and
   `scripts/{kafka,rabbitmq}-{commands.md,poc.ipynb}`
   are intentional operator/broker lab references.
@@ -745,11 +742,9 @@ summary table: # | finding | axis | cost.
 
 *`<page>` is any one of the eight SPA sections — `#home`, `#about`,
 `#resume`, `#hobbies`, `#apps`, `#activity`, `#contact`, `#ai` — or any
-standalone page: `arcade.html`, `ucl.html`, `worldcup.html`, and `cron.html`,
-`crypto.html`, `diff.html` and `json.html` in `apps/shelf/`. One page per run; the axes only
-stay sharp when the context holds a single surface. On `ucl.html` and
-`worldcup.html`, their third-party origins are still not a finding (§A) —
-review what they look like, not what they load.*
+standalone page: `privacy.html`, or one of the seven in `apps/shelf/` — `arcade.html`,
+`cron.html`, `crypto.html`, `diff.html`, `json.html`, `ucl.html`, `worldcup.html`. One
+page per run; the axes only stay sharp when the context holds a single surface.*
 
 *Example — raising the ceiling on a page whose floor already shipped:*
 ```

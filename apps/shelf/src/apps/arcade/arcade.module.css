@@ -1,0 +1,654 @@
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: 40px;
+  width: 100%;
+  max-width: 1240px;
+  margin: 0 auto;
+}
+
+.area {
+  width: 100%;
+  max-width: 1120px;
+  margin: 0 auto;
+}
+
+/* Sound and scores: the page's own, near the console, since the shared header has no place for them. */
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 10px;
+  justify-content: flex-end;
+  margin: 0 -8px 6px 0;
+}
+
+.tool {
+  min-height: var(--target);
+  padding: 0 8px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--ink);
+  font-size: 16px;
+  font-weight: 500;
+}
+
+.tool:hover {
+  background: var(--hover);
+}
+
+/* The handheld. */
+.console {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 22px clamp(18px, 2.6vw, 36px);
+  align-items: center;
+  justify-content: center;
+  padding: clamp(16px, 2.2vw, 26px) clamp(16px, 2.6vw, 34px) clamp(28px, 2.8vw, 38px);
+  border-radius: 34px 34px 64px 34px;
+  background: var(--body);
+  box-shadow:
+    inset 0 -12px 0 var(--body-edge),
+    0 22px 0 -8px var(--body-shadow);
+}
+
+.frame {
+  flex: 6 1 480px;
+  order: 1;
+  min-width: 0;
+  padding: 12px 20px 16px;
+  border-radius: 20px 20px 44px 20px;
+  background: var(--frame);
+  color: var(--frame-ink);
+}
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 18px;
+  align-items: baseline;
+  padding: 0 4px 10px;
+  font-size: 16px;
+}
+
+.head strong {
+  font-variant-numeric: tabular-nums;
+}
+
+.name {
+  margin-right: auto;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.stats {
+  display: flex;
+  gap: 18px;
+}
+
+.screenBox {
+  position: relative;
+  /* The whole console stays in the first screen, the screen taking what is left over. */
+  width: min(100%, (100dvh - 300px) * 4 / 3);
+  min-width: min(100%, 300px);
+  margin: 0 auto;
+  aspect-ratio: 4 / 3;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #1b1540;
+}
+
+.screen {
+  position: absolute;
+  inset: 0;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.screen:focus-visible {
+  outline-offset: -3px;
+  outline-color: #fff;
+}
+
+.canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* What is said over the screen: before a run, while it is held, and when it is over. */
+.cover {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 12px;
+  background: rgb(18 10 8 / 45%);
+  pointer-events: none;
+}
+
+.cover[data-solid] {
+  background: rgb(18 10 8 / 72%);
+  pointer-events: auto;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(100%, 420px);
+  max-height: 100%;
+  padding: 16px 20px;
+  border-radius: 16px;
+  background: rgb(28 16 12 / 92%);
+  color: #fff6ec;
+  font-size: 15px;
+  line-height: 1.4;
+  text-align: center;
+  overflow: auto;
+}
+
+.card h3 {
+  font-size: 24px;
+  font-weight: 800;
+}
+
+.tagline {
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.how {
+  color: #f2d9cc;
+}
+
+.cue {
+  margin-top: 4px;
+  color: var(--round-a);
+  font-weight: 700;
+}
+
+.final {
+  font-size: 44px;
+  font-weight: 900;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.cardActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  justify-content: center;
+  margin-top: 4px;
+}
+
+.primary,
+.secondary {
+  min-height: 44px;
+  padding: 0 20px;
+  border: 2px solid transparent;
+  border-radius: 22px;
+  font-weight: 700;
+}
+
+.primary {
+  background: var(--round-a);
+  color: var(--round-ink);
+}
+
+.secondary {
+  border-color: #f2d9cc;
+  background: transparent;
+  color: #fff6ec;
+}
+
+.card :focus-visible {
+  outline-color: #fff;
+}
+
+.keys {
+  color: #f2d9cc;
+  font-size: 13px;
+}
+
+.keys kbd {
+  padding: 1px 6px;
+  border: 1px solid currentcolor;
+  border-radius: 4px;
+  font-family: inherit;
+}
+
+.hint {
+  position: absolute;
+  bottom: 14px;
+  left: 50%;
+  max-width: calc(100% - 24px);
+  padding: 6px 14px;
+  border-radius: 16px;
+  background: rgb(18 10 8 / 78%);
+  color: #fff6ec;
+  font-size: 14px;
+  text-align: center;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+/* The pad: a cross of the arms the game uses, and only those. */
+.pad {
+  --arm: 56px;
+
+  display: grid;
+  grid-template: repeat(3, var(--arm)) / repeat(3, var(--arm));
+  flex: none;
+  order: 2;
+}
+
+.arm,
+.hub {
+  background: var(--pad);
+}
+
+.arm {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 2px solid var(--pad-edge);
+  color: var(--pad-glyph);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.arm[data-place="up"] {
+  grid-area: 1 / 2;
+  border-bottom: 0;
+  border-radius: 10px 10px 0 0;
+}
+
+.arm[data-place="down"] {
+  grid-area: 3 / 2;
+  border-top: 0;
+  border-radius: 0 0 10px 10px;
+}
+
+.arm[data-place="left"] {
+  grid-area: 2 / 1;
+  border-right: 0;
+  border-radius: 10px 0 0 10px;
+}
+
+.arm[data-place="right"] {
+  grid-area: 2 / 3;
+  border-left: 0;
+  border-radius: 0 10px 10px 0;
+}
+
+.arm:hover,
+.arm[data-down] {
+  color: var(--frame-ink);
+}
+
+.arm[data-down] svg {
+  transform: scale(0.86);
+}
+
+.hub {
+  grid-area: 2 / 2;
+  border-block: 2px solid var(--pad-edge);
+}
+
+.pad[data-arms~="up"] .hub {
+  border-top: 0;
+}
+
+.pad[data-arms~="down"] .hub {
+  border-bottom: 0;
+}
+
+/* The round buttons and Restart. */
+.buttons {
+  display: flex;
+  flex: 0 1 190px;
+  flex-direction: column;
+  gap: 20px;
+  align-items: center;
+  order: 3;
+}
+
+.rounds {
+  display: flex;
+  gap: 16px;
+  align-items: flex-end;
+}
+
+.action,
+.toggle {
+  width: 82px;
+  height: 82px;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 50%;
+  color: var(--round-ink);
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.1;
+  box-shadow: 0 6px 0 var(--round-shadow);
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.action {
+  margin-top: 26px;
+  background: var(--round-a);
+}
+
+.toggle {
+  margin-bottom: 26px;
+  background: var(--round-b);
+}
+
+.buttons:not([data-action]) .toggle {
+  margin-bottom: 0;
+}
+
+.action[data-down],
+.toggle:active {
+  box-shadow: 0 2px 0 var(--round-shadow);
+  transform: translateY(4px);
+}
+
+.restart {
+  min-height: 44px;
+  padding: 0 22px;
+  border: 2px solid transparent;
+  border-radius: 22px;
+  background: var(--pill);
+  color: var(--pill-ink);
+  font-size: 16px;
+  font-weight: 600;
+}
+
+/* The cartridges. */
+.shelf {
+  display: flex;
+  flex-direction: column;
+  gap: 26px;
+}
+
+.shelfHead {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 24px;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.shelfHead h2 {
+  font-size: clamp(26px, 2.8vw, 38px);
+  font-weight: 800;
+  line-height: 1.05;
+  letter-spacing: -0.03em;
+}
+
+.shelfHead p {
+  font-weight: 500;
+}
+
+.cartridges {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 26px 16px;
+  align-items: end;
+}
+
+.cartridge {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 12px 12px 4px 4px;
+  background: transparent;
+  color: var(--label-ink);
+  text-align: left;
+  transition: transform 0.15s ease;
+}
+
+/* The pins under the shell. */
+.cartridge::after {
+  height: 10px;
+  margin: 0 18%;
+  border-radius: 0 0 4px 4px;
+  background: repeating-linear-gradient(90deg, var(--pin) 0 7px, var(--pin-gap) 7px 11px);
+  content: "";
+}
+
+.cartridge[aria-pressed="true"] {
+  transform: translateY(-16px);
+}
+
+.shell {
+  display: block;
+  padding: 10px 10px 12px;
+  border-radius: 12px 12px 4px 4px;
+  background: var(--shell);
+  box-shadow: inset 0 -8px 0 var(--shell-edge);
+}
+
+.cartridge[aria-pressed="true"] .shell {
+  box-shadow:
+    inset 0 -8px 0 var(--shell-edge),
+    0 0 0 4px var(--ink);
+}
+
+.cartridge:hover .shell {
+  box-shadow:
+    inset 0 -8px 0 var(--shell-edge),
+    0 0 0 2px var(--ink);
+}
+
+.ridges {
+  display: block;
+  height: 5px;
+  margin: 0 6px 8px;
+  background: repeating-linear-gradient(90deg, var(--ridge) 0 calc(100% / 6 - 4px), transparent 0 calc(100% / 6));
+}
+
+.label {
+  display: block;
+  border-radius: 7px;
+  overflow: hidden;
+}
+
+.label[data-game="2048"] {
+  background: #ff8a3d;
+}
+
+.label[data-game="tetris"] {
+  background: #2fd6c4;
+}
+
+.label[data-game="flapper"] {
+  background: #ff5f9c;
+}
+
+.label[data-game="stack"] {
+  background: #a5d94a;
+}
+
+.label[data-game="snake"] {
+  background: #b58cff;
+}
+
+.label[data-game="breaker"] {
+  background: #56cbf5;
+}
+
+.picture {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 4 / 3;
+  background: #1b1540;
+}
+
+.line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 6px;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: 7px 10px 9px;
+}
+
+.title {
+  font-size: 19px;
+  font-weight: 800;
+}
+
+.best {
+  font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* One shape for every game: a game without a pad leaves its room to the buttons. */
+@media (width >= 1000px) {
+  .console {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 168px 190px;
+    justify-items: center;
+  }
+
+  .frame {
+    width: 100%;
+  }
+
+  .frame + .buttons {
+    grid-column: 2 / -1;
+  }
+}
+
+@media (width >= 760px) and (width < 1100px) {
+  .cartridges {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (width < 760px) {
+  .page {
+    gap: 32px;
+  }
+
+  .toolbar {
+    margin-bottom: 4px;
+  }
+
+  .console {
+    gap: 14px 12px;
+    padding: 12px 12px 26px;
+    border-radius: 26px 26px 48px 26px;
+  }
+
+  .frame {
+    flex-basis: 100%;
+    padding: 8px 10px 12px;
+    border-radius: 16px 16px 32px 16px;
+  }
+
+  .head {
+    gap: 0 12px;
+    padding-bottom: 6px;
+    font-size: 15px;
+  }
+
+  /* Under the scores, where one line does not hold them all. */
+  .stats {
+    flex-basis: 100%;
+    gap: 12px;
+    justify-content: flex-end;
+    order: 1;
+  }
+
+  /* Upright, so a tall game is not a small one. */
+  .screenBox {
+    width: min(100%, (100dvh - 370px) * 4 / 5);
+    aspect-ratio: 4 / 5;
+  }
+
+  .pad {
+    --arm: clamp(44px, 12vw, 50px);
+  }
+
+  .buttons {
+    flex: 0 1 auto;
+    gap: 12px;
+  }
+
+  .rounds {
+    gap: 10px;
+  }
+
+  .action,
+  .toggle {
+    width: clamp(64px, 18vw, 74px);
+    height: clamp(64px, 18vw, 74px);
+    font-size: 15px;
+  }
+
+  .action {
+    margin-top: 18px;
+  }
+
+  .toggle {
+    margin-bottom: 18px;
+  }
+
+  .cartridges {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 22px 14px;
+  }
+
+  .title {
+    font-size: 17px;
+  }
+}
+
+@media (pointer: coarse) {
+  .keys {
+    display: none;
+  }
+
+  .arm {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
+/* The colours that tell a button go: what is left has to be outlines and text. */
+@media (forced-colors: active) {
+  .arm,
+  .hub,
+  .action,
+  .toggle,
+  .restart,
+  .tool,
+  .shell {
+    border: 2px solid ButtonText;
+  }
+
+  .arm svg {
+    fill: ButtonText;
+  }
+
+  /* The chosen one keeps its own colours (base.css), and its text is made for this one. */
+  .cartridge[aria-pressed="true"] :is(.shell, .label) {
+    background: Highlight;
+  }
+}

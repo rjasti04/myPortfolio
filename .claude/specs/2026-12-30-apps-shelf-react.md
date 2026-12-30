@@ -1,7 +1,7 @@
 # Technical Specification: The seven shelf apps in React
 
 **Date**: 2026-12-30
-**Status**: Approved (owner, 2026-12-30); release 1 live (#453); release 2 built, being reviewed
+**Status**: Approved (owner, 2026-12-30); releases 1 (#453) and 2 (#468) live; release 3 built, being reviewed
 **Related Intent**: `.claude/intents/2026-12-30-apps-shelf-react.md`
 **Target Audience**: Visitor / Recruiter, Work Sample
 
@@ -29,7 +29,7 @@ being verified.
 | R14 | Arcade: all six games play by keyboard, touch and on-screen buttons; scores and mute carry over; leaving the tab pauses | e2e per game; ported tests |
 | R15 | No serious or critical axe finding in light or dark; text at 4.5:1; every control reachable by keyboard; targets at least 44px on touch, except ticks inside a drawing that has a list beside it | axe and a size check in e2e |
 | R16 | No sideways page scroll at 320, 390, 768, 1024 and 1360px | e2e |
-| R17 | First load per page, gzipped: JS 110 KiB with React, CSS 14 KiB, fonts 60 KiB | `check:budget` |
+| R17 | First load per page, gzipped: JS 110 KiB with React, CSS 14 KiB, fonts 60 KiB, pictures 110 KiB | `check:budget` |
 | R18 | A page works offline after one visit | e2e with the built service worker |
 | R19 | At a cutover the live files leave `frontend/`, nothing links to them, and the deploy fails if a page is missing | `impact-reviewer`; build tests; the release check in `deploy.yml` |
 | R20 | Before each cutover the owner sees screenshots of its pages at 390 and 1360px, light and dark | Sent in the session |
@@ -152,6 +152,35 @@ the old result.
 | Diff, "Clear all" | Asked for a second press, and dropped the settings too | "Clear" on each side, with Undo. What was kept of the texts goes with it, the settings stay |
 | JSON, "Clear" | Emptied every field and dropped all that was kept | "Clear" empties the document, and "Forget everything" drops what is kept. Both with Undo |
 | Diff, line ends | Nothing | Says when the sides end their lines differently, or one lacks the last line break |
+
+### Release 3: what differs from the old pages, and why
+Found while the engines were ported and the pages built (2026-12-30). Everything else gives
+the old result.
+
+| Where | The old page | Now |
+| :--- | :--- | :--- |
+| World Cup, third places | Right after "Random Fill" they were taken in a shuffled order, until the page was loaded again | Always in the order of the groups, as after a reload |
+| Both predictors, a code that cannot be right | A team twice, or more than eight third places, was let in | Refused |
+| Both, a link that cannot be read | Dropped without a word | Says "That link does not hold a bracket, so this is your own." |
+| Both, a shared link opened over a bracket nobody had touched | Put the untouched one aside as the visitor's own | Nothing is put aside |
+| Both, changing a place that undoes later picks | Dropped them, and named it in a toast | Says how many, with Undo |
+| Both, "Reset" | Asked for a second press | "Start over" is one press, with Undo |
+| Both, keyboard | Arrows on a row | The same, and undo and redo have keys. Escape leaves a drag |
+| Both, saving | On every render | Only when something changes |
+| Champions League, flags | Pictures from another host | The country's name |
+| World Cup, flags, fonts and icons | Three other hosts | This site's own files |
+| World Cup, an open place | "TBD" | The flags of the teams that can still reach it, small, with "1 of 8" |
+| World Cup, groups | Cards with rows | On a desktop, rows of flags that are pressed, dragged or moved by arrow keys; a switch in each group says whether its third place goes through |
+| Arcade, opening it | A launcher, and a game started at once | The console on top and the cartridges under it. Every game waits for Start |
+| Arcade, the starting press | A move in every game | It only starts Tetris and Stack; in the other four it is the first move, as before |
+| Arcade, pausing | When the tab or the window lost the visitor, and it held the keyboard inside the game | Also when the keyboard leaves the console or a sheet opens; Tab moves on as on any page |
+| Arcade, a run that is never finished | Its score was lost | Kept when the run pauses. "Personal best" compares with the best before the run |
+| Arcade, "Clear my scores" | Shown once there was a score, behind a second press | Always there, one press, with Undo |
+| Arcade, the rules of Breaker | Said that a lost ball ends the run | Says that the third one does, which is what it always did |
+| Arcade, the rules of Flapper | Said that the ceiling ends the run | Does not name it: the ceiling has only ever stopped the orb |
+| Arcade, the Back button | Left the game | Leaves the page: a chosen game changes the address without adding a step |
+| Arcade, Stack | The camera moved by frame | By time, so it is the same on every screen |
+| Arcade, the screen | Drawn as wide as the page | 4 by 3, and 4 by 5 on a phone. Level and lines stand above it |
 
 ### Behaviour that needs stating
 - **Cron dial**: it draws the hours and minutes the engine returns, so any schedule can be

@@ -69,7 +69,7 @@ export const APPS: AppTile[] = [
     eyebrow: "Soccer",
     icon: "futbol",
     title: "Champions League Predictor",
-    text: "Rank the 36-club league phase, settle the knockout play-offs, then run the bracket through to the final in Madrid. Picks save in your browser and travel as a share link.",
+    text: "Put the 36 clubs in order, settle the play-offs, then tap each winner round the centre circle to the final in Madrid. Your picks travel as a link or a picture.",
     traits: ["No sign-in", "Picks saved locally", "Share link"],
   },
   {
@@ -79,7 +79,7 @@ export const APPS: AppTile[] = [
     eyebrow: "Soccer",
     icon: "futbol",
     title: "World Cup Predictor",
-    text: "Predict the group stages, advance the best third-place wildcards, and simulate the knockout stage all the way to crowning the champion.",
+    text: "Put the groups in order, choose the eight third places that go through, then send flags up the pyramid to the world champions. Your picks travel as a link or a picture.",
     traits: ["No sign-in", "Picks saved locally", "Share link"],
   },
   {
@@ -89,7 +89,7 @@ export const APPS: AppTile[] = [
     eyebrow: "Games",
     icon: "cubes",
     title: "Arcade",
-    text: "2048, Tetris, Flapper, Stack, Snake and Breaker, written from scratch in vanilla JavaScript — no framework, no game engine, no third-party code. Keyboard or touch, and your best score for each stays in your browser.",
+    text: "Six cartridges, one console: 2048, Tetris, Flapper, Stack, Snake and Breaker, written from scratch with no game engine. Play by keyboard or touch, and your best score for each stays in your browser.",
     traits: ["No sign-in", "Scores saved locally", "Six games"],
   },
 ];

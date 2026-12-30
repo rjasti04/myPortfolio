@@ -338,7 +338,8 @@
     margin: 0;
   }
 
-  .views[data-tabs] {
+  .views[data-tabs],
+  .views[data-tools] {
     flex: 1 0 100%;
     gap: 2px;
     justify-content: space-between;
@@ -402,6 +403,12 @@
   .actions .action,
   .help {
     padding: 0;
+  }
+}
+
+@media (width >= 760px) and (width < 900px) {
+  .header:has([data-tools]) {
+    column-gap: 4px;
   }
 }
 

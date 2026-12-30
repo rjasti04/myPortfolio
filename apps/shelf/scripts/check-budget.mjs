@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
  * Holds each page's first load to a size, gzipped as the server sends it: the
- * scripts, stylesheets and fonts its HTML and its stylesheets name, and the workers
- * its scripts start (R17).
+ * scripts, stylesheets, fonts and pictures its HTML and its stylesheets name, and the
+ * workers its scripts start (R17).
  *
  * Before raising a ceiling, see whether the new code can load when it is first used.
  */
@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 
 const DIST = fileURLToPath(new URL("../dist", import.meta.url));
-const CEILING_KIB = { js: 110, css: 14, woff2: 60, html: 16 };
+const CEILING_KIB = { js: 110, css: 14, woff2: 60, html: 16, svg: 110 };
 
 const pages = existsSync(DIST) ? readdirSync(DIST).filter((name) => name.endsWith(".html")) : [];
 if (!pages.length) {
@@ -23,8 +23,9 @@ if (!pages.length) {
 let failed = false;
 for (const page of pages) {
   const html = readFileSync(join(DIST, page), "utf8");
-  const files = { js: new Set(), css: new Set(), woff2: new Set(), html: new Set([page]) };
-  for (const [, url, kind] of html.matchAll(/\b(?:src|href)="\/(shelf\/[^"]+\.(js|css|woff2))"/g)) files[kind].add(url);
+  const files = { js: new Set(), css: new Set(), woff2: new Set(), html: new Set([page]), svg: new Set() };
+  for (const [, url, kind] of html.matchAll(/\b(?:src|href)="\/(shelf\/[^"]+\.(js|css|woff2|svg))"/g))
+    files[kind].add(url);
   for (const script of [...files.js]) {
     for (const [, url] of readFileSync(join(DIST, script), "utf8").matchAll(/"\/([\w-]+\.worker-[\w-]{8}\.js)"/g))
       files.js.add(url);
@@ -35,6 +36,8 @@ for (const page of pages) {
     }
   }
   for (const [kind, ceiling] of Object.entries(CEILING_KIB)) {
+    // Only the World Cup has pictures.
+    if (!files[kind].size && kind === "svg") continue;
     if (!files[kind].size) throw new Error(`${page} loads no ${kind}`);
     // A font is already compressed.
     const weigh = (file) => {

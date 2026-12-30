@@ -1,34 +1,33 @@
-/* Shared skeleton for the three 1200x630 Open Graph cards.
-   Rendered to PNG by scripts/generate_social_previews.py.
+/* Skeleton of the portfolio's own 1200x630 Open Graph card, social-preview.html.
+   Rendered to PNG by scripts/generate_social_previews.py. Each app's card
+   carries its own styles.
 
-   The fonts are the site's own self-hosted subsets, referenced straight out
-   of frontend/fonts/ so a card can never drift from the typeface the page
-   uses. All four weights share two files - Plus Jakarta Sans ships as a
-   variable font - which is why every @font-face below names the same src. */
+   All four weights share one file - Plus Jakarta Sans ships as a variable
+   font - which is why every @font-face below names the same src. */
 
 @font-face {
   font-family: 'Plus Jakarta Sans';
   font-style: normal;
   font-weight: 400;
-  src: url(../../frontend/fonts/plus-jakarta-sans-latin-153fc85b.woff2) format('woff2');
+  src: url(../../apps/shelf/src/assets/fonts/plus-jakarta-sans-latin.woff2) format('woff2');
 }
 @font-face {
   font-family: 'Plus Jakarta Sans';
   font-style: normal;
   font-weight: 600;
-  src: url(../../frontend/fonts/plus-jakarta-sans-latin-153fc85b.woff2) format('woff2');
+  src: url(../../apps/shelf/src/assets/fonts/plus-jakarta-sans-latin.woff2) format('woff2');
 }
 @font-face {
   font-family: 'Plus Jakarta Sans';
   font-style: normal;
   font-weight: 700;
-  src: url(../../frontend/fonts/plus-jakarta-sans-latin-153fc85b.woff2) format('woff2');
+  src: url(../../apps/shelf/src/assets/fonts/plus-jakarta-sans-latin.woff2) format('woff2');
 }
 @font-face {
   font-family: 'Plus Jakarta Sans';
   font-style: normal;
   font-weight: 800;
-  src: url(../../frontend/fonts/plus-jakarta-sans-latin-153fc85b.woff2) format('woff2');
+  src: url(../../apps/shelf/src/assets/fonts/plus-jakarta-sans-latin.woff2) format('woff2');
 }
 
 * {

@@ -112,7 +112,6 @@ def is_egress_guarded_path(rel: str) -> bool:
     if (
         rel.startswith("frontend/")
         and (rel.endswith(".html") or rel.endswith(".js") or rel.endswith(".css"))
-        and rel not in ("frontend/ucl.html", "frontend/worldcup.html")
         and not rel.startswith("frontend/tests/")
     ):
         return True

@@ -1,0 +1,103 @@
+/* Flag pyramid: the colours of the page it replaces, a navy night and a pale day under 48 flags. */
+
+@font-face {
+  font-family: "Plus Jakarta Sans";
+  font-weight: 200 800;
+  font-display: swap;
+  src: url("../../assets/fonts/plus-jakarta-sans-latin.woff2") format("woff2");
+}
+
+:root {
+  --font: "Plus Jakarta Sans", "Segoe UI", Arial, sans-serif;
+  --mono: ui-monospace, Menlo, Consolas, monospace;
+
+  --bg: hsl(210deg 20% 97%);
+  --ink: hsl(222deg 47% 12%);
+  --muted: hsl(215deg 18% 38%);
+  --faint: hsl(215deg 12% 60%);
+  --line: hsl(210deg 15% 82%);
+  --control-line: hsl(215deg 12% 52%);
+  --surface: #fff;
+  --surface-ink: hsl(222deg 47% 12%);
+  --soft: hsl(210deg 20% 92%);
+  --hover: hsl(222deg 47% 12% / 7%);
+  --focus: hsl(212deg 100% 40%);
+  --accent: hsl(348deg 83% 44%);
+  --accent-hover: hsl(348deg 85% 38%);
+  --on-accent: #fff;
+
+  --red: hsl(348deg 85% 53%);
+  --red-ink: hsl(348deg 83% 42%);
+  --blue: hsl(212deg 100% 50%);
+  --glow: rgb(235 35 75 / 12%);
+  --gold: #b07a0c;
+  --rise: 0 8px 24px rgb(20 30 60 / 9%);
+  --way: hsl(210deg 12% 70%);
+
+  --good: #d1fae5;
+  --on-good: #065f46;
+  --maybe: #fef3c7;
+  --on-maybe: #7c3a0a;
+  --bad: #fee2e2;
+  --on-bad: #991b1b;
+
+  --tie: #fff;
+  --tie-radius: 14px;
+  --next: hsl(348deg 85% 53%);
+  --won: #fdeaee;
+  --on-won: hsl(222deg 47% 12%);
+
+  --radius: 12px;
+  --card-radius: 16px;
+  --round: 23px;
+  --target: 42px;
+  --control-border: 1px solid transparent;
+  --control-weight: 600;
+  --panel-border: 1px solid var(--line);
+  --tab-on-bg: var(--soft);
+  --tab-on-ink: var(--ink);
+  --header-bg: var(--surface);
+  --header-padding: 8px clamp(10px, 1.5vw, 20px);
+  --header-shadow: 0 1px 0 var(--line);
+  --main-padding: 0;
+  --footer-padding: 4px clamp(14px, 1.5vw, 20px) 16px;
+}
+
+:root[data-theme="dark"] {
+  --bg: hsl(222deg 47% 10%);
+  --ink: hsl(210deg 40% 98%);
+  --muted: hsl(215deg 22% 72%);
+  --faint: hsl(215deg 16% 48%);
+  --line: hsl(223deg 20% 29%);
+  --control-line: hsl(215deg 16% 55%);
+  --surface: hsl(223deg 40% 14%);
+  --surface-ink: hsl(210deg 40% 98%);
+  --soft: hsl(223deg 30% 20%);
+  --hover: hsl(210deg 40% 98% / 9%);
+  --focus: hsl(212deg 100% 72%);
+  --accent: hsl(348deg 83% 47%);
+  --accent-hover: hsl(348deg 80% 42%);
+
+  --red-ink: hsl(348deg 96% 74%);
+  --glow: rgb(235 35 75 / 16%);
+  --gold: #f5b83d;
+  --rise: 0 8px 24px rgb(0 0 0 / 30%);
+  --way: hsl(223deg 18% 40%);
+
+  --good: hsl(162deg 45% 17%);
+  --on-good: #5fe3b1;
+  --maybe: hsl(36deg 50% 17%);
+  --on-maybe: #fbbf4d;
+  --bad: hsl(355deg 38% 19%);
+  --on-bad: #fda4a4;
+
+  --tie: hsl(223deg 40% 14%);
+  --won: hsl(345deg 38% 19%);
+  --on-won: hsl(210deg 40% 98%);
+}
+
+@media (width < 760px) {
+  :root {
+    --header-padding: 4px 12px;
+  }
+}
