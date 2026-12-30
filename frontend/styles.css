@@ -7868,7 +7868,9 @@ header.scrolled .logo-text:hover {
   background: radial-gradient(circle, var(--bg-dot) 1px, transparent 1.2px) 0 0 / 22px 22px;
 }
 
-@media print {
+/* Plain ground on phones and upright screens. The width half keeps it plain when
+   a phone's keyboard makes the viewport wider than it is tall. */
+@media print, (width <= 768px), (orientation: portrait) {
   .site-backdrop {
     display: none;
   }

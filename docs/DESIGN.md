@@ -95,11 +95,11 @@ every surface already names them.
 
 | Token | Light | Dark | For |
 | :--- | :--- | :--- | :--- |
-| `--bg`, `--bg-dot` | `#dfe1e4`, `#b4b8be` | `#141517`, `#2c2f33` | The ground and the dot grid `.site-backdrop` paints on it |
+| `--bg`, `--bg-dot` | `#dfe1e4`, `#b4b8be` | `#141517`, `#2c2f33` | The ground and the dot grid `.site-backdrop` paints on it, except at 768px and under or in portrait |
 | `--card-bg` (`--surface`) | `#f2f3f4` | `#1f2124` | Cards and sheets |
 | `--skill-bg` (`--surface-soft`) | `#e6e8ea` | `#2a2c30` | Chips, table heads, controls inside a card |
 | `--glass-fill`, `--glass-dense` | `var(--surface)` | `#2a2c30` | What floats: the header, menus, popovers. A step lighter than the cards in the dark |
-| `--glass-dark-bg` | `#17181a` | `#0a0b0c` | Screens, dark in both themes: the terminal, the command palette, the traffic chart |
+| `--glass-dark-bg` | `#17181a` | `#0a0b0c` | Screens, dark in both themes: the terminal, the command palette, the traffic chart, the visit chart |
 | `--glass-rim` | white, one inset line along the top | white at low alpha | The lit edge |
 | `--glass-filter`, `--glass-sheen` | `none` | `none` | Kept so that a surface can still name them; both paint nothing |
 
@@ -121,8 +121,8 @@ back to a literal or a fill stops being opaque.
   rest has no rim at rest. Every state that paints a fill wears one.
 - **Dark-in-both-themes surfaces name the `-dark` pair**, and take terminal ink
   (`--terminal-*`) or `--accent-on-dark`, never `--accent-text`: that one is tuned
-  for the theme's own ground. `.admin-card--traffic` redeclares the card tokens
-  instead, so everything inside it follows.
+  for the theme's own ground. `.admin-card--traffic` and `.act-visit`
+  redeclare the card tokens instead, so everything inside them follows.
 - **`--accent-on-dark` has a floor.** It is the visitor's accent with its lightness
   held at 0.74 (OKLCH) or above, because a picked accent can be as dark as the screen.
 - **No glow.** Colour marks state, never height or decoration. `--glow-*` is for
