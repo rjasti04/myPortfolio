@@ -63,6 +63,42 @@ test("translateCron: human translation for common expressions", () => {
   assert.equal(translateCron("0 9 * * 1-5").translation, "At 9:00 AM, Monday through Friday");
 });
 
+test("translateCron: the sentence names the times the schedule really runs", () => {
+  const cases = {
+    // The page's own default. It said "5:00 PM" while the run list showed 5:45 PM.
+    "*/15 9-17 * * 1-5": "Every 15 minutes, from 9:00 AM to 5:45 PM, Monday through Friday",
+    "0 9-17 * * *": "At minute 0, from 9:00 AM to 5:00 PM",
+    "30 9-17 * * *": "At minute 30, from 9:30 AM to 5:30 PM",
+    "* 9-17 * * *": "Every minute, from 9:00 AM to 5:59 PM",
+    "0 9-17/2 * * *": "At 9:00 AM, 11:00 AM, 1:00 PM, 3:00 PM and 5:00 PM",
+    "*/15 9-13/2 * * *": "Every 15 minutes, during the 9:00 AM, 11:00 AM and 1:00 PM hours",
+    "30 9,17 * * *": "At 9:30 AM and 5:30 PM",
+    "*/15 9,17 * * *": "Every 15 minutes, during the 9:00 AM and 5:00 PM hours",
+    "*/40 * * * *": "At minutes 0, 40, of every hour",
+    "0 */9 * * *": "At 12:00 AM, 9:00 AM and 6:00 PM",
+    "0 9 * * 5-7": "At 9:00 AM, Friday through Sunday",
+    "0 9 * * 1-5/2": "At 9:00 AM, on Monday, Wednesday, Friday",
+    "0 9 1-15/5 * *": "At 9:00 AM, on days 1, 6, 11",
+    "0 9 1-7 * *": "At 9:00 AM, from day 1 to 7",
+    "0 9 * 1-6/2 *": "At 9:00 AM, in January, March, May",
+  };
+  for (const [expr, sentence] of Object.entries(cases)) {
+    assert.equal(translateCron(expr).translation, sentence, expr);
+  }
+});
+
+test("translateCron: a time range ends on the last run getNextRuns lists that day", () => {
+  const midnight = new Date(2026, 0, 5); // a Monday, local time, as getNextRuns reads it
+  for (const minute of ["0", "30", "*/15", "*", "5/20"]) {
+    const expr = `${minute} 9-17 * * *`;
+    const lastRun = getNextRuns(expr, 600, midnight)
+      .filter((run) => run.date.getDate() === 5)
+      .at(-1).date;
+    const shown = `${lastRun.getHours() % 12}:${String(lastRun.getMinutes()).padStart(2, "0")} PM`;
+    assert.match(translateCron(expr).translation, new RegExp(` to ${shown}$`), expr);
+  }
+});
+
 test("getNextRuns: generates accurate sequential trigger timestamps", () => {
   const baseDate = new Date("2026-01-01T00:00:00Z");
   // Hourly at minute 0

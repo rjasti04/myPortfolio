@@ -250,8 +250,26 @@ function formatTime12(h, m = 0) {
   return `${h12}:${pad2(m)} ${period}`;
 }
 
+/** True when the values follow one another with no gap, so "from A to B" is the whole truth. */
+function isRun(values) {
+  return values.length > 1 && values.every((n, i) => i === 0 || n === values[i - 1] + 1);
+}
+
+/** ["a", "b", "c"] -> "a, b and c". */
+function joinAnd(items) {
+  return items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
+}
+
+/** The step, if it divides its cycle evenly. A step of 40 fires at :00 and :40, which is not every 40 minutes. */
+function evenStep(raw, cycle) {
+  const step = raw.startsWith("*/") ? Number(raw.slice(2)) : 0;
+  return step > 0 && cycle % step === 0 ? step : 0;
+}
+
 /**
  * Translates a valid 5-part cron expression to clean, natural human English.
+ * Times come from the parsed fields, never from the raw text, so the sentence
+ * names the first and last runs `getNextRuns` lists.
  */
 export function translateCron(cronExpr) {
   const parsed = parseCron(cronExpr);
@@ -266,18 +284,21 @@ export function translateCron(cronExpr) {
   const monRaw = rawParts.month;
   const dowRaw = rawParts.dayOfWeek;
 
+  const minuteStep = evenStep(mRaw, 60);
+  const hourStep = evenStep(hRaw, 24);
+
   // Common complete presets
   if (mRaw === "*" && hRaw === "*" && domRaw === "*" && monRaw === "*" && dowRaw === "*") {
     return { valid: true, translation: "Every minute" };
   }
-  if (mRaw.startsWith("*/") && hRaw === "*" && domRaw === "*" && monRaw === "*" && dowRaw === "*") {
-    return { valid: true, translation: `Every ${mRaw.slice(2)} minutes` };
+  if (minuteStep && hRaw === "*" && domRaw === "*" && monRaw === "*" && dowRaw === "*") {
+    return { valid: true, translation: `Every ${minuteStep} minutes` };
   }
   if (mRaw === "0" && hRaw === "*" && domRaw === "*" && monRaw === "*" && dowRaw === "*") {
     return { valid: true, translation: "Every hour, at the start of the hour" };
   }
-  if (mRaw === "0" && hRaw.startsWith("*/") && domRaw === "*" && monRaw === "*" && dowRaw === "*") {
-    return { valid: true, translation: `Every ${hRaw.slice(2)} hours, on the hour` };
+  if (mRaw === "0" && hourStep && domRaw === "*" && monRaw === "*" && dowRaw === "*") {
+    return { valid: true, translation: `Every ${hourStep} hours, on the hour` };
   }
   if (mRaw === "0" && hRaw === "0" && domRaw === "*" && monRaw === "*" && dowRaw === "*") {
     return { valid: true, translation: "Every day at midnight (12:00 AM)" };
@@ -296,8 +317,8 @@ export function translateCron(cronExpr) {
   let minuteDesc = "";
   if (mRaw === "*") {
     minuteDesc = "Every minute";
-  } else if (mRaw.startsWith("*/")) {
-    minuteDesc = `Every ${mRaw.slice(2)} minutes`;
+  } else if (minuteStep) {
+    minuteDesc = `Every ${minuteStep} minutes`;
   } else if (fields.minutes.length === 1) {
     // will be merged with hour
     minuteDesc = `at minute ${fields.minutes[0]}`;
@@ -315,8 +336,8 @@ export function translateCron(cronExpr) {
     } else {
       hourDesc = "of every hour";
     }
-  } else if (hRaw.startsWith("*/")) {
-    hourDesc = `past every ${hRaw.slice(2)} hours`;
+  } else if (hourStep) {
+    hourDesc = `past every ${hourStep} hours`;
   } else if (fields.hours.length === 1) {
     if (fields.minutes.length === 1) {
       // Precise time: "At 09:15 AM"
@@ -325,12 +346,15 @@ export function translateCron(cronExpr) {
     } else {
       hourDesc = `during the ${formatTime12(fields.hours[0])} hour`;
     }
-  } else if (hRaw.includes("-") && !hRaw.includes(",")) {
-    const [startH, endH] = hRaw.split("-").map(Number);
-    hourDesc = `between ${formatTime12(startH)} and ${formatTime12(endH)}`;
+  } else if (hRaw.includes("-") && isRun(fields.hours)) {
+    // The last run is the last minute of the last hour: 9-17 with */15 ends at 5:45 PM.
+    const first = formatTime12(fields.hours[0], fields.minutes[0]);
+    const last = formatTime12(fields.hours.at(-1), fields.minutes.at(-1));
+    hourDesc = `from ${first} to ${last}`;
+  } else if (fields.minutes.length === 1) {
+    minuteDesc = `At ${joinAnd(fields.hours.map((h) => formatTime12(h, fields.minutes[0])))}`;
   } else {
-    const formattedHours = fields.hours.map((h) => formatTime12(h));
-    hourDesc = `at ${formattedHours.join(", ")}`;
+    hourDesc = `during the ${joinAnd(fields.hours.map((h) => formatTime12(h)))} hours`;
   }
 
   // Combine time description
@@ -348,8 +372,8 @@ export function translateCron(cronExpr) {
       domClause = `every ${domRaw.slice(2)} days`;
     } else if (fields.daysOfMonth.length === 1) {
       domClause = `on day ${fields.daysOfMonth[0]}`;
-    } else if (domRaw.includes("-") && !domRaw.includes(",")) {
-      domClause = `between day ${fields.daysOfMonth[0]} and ${fields.daysOfMonth[fields.daysOfMonth.length - 1]}`;
+    } else if (domRaw.includes("-") && isRun(fields.daysOfMonth)) {
+      domClause = `from day ${fields.daysOfMonth[0]} to ${fields.daysOfMonth.at(-1)}`;
     } else {
       domClause = `on days ${fields.daysOfMonth.join(", ")}`;
     }
@@ -362,7 +386,7 @@ export function translateCron(cronExpr) {
       monthClause = `every ${monRaw.slice(2)} months`;
     } else if (fields.months.length === 1) {
       monthClause = `in ${FULL_MONTHS[fields.months[0] - 1]}`;
-    } else if (monRaw.includes("-") && !monRaw.includes(",")) {
+    } else if (monRaw.includes("-") && isRun(fields.months)) {
       const mStart = fields.months[0];
       const mEnd = fields.months[fields.months.length - 1];
       monthClause = `from ${FULL_MONTHS[mStart - 1]} through ${FULL_MONTHS[mEnd - 1]}`;
@@ -375,18 +399,18 @@ export function translateCron(cronExpr) {
   // 5. Day of week
   let dowClause = "";
   if (dowRaw !== "*") {
+    // Sunday last, so 5-7 is one run (Friday through Sunday) and not Sunday through Saturday.
+    const weekDays = fields.daysOfWeek.map((day) => day || 7).sort((a, b) => a - b);
     if (dowRaw === "1-5") {
       dowClause = "Monday through Friday";
     } else if (dowRaw === "0,6" || dowRaw === "6,0" || dowRaw === "7,6" || dowRaw === "6,7") {
       dowClause = "on weekends (Saturday and Sunday)";
     } else if (fields.daysOfWeek.length === 1) {
       dowClause = `on ${FULL_DAYS[fields.daysOfWeek[0]]}`;
-    } else if (dowRaw.includes("-") && !dowRaw.includes(",")) {
-      const dStart = fields.daysOfWeek[0];
-      const dEnd = fields.daysOfWeek[fields.daysOfWeek.length - 1];
-      dowClause = `${FULL_DAYS[dStart]} through ${FULL_DAYS[dEnd]}`;
+    } else if (dowRaw.includes("-") && isRun(weekDays)) {
+      dowClause = `${FULL_DAYS[weekDays[0]]} through ${FULL_DAYS[weekDays.at(-1) % 7]}`;
     } else {
-      const dayNames = fields.daysOfWeek.map((d) => FULL_DAYS[d]);
+      const dayNames = weekDays.map((d) => FULL_DAYS[d % 7]);
       dowClause = `on ${dayNames.join(", ")}`;
     }
   }
