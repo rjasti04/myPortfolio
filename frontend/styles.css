@@ -7869,8 +7869,15 @@ header.scrolled .logo-text:hover {
 }
 
 /* Plain ground on phones and upright screens. The width half keeps it plain when
-   a phone's keyboard makes the viewport wider than it is tall. */
-@media print, (width <= 768px), (orientation: portrait) {
+   a phone's keyboard makes the viewport wider than it is tall. The layer stays and
+   paints --bg: without it the browser smooths the text above differently. */
+@media (width <= 768px), (orientation: portrait) {
+  .site-backdrop {
+    background: var(--bg);
+  }
+}
+
+@media print {
   .site-backdrop {
     display: none;
   }
