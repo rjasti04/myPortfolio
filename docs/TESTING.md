@@ -293,7 +293,7 @@ served with the method the app uses, and the SPA's `/admin` calls to App activit
 `apps/shelf/` (ADR-041) holds `/arcade`, `/cron`, `/crypto`, `/diff`, `/json`, `/ucl` and
 `/worldcup`. It runs in CI as **`Redesigned Apps
 Lint, Tests & E2E`** ([OPERATIONS.md](OPERATIONS.md#shelf-frontend-check-20-min-node-22)).
-`npm test` runs `tests/unit/` and `tests/carry-over/`, 31 files and 681 tests; `npm run test:dist`
+`npm test` runs `tests/unit/` and `tests/carry-over/`, 31 files and 684 tests; `npm run test:dist`
 runs `tests/built/`, 45 tests, after the build.
 
 | Suite | Covers |
