@@ -187,7 +187,8 @@ SECURITY_SENSITIVE = (
     # The redesigned apps (ADR-041): what builds, checks and prerenders them, the offline
     # worker, the code that reads and writes the address and storage, the time limit on a linked
     # pattern and the verdict on a token. Their pages show what a visitor pasted; React escapes
-    # it, and the lint rules refuse raw HTML and `eval`.
+    # it, and the lint rules refuse raw HTML and `eval`. Jwt.tsx holds the public example that
+    # .gitleaksignore exempts by line.
     "apps/shelf/e2e/support.ts",
     "apps/shelf/eslint.config.js",
     "apps/shelf/playwright.config.ts",
@@ -196,6 +197,7 @@ SECURITY_SENSITIVE = (
     "apps/shelf/src/apps/cron/cron-search.worker.ts",
     "apps/shelf/src/apps/cron/state.ts",
     "apps/shelf/src/apps/cron/useSearch.ts",
+    "apps/shelf/src/apps/crypto/Jwt.tsx",
     "apps/shelf/src/apps/crypto/state.ts",
     "apps/shelf/src/apps/crypto/typed.ts",
     "apps/shelf/src/engines/crypto/jwt.ts",
@@ -230,6 +232,7 @@ SECURITY_SENSITIVE = (
     ".github/pr-autopilot.json",
     "scripts/pr_autopilot/",
     ".gitleaks.toml",
+    ".gitleaksignore",
     "scripts/check_agent_config.py",
     ".claude/agents/",
     ".claude/hooks/",

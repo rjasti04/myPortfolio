@@ -335,6 +335,7 @@
       "apps/shelf/src/apps/*/typed.ts",
       "apps/shelf/src/apps/*/*.worker.ts",
       "apps/shelf/src/apps/cron/useSearch.ts",
+      "apps/shelf/src/apps/crypto/Jwt.tsx",
       "apps/shelf/src/engines/crypto/jwt.ts",
       "apps/shelf/src/engines/crypto/share.ts",
       "apps/shelf/src/prerender.tsx",
