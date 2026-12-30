@@ -458,8 +458,8 @@ body {
    admin.css. Written by JS at runtime: --chip-a, --chip-b, --chip-c,
    --selected-color and --color-popover-top (js/theme-customizer.js),
    --stagger-delay (js/hero-title.js), --i and --h (js/chat.js), --ptr-travel
-   and --ptr-progress (js/swipe-handler.js). The app pages (crypto, json, diff,
-   cron, arcade) define their own, conflicting vocabulary; see
+   and --ptr-progress (js/swipe-handler.js). The app pages (json, diff,
+   arcade) define their own, conflicting vocabulary; see
    docs/design-system.md, "App vocabularies".
    ------------------------------------------------------------------------- */
 
@@ -475,8 +475,8 @@ body {
 
 :root {
   /* Type: the body stack, named. Declared once, on body, and inherited. The
-     app pages already use this name (cron.css, crypto.css, diff.css, json.css)
-     for Plus Jakarta Sans, which they still use. */
+     app pages already use this name (diff.css, json.css) for Plus Jakarta
+     Sans, which they still use. */
   --font-sans: "Geist", "Geist Fallback", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
 
   /* Type: the monospace stack most code surfaces share, letter case aside:

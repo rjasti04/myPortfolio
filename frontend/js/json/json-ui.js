@@ -6,9 +6,7 @@
  * `json-query.js`, `json-tree.js` and the three converters.
  *
  * The document is parsed **once** per edit, debounced, and the result is shared
- * by all four panels. That is what makes "paste once, switch tabs" work, and it
- * is the structural difference between this page and `/crypto`, where each tab
- * owns its own input.
+ * by all four panels. That is what makes "paste once, switch tabs" work.
  *
  * Nothing here builds an HTML string. Output is written with `textContent`, and
  * the JSON colouriser below appends `<span>` elements it creates itself, so a
@@ -125,7 +123,7 @@ async function copyText(text) {
  * back for the rest of the session.
  *
  * The saved value is the button's own prior markup and never user input, so
- * this is not a sanitisation surface. Same shape as crypto-ui.js's copy.
+ * this is not a sanitisation surface. Same shape as diff-ui.js's copy.
  */
 function flash(button, label = "Copied") {
   if (!button) return;

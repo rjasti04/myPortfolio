@@ -151,6 +151,16 @@ npm --prefix apps/admin run check:budget
 npm --prefix apps/admin run check:boundaries
 npm --prefix apps/admin run test:e2e   # after the build
 
+# 6c. The redesigned apps (if anything under apps/shelf/ modified)
+npm --prefix apps/shelf run typecheck
+npm --prefix apps/shelf run lint
+npm --prefix apps/shelf test
+npm --prefix apps/shelf run build
+npm --prefix apps/shelf run test:dist   # after the build
+npm --prefix apps/shelf run check:budget
+npm --prefix apps/shelf run check:boundaries
+npm --prefix apps/shelf run test:e2e   # after the build
+
 # 7. Hash, Documentation & Generated-Copy Drift Checks (if docs, CSS, HTML, JS modules or content/ modified)
 python3 scripts/check_csp_hashes.py
 python3 scripts/check_docs.py --show-tokens

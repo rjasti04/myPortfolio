@@ -8,8 +8,7 @@
 // acknowledged with a CSS class alone, so colour was the only signal and a
 // screen reader got no confirmation at all.
 //
-// crypto-ui.js has always done this correctly with innerHTML, which is what
-// both were moved onto.
+// Both now save and restore innerHTML.
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -67,19 +66,6 @@ test("diff copy announces with a label, not colour alone", () => {
     /innerHTML = button\.dataset\.originalMarkup/,
     "restore innerHTML so this does not reintroduce the json icon bug",
   );
-});
-
-test("crypto and cron tablists use a roving tabindex", () => {
-  // role="tablist" promises one Tab stop for the whole set. json-main.js and
-  // diff-main.js always did this; these two never set tabIndex at all, so
-  // every tab stayed individually Tab-reachable.
-  for (const rel of ["../js/crypto/crypto-main.js", "../js/cron/cron-main.js"]) {
-    assert.match(
-      read(rel),
-      /\.tabIndex = is(Target|Active) \? 0 : -1/,
-      `${rel} must set a roving tabindex when switching tabs`,
-    );
-  }
 });
 
 test("every Font Awesome glyph referenced in the SPA is in the vendored subset", () => {

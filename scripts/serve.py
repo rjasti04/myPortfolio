@@ -2,8 +2,12 @@
 """Local development server for rjWebApp frontend.
 
 Serves the frontend/ directory and transparently resolves extensionless routes
-(/ucl, /worldcup, /arcade, /cron, /crypto, /json, /diff) to their respective
-.html files, mirroring Apache rewrite rule 3 in frontend/.htaccess.
+(/ucl, /worldcup, /arcade, /json, /diff) to their respective .html files,
+mirroring Apache rewrite rule 3 in frontend/.htaccess.
+
+The apps rebuilt in React (ADR-041: /cron, /crypto) sit beside them in
+production, so they are served here from apps/shelf/dist/. Build them first with
+`npm --prefix apps/shelf run build`.
 
 Quant (ADR-038) is mirrored too: /quant.html and /quant 301 to /quant/
 (frontend/.htaccess rule 1), and /quant/* is served from apps/quant/dist/ with
@@ -25,6 +29,8 @@ from urllib.parse import urlparse
 
 ROOT = Path(__file__).resolve().parent.parent
 FRONTEND_DIR = ROOT / "frontend"
+SHELF_DIST_DIR = ROOT / "apps" / "shelf" / "dist"
+SHELF_PAGES = frozenset(page.stem for page in (ROOT / "apps" / "shelf").glob("*.html"))
 QUANT_DIST_DIR = ROOT / "apps" / "quant" / "dist"
 QUANT_PREFIX = "/quant/"
 QUANT_REDIRECTS = frozenset({"/quant", "/quant.html"})
@@ -47,6 +53,10 @@ class ExtensionlessHandler(http.server.SimpleHTTPRequestHandler):
         if parsed.path.startswith(QUANT_PREFIX) and not (QUANT_DIST_DIR / "index.html").is_file():
             self.send_error(404, "Quant is not built: run `npm --prefix apps/quant run build`")
             return None
+        page = parsed.path.removeprefix("/").removesuffix(".html")
+        if page in SHELF_PAGES and not (SHELF_DIST_DIR / f"{page}.html").is_file():
+            self.send_error(404, "This app is not built: run `npm --prefix apps/shelf run build`")
+            return None
         return super().send_head()
 
     def translate_path(self, path: str) -> str:
@@ -58,24 +68,29 @@ class ExtensionlessHandler(http.server.SimpleHTTPRequestHandler):
             return self._translate_quant_path(clean_path[len(QUANT_PREFIX) - 1 :])
 
         translated = super().translate_path(clean_path)
+        if os.path.exists(translated) or clean_path.endswith("/"):
+            return translated
 
-        # If the requested path does not exist and doesn't end with a slash,
-        # check if appending .html matches a static file.
-        if not os.path.exists(translated) and not clean_path.endswith("/"):
-            candidate = translated + ".html"
+        # Not a file as it stands: a page asked for without its .html, or a file
+        # of the redesigned apps, which share the portfolio's root.
+        in_shelf = self._translate_within(SHELF_DIST_DIR, clean_path)
+        for candidate in (translated + ".html", in_shelf, in_shelf + ".html"):
             if os.path.isfile(candidate):
                 return candidate
 
         return translated
 
-    def _translate_quant_path(self, sub_path: str) -> str:
-        # Resolve against apps/quant/dist/ with the base class's traversal-safe logic.
+    def _translate_within(self, directory: Path, sub_path: str) -> str:
+        # Resolve against another build with the base class's traversal-safe logic.
         frontend_dir = self.directory
-        self.directory = str(QUANT_DIST_DIR)
+        self.directory = str(directory)
         try:
-            translated = super().translate_path(sub_path)
+            return super().translate_path(sub_path)
         finally:
             self.directory = frontend_dir
+
+    def _translate_quant_path(self, sub_path: str) -> str:
+        translated = self._translate_within(QUANT_DIST_DIR, sub_path)
         # SPA fallback: anything that is not a real file or directory is a client route.
         if not os.path.exists(translated):
             return str(QUANT_DIST_DIR / "index.html")
@@ -86,7 +101,8 @@ def run(port: int = 8080, host: str = "127.0.0.1") -> None:
     server_address = (host, port)
     httpd = http.server.HTTPServer(server_address, ExtensionlessHandler)
     print(f"Serving frontend/ at http://{host}:{port}/")
-    print("Extensionless routes (/ucl, /cron, etc.) automatically mapped to .html")
+    print("Extensionless routes (/ucl, /json, etc.) automatically mapped to .html")
+    print("The React apps (/cron, /crypto) are served from apps/shelf/dist/")
     print("Quant: /quant.html -> /quant/, served from apps/quant/dist/")
     print("Press Ctrl+C to stop.")
     try:

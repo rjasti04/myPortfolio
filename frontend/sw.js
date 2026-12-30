@@ -140,6 +140,10 @@ self.addEventListener("fetch", (event) => {
   // Only the page's own addresses: /admin.css and /js/admin-*.js are the SPA's, and the API is /api/admin/.
   if (url.pathname === "/admin" || url.pathname.startsWith("/admin/") || url.pathname === "/admin.html") return;
 
+  // The apps of apps/shelf/ keep themselves, each with a worker of its own (ADR-041).
+  // /cron-tile-*.webp and the like are the SPA's.
+  if (/^\/(cron|crypto)(-[\w-]+\.worker-[\w-]+\.js)?$|^\/shelf[-/]/.test(url.pathname)) return;
+
   if (event.request.method !== "GET") return;
 
   // 2a. Navigations and HTML: network-first.

@@ -1,0 +1,94 @@
+/* The Bench: the portfolio's own Instrument look, with every tool on one table. */
+
+@font-face {
+  font-family: Geist;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("../../assets/fonts/geist-latin.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Geist Mono";
+  font-weight: 400 600;
+  font-display: swap;
+  src: url("../../assets/fonts/geist-mono-latin.woff2") format("woff2");
+}
+
+:root {
+  --font: Geist, "Helvetica Neue", Arial, sans-serif;
+  --mono: "Geist Mono", ui-monospace, Menlo, Consolas, monospace;
+
+  --bg: #dfe1e4;
+  --dot: #b4b8be;
+  --ink: #111214;
+  --muted: #494c52;
+  --line: #c0c4c9;
+  --control-line: #7b8087;
+  --surface: #f2f3f4;
+  --surface-ink: #111214;
+  --soft: #e6e8ea;
+  --field: #fff;
+  --orange: #ff4f00;
+  --on-orange: #111214;
+  --orange-text: #a53000;
+  --orange-soft: #f7d9cc;
+  --good: #14663a;
+  --bad: #a3221a;
+  --hover: rgb(17 18 20 / 7%);
+  --focus: #a53000;
+  --lift: 0 1px 0 rgb(17 18 20 / 12%);
+
+  --radius: 7px;
+  --card-radius: 10px;
+  --target: 40px;
+  --control-border: 1px solid var(--control-line);
+  --control-weight: 500;
+  --panel-border: 1px solid var(--line);
+  --tab-border: 1px solid transparent;
+  --tab-on-bg: var(--orange-soft);
+  --tab-on-ink: var(--ink);
+
+  --header-margin: 16px clamp(10px, 1.7vw, 24px) 0;
+  --header-padding: 8px 12px 8px 14px;
+  --header-border: 1px solid var(--line);
+  --header-radius: var(--card-radius);
+  --header-bg: var(--surface);
+  --header-shadow: var(--lift);
+  --main-padding: 12px clamp(10px, 1.7vw, 24px) 16px;
+  --footer-padding: 4px clamp(14px, 2.4vw, 34px) 16px;
+  /* The dots stop where bare text begins. */
+  --footer-bg: var(--bg);
+}
+
+:root[data-theme="dark"] {
+  --bg: #141517;
+  --dot: #2c2f33;
+  --ink: #f1f2f3;
+  --muted: #b0b4ba;
+  --line: #383b40;
+  --control-line: #7f858e;
+  --surface: #1f2124;
+  --surface-ink: #f1f2f3;
+  --soft: #2a2c30;
+  --field: #17181a;
+  --orange: #ff5a14;
+  --orange-text: #ff8a52;
+  --orange-soft: #47291c;
+  --good: #34d399;
+  --bad: #fb7185;
+  --hover: rgb(255 255 255 / 9%);
+  --focus: #ff8a52;
+  --lift: none;
+}
+
+@media (width < 760px) {
+  :root {
+    --header-margin: 10px 10px 0;
+    --header-padding: 6px 8px;
+  }
+}
+
+body {
+  background-image: radial-gradient(var(--dot) 1px, transparent 1.5px);
+  background-size: 16px 16px;
+}

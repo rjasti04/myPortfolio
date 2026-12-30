@@ -84,9 +84,10 @@ Two workflow files share one definition of the checks:
                     │     agent config · workflow lint · frontend · backend
                     │     3.11 · migrations  (parallel)
                     │
-                    ├─ build     npm ci → npm run build, then apps/quant/, apps/hunter/
-                    │            and apps/admin/, no secrets (parallel with pr-check)
-                    │   └─► release-<sha> = dist/ (+ dist/quant/, dist/hunter/, dist/admin/) + COMMIT + dist.sha256
+                    ├─ build     npm ci → npm run build, then apps/quant/, apps/hunter/,
+                    │            apps/admin/ and apps/shelf/, no secrets (parallel with pr-check)
+                    │   └─► release-<sha> = dist/ (+ dist/quant/, dist/hunter/, dist/admin/,
+                    │                       apps/shelf/dist/ merged in) + COMMIT + dist.sha256
                     │
                     └─ deploy  needs build, and ci green or proven by pr-check;
                         one at a time
@@ -133,11 +134,14 @@ earlier in the same workflow run.
 ### How the release is bound to its commit
 
 - `build` checks out `github.sha`, runs `npm ci` and `npm run build`, builds
-  `apps/quant/`, `apps/hunter/` and `apps/admin/` with their own lockfiles, and stages
-  `release/`:
+  `apps/quant/`, `apps/hunter/`, `apps/admin/` and `apps/shelf/` with their own lockfiles,
+  and stages `release/`:
   - a copy of `dist/`, with `apps/quant/dist` as `dist/quant/`, and `apps/hunter/dist` and
     `apps/admin/dist` (each less its `.vite/` build manifest, which is for the budget
     check) as `dist/hunter/` and `dist/admin/`
+  - `apps/shelf/dist` copied into `dist/` itself, so `/cron` and `/crypto` keep their
+    addresses (ADR-041). A file name both builds hold stops the step, rather than one
+    replacing the other
   - `COMMIT`, holding the SHA
   - `dist.sha256`, a digest per file
 
@@ -199,10 +203,10 @@ through `deploy.yml`.
 
 ## Quality gates
 
-All thirteen jobs in `ci.yml` run on every pull request, the app jobs after
-their change checks. Twelve of them run again on a push to `main` unless
+All fifteen jobs in `ci.yml` run on every pull request, the app jobs after
+their change checks. Fourteen of them run again on a push to `main` unless
 [`pr-check`](#when-main-runs-the-checks-again) shows the pull request's run
-already covered that tree; `secret-scan` is the exception, pull requests only. The deploy needs the twelve green, in one run or
+already covered that tree; `secret-scan` is the exception, pull requests only. The deploy needs the fourteen green, in one run or
 the other. Their job names are what branch protection matches, so they stay
 stable.
 
@@ -367,6 +371,21 @@ tests read now that the old Admin page is gone. Both are required checks in
 6. `npx playwright install --with-deps chromium`, then `npm run test:e2e`
 7. `npm audit --omit=dev --audit-level=high` — **blocking**, as for Quant
 
+### `shelf-frontend-check` (20 min, Node 22)
+
+The redesigned apps (ADR-041), run from `apps/shelf/` and served at `/cron` and
+`/crypto`. `shelf-changes` skips it on a pull request that touches neither `apps/shelf/`
+nor `ci.yml`, as above. Both are required checks in `.github/pr-autopilot.json`.
+
+1. `npm ci --no-audit --no-fund`
+2. `npm run typecheck`, `npm run lint`
+3. `npm test` — Vitest: unit and carry-over tests
+4. `npm run build`, then `npm run test:dist` — each page's security policy, the files it
+   names, and what it shows without its script
+5. `npm run check:budget`, `npm run check:boundaries`
+6. `npx playwright install --with-deps chromium`, then `npm run test:e2e`
+7. `npm audit --omit=dev --audit-level=high` — **blocking**, as for Quant
+
 ### `backend-check` (15 min, Python 3.11)
 
 Python 3.11 because the production host runs 3.11.14: the suite tests the
@@ -513,7 +532,7 @@ the job's `if:`; a failed, cancelled or still-running `ci`, `build` or
 | **Verify the release** | `COMMIT` equals `github.sha`; `sha256sum -c` over every listed file; the file count equals the manifest's | Runs before the SSH key exists. A file lost or altered between build and deploy fails here instead of on the site. The dotfile loss described [above](#how-the-release-is-bound-to-its-commit) is exactly what it catches |
 | Configure SSH | Writes the key from `env:` (never `${{ }}` inside `run:`); uses `EC2_HOST_KEY` if set, else `ssh-keyscan` with a warning | Pinned host key means the deploy refuses to talk to anything else |
 | **Snapshot** | `rsync` of `server/` and the web root into `deploy-backups/<UTC stamp>/`, records `alembic current`, repoints `current`, prunes to 10 | Everything after this is recoverable. A single `.prev` pair reached exactly one release back — two bad deploys and the last good one was gone |
-| Verify sources | Refuses if `server/` or `release/dist/` has fewer than 5 files, or if `index.html`, `assets/` or `.htaccess` is missing from the release, or `index.html` or `.htaccess` from `release/dist/quant/`, `release/dist/hunter/` or `release/dist/admin/` | `rsync --delete` mirrors the source: an empty source doesn't fail, it **deletes the destination** — and one of them is Apache's document root |
+| Verify sources | Refuses if `server/` or `release/dist/` has fewer than 5 files, or if `index.html`, `assets/` or `.htaccess` is missing from the release, or `index.html` or `.htaccess` from `release/dist/quant/`, `release/dist/hunter/` or `release/dist/admin/`, or `cron.html`, `crypto.html`, `shelf-sw.js` or `shelf/theme.js` from `release/dist/` | `rsync --delete` mirrors the source: an empty source doesn't fail, it **deletes the destination** — and one of them is Apache's document root |
 | rsync `server/` | Excludes `.venv`, `venv`, `__pycache__`, `.env*`, `.git` | `.env*` exclusion is why a deploy can never clobber host configuration |
 | rsync `release/dist/` → web root | `--rsync-path="sudo rsync"` | Ships the verified build output, not the source tree |
 | Install + migrate (15 min) | Compare `server/requirements.txt` SHA-256 against `.venv/.requirements.sha256`; skip `pip` on a match, else clear the stamp, run `timeout --kill-after=30 14m pip install --require-hashes --only-binary=:all:`, write the stamp on exit 0; then `alembic upgrade head` | Skips a redundant reconcile when the lock is unchanged and clears the stamp first so an interrupted install never looks current. `--only-binary=:all:` refuses slow sdist compilation on EC2 while `--require-hashes` enforces the lock CI tested; the 14 min remote `timeout` stops `pip` cleanly on the host before Actions' 15 min step timeout kills `ssh`. `alembic/env.py` loads `.env` itself, since an SSH command does not inherit systemd's environment |

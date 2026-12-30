@@ -11,8 +11,7 @@ syntax; `frontend/` runs directly in a browser.
 - [The command prompt](#the-command-prompt)
 - [UI and interaction](#ui-and-interaction)
 - [Visual effects](#visual-effects)
-- [Logic Inspector (`/cron` and `/regex`)](#logic-inspector-cron-and-regex)
-- [Crypto & Encoders (`/crypto` and `/encode`)](#crypto--encoders-crypto-and-encode)
+- [Cron and Crypto (`/cron` and `/crypto`, moved to `apps/shelf/`)](#cron-and-crypto-cron-and-crypto-moved-to-appsshelf)
 - [The Hunter browser extension (`extension/hunter/`)](#the-hunter-browser-extension-extensionhunter)
 - [Quant (`/quant/`, moved to `apps/quant/`)](#quant-quant-moved-to-appsquant)
 - [Browser storage keys](#browser-storage-keys)
@@ -1479,7 +1478,7 @@ without drawing when `prefersReducedMotion` (`config.js`) matches.
 
 ## Shared app chrome (`js/app-shared/`)
 
-Two modules every standalone app runs, and the one entry point that carries
+Two modules every standalone app in `frontend/` runs, and the one entry point that carries
 them into the two football predictors. They live outside the per-app folders
 because they are genuinely shared - `docs/review/apps-uiux.md` H2 and H3 found
 seven apps that were dead ends and one app (`/diff`) whose keyboard shortcuts
@@ -1489,12 +1488,12 @@ seven.
 They are drawn with `frontend/app-shared.css`, which names only the
 seven-token chrome contract (`--chrome-bg`, `--chrome-border`, `--chrome-text`,
 `--chrome-muted`, `--chrome-accent`, `--chrome-action-bg`,
-`--chrome-action-hover`) that all seven apps already publish. That is what lets
-one stylesheet sit on seven different palettes, the arcade's included, without
+`--chrome-action-hover`) that each of those apps publishes. That is what lets
+one stylesheet sit on five different palettes, the arcade's included, without
 naming a single app-specific token. `app-chrome.css` could not carry them:
-only three of the seven apps link it.
+the arcade does not link it.
 
-The build treats the six standalone-app entries as one esbuild `splitting`
+The build treats the four standalone-app entries as one esbuild `splitting`
 group, so `app-switcher.js` and `app-shortcuts.js` are emitted once and shared
 rather than inlined into each app's bundle.
 
@@ -1542,8 +1541,8 @@ per-page parameter, so both pages load byte-identical script.
 
 ### `theme-prepaint.js` (39 lines)
 
-A **classic script**, not a module, loaded blocking in the `<head>` of `/cron`,
-`/crypto`, `/json` and `/diff` ahead of their stylesheets. It sets
+A **classic script**, not a module, loaded blocking in the `<head>` of `/json`
+and `/diff` ahead of their stylesheets. It sets
 `data-theme` on `<html>` from the shared `theme` key - `"light"` or `"dark"`,
 anything else queries `(prefers-color-scheme: dark)` so no-preference resolves
 to `"light"` matching the SPA (`APP-7`) - with the storage read guarded.
@@ -1556,9 +1555,8 @@ to apply a saved light theme at `DOMContentLoaded`, a visible dark flash. It is
 a file rather than an inline script because their CSP is `script-src 'self'`;
 `scripts/build.mjs` builds it as its own IIFE entry, the same way as
 `theme-bootstrap.js`. Each app's module still runs its own theme code afterwards,
-which syncs the toggle's icon and label and the `theme-color` meta; all four
-Dev Tools entry modules (`cron-main.js`, `crypto-main.js`, `diff-main.js`, and
-`json-main.js`) query `(prefers-color-scheme: dark)` so System mode matches
+which syncs the toggle's icon and label and the `theme-color` meta; both
+Dev Tools entry modules (`diff-main.js` and `json-main.js`) query `(prefers-color-scheme: dark)` so System mode matches
 `theme-prepaint.js` (`"dark"` vs `"light"`).
 
 ---
@@ -1741,89 +1739,20 @@ resolved in as many slices as that takes.
 
 ---
 
-## Logic Inspector (`/cron` and `/regex`)
+## Cron and Crypto (`/cron` and `/crypto`, moved to `apps/shelf/`)
 
-A standalone visual developer utility for back-end engineers and technical visitors. Like the Arcade, it lives on its own page (`frontend/cron.html`) with its own entry point (`js/cron/cron-main.js`), zero third-party assets (ADR-016), and pure vanilla ES modules (ADR-001).
-
-### `cron-main.js` (331 lines)
-
-The application controller. Binds the tab switcher between Cron and Regex views, synchronizes state to the URL hash and query string (`#cron?expr=...` and `#regex?pattern=...&flags=...`), handles clipboard sharing with visual toast feedback, and persists user inputs in `localStorage`.
-
-### `cron-parser.js` (659 lines)
-
-Pure mathematical parser and validator for standard 5-part POSIX cron schedules (`minute hour day-of-month month day-of-week`). Evaluates step expressions, lists, ranges, and month/weekday names. Provides natural language translation (`translateCron`) and calculates the next sequential trigger timestamps (`getNextRuns`) with leap year and calendar edge awareness.
-
-### `cron-ui.js` (478 lines)
-
-DOM controller for the Cron Visualizer view. Renders quick-select preset chips, an interactive 5-part picker with synchronized dropdowns, real-time error banner, human translation card, and next-10 scheduled triggers timeline with relative countdown badges.
-
-### `regex-parser.js` (451 lines)
-
-Browser RegExp tokenizer and safe execution engine. Breaks regular expressions into semantic tokens (character classes, quantifiers, capturing groups, anchors, alternations, escapes, literals) for syntax highlighting. Evaluates matches with boundary indices and extracts numbered and named capture groups with zero-length match guards to prevent infinite loops and ReDoS.
-
-### `regex-ui.js` (418 lines)
-
-DOM controller for the Regex Visualizer view. Binds pattern input and flag toggles (`gimsuy`), renders a color-coded syntax token breakdown bar, manages mirrored backdrop match highlighting in the sample textarea, and displays match summary cards and capture group tables.
-
----
-
-## Crypto & Encoders (`/crypto` and `/encode`)
-
-A standalone client-side cryptographic and data transformation workbench for software engineers and technical visitors. Like the Logic Inspector and Arcade, it lives on its own page (`frontend/crypto.html`) with its own entry point (`js/crypto/crypto-main.js`), zero third-party assets (ADR-016), and pure vanilla ES modules (ADR-001).
-
-### `crypto-main.js` (220 lines)
-
-The application controller. Manages tab switching across `#encoders`, `#hasher`, `#generators`, and `#time`, synchronizes state with the URL hash, handles dark/light theme toggling, provides shareable link copying, and initializes workbench UI handlers.
-
-### `crypto-ui.js` (734 lines)
-
-DOM controller for the Crypto & Encoders workbench. Manages live text encoding/decoding, file drag-and-drop for Base64 Data URIs (enforcing the 5 MB limit), real-time cryptographic hash updates, generator controls with customizable character sets, live ticking clock, and the "Clear All" privacy wipe action. Results are announced through one polite `#crypto-status` region, on transitions only: an output entering or changing its error, a converted file, an explicit Generate - never each keystroke's live output.
-
-### `encoders.js` (216 lines)
-
-Bidirectional transformation utilities for UTF-8 Base64, URL encoding, byte-level Hexadecimal, HTML entity escaping/restoration, and 8-bit Binary representation. Includes FileReader integration for local file conversion to Base64 Data URIs.
-
-### `hasher.js` (150 lines)
-
-Cryptographic hash computation module leveraging native `window.crypto.subtle.digest`. Supports real-time asynchronous computation of SHA-256, SHA-512, and SHA-1 with character and UTF-8 byte metric calculations.
-
-### `jwt.js` (122 lines)
-
-JSON Web Token decoder. Splits on `.`, Base64URL-decodes the header and
-payload, annotates the registered claims and renders `exp`, `iat` and `nbf` -
-NumericDate values, so seconds rather than milliseconds - through
-`time-workbench.js`'s relative formatter. Decode only, and deliberately so: the
-panel states that it does not verify the signature, because verification needs
-the signing key and a page that checks a key pasted in beside the token has
-told you nothing. Never throws - a malformed token returns
-`{ valid: false, error }`, because pasting something truncated is the normal
-way to arrive here.
-
-### `share-state.js` (85 lines)
-
-The Share button's URL. Encodes the workbench's *shape* - which tab, which
-encoder format, which generator and how much of it - into `searchParams`, the
-way `/cron` does, and restores it on load. What deliberately does not travel is
-anything typed: plaintext waiting to be hashed, an HMAC key, a token, a
-generated secret. The allowlist is closed-set controls only (`<select>` and a
-range), and a value the page does not actually offer is dropped rather than
-assigned, since a `<select>` accepts an unknown value by going blank.
-
-### `generators.js` (253 lines)
-
-Cryptographically secure random generators using `window.crypto.getRandomValues()` and `crypto.randomUUID()`. Generates RFC 4122 UUID v4, RFC 9562 time-ordered UUID v7 with millisecond precision, secure hex and Base64URL tokens, and customizable passwords with guaranteed character sets.
-
-### `time-workbench.js` (159 lines)
-
-Unix timestamp inspection and conversion module. Provides a live reference clock (UTC & Local seconds and milliseconds), bidirectional conversions between Unix Epoch and ISO 8601 / Local dates, and relative time calculations.
+The Cron & Regex Visualizer and the Crypto & Encoders workbench are React pages
+in `apps/shelf/` now (ADR-041), served at the same addresses. No module of
+theirs is left in `frontend/js/`; [`apps/shelf/README.md`](../apps/shelf/README.md)
+describes how they are built.
 
 ---
 
 ## JSON Workbench (`/json`, `/yaml` and `/jsonpath`)
 
-A standalone client-side JSON toolkit: format, validate and repair; query with JSONPath or dot-notation; explore as a collapsible tree; convert to YAML, CSV and TypeScript. Like the Logic Inspector and the Crypto workbench it lives on its own page (`frontend/json.html`) with its own entry point (`js/json/json-main.js`), zero third-party assets (ADR-016) and pure vanilla ES modules (ADR-001).
+A standalone client-side JSON toolkit: format, validate and repair; query with JSONPath or dot-notation; explore as a collapsible tree; convert to YAML, CSV and TypeScript. Like the Arcade it lives on its own page (`frontend/json.html`) with its own entry point (`js/json/json-main.js`), zero third-party assets (ADR-016) and pure vanilla ES modules (ADR-001).
 
-The structural difference from `/crypto` is that its tabs are **not** independent tools. One source document is parsed once per edit, debounced, and all four panels read that single result — which is why parsing lives in its own module rather than inside the UI controller.
+Its tabs are **not** independent tools. One source document is parsed once per edit, debounced, and all four panels read that single result — which is why parsing lives in its own module rather than inside the UI controller.
 
 Two invariants hold across the whole directory. **No `eval` or `new Function`**: query filters are tokenised, parsed into an AST and walked by a `switch`, because the page ships `script-src 'self'` with no `'unsafe-eval'` and almost every JSONPath library implements filters with an evaluator. **No `innerHTML`**: every document-derived string reaches the DOM through `textContent`, so no sanitiser is needed — no HTML string is ever built.
 
@@ -1831,7 +1760,7 @@ Two invariants hold across the whole directory. **No `eval` or `new Function`**:
 
 The application controller. Resolves the theme from the shared `theme` key before the panels render, manages the four deep-linkable tabs (`#format`, `#query`, `#tree`, `#convert`) with arrow-key roving tabindex and `hashchange` sync, persists preferences, and wraps startup in an error boundary. Document text is persisted **only** while the "Remember my document" switch is on, and that switch defaults to off.
 
-### `json-ui.js` (884 lines)
+### `json-ui.js` (882 lines)
 
 DOM controller for the workbench. Owns the source pane, the debounced parse, drag-and-drop with the 5 MB cap, the repair log, copy-and-download on every output, and the four panel renderers. Holds no parsing logic of its own. Its `writeJson()` colouriser appends `<span>` elements it creates itself, so JSON containing markup is coloured without ever becoming nodes.
 
@@ -1879,7 +1808,7 @@ The collapsible tree. Children are built on first expand and cached, collapsing 
 
 A standalone client-side diff: compare two documents with character-level
 highlighting, or paste a unified patch and read it back as a side-by-side view.
-Like the Logic Inspector, the Crypto workbench and the JSON workbench it lives
+Like the JSON workbench it lives
 on its own page (`frontend/diff.html`) with its own entry point
 (`js/diff/diff-main.js`), zero third-party assets (ADR-016) and pure vanilla ES
 modules (ADR-001). The page ships `connect-src 'none'`: people compare
@@ -2039,8 +1968,9 @@ Vite 6 application under `apps/quant/` (`base: '/quant/'`, deployed to
 | `rj_session_token` | **sessionStorage** | `analytics.js` | Capability token (per tab) |
 | `rj-arcade:best:<game>` | localStorage | `arcade/storage.js` | Best score per arcade game |
 | `rj-arcade:muted` | localStorage | `arcade/storage.js` | Arcade sound preference |
-| `rj-inspector:state` | localStorage | `cron/cron-main.js` | Active tab, last expressions and test text |
-| `rj-crypto:preferences` | localStorage | `crypto/crypto-main.js` | Last active tab and workbench preferences |
+| `rj-inspector:state` | localStorage | `apps/shelf/src/apps/cron/state.ts` (React `/cron`) | Active tab, last expressions and test text |
+| `rj-shelf:shortcuts` | localStorage | `apps/shelf/src/shell/shortcuts.ts` (every page of `apps/shelf/`) | Whether the keys pressed alone are turned off |
+| `rj-crypto:preferences` | localStorage | `apps/shelf/src/apps/crypto/state.ts` (React `/crypto`) | Last active tab and workbench preferences |
 | `rj-json:preferences` | localStorage | `json/json-main.js` | Active tab, indent, path dialect, convert format. The **document itself** is written here only while "Remember my document" is on, which defaults to off — people paste tokens into JSON tools |
 | `rj-diff:preferences` | localStorage | `diff/diff-ui.js`, `diff/diff-main.js` | Active tab, split/unified view, the four normalisation toggles, wrap and context |
 | `rj-diff:left`, `rj-diff:right` | localStorage | `diff/diff-ui.js` | The two panes, written **only** while "Remember my panes" is on. It defaults to off, and switching it off deletes both keys rather than just stopping the writes |

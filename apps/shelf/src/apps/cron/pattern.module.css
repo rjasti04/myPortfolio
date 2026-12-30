@@ -1,0 +1,359 @@
+.pattern {
+  display: grid;
+  gap: 18px clamp(28px, 4vw, 56px);
+}
+
+.headline {
+  min-height: 1em;
+  font-size: clamp(40px, 6vw, 80px);
+  font-weight: 800;
+  font-stretch: 80%;
+  line-height: 1;
+  letter-spacing: -0.02em;
+}
+
+.entry {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.row {
+  composes: row from "./controls.module.css";
+}
+
+.literal {
+  composes: big from "./controls.module.css";
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  padding: 0 12px;
+}
+
+.literal:focus-within {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.literal input {
+  flex: 1;
+  align-self: stretch;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+}
+
+.literal span {
+  opacity: 0.72;
+}
+
+.copy {
+  composes: copy from "./controls.module.css";
+}
+
+.error {
+  composes: error from "./controls.module.css";
+}
+
+.chips {
+  composes: chips from "./controls.module.css";
+}
+
+.presets {
+  composes: chips strip from "./controls.module.css";
+}
+
+.chip {
+  composes: chip from "./controls.module.css";
+}
+
+.textButton {
+  composes: textButton from "./controls.module.css";
+}
+
+.flag {
+  width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 2px solid var(--line);
+  border-radius: var(--radius);
+  background: transparent;
+  font: 600 18px/1 var(--mono);
+}
+
+.flag:hover {
+  background: var(--hover);
+}
+
+.flag[aria-pressed="true"] {
+  background: var(--red);
+  color: var(--on-red);
+}
+
+/* The text and its marks */
+
+.sample {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.sample h3,
+.side h3 {
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.sampleHead {
+  display: flex;
+  justify-content: space-between;
+  color: inherit;
+}
+
+.sampleHead span {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.sheet {
+  max-height: 420px;
+  margin-bottom: 10px;
+  overflow: auto;
+  border: 3px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--surface-ink);
+}
+
+.sheet:focus-within {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* One cell for both, so they are the same size and scroll as one. */
+.layers {
+  display: grid;
+  min-height: 168px;
+}
+
+.marks,
+.layers textarea {
+  grid-area: 1 / 1;
+  width: 100%;
+  min-width: 0;
+  padding: 14px 16px;
+  border: 0;
+  font: 500 18px/1.6 var(--mono);
+  letter-spacing: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.marks {
+  color: transparent;
+}
+
+.marks mark {
+  border-radius: 3px;
+  background: var(--mark);
+  color: transparent;
+  box-shadow: 0 3px 0 var(--red);
+}
+
+/* Forced colours would write the hidden copy of the text out, and take the marks away. */
+@media (forced-colors: active) {
+  .marks {
+    forced-color-adjust: none;
+  }
+
+  .marks mark {
+    background: transparent;
+    box-shadow: 0 3px 0 Highlight;
+  }
+
+  /* Or its background would cover the marks. */
+  .layers textarea {
+    forced-color-adjust: none;
+    color: CanvasText;
+  }
+}
+
+.layers textarea {
+  overflow: hidden;
+  outline: 0;
+  background: none;
+  resize: none;
+}
+
+.replace {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.replace input {
+  min-height: 48px;
+  padding: 0 14px;
+  border: 3px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--surface-ink);
+  font: 500 17px/1.2 var(--mono);
+}
+
+.replace input::placeholder,
+.layers textarea::placeholder,
+.literal input::placeholder {
+  color: var(--surface-ink);
+  opacity: 0.72;
+}
+
+.replace pre {
+  max-height: 260px;
+  padding: 12px 16px;
+  overflow: auto;
+  border-left: 3px solid var(--line);
+  font-size: 16px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.note {
+  max-width: 60ch;
+}
+
+/* Matches and the pattern's parts */
+
+.side {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  min-width: 0;
+}
+
+.side section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.matches {
+  max-height: 420px;
+  overflow: auto;
+  border-top: 2px solid var(--line);
+}
+
+.matches > li {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px 16px;
+  align-items: baseline;
+  padding: 10px 2px;
+  border-bottom: 2px solid var(--line);
+}
+
+.matches code {
+  font-size: 17px;
+  font-weight: 600;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.where {
+  color: var(--muted);
+  font: 500 15px/1.3 var(--mono);
+}
+
+.matches dl {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 20px;
+  grid-column: 1 / -1;
+}
+
+.matches dl div {
+  display: flex;
+  gap: 8px;
+}
+
+.matches dt {
+  color: var(--muted);
+}
+
+.matches dd {
+  font: 500 16px/1.4 var(--mono);
+  overflow-wrap: anywhere;
+}
+
+.tokens {
+  display: grid;
+  grid-template-columns: fit-content(220px) 1fr;
+  gap: 8px 14px;
+}
+
+.tokens div {
+  display: grid;
+  grid-template-columns: subgrid;
+  grid-column: 1 / -1;
+  align-items: baseline;
+}
+
+.tokens dt {
+  justify-self: start;
+  padding: 2px 8px;
+  border-radius: 3px;
+  background: var(--surface);
+  color: var(--surface-ink);
+  font: 600 16px/1.4 var(--mono);
+  overflow-wrap: anywhere;
+}
+
+/* Colour says the kind a second time: the sentence beside it says it first. */
+.tokens [data-type="tok-class"] dt {
+  background: var(--red);
+  color: var(--on-red);
+}
+
+.tokens [data-type="tok-group"] dt,
+.tokens [data-type="tok-alt"] dt {
+  background: var(--ink);
+  color: var(--bg);
+}
+
+.tokens [data-type="tok-quant"] dt,
+.tokens [data-type="tok-anchor"] dt {
+  background: var(--mark);
+}
+
+@media (width < 760px) {
+  .headline {
+    font-size: 38px;
+  }
+
+  .marks,
+  .layers textarea {
+    padding: 12px;
+    font-size: 17px;
+  }
+
+  .layers {
+    min-height: 120px;
+  }
+}
+
+@media (width >= 960px) {
+  .pattern {
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+    align-items: start;
+  }
+
+  .headline,
+  .entry {
+    grid-column: 1 / -1;
+  }
+}

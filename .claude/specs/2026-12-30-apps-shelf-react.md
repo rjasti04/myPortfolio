@@ -1,7 +1,7 @@
 # Technical Specification: The seven shelf apps in React
 
 **Date**: 2026-12-30
-**Status**: Draft (waiting for the owner's "Proceed")
+**Status**: Approved (owner, 2026-12-30); release 1 in progress
 **Related Intent**: `.claude/intents/2026-12-30-apps-shelf-react.md`
 **Target Audience**: Visitor / Recruiter, Work Sample
 
@@ -38,7 +38,7 @@ being verified.
 
 ## 1. Architectural Impact & Component Overview
 - **Impacted Layers**:
-  - [x] Frontend SPA: tiles, links, `sw.js` cache name; the seven pages leave at cutover
+  - [x] Frontend SPA: tiles, links; the seven pages leave at cutover
   - [ ] Backend API: one descriptive line at most
   - [ ] Database Schema
   - [ ] Hunter worker or extension
@@ -60,6 +60,14 @@ apps/shelf/
 - Vite builds at base `/` with assets in `/shelf/`. The release step copies the output over
   `dist/`, so `/json` is still served from `json.html` by the rule in `.htaccess`.
 - `scripts/build.mjs` stops building a page in the same change that starts shipping it.
+- Each page registers a worker of its own, `/shelf-sw.js` with the page's address as its scope.
+  The portfolio's `sw.js` leaves the shelf's addresses alone, as it does Admin's, so no page is
+  kept twice (amended 2026-12-30, while building release 1).
+- A visitor's own pattern runs in a web worker and is stopped after a second: a running pattern
+  cannot be interrupted, and a link can carry one. The file is `/cron-search.worker-<hash>.js`,
+  outside `/shelf/`, because a browser asks an offline worker only for workers in its scope
+  Its response carries `default-src 'none'`, and a pattern over 2,000 characters is not explained
+  part by part, because that runs on the page (added 2026-12-30, after the security reviews).
 
 ---
 
@@ -77,8 +85,9 @@ None.
 
 ### Every page
 The same small header: back to the portfolio, app switcher, share where it applies, light or
-dark. Clearing anything offers Undo. The About tabs become one "How it works" sheet per app,
-with today's limits kept word for word.
+dark. Clearing anything offers Undo, which stays until the visitor types on. The keys pressed
+alone (`/`, `?`, `1` to `9`) can be turned off for all apps, kept as `rj-shelf:shortcuts`. The
+About tabs become one "How it works" sheet per app, with today's limits kept word for word.
 
 ### What changes in each app
 "Kept" is everything the live page does that is not listed as removed.
@@ -92,6 +101,26 @@ with today's limits kept word for word.
 | Champions League | Table and circle together; undo; save a picture | The three tabs; the title banner; three outside hosts |
 | World Cup | Flag pyramid; match view on phones; undo; save a picture | The same three; "retired" wording on the shelf |
 | Arcade | On-screen pad and buttons; live game pictures on the cartridges; pause when you leave the tab | The separate launcher screen; the "New" labels |
+
+### Release 1: what differs from the old pages, and why
+Found while the engines were ported (2026-12-30). Everything else gives the old result.
+
+| Where | The old page | Now |
+| :--- | :--- | :--- |
+| Cron, when an hour is skipped | Listed a daily 02:30 job at 01:30 that day, and a half-hourly one twice in the hour before the jump | The daily job runs once, at the jump, and is marked; the half-hourly one goes straight on |
+| Cron, when an hour repeats | A half-hourly job lost the second hour | It runs in both. A job at a fixed time runs the first time only. Both are marked |
+| Cron, `7/2` as a weekday | Accepted, and never ran | `7` is Sunday wherever it stands |
+| Cron, a number with letters after it | `5x` was read as 5 | An error, so that a slip is seen |
+| Cron, time zone | Chosen from a menu and forgotten on the next visit | In the link as `tz` and stored as `cronZone`, only once chosen |
+| Regex, a link with no flags or no text | Opened with the visitor's own | Opens as it was shared |
+| Regex, a pattern that never finishes | Froze the tab | Stopped after a second, and said so |
+| Regex, a link to a long text | Left the text out without a word | Says that it is left out |
+| Regex, named groups | In `(a)(?<x>a)` the name went to group 1, whose text was the same | A name belongs to its own group |
+| Crypto, `&#x110000;` | The decoder threw | Left as it was typed |
+| Crypto, half an emoji | The URL encoder threw | Encoded as the replacement character |
+| Crypto, a link where no format was used | Named Base64 | Names none, so no row is pointed out |
+| Crypto, files | Turned into a data address | Also digested, from their bytes |
+| Crypto, "How it works" | Said that JWT signatures are not checked | Says which are |
 
 ### Behaviour that needs stating
 - **Cron dial**: it draws the hours and minutes the engine returns, so any schedule can be
@@ -124,7 +153,7 @@ with today's limits kept word for word.
 | :--- | :--- | :--- |
 | R1, R7, R13–R16 | `e2e/*.spec.ts` | `npm run test:e2e` |
 | R2, R3, R12 | `tests/carry-over/*`, fixtures recorded from the live pages before they move | `npm test` |
-| R4, R5 | `tests/built.test.ts`, ESLint, e2e request guard | `npm run test:dist`, `npm run lint` |
+| R4, R5 | `tests/built/pages.test.ts`, ESLint, e2e request guard | `npm run test:dist`, `npm run lint` |
 | R6 | Boundary script, ported engine tests | `npm run check:boundaries`, `npm test` |
 | R8–R11 | Unit tests per engine and page, e2e | `npm test`, `npm run test:e2e` |
 | R17 | Budget script | `npm run check:budget` |
@@ -146,8 +175,8 @@ and a pull request whose merge is the cutover of its pages.
 | :--- | :--- | :--- | :--- |
 | 1.1 Record fixtures: saved states, share links and pairings from the live pages | `apps/shelf/tests/carry-over/` | orchestrator | R2, R3, R12 (inputs) |
 | 1.2 App frame, shell, scripts, tests, CI job, guard rails, ADR-041 | `apps/shelf/`, `.github/`, `.claude/`, `docs/ADR.md` | orchestrator | R4–R6, R17 |
-| 1.3 **Release 1**: Cron & Regex, Crypto | `src/engines/{cron,regex,crypto}`, `src/apps/{cron,crypto}` | `frontend-implementer` | R7, R10, R11 |
-| 1.4 Tiles, cards, build, deploy, `sw.js`; remove the two old pages | `frontend/`, `scripts/`, `deploy.yml` | orchestrator | R1, R18, R19 |
+| 1.3 **Release 1**: Cron & Regex, Crypto | `src/engines/{cron,regex,crypto}`, `src/apps/{cron,crypto}` | orchestrator | R7, R10, R11 |
+| 1.4 Tiles, cards, build, deploy; remove the two old pages | `frontend/`, `scripts/`, `deploy.yml` | orchestrator | R1, R18, R19 |
 | 2.1 **Release 2**: JSON, Diff | `src/engines/{json,diff}`, `src/apps/{json,diff}` | `frontend-implementer` | R7–R9 |
 | 2.2 As 1.4 for the two | as 1.4 | orchestrator | R1, R18, R19 |
 | 3.1 **Release 3**: the bracket engine, then Champions League and World Cup | `src/engines/bracket`, `src/apps/{ucl,worldcup}` | `frontend-implementer` | R12, R13 |

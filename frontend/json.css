@@ -2,8 +2,8 @@
  * Vanilla CSS, zero third-party assets, WCAG AA contrast.
  *
  * Structure follows the shared app-chrome contract in docs/FRONTEND.md: the
- * same class names and DOM shape as /cron, /crypto and /arcade, coloured from
- * this app's own palette through the seven --chrome-* tokens.
+ * same class names and DOM shape as /diff, coloured from this app's own palette
+ * through the seven --chrome-* tokens.
  */
 
 :root {

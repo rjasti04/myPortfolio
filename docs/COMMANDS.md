@@ -68,8 +68,9 @@ server/.venv/bin/uvicorn server.main:app --reload --env-file .env --port 8000
 ---
 
 ### Step 4: Launch Frontend Local Server (Port 8080)
-Serves the `frontend/` directory with automatic resolution for extensionless routes (`/ucl`, `/cron`, `/crypto`, `/diff`, etc.):
+Serves the `frontend/` directory with automatic resolution for extensionless routes (`/ucl`, `/json`, `/diff`, etc.). `/cron` and `/crypto` are React pages served from `apps/shelf/dist/`, so build them first:
 ```bash
+npm --prefix apps/shelf ci && npm --prefix apps/shelf run build
 python scripts/serve.py 8080
 ```
 > **Default Frontend URL:** [http://127.0.0.1:8080/](http://127.0.0.1:8080/)  
@@ -179,6 +180,16 @@ npm test
 npm run build
 ```
 
+### Redesigned Apps Lint & Tests (`apps/shelf/`, ADR-041)
+```bash
+npm --prefix apps/shelf run typecheck && npm --prefix apps/shelf run lint
+npm --prefix apps/shelf test              # Vitest: unit and carry-over tests
+npm --prefix apps/shelf run build         # apps/shelf/dist/, each page written out as HTML
+npm --prefix apps/shelf run test:dist     # the built pages: policy, metadata and files
+npm --prefix apps/shelf run check:budget && npm --prefix apps/shelf run check:boundaries
+npm --prefix apps/shelf run test:e2e      # Playwright, on the built pages
+```
+
 ### Documentation & Security Invariants
 ```bash
 # 1. Pinned CSP inline-script hashes
@@ -234,6 +245,7 @@ The following files in `scripts/` are intentional manual operator and broker lab
 | Service | Address / Port | Description |
 | :--- | :--- | :--- |
 | **Frontend SPA** | [http://127.0.0.1:8080](http://127.0.0.1:8080) | Local static server (`scripts/serve.py`) |
+| **Redesigned apps (dev)** | [http://localhost:5177/cron.html](http://localhost:5177/cron.html) | Vite dev server (`npm --prefix apps/shelf run dev`); `run preview` serves the build on port 4177 |
 | **FastAPI Backend** | [http://localhost:8000](http://localhost:8000) | Uvicorn development server |
 | **API Swagger UI** | [http://localhost:8000/docs](http://localhost:8000/docs) | Interactive API exploration |
 | **Supabase Studio** | [http://127.0.0.1:54323](http://127.0.0.1:54323) | Local Supabase web UI (tables, auth, SQL) |

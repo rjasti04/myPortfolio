@@ -59,6 +59,7 @@ BLOCKED = [
     "echo {} > apps/portfolio/package-lock.json",
     "echo {} > apps/hunter/package-lock.json",
     "echo {} > apps/admin/package-lock.json",
+    "echo {} > apps/shelf/package-lock.json",
     "rm -f server/requirements.txt",
     "mv /tmp/x server/requirements-dev.txt",
     "printf x | tee server/requirements.txt",

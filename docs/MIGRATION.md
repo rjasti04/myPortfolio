@@ -7,6 +7,9 @@ The audit, target and plan for turning the site into four React applications
 Portfolio, `.claude/specs/2026-12-23-hunter-react.md` for Hunter and
 `.claude/specs/2026-12-24-admin-react.md` for Admin.
 
+The pages of the Apps section are a separate move, [ADR-041](ADR.md) and
+`.claude/specs/2026-12-30-apps-shelf-react.md`: see [App shelf progress](#app-shelf-progress).
+
 **The Portfolio stays as it is.** On 2026-12-23 the owner dropped its conversion: the
 page works, and React would change nothing for a visitor. `apps/portfolio/` stays in the
 repository, tested and not served, until the owner decides whether to keep it.
@@ -72,6 +75,18 @@ still serves it at `/quant/`, and its isolation, budgets, CSP and RBAC are as th
 were (ADR-038). Quant's header links to `/admin` and `/hunter` without the slash, and
 the link guards' scan of Quant's source, follow in a separate pull request after the move.
 
+### App shelf progress
+
+The seven pages of the Apps section, redesigned in `apps/shelf/`. Unlike the apps above
+they keep their addresses, so a page's old files leave `frontend/` in the same release
+that brings the new one.
+
+| Release | Pages | State |
+| :--- | :--- | :--- |
+| 1 | Cron & Regex, Crypto | Built; `frontend/{cron,crypto}.{html,css}`, `js/cron/`, `js/crypto/` and their tests are gone |
+| 2 | JSON, Diff | Not started |
+| 3 | Champions League, World Cup, Arcade | Not started |
+
 ### Portfolio progress
 
 `npm run test:dist` holds the built page to the live one. That compares markup, not
@@ -119,7 +134,8 @@ flowchart TB
   A -->|/quant/| Q["dist/quant/ (Vite build of apps/quant/)"]
   A -->|/api/*, prefix stripped| F[FastAPI, one Uvicorn process]
   D --- P[index.html: Portfolio SPA]
-  D --- DT["arcade, cron, crypto, json, diff"]
+  D --- DT["arcade, json, diff"]
+  D --- SH["cron, crypto (Vite build of apps/shelf/)"]
   D --- PR["ucl, worldcup, privacy"]
   F --> PG[(PostgreSQL: public, hunter, quant)]
   F --> BR[Amazon Bedrock]
@@ -153,7 +169,7 @@ the document and toggled by `.active`.
 | Contact | First-party `POST /contact`, FormSubmit fallback, honeypot, prompts, counter | `form.js` |
 | Account | Register, verify, log in, 2FA with QR and recovery codes, magic link, reset, sessions, username, delete account | `auth.js`, `auth-ui.js` |
 | Platform | Session analytics and event queue, client-error reports, installable manifest, service worker with an update banner | `analytics.js`, `error-handler.js`, `sw.js` |
-| Dev Tools | Arcade (6 games), Cron and Regex, Crypto and Encode, JSON/YAML/JSONPath, Diff and Patch | `arcade/`, `cron/`, `crypto/`, `json/`, `diff/` |
+| Dev Tools | Arcade (6 games), Cron and Regex, Crypto and Encode, JSON/YAML/JSONPath, Diff and Patch | `arcade/`, `json/`, `diff/`; Cron and Crypto are in `apps/shelf/` |
 | Static | `/privacy`; `/ucl` and `/worldcup`, which are single-file exceptions by decision and are carried over byte for byte | — |
 
 ### Quant
@@ -232,6 +248,7 @@ apps/
 ├── portfolio/   React + TS + Vite, base "/"         (built, not used)
 ├── hunter/      base "/hunter/"                      (Phase 4)
 ├── admin/       base "/admin/"                       (Phase 5)
+├── shelf/       /cron, /crypto, … one page an app      (ADR-041)
 └── quant/       base "/quant/"                       (moved here in Phase 6, step 5)
 shared/          framework-free TypeScript, no React, no CSS
 ├── api-client/  API address, JSON requests, error messages

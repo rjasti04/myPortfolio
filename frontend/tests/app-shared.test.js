@@ -1,5 +1,6 @@
-// Cover for the two modules every standalone app now runs: the header app
-// switcher and the `?` shortcuts sheet.
+// Cover for the two modules every standalone app here runs: the header app
+// switcher and the `?` shortcuts sheet. (/cron and /crypto are React pages with
+// a header of their own, tested in apps/shelf/.)
 //
 // Both replace something that was invisible rather than broken - seven apps
 // that were dead ends, and /diff's j/k bindings that nothing documented - so
@@ -18,6 +19,10 @@ import { initAppShortcuts } from "../js/app-shared/app-shortcuts.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const read = (name) => fs.readFileSync(path.join(__dirname, "..", name), "utf8");
+/** The apps rebuilt in React, served beside these (ADR-041). */
+const SHELF = path.join(__dirname, "../../apps/shelf");
+/** The apps that still run js/app-shared/. */
+const HERE = APPS.filter((app) => fs.existsSync(path.join(__dirname, "..", `${app.id}.html`)));
 
 /** The seven apps the shelf lists, from the shelf itself. */
 const SHELF_HREFS = [...read("index.html").matchAll(/<a class="app-tile[^"]*"[^>]*href="([^"]+)"/g)].map((m) => m[1]);
@@ -88,8 +93,8 @@ test("the Back link survives - it was one press and it stays one press", () => {
 });
 
 test("the menu opens, closes on Escape, and returns focus to its trigger", () => {
-  const dom = mount("cron.html", "https://rjasti.com/cron");
-  const switcher = initAppSwitcher({ current: "cron", doc: dom.window.document });
+  const dom = mount("json.html", "https://rjasti.com/json");
+  const switcher = initAppSwitcher({ current: "json", doc: dom.window.document });
   const d = dom.window.document;
   const trigger = d.getElementById("app-switcher-trigger");
   const menu = d.getElementById("app-switcher-menu");
@@ -109,8 +114,21 @@ test("the menu opens, closes on Escape, and returns focus to its trigger", () =>
 test("every app the switcher lists is a page that actually ships", () => {
   for (const app of APPS) {
     const file = `${app.href.replace(/^\//, "")}.html`;
-    assert.ok(fs.existsSync(path.join(__dirname, "..", file)), `${app.href} is listed but ${file} does not exist`);
+    // One page or the other: with both, the release would refuse the clash.
+    const homes = [path.join(__dirname, ".."), SHELF].filter((dir) => fs.existsSync(path.join(dir, file)));
+    assert.equal(homes.length, 1, `${app.href} is listed, and ${file} exists in ${homes.length} places`);
   }
+});
+
+// The React pages carry their own copy of the list, since an app may not import
+// JavaScript from frontend/ (ADR-039).
+test("the redesigned apps list the same shelf under the same names", () => {
+  const source = fs.readFileSync(path.join(SHELF, "src/shell/apps.ts"), "utf8");
+  const listed = [...source.matchAll(/\{ id: "([^"]+)", name: "([^"]+)" \}/g)].map(([, id, name]) => ({ id, name }));
+  assert.deepEqual(
+    listed,
+    APPS.map(({ id, name }) => ({ id, name })),
+  );
 });
 
 test("the shortcuts sheet is generated from the bindings, not written beside them", () => {
@@ -216,7 +234,8 @@ test("a documentation-only entry is listed and binds nothing", () => {
 });
 
 test("every app links the stylesheet the shared chrome is drawn with", () => {
-  for (const app of APPS) {
+  assert.ok(HERE.length > 0, "no page was read");
+  for (const app of HERE) {
     const markup = read(`${app.href.replace(/^\//, "")}.html`);
     assert.match(markup, /href="app-shared\.css"/, `${app.href} runs js/app-shared/ but does not link app-shared.css`);
   }
@@ -238,7 +257,7 @@ test("app-shared.css names only the seven-token chrome contract", () => {
     assert.ok(allowed.has(token), `${token} is not in the chrome contract, so it will be undefined on some app`);
   }
   // And every app publishes all of them.
-  for (const app of APPS) {
+  for (const app of HERE) {
     const file = app.href.replace(/^\//, "");
     const source = fs.existsSync(path.join(__dirname, "..", `${file}.css`))
       ? read(`${file}.css`)
@@ -251,28 +270,7 @@ test("app-shared.css names only the seven-token chrome contract", () => {
 
 /* --- Codebase review section 4: Dev Tools focus and semantics ------------- */
 
-const DEV_TOOLS = ["cron", "crypto", "json", "diff"];
-
-// U4: tab panels are Tab stops whose focus ring was removed with nothing in
-// its place, and /crypto's hash and output fields did the same (WCAG 2.4.7).
-test("every Dev Tools Tab stop shows where focus is", () => {
-  for (const sheet of ["cron.css", "crypto.css"]) {
-    const css = read(sheet);
-    assert.doesNotMatch(
-      css,
-      /\.panel-container:focus\s*\{\s*outline:\s*none/,
-      `${sheet} still hides panel focus outright`,
-    );
-    assert.match(
-      css,
-      /\.panel-container:focus-visible\s*\{[^}]*outline:\s*2px solid/,
-      `${sheet} has no visible panel focus`,
-    );
-  }
-  const crypto = read("crypto.css");
-  assert.match(crypto, /\.hash-input:focus-visible/);
-  assert.match(crypto, /\.field-output:focus-visible/);
-});
+const DEV_TOOLS = ["json", "diff"];
 
 // U6 (1): a hidden file input nested in a role="button" dropzone was a
 // nameless Tab stop inside another control. diff.html had it right.
@@ -307,8 +305,8 @@ test("the shortcuts sheet keeps Tab inside itself", () => {
 
 // U6 (4): role="menu" promised arrow keys and a single Tab stop it never had.
 test("the Apps switcher is a disclosure of links, not an ARIA menu", () => {
-  const dom = mount("cron.html", "https://rjasti.com/cron");
-  const switcher = initAppSwitcher({ current: "cron", doc: dom.window.document });
+  const dom = mount("json.html", "https://rjasti.com/json");
+  const switcher = initAppSwitcher({ current: "json", doc: dom.window.document });
   const d = dom.window.document;
   const menu = d.getElementById("app-switcher-menu");
 
@@ -346,17 +344,17 @@ test("each app opens with a skip link to its main landmark", () => {
 });
 
 test("the skip link moves focus to main and leaves the hash route alone", () => {
-  const dom = mount("crypto.html", "https://rjasti.com/crypto#jwt");
+  const dom = mount("json.html", "https://rjasti.com/json#query");
   try {
     let hashChanges = 0;
     dom.window.addEventListener("hashchange", () => {
       hashChanges += 1;
     });
-    initAppSwitcher({ current: "crypto", doc: dom.window.document });
+    initAppSwitcher({ current: "json", doc: dom.window.document });
     const link = dom.window.document.querySelector("a.skip-link");
     link.click();
     assert.equal(dom.window.document.activeElement.id, "main-content");
-    assert.equal(dom.window.location.hash, "#jwt", "the tab in the hash is untouched");
+    assert.equal(dom.window.location.hash, "#query", "the tab in the hash is untouched");
     assert.equal(hashChanges, 0);
   } finally {
     dom.window.close();
@@ -405,135 +403,7 @@ test("Diff's layout toggle exposes which layout is on", async () => {
   assert.equal(split.getAttribute("aria-pressed"), "false");
 });
 
-// U6 (5): /crypto's results and errors landed in a read-only field that
-// nothing announced.
-test("a /crypto error is announced once, not on every keystroke", async () => {
-  const dom = mountApp("crypto.html", "https://rjasti.com/crypto");
-  const { initCryptoUI } = await import("../js/crypto/crypto-ui.js");
-  // The Unix-time panel ticks on a global interval, which would hold the
-  // test process open.
-  const realSetInterval = global.setInterval;
-  global.setInterval = () => 0;
-  try {
-    initCryptoUI();
-  } finally {
-    global.setInterval = realSetInterval;
-  }
-  const d = dom.window.document;
-  const status = d.getElementById("crypto-status");
-  const input = d.getElementById("encoder-input");
-  const settle = () => new Promise((resolve) => setTimeout(resolve, 80));
-
-  d.getElementById("encoder-format").value = "base64";
-  d.getElementById("encoder-decode-btn").click();
-  input.value = "%%%";
-  input.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
-  await settle();
-  assert.match(status.textContent, /^Error:/);
-
-  status.textContent = "unchanged";
-  input.value = "%%%%";
-  input.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
-  await settle();
-  assert.equal(status.textContent, "unchanged", "the same error is not re-announced per keystroke");
-});
-
 /* --- Codebase review section 4: Dev Tools resilience and consistency ------ */
-
-/** Mounts an app page with its entry module's DOMContentLoaded handler run. */
-async function bootApp(page, url, entry, { blockStorage = false, reduceMotion = false } = {}) {
-  const dom = mountApp(page, url);
-  if (blockStorage) {
-    const blocked = () => {
-      throw new dom.window.DOMException("The operation is insecure.", "SecurityError");
-    };
-    Object.defineProperty(global, "localStorage", { get: blocked, configurable: true });
-    Object.defineProperty(dom.window, "localStorage", { get: blocked, configurable: true });
-  }
-  dom.window.matchMedia = (query = "") => ({
-    matches: reduceMotion && query.includes("reduced-motion"),
-    addEventListener() {},
-    removeEventListener() {},
-  });
-  global.matchMedia = dom.window.matchMedia;
-  const scrolls = [];
-  dom.window.scrollTo = (opts) => scrolls.push(opts?.behavior);
-  dom.window.Element.prototype.scrollIntoView = (opts) => scrolls.push(opts?.behavior);
-  const realSetInterval = global.setInterval;
-  global.setInterval = () => 0;
-  try {
-    // A fresh module instance per boot: each registers its own
-    // DOMContentLoaded handler against the document mounted for it.
-    await import(`../js/${entry}?boot=${Math.random()}`);
-    dom.window.document.dispatchEvent(new dom.window.Event("DOMContentLoaded"));
-  } finally {
-    global.setInterval = realSetInterval;
-    if (blockStorage) delete global.localStorage;
-  }
-  return { dom, d: dom.window.document, scrolls };
-}
-
-// U5: /crypto never wired its tabs and /cron lost its theme toggle when
-// reading the saved theme threw.
-test("/crypto and /cron still work with browser storage blocked", async () => {
-  const crypto = await bootApp("crypto.html", "https://rjasti.com/crypto", "crypto/crypto-main.js", {
-    blockStorage: true,
-  });
-  crypto.d.querySelector('.mode-tabs [data-tab="hasher"]').click();
-  assert.equal(crypto.d.getElementById("panel-hasher").hidden, false, "the tabs are wired");
-
-  const cron = await bootApp("cron.html", "https://rjasti.com/cron", "cron/cron-main.js", { blockStorage: true });
-  const before = cron.d.documentElement.getAttribute("data-theme");
-  cron.d.getElementById("theme-toggle-btn").click();
-  assert.notEqual(cron.d.documentElement.getAttribute("data-theme"), before, "the theme toggle is wired");
-});
-
-// U8: JS smooth scrolling ignores the stylesheet's reduced-motion rule.
-test("tab switches do not animate the scroll under reduced motion", async () => {
-  for (const [page, entry, tab] of [
-    ["crypto.html", "crypto/crypto-main.js", "hasher"],
-    ["cron.html", "cron/cron-main.js", "regex"],
-  ]) {
-    const { d, scrolls } = await bootApp(page, `https://rjasti.com/${page}`, entry, { reduceMotion: true });
-    scrolls.length = 0;
-    d.querySelector(`.mode-tabs [data-tab="${tab}"]`).click();
-    assert.ok(scrolls.length > 0, `${page}: precondition - the tab switch scrolls`);
-    assert.ok(
-      scrolls.every((b) => b === "auto"),
-      `${page}: ${scrolls.join(", ")}`,
-    );
-  }
-});
-
-// U10: "Copied!" showed whatever execCommand returned.
-test("a copy that failed says so", async () => {
-  const { d } = await bootApp("cron.html", "https://rjasti.com/cron", "cron/cron-main.js");
-  Object.defineProperty(global, "navigator", { value: { clipboard: undefined }, configurable: true });
-  d.execCommand = () => false;
-  try {
-    d.getElementById("cron-copy-btn").click();
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    assert.match(d.getElementById("cron-copy-btn").textContent, /Copy failed/);
-    assert.equal(d.getElementById("cron-copy-btn").classList.contains("copied"), false);
-
-    const { copyWithFeedback } = await import("../js/crypto/crypto-ui.js");
-    const btn = d.createElement("button");
-    await copyWithFeedback("secret", btn);
-    assert.match(btn.textContent, /Copy failed/);
-  } finally {
-    delete global.navigator;
-  }
-});
-
-test("the /cron toast can be dismissed and holds while hovered", async () => {
-  const { d, dom } = await bootApp("cron.html", "https://rjasti.com/cron", "cron/cron-main.js");
-  d.getElementById("theme-toggle-btn").click();
-  const toast = d.getElementById("toast-notification");
-  assert.ok(toast.classList.contains("show"));
-  toast.dispatchEvent(new dom.window.MouseEvent("mouseenter"));
-  toast.querySelector('button[aria-label="Dismiss notification"]').click();
-  assert.equal(toast.classList.contains("show"), false);
-});
 
 // U10: /diff raised alert() for a large file and showed nothing for a file
 // that failed to read.
@@ -587,14 +457,14 @@ test("/arcade gets the Apps switcher, styled in its own vocabulary", () => {
   assert.match(read("arcade.css"), /\.app-switcher-trigger\s*\{/);
 });
 
-// U12 / APP-7: the four Dev Tools pages flashed dark before applying a saved
+// U12 / APP-7: the Dev Tools pages flashed dark before applying a saved
 // light theme, and system default falls back to light unless dark is matched.
 test("the pre-paint script applies the saved theme, or the system's", () => {
   const source = read("js/app-shared/theme-prepaint.js");
   const run = ({ stored, systemDark, blocked = false, noMatchMedia = false }) => {
     const dom = new JSDOM('<!doctype html><html data-theme="dark"><head></head></html>', {
       runScripts: "outside-only",
-      url: "https://rjasti.com/cron",
+      url: "https://rjasti.com/json",
     });
     if (blocked) {
       Object.defineProperty(dom.window, "localStorage", {
@@ -626,7 +496,7 @@ test("the pre-paint script applies the saved theme, or the system's", () => {
 // U6 and U12: one confirm pattern - the same class, the same 4s, and an
 // armed state a screen reader hears.
 test("the Dev Tools two-press confirms match each other", () => {
-  for (const file of ["js/diff/diff-ui.js", "js/json/json-main.js", "js/crypto/crypto-ui.js"]) {
+  for (const file of ["js/diff/diff-ui.js", "js/json/json-main.js"]) {
     const code = read(file);
     assert.match(code, /"is-confirming"/, file);
     assert.doesNotMatch(code, /"confirming"/, `${file} still uses the old class`);
@@ -669,29 +539,17 @@ test("apps inject no shortcuts header button; ? still opens the sheet once", () 
 
 // R9 (APP-2, APP-5): standalone stylesheets inherit shared reduced-motion rules and define tokens.
 test("standalone app CSS includes reduced-motion rules, theme-prepaint parity, and resolves missing tokens", () => {
-  // Universal reduced-motion rule lives once in app-shared.css (loaded by every standalone app);
-  // cron.css adds targeted transform overrides for its interactive timeline segments.
-  for (const sheet of ["app-shared.css", "cron.css"]) {
-    assert.match(read(sheet), /@media\s*\(\s*prefers-reduced-motion:\s*reduce\s*\)/, sheet);
-  }
+  // Universal reduced-motion rule lives once in app-shared.css (loaded by every standalone app).
+  assert.match(read("app-shared.css"), /@media\s*\(\s*prefers-reduced-motion:\s*reduce\s*\)/);
   for (const app of DEV_TOOLS) {
     assert.match(read(`${app}.html`), /<link rel="stylesheet" href="app-shared\.css"\s*\/?>/, app);
   }
 
-  for (const entry of [
-    "js/cron/cron-main.js",
-    "js/crypto/crypto-main.js",
-    "js/diff/diff-main.js",
-    "js/json/json-main.js",
-  ]) {
+  for (const entry of ["js/diff/diff-main.js", "js/json/json-main.js"]) {
     const code = read(entry);
     assert.match(code, /prefers-color-scheme:\s*dark/, `${entry} must check dark query to match theme-prepaint.js`);
     assert.doesNotMatch(code, /prefers-color-scheme:\s*light/, `${entry} still flips unspecified theme to dark`);
   }
-
-  const cron = read("cron.css");
-  assert.match(cron, /--accent-soft-border:/);
-  assert.match(cron, /\.hero-card\s*\{[^}]*var\(--accent-soft-border\)/);
 
   const json = read("json.css");
   assert.match(json, /--diff-insert-bg:\s*rgb\(16 185 129 \/ 11%\)/);

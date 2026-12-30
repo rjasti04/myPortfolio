@@ -108,7 +108,7 @@
       --font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
 
       /* Shared app-chrome contract. The header and footer rules below name
-         only these seven, so /cron, /crypto, /arcade and this page all run the
+         only these seven, so /json, /diff, /arcade and this page all run the
          same chrome markup and each still wears its own palette. */
       --chrome-bg: var(--surface);
       --chrome-border: var(--border);
@@ -172,7 +172,7 @@
     }
 
     /* APP CHROME - HEADER
-       Same structure and class names as /cron, /crypto and /arcade: a sticky
+       Same structure and class names as /json, /diff and /arcade: a sticky
        bar carrying the brand on the left and the actions on the right, with
        the page's own hero underneath it. */
     .app-header {
@@ -2209,7 +2209,7 @@
     };
 
     const STORAGE_KEY = "ucl-predictor-state";
-    // Shared with the portfolio, /cron and /crypto, so the theme a visitor
+    // Shared with the portfolio and the other apps, so the theme a visitor
     // picks in one place survives the walk to another. The pre-paint script in
     // <head> reads the same key.
     const THEME_KEY = "theme";

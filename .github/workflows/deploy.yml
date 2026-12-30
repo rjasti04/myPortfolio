@@ -151,6 +151,13 @@ jobs:
       - name: Build Admin
         run: npm --prefix apps/admin run build
 
+      # The apps rebuilt in React (ADR-041), served beside the portfolio at /cron and /crypto.
+      - name: Install Redesigned Apps Dependencies
+        run: npm --prefix apps/shelf ci --no-audit --no-fund
+
+      - name: Build Redesigned Apps
+        run: npm --prefix apps/shelf run build
+
       - name: Stage the Release
         run: |
           release="$RUNNER_TEMP/release"
@@ -160,6 +167,14 @@ jobs:
           # The build's manifest is for the budget check, not for the site.
           rsync -a --exclude=.vite apps/hunter/dist/ "$release/dist/hunter/"
           rsync -a --exclude=.vite apps/admin/dist/ "$release/dist/admin/"
+          # These pages land beside the portfolio's own, so a name both builds hold
+          # would replace one with the other. Refused rather than resolved by order.
+          both="$(comm -12 <(cd "$release/dist" && find . -type f | LC_ALL=C sort) <(cd apps/shelf/dist && find . -type f | LC_ALL=C sort))"
+          if [ -n "$both" ]; then
+            echo "::error::the portfolio and apps/shelf both build: $both"
+            exit 1
+          fi
+          cp -a apps/shelf/dist/. "$release/dist/"
           (cd "$release/dist" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum) > "$release/dist.sha256"
           printf '%s\n' "$GITHUB_SHA" > "$release/COMMIT"
           echo "Staged $(wc -l < "$release/dist.sha256") files built from $GITHUB_SHA"
@@ -392,6 +407,9 @@ jobs:
           test -f release/dist/hunter/.htaccess || { echo "::error::release/dist/hunter/.htaccess is missing - Hunter's deep links would break"; exit 1; }
           test -f release/dist/admin/index.html || { echo "::error::release/dist/admin/index.html is missing - the Admin build did not stage into dist/admin/"; exit 1; }
           test -f release/dist/admin/.htaccess || { echo "::error::release/dist/admin/.htaccess is missing - Admin's deep links would break"; exit 1; }
+          for file in cron.html crypto.html shelf-sw.js shelf/theme.js; do
+            test -f "release/dist/$file" || { echo "::error::release/dist/$file is missing - the redesigned apps did not stage into dist/"; exit 1; }
+          done
 
       - name: Deploy FastAPI Backend (server/)
         timeout-minutes: 3

@@ -122,8 +122,12 @@ QUANT_OTHER_SCRIPTS = {"dev", "preview", "test:watch"}
 # only the ignored apps/admin/test-results/visual/.
 ADMIN_READ_SCRIPTS = QUANT_READ_SCRIPTS | {"test:dist", "test:visual"}
 ADMIN_OTHER_SCRIPTS = {"dev", "preview", "test:watch"}
+# The redesigned apps have Admin's scripts without the screenshots.
+SHELF_READ_SCRIPTS = QUANT_READ_SCRIPTS | {"test:dist"}
+SHELF_OTHER_SCRIPTS = {"dev", "preview", "test:watch"}
 # The packages `npm --prefix` may name, and what each may run.
-APP_READ_SCRIPTS = {"apps/quant": QUANT_READ_SCRIPTS, "apps/admin": ADMIN_READ_SCRIPTS}
+APP_READ_SCRIPTS = {"apps/quant": QUANT_READ_SCRIPTS, "apps/admin": ADMIN_READ_SCRIPTS,
+                    "apps/shelf": SHELF_READ_SCRIPTS}
 NPM_TEST = {"test", "t", "tst"}
 # `help` is left out: with `--viewer=browser` it hands `--browser` to a shell.
 NPM_READERS = {"ls", "list", "ll", "la", "view", "v", "info", "show", "outdated",
@@ -399,7 +403,8 @@ def check_own_code(name: str, args: list[Word], shell: Shell) -> None:
     """A tool that runs code runs the repository's, and nothing a command adds to it."""
     starts = {shell.home, shell.home / "server"} if name == "alembic" else {shell.home}
     if not shell.places <= starts:
-        hint = "; an app's scripts are `npm --prefix apps/quant run …`, or `apps/admin`" if name == "npm" else ""
+        hint = ("; an app's scripts are `npm --prefix apps/quant run …`, or `apps/admin` or `apps/shelf`"
+                if name == "npm" else "")
         refuse(f"`{name}` runs the code of the directory it starts in; run it from the repository root, "
                f"in a command with no other `cd`{hint}")
     for arg in args:

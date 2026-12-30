@@ -4,10 +4,10 @@
 
 These are the facts that stop a wrong proposal. Each line names the doc with the rest.
 
-- **Shape**: a static SPA/PWA (`frontend/`), an optional FastAPI backend (`server/`, ASGI/Uvicorn), PostgreSQL and Amazon Bedrock, plus two optional workers on the same host: Hunter's browser worker (`server/hunter_worker/`, headless Chromium) and Quant's research and paper-trading worker (`server/quant_worker/`). Quant has its own frontend, `apps/quant/`, served at `/quant/` (ADR-038). `docs/ARCHITECTURE.md`
-- **Languages**: HTML, CSS and JavaScript ES modules (`frontend/`), TypeScript + TSX (`apps/quant/`), Python 3.11+
+- **Shape**: a static SPA/PWA (`frontend/`), an optional FastAPI backend (`server/`, ASGI/Uvicorn), PostgreSQL and Amazon Bedrock, plus two optional workers on the same host: Hunter's browser worker (`server/hunter_worker/`, headless Chromium) and Quant's research and paper-trading worker (`server/quant_worker/`). Quant's frontend is `apps/quant/`, served at `/quant/` (ADR-038); the Apps pages move to `apps/shelf/` (ADR-041). `docs/ARCHITECTURE.md`
+- **Languages**: HTML, CSS and JavaScript ES modules (`frontend/`), TypeScript + TSX (`apps/`), Python 3.11+
 - **Stack**: FastAPI, Pydantic v2, SQLAlchemy ORM (async engine, asyncpg), Alembic, boto3, orjson, structlog; vanilla JS modules, a service worker, DOMPurify and marked in the SPA; React, Vite 6 and Tailwind CSS v4 in `apps/quant/`. Some belong to one worker: Playwright to Hunter's, and Polars, DuckDB and NumPy to Quant's. The API never imports Polars or DuckDB
-- **Tooling**: Node.js 22+, npm, ESLint, Stylelint, Prettier, Node test runner, jsdom; Vitest and Playwright (`apps/quant/`); ruff, pytest (+ pytest-asyncio, pytest-cov)
+- **Tooling**: Node.js 22+, npm, ESLint, Stylelint, Prettier, Node test runner, jsdom; Vitest and Playwright (`apps/`); ruff, pytest (+ pytest-asyncio, pytest-cov)
 - **Build**: `npm run build` (esbuild) emits `dist/`, and the deploy ships that, not `frontend/`, which stays the source of truth and still runs standalone (`docs/FRONTEND.md`). The SPA loads no third-party *asset*. Its one third-party origin is `formsubmit.co`, the contact form's **fallback** for an unreachable `POST /contact`
 - **API address**: `getApiBaseUrl()` (`frontend/js/analytics.js`) resolves it at runtime from the hostname; there is no build-time setting for it (ADR-008). Production is `https://rjasti.com/api`
 - **Auth**: the API *does* enforce app-level auth: JWT bearer through `get_current_user` (`server/auth/dependencies.py`), 2FA, refresh-token rotation and account lockout. `docs/SECURITY.md` "Routes without a login" lists every public route; four are a standing decision: `POST /chat`, `POST /chat/summarize`, `POST /sessions` and the read-only `GET /theme`

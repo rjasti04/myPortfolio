@@ -374,7 +374,12 @@ const SKIP_DIRS = new Set(["tests"]);
    checks permissions inline rather than importing permissions.js, so the
    critical path moved 0.2 KiB and CRITICAL_BUDGETS_KIB is unchanged. CSS stays
    inside 378 (measured 377.6). */
-const BUDGETS_KIB = { js: 518, css: 378 };
+/* Lowered 518 -> 402 and 378 -> 308 (2026-12-30,
+   .claude/specs/2026-12-30-apps-shelf-react.md): /cron and /crypto are built and
+   budgeted in apps/shelf/ now (ADR-041), so what the raises above say of them is
+   history. The slack the old Admin and Hunter pages left goes with them. Measured
+   396.4 KiB JS and 302.8 KiB CSS; same rule (round up to the next 2 KiB, plus 4). */
+const BUDGETS_KIB = { js: 402, css: 308 };
 /* The old Admin page's entry and modules left this build (2026-12-24,
    .claude/specs/2026-12-24-integration.md R8): the React Admin is built and
    budgeted in apps/admin/. The raises above that name its tabs are history;
@@ -653,9 +658,10 @@ async function main() {
     }
   }
 
-  // The six standalone-app entries, built as ONE splitting group.
+  // The standalone-app entries, built as ONE splitting group. (/cron and /crypto
+  // are React pages now, built from apps/shelf/: ADR-041.)
   //
-  // They used to be six separate esbuild calls, and the note that justified
+  // They used to be separate esbuild calls, and the note that justified
   // that said a shared chunk "could only produce a chunk each page half-uses".
   // That was true while the apps shared no module. It stopped being true when
   // js/app-shared/ arrived: app-switcher.js and app-shortcuts.js are now run by
@@ -669,8 +675,6 @@ async function main() {
   const appsResult = await esbuild.build({
     entryPoints: {
       arcade: join(SRC, "js/arcade/shell.js"),
-      cron: join(SRC, "js/cron/cron-main.js"),
-      crypto: join(SRC, "js/crypto/crypto-main.js"),
       json: join(SRC, "js/json/json-main.js"),
       diff: join(SRC, "js/diff/diff-main.js"),
       // /ucl and /worldcup keep everything else inline, so this one entry is
@@ -711,8 +715,6 @@ async function main() {
     "app-chrome.css",
     "app-shared.css",
     "arcade.css",
-    "cron.css",
-    "crypto.css",
     "json.css",
     "diff.css",
   ]) {

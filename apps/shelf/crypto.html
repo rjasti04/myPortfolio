@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en" data-theme="light" data-view="encoders" data-store="rj-crypto:preferences">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; base-uri 'self'; object-src 'none'; form-action 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'none';"
+    />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta
+      name="description"
+      content="Type once and see every encoding and SHA digest, check a digest or a JWT signature, generate UUIDs, and read Unix timestamps. Runs in your browser."
+    />
+    <meta name="theme-color" content="#dfe1e4" data-light="#dfe1e4" data-dark="#141517" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Crypto &amp; Encoders | Rajeev Jasti</title>
+    <link rel="canonical" href="https://rjasti.com/crypto" />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:site_name" content="Rajeev Jasti" />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://rjasti.com/crypto" />
+    <meta property="og:title" content="Crypto &amp; Encoders — Data Transformation Workbench" />
+    <meta
+      property="og:description"
+      content="Type once and see every encoding and SHA digest, check a digest or a JWT signature, generate UUIDs, and read Unix timestamps."
+    />
+    <meta property="og:image" content="https://rjasti.com/crypto-preview.png" />
+    <meta property="og:image:secure_url" content="https://rjasti.com/crypto-preview.png" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="The text hello world with its Base64, hex and SHA forms beside it" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Crypto &amp; Encoders — Data Transformation Workbench" />
+    <meta name="twitter:description" content="Every encoding and digest of one text at once, in your browser." />
+    <meta name="twitter:image" content="https://rjasti.com/crypto-preview.png" />
+    <meta name="twitter:image:alt" content="The text hello world with its Base64, hex and SHA forms beside it" />
+    <link rel="icon" href="/favicon.ico" />
+    <link rel="preload" href="/src/assets/fonts/geist-latin.woff2" as="font" type="font/woff2" crossorigin />
+    <!-- What the first paint has to know. A file, because the policy above refuses inline scripts. -->
+    <script src="/shelf/theme.js"></script>
+    <script type="module" src="/src/entries/crypto.tsx"></script>
+  </head>
+  <body>
+    <div id="root"><!--app--></div>
+  </body>
+</html>

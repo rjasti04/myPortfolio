@@ -1,8 +1,8 @@
-/* Shared App Chrome — the header and footer every standalone app wears.
+/* Shared App Chrome — the header and footer of `/json` and `/diff`.
  *
- * `/crypto`, `/json` and `/diff` each carried their own copy of these rules:
- * three near-identical blocks that had to be kept in step by hand. The third
- * copy arriving with `/diff` is what made this worth doing.
+ * They each carried their own copy of these rules, as `/crypto` did: three
+ * near-identical blocks that had to be kept in step by hand. `/cron` and
+ * `/crypto` are React pages now, with a header of their own (ADR-041).
  *
  * The contract is documented in `docs/FRONTEND.md` under "App chrome". In short:
  *
@@ -15,23 +15,14 @@
  *   - **Genuine divergence stays in the app.** A rule that differs at all was
  *     left where it was rather than folded in and overridden back out.
  *
- * Two apps are deliberately **not** clients of this file, and neither is an
- * oversight:
+ * `/arcade` is deliberately **not** a client of this file. Its masthead is
+ * `.masthead` + `.wordmark`, a different component; it shares only
+ * `.footer-link`.
  *
- *   - `/arcade` never wore this chrome at all. Its masthead is `.masthead` +
- *     `.wordmark`, a different component; it shares only `.footer-link`.
- *   - `/cron` looks like a copy and is not one. It breaks its header to two
- *     tiers at **860px** where the others use 1280px, drops to its smallest tier
- *     at **480px** rather than 430px, sizes its tabs larger, and paints its
- *     brand icon with a gradient. Adopting this file would move two of its
- *     breakpoints, which is a visible change to a shipped page and a decision
- *     for its owner, not a side effect of a refactor.
- *
- * The smallest tier is not here either: `/crypto` breaks at 480px and `/json`
- * and `/diff` at 430px, so each keeps its own.
+ * The smallest tier, at 430px, is not here either: each app keeps its own.
  *
  * Loaded as its own `<link>` rather than an `@import`, because esbuild inlines
- * `@import` into each bundle — which would have kept all four copies and saved
+ * `@import` into each bundle — which would have kept every copy and saved
  * nothing. One file, fetched once, cached across the shelf.
  */
 
@@ -313,7 +304,7 @@
 
 /* The header goes two-tier: brand and actions on one row, tabs beneath.
    At 1280, not 960: one row needs brand, tabs and actions side by side, and
-   between those widths it ran 3-279px past the viewport on /crypto and /json. */
+   between those widths it ran 3-279px past the viewport on /json. */
 @media (max-width: 1280px) {
   :root,
   [data-theme="dark"] {
