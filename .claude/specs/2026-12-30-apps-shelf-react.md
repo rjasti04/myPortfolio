@@ -1,0 +1,160 @@
+# Technical Specification: The seven shelf apps in React
+
+**Date**: 2026-12-30
+**Status**: Draft (waiting for the owner's "Proceed")
+**Related Intent**: `.claude/intents/2026-12-30-apps-shelf-react.md`
+**Target Audience**: Visitor / Recruiter, Work Sample
+
+---
+
+## Requirements & Acceptance Criteria
+"Live" means the page `frontend/` serves today. "Every page" means the pages of the release
+being verified.
+
+| ID | Requirement | Deterministic check |
+| :--- | :--- | :--- |
+| R1 | Each page answers at its address of today, and `/regex`, `/encode`, `/yaml`, `/jsonpath`, `/patch` and every live `#tab` open the part that does that job | e2e opens each address and finds its heading |
+| R2 | Data saved by the live page is read: `rj-json:*`, `rj-diff:*`, `rj-inspector:state`, `rj-crypto:*`, `rj-arcade:*`, `ucl-predictor-state`, `predictor-state`, their `:own` copies, and `theme` | Tests load fixtures written by the live code |
+| R3 | Share links made by the live page open the same state: `/cron?expr=`, `?pattern=&flags=&text=`, `/crypto?format=&gen=&batch=&len=`, `/ucl?s=`, `/worldcup?s=` | Tests decode links recorded from the live code; a new link decodes in the live code |
+| R4 | Every page ships today's policy, with `connect-src 'none'`, and makes no request to another host | `test:dist` reads the policy; e2e fails on any other-host request |
+| R5 | No `dangerouslySetInnerHTML`, `innerHTML` or `eval` in the app, and no `style` attribute in served HTML | ESLint rule; `test:dist` |
+| R6 | Engines import no React and touch no DOM, and every live engine test is ported and passes | `check:boundaries`; the ported tests |
+| R7 | On `/json`, `/diff`, `/cron` and `/crypto` the result is inside the first 844px at 390px wide, and the first 768px at 1360px wide, with the sample loaded | e2e measures the result's position |
+| R8 | JSON: the steps in section 4 can be added, removed, reordered and saved; a failing step names its line and pauses those under it; a saved or shared recipe never holds the document | Unit and e2e |
+| R9 | Diff: ribbons join the lines the engine paired; under 900px the unified list replaces them; prose compares by word; applying a patch gives the live result | Unit on ribbon geometry; e2e; ported patch tests |
+| R10 | Cron: dial, fields, sentence and run list always agree, including hour ranges, steps and lists; a run the clock change skips or repeats is marked | Property test over 500 schedules; daylight-saving fixtures |
+| R11 | Crypto: one text gives every encoding and digest at once; a pasted digest is matched; an HS256, HS384 or HS512 signature is checked with a key that is never stored or shared | Unit with published vectors; storage and URL asserted empty of the key |
+| R12 | Predictors: both run on one engine; every state the live page can reach gives the same pairings; undo and redo; a picture can be saved | Golden pairings recorded from the live pages, 200 random states each |
+| R13 | World Cup: the pyramid above 640px, one match at a time at 640px and under, with the pyramid as its last step; flags come from this site | e2e at 1360 and 390 |
+| R14 | Arcade: all six games play by keyboard, touch and on-screen buttons; scores and mute carry over; leaving the tab pauses | e2e per game; ported tests |
+| R15 | No serious or critical axe finding in light or dark; text at 4.5:1; every control reachable by keyboard; targets at least 44px on touch, except ticks inside a drawing that has a list beside it | axe and a size check in e2e |
+| R16 | No sideways page scroll at 320, 390, 768, 1024 and 1360px | e2e |
+| R17 | First load per page, gzipped: JS 110 KiB with React, CSS 14 KiB, fonts 60 KiB | `check:budget` |
+| R18 | A page works offline after one visit | e2e with the built service worker |
+| R19 | At a cutover the live files leave `frontend/`, nothing links to them, and the deploy fails if a page is missing | `impact-reviewer`; build tests; the release check in `deploy.yml` |
+| R20 | Before each cutover the owner sees screenshots of its pages at 390 and 1360px, light and dark | Sent in the session |
+
+---
+
+## 1. Architectural Impact & Component Overview
+- **Impacted Layers**:
+  - [x] Frontend SPA: tiles, links, `sw.js` cache name; the seven pages leave at cutover
+  - [ ] Backend API: one descriptive line at most
+  - [ ] Database Schema
+  - [ ] Hunter worker or extension
+  - [x] CI/CD & Deploy
+  - [x] Docs & README
+  - [x] Agent config
+- **Components**:
+
+```text
+apps/shelf/
+  json.html diff.html cron.html crypto.html ucl.html worldcup.html arcade.html
+  src/engines/   json/ diff/ cron/ regex/ crypto/ bracket/   no React, no DOM
+  src/games/     engine, input, audio, six games             canvas, no React
+  src/shell/     header, app switcher, theme, toast, undo, share, drop zone
+  src/apps/      one folder per page: screens and CSS modules
+  src/assets/    fonts, flags
+```
+
+- Vite builds at base `/` with assets in `/shelf/`. The release step copies the output over
+  `dist/`, so `/json` is still served from `json.html` by the rule in `.htaccess`.
+- `scripts/build.mjs` stops building a page in the same change that starts shipping it.
+
+---
+
+## 2. API Contract & Schemas
+None. No route is called, added or changed.
+
+---
+
+## 3. Database Schema & Migration Plan
+None.
+
+---
+
+## 4. Frontend Implementation
+
+### Every page
+The same small header: back to the portfolio, app switcher, share where it applies, light or
+dark. Clearing anything offers Undo. The About tabs become one "How it works" sheet per app,
+with today's limits kept word for word.
+
+### What changes in each app
+"Kept" is everything the live page does that is not listed as removed.
+
+| App | Added | Removed |
+| :--- | :--- | :--- |
+| JSON | Steps you can reorder; saved recipes; a link that shares a recipe but never the document; YAML and CSV recognised on paste | The five tabs; the Bracket path style, which JSONPath covers; "Use as document" |
+| Diff | Ribbons between the sides; a list of changes to jump by; two files dropped at once; compare by word for prose | The context-lines menu: unchanged parts fold and open on a click |
+| Cron & Regex | A dial you can drag; day buttons; clock-change warnings; a preview of replacing matches | The five drop-down menus: fields are typed, with suggestions |
+| Crypto | Everything at once from one text; check a digest; check a JWT signature; paste is recognised | Three of the four sample buttons; the separate uppercase switches, now one |
+| Champions League | Table and circle together; undo; save a picture | The three tabs; the title banner; three outside hosts |
+| World Cup | Flag pyramid; match view on phones; undo; save a picture | The same three; "retired" wording on the shelf |
+| Arcade | On-screen pad and buttons; live game pictures on the cartridges; pause when you leave the tab | The separate launcher screen; the "New" labels |
+
+### Behaviour that needs stating
+- **Cron dial**: it draws the hours and minutes the engine returns, so any schedule can be
+  shown. Dragging writes a plain range or a list to the hour field. Day of month and month
+  stay as fields under it.
+- **Diff on a phone**: the unified list with the same colours, and the change cards on top.
+- **Circle on a phone**: the circle is a summary, and ties are picked in the list under it.
+- **World Cup match view**: groups first (drag or arrows), then third places, then one match
+  at a time from the last 32 to the final.
+- **Arcade buttons**: each game names the ones it uses; the others are not drawn.
+
+- **State**: React state and reducers in each page; storage through one guarded helper that
+  survives blocked storage.
+- **Accessibility**: every drawing (dial, ribbons, circle, pyramid lines) is decoration with a
+  real control or list beside it. Reduced motion is respected.
+
+---
+
+## 5. Security & Rate Limiting Review
+- [x] Rate limits: not applicable, no endpoint.
+- [x] No secrets logged, stored or shared: HMAC and JWT keys live in memory only (R11).
+- [x] Inline script: the theme script is a file, as in Admin; no hash is added.
+- [x] `security-reviewer` runs on each release: the CSP moves file, and pasted text is shown.
+
+---
+
+## 6. Verification Map
+
+| ID | Test / gate | Command (in `apps/shelf`) |
+| :--- | :--- | :--- |
+| R1, R7, R13–R16 | `e2e/*.spec.ts` | `npm run test:e2e` |
+| R2, R3, R12 | `tests/carry-over/*`, fixtures recorded from the live pages before they move | `npm test` |
+| R4, R5 | `tests/built.test.ts`, ESLint, e2e request guard | `npm run test:dist`, `npm run lint` |
+| R6 | Boundary script, ported engine tests | `npm run check:boundaries`, `npm test` |
+| R8–R11 | Unit tests per engine and page, e2e | `npm test`, `npm run test:e2e` |
+| R17 | Budget script | `npm run check:budget` |
+| R18 | `e2e/offline.spec.ts` | `npm run test:e2e` |
+| R19 | Root build tests, tooling tests, `impact-reviewer` | `npm test` at the root, `PYTHONPATH=. pytest tests/tooling` |
+| R20 | Screenshots in the session | Review |
+
+Root gates, once per release after the last edit: `npm run format:check`, `npm run lint`,
+`npm test`, `python3 scripts/check_ui_standards.py`, `python3 scripts/check_agent_config.py`,
+`python3 scripts/check_csp_hashes.py`, `python3 scripts/check_docs.py`.
+
+---
+
+## 7. Delivery Plan
+Three releases. Each one ends with the verifier's PASS, the owner's look at the screenshots,
+and a pull request whose merge is the cutover of its pages.
+
+| Step | Files | Owner | Closes |
+| :--- | :--- | :--- | :--- |
+| 1.1 Record fixtures: saved states, share links and pairings from the live pages | `apps/shelf/tests/carry-over/` | orchestrator | R2, R3, R12 (inputs) |
+| 1.2 App frame, shell, scripts, tests, CI job, guard rails, ADR-041 | `apps/shelf/`, `.github/`, `.claude/`, `docs/ADR.md` | orchestrator | R4–R6, R17 |
+| 1.3 **Release 1**: Cron & Regex, Crypto | `src/engines/{cron,regex,crypto}`, `src/apps/{cron,crypto}` | `frontend-implementer` | R7, R10, R11 |
+| 1.4 Tiles, cards, build, deploy, `sw.js`; remove the two old pages | `frontend/`, `scripts/`, `deploy.yml` | orchestrator | R1, R18, R19 |
+| 2.1 **Release 2**: JSON, Diff | `src/engines/{json,diff}`, `src/apps/{json,diff}` | `frontend-implementer` | R7–R9 |
+| 2.2 As 1.4 for the two | as 1.4 | orchestrator | R1, R18, R19 |
+| 3.1 **Release 3**: the bracket engine, then Champions League and World Cup | `src/engines/bracket`, `src/apps/{ucl,worldcup}` | `frontend-implementer` | R12, R13 |
+| 3.2 Arcade | `src/games`, `src/apps/arcade` | `frontend-implementer` | R14 |
+| 3.3 As 1.4 for the three; remove `app-shared`, `app-chrome.css` and the predictors' exceptions in the hooks and `AGENTS.md` | as 1.4, `.claude/`, `.agents/`, `AGENTS.md` | orchestrator | R1, R18, R19 |
+| Every release | Changed files | `security-reviewer`, `impact-reviewer`, `performance-reviewer`, `frontend-reviewer` | — |
+| Every release | `docs/`, `README.md` | `docs-implementer`, `readme-implementer` | — |
+
+Release 1 comes first because its engines are the cleanest and its pages the smallest, so the
+frame is proven on them.
