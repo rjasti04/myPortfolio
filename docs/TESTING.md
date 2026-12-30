@@ -322,24 +322,27 @@ CI by the **`Quant Frontend Lint, Tests & E2E`** job (`quant-frontend-check` in
 root frontend audit does). All four PRs (PR 1–PR 4) are complete and
 `.github/workflows/deploy.yml` stages `apps/quant/dist/` into `release/dist/quant/`.
 
-**Vitest + `vitest-axe` (`apps/quant/src/test/*.test.{ts,tsx}`)** — 13 files, 91
-tests (22 `vitest-axe` suites) running in jsdom with `@testing-library/react`:
+**Vitest + `vitest-axe` (`apps/quant/src/test/*.test.{ts,tsx}`)** — 16 files, 117
+tests (24 `vitest-axe` cases) running in jsdom with `@testing-library/react`:
 
 | File | Covers |
 | :--- | :--- |
-| `a11y.test.tsx` | Zero `vitest-axe` WCAG 2.2 AA violations on `LoginPage`, `AppShell` + `OverviewPage` + `LifecycleStepper`, `DeploymentsPage`, `DeploymentWorkspacePage`, `NewDeploymentPage`, `BacktestsPage`, `ValidationPage`, `ComparePage`, `PaperPage`, `RiskPage`, `DataPage`, `AlertsPage`, all inline primitives + active `Toast`, and open `Dialog`/`ConfirmDialog`/`Drawer` in both dark and light themes |
+| `a11y.test.tsx` | Zero `vitest-axe` WCAG 2.2 AA violations on `LoginPage`, `AppShell` + `OverviewPage` + `LifecycleStepper`, the masthead + `StepTrack` + open `CommandPalette`, `DeploymentsPage`, `DeploymentWorkspacePage`, `NewDeploymentPage`, `BacktestsPage`, `ValidationPage`, `ComparePage`, `PaperPage`, `RiskPage`, `DataPage`, `AlertsPage`, all inline primitives + active `Toast`, and open `Dialog`/`ConfirmDialog`/`Drawer` in both dark and light themes |
 | `access-gate.test.tsx` | Native Password → 2FA login, spent `pre_auth_token` recovery on HTTP refusal vs network retry, neutral unavailable gate on `404` (`QUANT_ENABLED=false`), non-disruptive resource-404 `/overview` probing, ADR-037 Research access banner, and cross-tab storage logout |
 | `api-client.test.ts` | Human-readable mapping for readiness and coded refusals (never raw JSON), structured `ticker_validation_failed` issues, and `step_up_required` vs access denial |
 | `auth.test.ts` | 6-digit TOTP and 10-char Crockford base32 recovery code validation, single-flight token rotation on `401`, token preservation on transient `503`, clear on rejected refresh `401`, never repeating a request as another account, and never wiping a sign-in that lands right after a refusal |
-| `deployment-workspace.test.tsx` | Stage-filtered Deployments table, Deployment Workspace Lifecycle Rail, in-place `PATCH` rename/versioning, Step-Up limits/activate, write-once Pre-registration, backtest & holdout queuing (incl. unwrapped worker `holdout.metrics.summary`), readiness gating (A11), and ADR-037 research-only boundaries (including paused deployments) |
-| `new-deployment.test.tsx` | Modular 4-step Creation Wizard (`Template → Parameters → Universe → Review & Create`), schema-driven parameter defaults/diffs, custom ticker search/validate/asset-class overrides, rule-only template lock, and redirect to `/deployments/:id` |
-| `ops-execution.test.tsx` | 25-row C2 directional/tightening/soft-vs-hard validation, Paper Trading charts & ledgers (`R21`), Risk & Limits Account/C2 Matrix/Budgets Step-Up + 200-row Risk Events (`R22`), Data & Instruments telemetry + `?q=` Instrument Explorer (`R23`), Alerts Open/All + P1–P3 + XSS inertness + Admin Acknowledge live badge decrement (`R24`), and ADR-037 read-only enforcement |
-| `overview.test.tsx` | Desk Overview status/heartbeat/snapshot strip, 5 KPI tiles, deployment cards, recent risk events, admin Kill Switch confirm engage + Step-Up release, and read-only Kill Switch for ADR-037 research superusers |
-| `research-analytics.test.tsx` | Monthly/annual return derivation, base-100 multi-run normalization, Backtests queue & history into persistent Job Tracker, 5-tab Validation Tearsheet (all ECharts `<details>` data tables, PNG export buttons, error-halting sensitivity polling, nested `sensitivity.plateau` & `holdout.metrics.summary` unwrapping, 78/78 `B2_KEYS` parity, B2 diagnostics filter, one-time holdout), XSS inertness, and Compare Runs numeric diffs & CSV export |
-| `shell.test.tsx` | Hostile deployment names rendered strictly as inert text (XSS), persistent `Paper trading only` badge, `Ctrl+K` Command Palette backtest runs & ticker search, Job Tracker popover, and Account Menu links |
+| `deployment-workspace.test.tsx` | Stage-filtered Strategies page, one strategy's five steps, in-place `PATCH` rename/versioning, Step-Up limits/activate, write-once Pre-registration, backtest & holdout queuing (incl. unwrapped worker `holdout.metrics.summary`), what locks a start and the way back from the page that clears it (A11), and ADR-037 research-only boundaries (including paused deployments) |
+| `design-system.test.ts` | Every colour pair in `tokens.css` meets WCAG 2.2 AA in both themes, every `--q-*` token the source names exists, no colour outside `tokens.css`, no text under 13px, only the two Barlow faces, and an axis never prints one label twice |
+| `new-deployment.test.tsx` | The 4-step New strategy page (`Method`, `Tickers`, `Name and settings`, `Review`), schema-driven parameter defaults/diffs, custom ticker search/validate/asset-class overrides, rule-only template lock, and redirect to `/deployments/:id` |
+| `ops-execution.test.tsx` | 25-row C2 directional/tightening/soft-vs-hard validation, Paper book charts & ledgers (`R21`), Limits account/portfolio/budgets Step-Up + 200-row risk ledger (`R22`), Data telemetry + `?q=` ticker look-up (`R23`), Alerts Open/All + P1–P3 + XSS inertness + admin "Mark as seen" with a live count (`R24`), and ADR-037 read-only enforcement |
+| `overview.test.tsx` | How many strategies wait for the user and what each needs, account figures, worker and snapshot, recent risk events, admin "Stop all trading" with confirmation and Step-Up release, and a read-only kill switch for ADR-037 research superusers |
+| `research-analytics.test.tsx` | Monthly/annual return derivation, base-100 multi-run normalization, Backtests queue & history into persistent Job Tracker, 5-tab Report (all ECharts `<details>` data tables, PNG export buttons, error-halting sensitivity polling, nested `sensitivity.plateau` & `holdout.metrics.summary` unwrapping, 78/78 `B2_KEYS` parity, B2 diagnostics filter, one-time holdout), XSS inertness, and Compare numeric diffs & CSV export |
+| `shell.test.tsx` | Hostile strategy names rendered strictly as inert text (XSS), the six masthead pages, persistent `Paper trading only` plate, `Ctrl+K` Command Palette backtest runs & ticker search, Job Tracker popover, and Account Menu links |
+| `signals.test.tsx` | The four signal states have four shapes and four wordings, and every signal says its state in its accessible name |
 | `step-up.test.tsx` | Step-Up re-authentication modal on `403 step_up_required` for admin with single retry, immediate cancel on sign-out, and never opening for ADR-037 research-only superusers |
 | `theme.test.tsx` | Dark-default `quant_theme` persistence without touching `body.dark-theme`, and independent table density persistence |
-| `ui-primitives.test.tsx` | Deterministic financial formatters and CSV formula-injection neutralization, `DataTable` search/sort/density/column-visibility/CSV export, auto-`useId()` `Select`/`Switch`, `Tabs`, `Toast`, `Tooltip`, `LifecycleStepper`/`ReadinessList`, and `Dialog`/`ConfirmDialog`/`Drawer` semantics |
+| `ui-copy.test.ts` | Parses every source file: text on screen says "strategy", never "deployment"; creating one is "New strategy"; no step code or ADR number shows |
+| `ui-primitives.test.tsx` | Deterministic financial formatters and CSV formula-injection neutralization, `DataTable` search/sort/density/column-visibility/CSV export, auto-`useId()` `Select`/`Switch`, `Tabs`, `Toast`, `Tooltip`, `LifecycleStepper`/`SignalChecks`/`MiniLine`, and `Dialog`/`ConfirmDialog`/`Drawer` semantics |
 
 **Build budget and boundary scripts (`apps/quant/scripts/`):**
 - `check:budget` (`check-budget.mjs`): measures gzipped critical-path JS and CSS
@@ -362,22 +365,24 @@ tests (22 `vitest-axe` suites) running in jsdom with `@testing-library/react`:
   ADR-037 Research access banner for Quant superusers.
 - `shell.spec.ts`: dark/light theme persistence across reloads without
   portfolio coupling, `Ctrl+K` Command Palette backtest runs and ticker search,
-  and responsive layout across desktop (`1440px`), laptop (`1280px`), tablet
-  (`768px`), and mobile (`390px`) viewports with zero console/CSP errors and
-  zero third-party requests.
+  responsive layout across desktop (`1440px`), laptop (`1280px`), tablet
+  (`1024px`, `768px`), and mobile (`390px`) viewports with zero console/CSP errors
+  and zero third-party requests, and no sideways scrolling on any route or
+  addressable tab at `375`, `768`, `1024` and `1280px`, or with a job
+  running and alerts open.
 - `desk-core.spec.ts`: Admin Kill Switch confirm engage + Step-Up release,
-  4-step Creation Wizard redirect into Deployment Workspace, in-place `PATCH`
-  rename, write-once Pre-registration lock, and ADR-037 read-only Kill Switch
+  4-step New strategy page redirect into the strategy's page, in-place `PATCH`
+  rename, write-once hypothesis lock, and ADR-037 read-only Kill Switch
   for research-only superusers.
-- `research-charts.spec.ts`: Backtests history → 5-tab Validation Tearsheet
+- `research-charts.spec.ts`: Backtests history → 5-tab Report
   rendering live Canvas ECharts (Equity, Drawdown, Monthly Returns, Rolling 36m
   Sharpe, Sensitivity Tornado & 2D Heatmap from real nested worker payloads) in
-  dark and light themes, B2 diagnostics filter, and Compare Runs normalized
+  dark and light themes, B2 diagnostics filter, and Compare normalized
   overlay & deltas with zero console/CSP errors and zero third-party requests.
-- `ops-execution.spec.ts`: Paper Trading live Account Equity, Drawdown &
-  Deployment NAV canvases (`R21`), 25-row C2 Portfolio Risk Matrix Step-Up save
-  (`R22`), Data & Instruments `?q=SPY` explorer (`R23`), Alerts Acknowledge
-  live badge decrement (`R24`), and ADR-037 read-only Risk & Alerts views for
+- `ops-execution.spec.ts`: Paper book account value, drawdown and per-strategy
+  canvases (`R21`), 25 portfolio limits Step-Up save (`R22`), Data `?q=SPY`
+  look-up (`R23`), an alert marked as seen with its live count
+  (`R24`), and ADR-037 read-only Limits & Alerts views for
   research-only superusers with zero console/CSP errors and zero third-party
   requests.
 

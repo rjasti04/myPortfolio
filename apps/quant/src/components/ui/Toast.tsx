@@ -21,17 +21,17 @@ const ToastContext = createContext<ToastContextValue | null>(null);
 let nextToastId = 1;
 
 const TONE_BORDER: Record<ToastTone, string> = {
-  info: "border-l-[var(--q-info)]",
-  positive: "border-l-[var(--q-positive)]",
-  warning: "border-l-[var(--q-warning)]",
-  negative: "border-l-[var(--q-negative)]",
+  info: "border-[var(--q-accent)]",
+  positive: "border-[var(--q-positive)]",
+  warning: "border-[var(--q-warning)]",
+  negative: "border-[var(--q-negative)]",
 };
 
 function ToastIcon({ tone }: { tone: ToastTone }) {
-  if (tone === "positive") return <CheckCircle2 className="h-4 w-4 text-[var(--q-positive)]" />;
-  if (tone === "warning") return <AlertTriangle className="h-4 w-4 text-[var(--q-warning)]" />;
-  if (tone === "negative") return <XCircle className="h-4 w-4 text-[var(--q-negative)]" />;
-  return <Info className="h-4 w-4 text-[var(--q-info)]" />;
+  if (tone === "positive") return <CheckCircle2 className="h-5 w-5 text-[var(--q-positive)]" />;
+  if (tone === "warning") return <AlertTriangle className="h-5 w-5 text-[var(--q-warning)]" />;
+  if (tone === "negative") return <XCircle className="h-5 w-5 text-[var(--q-negative)]" />;
+  return <Info className="h-5 w-5 text-[var(--q-accent)]" />;
 }
 
 export function ToastProvider({ children }: { children: ReactNode }) {
@@ -68,7 +68,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             key={item.id}
             role={item.tone === "negative" ? "alert" : "status"}
             className={cn(
-              "pointer-events-auto flex items-start gap-2.5 rounded-[var(--q-radius-md)] border border-[var(--q-border-default)] border-l-4 bg-[var(--q-bg-elevated)] px-3.5 py-3 shadow-[var(--q-shadow-md)]",
+              "pointer-events-auto flex items-start gap-2.5 border-2 bg-[var(--q-bg-plate)] px-4 py-3 shadow-[var(--q-shadow-float)]",
               TONE_BORDER[item.tone],
             )}
           >
@@ -76,16 +76,16 @@ export function ToastProvider({ children }: { children: ReactNode }) {
               <ToastIcon tone={item.tone} />
             </span>
             <div className="min-w-0 flex-1">
-              <p className="text-sm font-medium text-[var(--q-text-primary)]">{item.title}</p>
+              <p className="q-display text-sm font-semibold">{item.title}</p>
               {item.description && <p className="mt-0.5 text-xs text-[var(--q-text-secondary)]">{item.description}</p>}
             </div>
             <button
               type="button"
               onClick={() => dismiss(item.id)}
               aria-label="Dismiss notification"
-              className="rounded p-1 text-[var(--q-text-muted)] hover:bg-[var(--q-bg-subtle)] hover:text-[var(--q-text-primary)] cursor-pointer"
+              className="cursor-pointer p-1 hover:bg-[var(--q-bg-hover)]"
             >
-              <X className="h-3.5 w-3.5" aria-hidden="true" />
+              <X className="h-4 w-4" aria-hidden="true" />
             </button>
           </div>
         ))}

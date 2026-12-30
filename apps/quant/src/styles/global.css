@@ -1,48 +1,181 @@
 @import "tailwindcss";
-@import "@fontsource-variable/space-grotesk";
-@import "@fontsource-variable/ibm-plex-sans";
-@import "@fontsource-variable/jetbrains-mono";
+@import "@fontsource/barlow/latin-400.css";
+@import "@fontsource/barlow/latin-500.css";
+@import "@fontsource/barlow/latin-600.css";
+@import "@fontsource/barlow-semi-condensed/latin-500.css";
+@import "@fontsource/barlow-semi-condensed/latin-600.css";
 @import "./tokens.css";
 
+/* A local font at Barlow's width and height, so text keeps its place when Barlow arrives. */
+@font-face {
+  font-family: "Q Condensed Fallback";
+  src: local("Arial"), local("Liberation Sans"), local("Roboto");
+  size-adjust: 87%;
+  ascent-override: 115%;
+  descent-override: 23%;
+  line-gap-override: 0%;
+}
+
+@font-face {
+  font-family: "Q Text Fallback";
+  src: local("Arial"), local("Liberation Sans"), local("Roboto");
+  size-adjust: 95.5%;
+  ascent-override: 105%;
+  descent-override: 21%;
+  line-gap-override: 0%;
+}
+
+/* Six text sizes. The smallest is 14px. */
 @theme {
   --font-display: var(--q-font-display);
   --font-sans: var(--q-font-sans);
-  --font-mono: var(--q-font-mono);
+  --text-xs: 0.875rem;
+  --text-xs--line-height: 1.45;
+  --text-sm: 1rem;
+  --text-sm--line-height: 1.45;
+  --text-base: 1.0625rem;
+  --text-base--line-height: 1.4;
+  --text-lg: 1.25rem;
+  --text-lg--line-height: 1.25;
+  --text-xl: 1.625rem;
+  --text-xl--line-height: 1.15;
+  --text-2xl: 2.375rem;
+  --text-2xl--line-height: 1.08;
 }
 
-*,
-*::before,
-*::after {
-  box-sizing: border-box;
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    margin: 0;
+  }
+
+  body {
+    background-color: var(--q-bg-canvas);
+    color: var(--q-text-primary);
+    font: 400 1rem/1.45 var(--q-font-sans);
+  }
+
+  /* Anything that names or operates a thing uses the condensed face. */
+  h1,
+  h2,
+  h3,
+  button,
+  label,
+  legend,
+  summary,
+  th,
+  nav,
+  figcaption,
+  dialog {
+    font-family: var(--q-font-display);
+  }
+
+  h1,
+  h2,
+  h3 {
+    font-weight: 600;
+    text-wrap: balance;
+  }
 }
 
-html,
-body,
-#root {
-  height: 100%;
-  margin: 0;
-}
-
-body {
-  background-color: var(--q-bg-canvas);
-  color: var(--q-text-primary);
-  font-family: var(--q-font-sans);
-  font-size: 14px;
-  line-height: 1.5;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-}
-
-/* Display typography for page headings, brand lockup, and KPI figures */
 .q-display {
   font-family: var(--q-font-display);
-  letter-spacing: -0.02em;
 }
 
-/* Tabular numerals for every financial metric, price, percentage, quantity, date, and hash. */
-.q-num {
-  font-family: var(--q-font-mono);
+/* Tabular figures for every amount, percentage, ratio, quantity, date and hash. */
+.q-num,
+table,
+dl {
   font-variant-numeric: tabular-nums;
+}
+
+/* The one text field. Width, height and alignment come from utilities. */
+.q-field {
+  border: 2px solid var(--q-control);
+  background-color: var(--q-bg-plate);
+  color: var(--q-text-primary);
+}
+
+.q-field::placeholder {
+  color: var(--q-text-secondary);
+  opacity: 1;
+}
+
+.q-field[aria-invalid="true"] {
+  border-color: var(--q-negative);
+}
+
+.q-field:disabled {
+  border-style: dashed;
+  border-color: var(--q-text-secondary);
+  color: var(--q-text-secondary);
+  background-color: transparent;
+}
+
+/* Checkboxes and radios: a small field, filled when chosen. */
+input:is([type="checkbox"], [type="radio"]) {
+  display: inline-grid;
+  place-content: center;
+  width: 1.25rem;
+  height: 1.25rem;
+  flex-shrink: 0;
+  appearance: none;
+  border: 2px solid var(--q-control);
+  background-color: var(--q-bg-plate);
+  cursor: pointer;
+}
+
+input[type="radio"] {
+  border-radius: 50%;
+}
+
+input:is([type="checkbox"], [type="radio"]):checked {
+  border-color: var(--q-accent);
+  background-color: var(--q-accent);
+}
+
+input:is([type="checkbox"], [type="radio"]):checked::before {
+  content: "";
+  width: 0.75rem;
+  height: 0.75rem;
+  background-color: var(--q-on-accent);
+  clip-path: polygon(14% 44%, 0 60%, 40% 96%, 100% 20%, 84% 6%, 38% 66%);
+}
+
+input[type="radio"]:checked::before {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  clip-path: none;
+}
+
+input:is([type="checkbox"], [type="radio"]):disabled {
+  border-style: dashed;
+  border-color: var(--q-text-secondary);
+  background-color: transparent;
+  cursor: not-allowed;
+}
+
+/* A train: a plate with a pointed front, stopped at its signal. */
+@utility q-train {
+  clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 50%, calc(100% - 10px) 100%, 0 100%);
+}
+
+/* The board: five steps and the result. */
+@media (min-width: 64rem) {
+  .q-board {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr)) 13rem;
+  }
+}
+
+.q-track-ahead {
+  background-image: linear-gradient(to right, var(--q-track-ahead) 40%, transparent 0);
+  background-size: 9px 3px;
+  background-repeat: repeat-x;
+  background-position: 0 center;
 }
 
 /* Accessible skip link */
@@ -52,8 +185,7 @@ body {
   left: 12px;
   z-index: var(--q-z-toast);
   padding: 8px 14px;
-  border-radius: var(--q-radius-sm);
-  background: var(--q-accent-fill);
+  background: var(--q-accent);
   color: var(--q-on-accent);
   font-weight: 600;
   text-decoration: none;
@@ -65,11 +197,25 @@ body {
 
 /* Visible focus indicator that survives forced-colors: active */
 :where(button, a, input, select, textarea, [tabindex]):focus-visible {
-  outline: 2px solid var(--q-focus-ring);
+  outline: 3px solid var(--q-focus-ring);
   outline-offset: 2px;
 }
 
+/* A strip that scrolls sideways would cut an outer ring off, so its items draw theirs inside. */
+.overflow-x-auto > :focus-visible {
+  outline-offset: -3px;
+}
+
 @media (forced-colors: active) {
+  input:is([type="checkbox"], [type="radio"]) {
+    appearance: auto;
+  }
+
+  [class*="q-train"] {
+    clip-path: none;
+    border: 2px solid CanvasText;
+  }
+
   :where(button, a, input, select, textarea, [tabindex]):focus-visible {
     outline: 2px solid Highlight;
     outline-offset: 2px;

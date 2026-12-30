@@ -58,12 +58,11 @@ out of scope. The admin and any superuser granted the `quant` permission
 (ADR-037) use its research side; deployments, limits and every trading control
 stay admin-only. Both reach `/quant/` from the account dropdown on `/` and
 `/hunter/` (legacy `/quant.html` redirects cleanly via `.htaccess`). All
-four ADR-038 PRs are complete: `apps/quant/` ships Desk Overview, Deployments
-Workspace, 4-step Creation Wizard, lazy tree-shaken ECharts suite, Backtests,
-5-tab Validation & 78/78 B2 Diagnostics Tearsheet, Multi-Run Comparison, Paper
-Trading, Risk & Limits (25-row C2 matrix, budgets, 200-row risk events), Data &
-Instrument Explorer, and Alerts, deployed into `dist/quant/` with legacy
-`frontend/quant.*` retired.
+four ADR-038 PRs are complete: `apps/quant/` ships Overview, Strategies and a
+page for each strategy, the 4-step New strategy page, Backtests, a 5-tab Report with
+all 78 B2 metrics, Compare, the Paper book, Limits (account, 25 portfolio limits,
+budgets and the newest 200 risk events), Data and Alerts, deployed into `dist/quant/`
+with legacy `frontend/quant.*` retired.
 
 ---
 
@@ -90,7 +89,7 @@ Instrument Explorer, and Alerts, deployed into `dist/quant/` with legacy
 | Tier | Technologies |
 | :--- | :--- |
 | Frontend | HTML5, vanilla CSS (no preprocessor/framework), ES modules, CSS-painted static backdrop (plus 2D-canvas arcade games), service worker, Web App Manifest, DOMPurify, marked, self-hosted fonts |
-| Quant frontend | React 19, TypeScript, Vite 6, Tailwind v4, Radix UI, TanStack Query & Table, React Router v7, tree-shaken ECharts, self-hosted Inter & JetBrains Mono (`apps/quant/`, ADR-038) |
+| Quant frontend | React 19, TypeScript, Vite 6, Tailwind v4, Radix UI, TanStack Query & Table, React Router v7, tree-shaken ECharts, self-hosted Barlow & Barlow Semi Condensed (`apps/quant/`, ADR-038) |
 | Build | esbuild (bundling, minification, content hashing) via `scripts/build.mjs` |
 | Backend | FastAPI, Pydantic v2, SQLAlchemy 2 (async) + asyncpg, Alembic, boto3/Amazon Bedrock, structlog, aiokafka, aiosmtplib, httpx; Polars, DuckDB and NumPy in the Quant worker only |
 | Auth | PyJWT (HS256), bcrypt, pyotp (TOTP), qrcode, Have I Been Pwned range API |
@@ -148,7 +147,7 @@ Instrument Explorer, and Alerts, deployed into `dist/quant/` with legacy
 ├── apps/admin/                  # The Admin dashboard in React (ADR-039), served at /admin/ (`/admin.html` lands there); see its README
 ├── apps/quant/                  # Independent Quant UI (ADR-038, PRs 1–4 complete; `base: '/quant/'`, staged into `dist/quant/`)
 │   ├── index.html / public/     # Strict CSP, `noindex, nofollow`, `.htaccess`, `quant-prepaint.js`
-│   ├── src/                     # `--q-*` dark/light tokens, UI primitives, lazy ECharts suite, typed `quant.py` client, Web-Lock JWT SSO + Password/2FA Login, Step-Up TOTP, Job Tracker, `Cmd+K` palette, `AppShell`, all 11 Desk/Research/Paper/Risk/Data/Alerts pages, 13 Vitest/`vitest-axe` suites
+│   ├── src/                     # `--q-*` dark/light tokens, UI primitives, lazy ECharts suite, typed `quant.py` client, Web-Lock JWT SSO + Password/2FA Login, Step-Up TOTP, Job Tracker, `Cmd+K` palette, `AppShell`, 11 lazy pages from Overview to Alerts, 16 Vitest/`vitest-axe` suites
 │   ├── e2e/                     # Playwright E2E (`auth.spec.ts`, `shell.spec.ts`, `desk-core.spec.ts`, `research-charts.spec.ts`, `ops-execution.spec.ts`)
 │   └── scripts/                 # `check-budget.mjs` (<= 120/25 KiB gzip, lazy ECharts) & `check-boundaries.mjs`
 ├── shared/                      # Framework-free TypeScript for the four-app migration (ADR-039): API address, session contract, wire types; not used in production yet

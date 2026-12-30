@@ -2,10 +2,10 @@ import { useMemo } from "react";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import type { ColumnDef } from "@tanstack/react-table";
-import { Activity, ArrowDownUp, Briefcase, CheckCircle2, Layers, RefreshCw, Send, ShieldAlert } from "lucide-react";
+import { RefreshCw } from "lucide-react";
 import { opsKeys, opsQueries } from "@/api/ops-queries";
 import { quantKeys, quantQueries } from "@/api/queries";
-import type { FillOut, OrderOut, PositionOut, TickerExposureOut } from "@/api/types";
+import type { DeploymentNavSeries, FillOut, OrderOut, PositionOut, TickerExposureOut } from "@/api/types";
 import { DrawdownChart, PaperEquityChart } from "@/components/charts/QuantCharts";
 import {
   Badge,
@@ -16,37 +16,64 @@ import {
   DataTable,
   EmptyState,
   ErrorState,
+  Facts,
+  Figures,
   InlineAlert,
   LoadingState,
   MetricCard,
+  PageHeader,
   Tabs,
   TabsContent,
   TabsList,
   TabsTrigger,
 } from "@/components/ui";
 import { isFiniteNumber } from "@/lib/analytics";
-import { fmtDate, fmtMoney, fmtNum, fmtPct, fmtSignedPct, humanize } from "@/lib/format";
+import { fmtDate, fmtDay, fmtMoney, fmtNum, fmtPct, fmtSignedPct, humanize } from "@/lib/format";
+import { strategyHref } from "@/lib/pipeline";
 
-function sideBadge(side: "buy" | "sell") {
-  return <Badge tone={side === "buy" ? "positive" : "negative"}>{side === "buy" ? "Buy" : "Sell"}</Badge>;
+const INTENT_WORDS: Record<OrderOut["intent"], string> = {
+  rebalance: "Rebalance",
+  protective_exit: "Protective exit",
+  liquidation: "Sell everything",
+};
+
+const FAILED_ORDER = new Set(["rejected", "canceled", "cancelled", "expired"]);
+const OPEN_ORDER = new Set(["partially_filled", "pending_new", "accepted", "new"]);
+
+function OrderStatus({ status }: { status: string }) {
+  const key = status.toLowerCase();
+  const tone =
+    key === "filled" ? "positive" : FAILED_ORDER.has(key) ? "negative" : OPEN_ORDER.has(key) ? "accent" : "neutral";
+  return <Badge tone={tone}>{humanize(status)}</Badge>;
 }
 
-function intentBadge(intent: OrderOut["intent"]) {
-  if (intent === "liquidation") return <Badge tone="negative">Liquidation</Badge>;
-  if (intent === "protective_exit") return <Badge tone="warning">Protective exit</Badge>;
-  return <Badge tone="info">Rebalance</Badge>;
-}
+const ticker = (symbol: string) => <span className="q-num font-semibold">{symbol}</span>;
+const sideWord = (side: "buy" | "sell") => (side === "buy" ? "Buy" : "Sell");
+const depth = (value: number | null | undefined) => (isFiniteNumber(value) ? fmtPct(Math.abs(value), 2) : "—");
 
-function orderStatusBadge(status: string) {
-  const s = status.toLowerCase();
-  if (s === "filled") return <Badge tone="positive">Filled</Badge>;
-  if (s === "rejected" || s === "canceled" || s === "cancelled" || s === "expired") {
-    return <Badge tone="negative">{humanize(status)}</Badge>;
-  }
-  if (s === "partially_filled" || s === "pending_new" || s === "accepted" || s === "new") {
-    return <Badge tone="info">{humanize(status)}</Badge>;
-  }
-  return <Badge tone="neutral">{humanize(status)}</Badge>;
+/** One strategy's own share of the paper account. */
+function StrategyValue({ series }: { series: DeploymentNavSeries }) {
+  const last = series.points[series.points.length - 1]!;
+  return (
+    <div className="bg-[var(--q-bg-surface)]">
+      <PaperEquityChart
+        title={series.deployment_name}
+        seriesName="Value"
+        dates={series.points.map((p) => p.session_date)}
+        values={series.points.map((p) => p.nav)}
+        exportFilename={`quant-nav-${series.deployment_name}`}
+      />
+      <Facts
+        className="px-5 pb-5"
+        items={[
+          { label: "Last day", value: fmtSignedPct(last.daily_return, 2) },
+          { label: "Below its last high", value: depth(last.drawdown) },
+          { label: "Share of its full size", value: fmtPct(last.risk_scale, 0) },
+          { label: "Risk budget in use", value: fmtPct(last.risk_budget_use, 0) },
+        ]}
+      />
+    </div>
+  );
 }
 
 export function PaperPage() {
@@ -92,38 +119,30 @@ export function PaperPage() {
     () => [
       {
         accessorKey: "deployment_name",
-        header: "Deployment",
+        header: "Strategy",
+        meta: { wrap: true },
         cell: ({ row }) => (
-          <Link
-            to={`/deployments/${encodeURIComponent(row.original.deployment_id)}`}
-            className="font-medium text-[var(--q-accent)] hover:underline"
-          >
-            {row.original.deployment_name || row.original.deployment_id.slice(0, 8)}
+          <Link to={strategyHref(row.original.deployment_id)} className="font-medium underline underline-offset-4">
+            {row.original.deployment_name || `Strategy ${row.original.deployment_id.slice(0, 8)}`}
           </Link>
         ),
       },
-      {
-        accessorKey: "symbol",
-        header: "Ticker",
-        cell: ({ row }) => (
-          <span className="q-num font-semibold text-[var(--q-text-primary)]">{row.original.symbol}</span>
-        ),
-      },
+      { accessorKey: "symbol", header: "Ticker", cell: ({ row }) => ticker(row.original.symbol) },
       {
         accessorKey: "quantity",
-        header: "Quantity",
+        header: "Shares",
         meta: { align: "end" as const },
         cell: ({ row }) => fmtNum(row.original.quantity, 4),
       },
       {
         accessorKey: "avg_cost",
-        header: "Avg cost",
+        header: "Average cost",
         meta: { align: "end" as const },
-        cell: ({ row }) => (isFiniteNumber(row.original.avg_cost) ? fmtMoney(row.original.avg_cost) : "—"),
+        cell: ({ row }) => fmtMoney(row.original.avg_cost),
       },
       {
         accessorKey: "cost_basis",
-        header: "Cost basis",
+        header: "Paid in total",
         meta: { align: "end" as const },
         cell: ({ row }) => fmtMoney(row.original.cost_basis),
       },
@@ -133,12 +152,24 @@ export function PaperPage() {
 
   const exposureColumns = useMemo<ColumnDef<TickerExposureOut>[]>(
     () => [
+      { accessorKey: "symbol", header: "Ticker", cell: ({ row }) => ticker(row.original.symbol) },
       {
-        accessorKey: "symbol",
-        header: "Ticker",
-        cell: ({ row }) => (
-          <span className="q-num font-semibold text-[var(--q-text-primary)]">{row.original.symbol}</span>
-        ),
+        accessorKey: "quantity",
+        header: "Shares",
+        meta: { align: "end" as const },
+        cell: ({ row }) => fmtNum(row.original.quantity, 4),
+      },
+      {
+        accessorKey: "cost_basis",
+        header: "Paid in total",
+        meta: { align: "end" as const },
+        cell: ({ row }) => fmtMoney(row.original.cost_basis),
+      },
+      {
+        accessorKey: "deployments",
+        header: "Strategies holding it",
+        meta: { align: "end" as const },
+        cell: ({ row }) => fmtNum(row.original.deployments, 0),
       },
       {
         accessorKey: "permaticker",
@@ -146,66 +177,18 @@ export function PaperPage() {
         meta: { align: "end" as const },
         cell: ({ row }) => String(row.original.permaticker),
       },
-      {
-        accessorKey: "quantity",
-        header: "Net quantity",
-        meta: { align: "end" as const },
-        cell: ({ row }) => fmtNum(row.original.quantity, 4),
-      },
-      {
-        accessorKey: "cost_basis",
-        header: "Net cost basis",
-        meta: { align: "end" as const },
-        cell: ({ row }) => fmtMoney(row.original.cost_basis),
-      },
-      {
-        accessorKey: "deployments",
-        header: "Deployments",
-        meta: { align: "end" as const },
-        cell: ({ row }) => fmtNum(row.original.deployments, 0),
-      },
     ],
     [],
   );
 
   const orderColumns = useMemo<ColumnDef<OrderOut>[]>(
     () => [
-      {
-        accessorKey: "created_at",
-        header: "Created",
-        cell: ({ row }) => (
-          <span className="q-num text-xs text-[var(--q-text-secondary)]">{fmtDate(row.original.created_at)}</span>
-        ),
-      },
-      {
-        accessorKey: "symbol",
-        header: "Ticker",
-        cell: ({ row }) => (
-          <span className="q-num font-semibold text-[var(--q-text-primary)]">{row.original.symbol}</span>
-        ),
-      },
-      {
-        accessorKey: "side",
-        header: "Side",
-        cell: ({ row }) => sideBadge(row.original.side),
-      },
-      {
-        accessorKey: "intent",
-        header: "Intent",
-        cell: ({ row }) => intentBadge(row.original.intent),
-      },
-      {
-        accessorKey: "order_type",
-        header: "Type",
-        cell: ({ row }) => (
-          <span className="text-xs text-[var(--q-text-secondary)]">
-            {humanize(row.original.order_type)} ({row.original.time_in_force.toUpperCase()})
-          </span>
-        ),
-      },
+      { accessorKey: "symbol", header: "Ticker", cell: ({ row }) => ticker(row.original.symbol) },
+      { accessorKey: "side", header: "Side", cell: ({ row }) => sideWord(row.original.side) },
+      { accessorKey: "status", header: "Status", cell: ({ row }) => <OrderStatus status={row.original.status} /> },
       {
         accessorKey: "quantity",
-        header: "Quantity",
+        header: "Shares",
         meta: { align: "end" as const },
         cell: ({ row }) => fmtNum(row.original.quantity, 4),
       },
@@ -216,21 +199,32 @@ export function PaperPage() {
         cell: ({ row }) => fmtNum(row.original.filled_quantity, 4),
       },
       {
-        accessorKey: "limit_price",
-        header: "Limit",
-        meta: { align: "end" as const },
-        cell: ({ row }) => (isFiniteNumber(row.original.limit_price) ? fmtMoney(row.original.limit_price) : "—"),
-      },
-      {
         accessorKey: "avg_fill_price",
-        header: "Avg fill",
+        header: "Price paid",
         meta: { align: "end" as const },
-        cell: ({ row }) => (isFiniteNumber(row.original.avg_fill_price) ? fmtMoney(row.original.avg_fill_price) : "—"),
+        cell: ({ row }) => fmtMoney(row.original.avg_fill_price),
       },
       {
-        accessorKey: "status",
-        header: "Status",
-        cell: ({ row }) => orderStatusBadge(row.original.status),
+        accessorKey: "limit_price",
+        header: "Limit price",
+        meta: { align: "end" as const },
+        cell: ({ row }) => fmtMoney(row.original.limit_price),
+      },
+      {
+        id: "intent",
+        header: "Why",
+        accessorFn: (row) => INTENT_WORDS[row.intent] ?? humanize(row.intent),
+        cell: ({ getValue }) => String(getValue()),
+      },
+      {
+        accessorKey: "order_type",
+        header: "Type",
+        cell: ({ row }) => `${humanize(row.original.order_type)} (${row.original.time_in_force.toUpperCase()})`,
+      },
+      {
+        accessorKey: "created_at",
+        header: "Sent",
+        cell: ({ row }) => <span className="q-num">{fmtDate(row.original.created_at)}</span>,
       },
     ],
     [],
@@ -238,35 +232,11 @@ export function PaperPage() {
 
   const fillColumns = useMemo<ColumnDef<FillOut>[]>(
     () => [
-      {
-        accessorKey: "filled_at",
-        header: "Filled",
-        cell: ({ row }) => (
-          <span className="q-num text-xs text-[var(--q-text-secondary)]">{fmtDate(row.original.filled_at)}</span>
-        ),
-      },
-      {
-        accessorKey: "session_date",
-        header: "Session",
-        cell: ({ row }) => (
-          <span className="q-num text-xs text-[var(--q-text-secondary)]">{row.original.session_date}</span>
-        ),
-      },
-      {
-        accessorKey: "symbol",
-        header: "Ticker",
-        cell: ({ row }) => (
-          <span className="q-num font-semibold text-[var(--q-text-primary)]">{row.original.symbol}</span>
-        ),
-      },
-      {
-        accessorKey: "side",
-        header: "Side",
-        cell: ({ row }) => sideBadge(row.original.side),
-      },
+      { accessorKey: "symbol", header: "Ticker", cell: ({ row }) => ticker(row.original.symbol) },
+      { accessorKey: "side", header: "Side", cell: ({ row }) => sideWord(row.original.side) },
       {
         accessorKey: "quantity",
-        header: "Quantity",
+        header: "Shares",
         meta: { align: "end" as const },
         cell: ({ row }) => fmtNum(row.original.quantity, 4),
       },
@@ -278,260 +248,177 @@ export function PaperPage() {
       },
       {
         id: "notional",
-        header: "Notional",
+        header: "Total",
         meta: { align: "end" as const },
         accessorFn: (row) => row.quantity * row.price,
         cell: ({ row }) => fmtMoney(row.original.quantity * row.original.price),
       },
       {
-        accessorKey: "source",
-        header: "Source",
-        cell: ({ row }) => (
-          <Badge tone={row.original.source === "broker" ? "info" : "neutral"}>
-            {row.original.source === "broker" ? "Alpaca paper" : "Internal cross"}
-          </Badge>
-        ),
+        id: "source",
+        header: "Traded with",
+        accessorFn: (row) => (row.source === "broker" ? "Alpaca paper" : "Another strategy"),
+        cell: ({ getValue }) => String(getValue()),
+      },
+      {
+        accessorKey: "session_date",
+        header: "Trading day",
+        cell: ({ row }) => <span className="q-num">{fmtDay(row.original.session_date, { year: true })}</span>,
+      },
+      {
+        accessorKey: "filled_at",
+        header: "Filled",
+        cell: ({ row }) => <span className="q-num">{fmtDate(row.original.filled_at)}</span>,
       },
     ],
     [],
   );
 
   if (isLoading) {
-    return <LoadingState message="Loading paper-trading ledgers…" />;
+    return <LoadingState message="Loading the paper book…" />;
   }
 
   if (firstError) {
     return (
       <ErrorState
-        message={firstError instanceof Error ? firstError.message : "Could not load paper-trading ledgers."}
+        message={firstError instanceof Error ? firstError.message : "Could not load the paper book."}
         onRetry={refreshAll}
       />
     );
   }
 
   const accountNav = navQuery.data?.account ?? [];
-  const deploymentNavs = navQuery.data?.deployments ?? [];
+  const charted = (navQuery.data?.deployments ?? []).filter((series) => series.points.length >= 2);
   const positions = exposureQuery.data?.positions ?? [];
   const byTicker = exposureQuery.data?.by_ticker ?? [];
   const orders = ordersQuery.data?.orders ?? [];
   const fills = fillsQuery.data?.fills ?? [];
-  const latestPoint = accountNav.length > 0 ? accountNav[accountNav.length - 1] : null;
-  const hasAccountDrawdown = accountNav.some((p) => isFiniteNumber(p.drawdown));
-  const paperArmed = overviewQuery.data?.paper_trading_enabled ?? false;
-  const killEngaged = overviewQuery.data?.controls.kill_switch_engaged ?? false;
+  const latest = accountNav[accountNav.length - 1];
+  const share = (value: number) => (latest && latest.equity > 0 ? fmtPct(value / latest.equity, 0) : "—");
+  const paperOn = overviewQuery.data?.paper_trading_enabled ?? false;
+  const halted = overviewQuery.data?.controls.kill_switch_engaged ?? false;
+  const sessions = accountNav.map((p) => p.session_date);
 
   return (
     <div className="space-y-5">
-      {/* Header */}
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div className="space-y-1.5">
-          <div className="flex flex-wrap items-center gap-2">
-            <h1 className="q-display text-2xl font-bold text-[var(--q-text-primary)]">Paper Trading</h1>
-            <Badge tone="warning" icon={<ShieldAlert className="h-3 w-3" />}>
-              Simulated Paper Ledger Only
-            </Badge>
-            <Badge tone={paperArmed ? "positive" : "neutral"}>
-              {paperArmed ? "Paper cycle armed" : "Paper cycle disarmed"}
-            </Badge>
-            {killEngaged && <Badge tone="negative">Kill switch engaged</Badge>}
-          </div>
-          <p className="text-xs text-[var(--q-text-secondary)]">
-            Alpaca paper account equity, netted ticker exposure, sub-ledger allocations, orders, fills, and
-            per-deployment NAV. No live trading capability exists in this platform.
-          </p>
-        </div>
+      <PageHeader
+        title="Paper book"
+        description="What the paper account is worth, what it holds and every order it sent. No real money is involved."
+        actions={
+          <Button
+            variant="ghost"
+            leftIcon={<RefreshCw className="h-4 w-4" />}
+            loading={isRefreshing}
+            onClick={refreshAll}
+          >
+            Refresh
+          </Button>
+        }
+      />
 
-        <Button
-          variant="outline"
-          size="sm"
-          leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
-          loading={isRefreshing}
-          onClick={refreshAll}
-        >
-          Refresh ledgers
-        </Button>
-      </div>
-
-      {!paperArmed && (
-        <InlineAlert tone="info" title="Paper trading is currently dark">
-          Orders are not routed to Alpaca Paper while <code>QUANT_PAPER_TRADING_ENABLED</code> is off on either the API
-          or the worker. Historical simulated ledgers below remain readable.
+      {halted && (
+        <InlineAlert tone="negative" title="All trading is stopped">
+          The kill switch is on, so no order is sent. The owner can allow trading again on Overview.
+        </InlineAlert>
+      )}
+      {overviewQuery.data && !paperOn && (
+        <InlineAlert tone="info" title="Paper trading is switched off">
+          No order is sent until <code>QUANT_PAPER_TRADING_ENABLED</code> is on for both the site and the worker. Past
+          records stay here to read.
         </InlineAlert>
       )}
 
-      {/* Top KPI Strip */}
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-        <MetricCard
-          label="Paper Equity"
-          value={latestPoint ? fmtMoney(latestPoint.equity) : "—"}
-          hint={latestPoint ? `Session ${latestPoint.session_date}` : "No ledger recorded"}
-          icon={<Activity className="h-4 w-4" />}
-        />
-        <MetricCard
-          label="Paper Cash"
-          value={latestPoint ? fmtMoney(latestPoint.cash) : "—"}
-          hint={
-            latestPoint && latestPoint.equity > 0
-              ? `${fmtPct(latestPoint.cash / latestPoint.equity, 1)} of equity`
-              : undefined
-          }
-          icon={<Briefcase className="h-4 w-4" />}
-        />
-        <MetricCard
-          label="Gross Exposure"
-          value={latestPoint ? fmtMoney(latestPoint.gross_exposure) : "—"}
-          hint={
-            latestPoint && latestPoint.equity > 0
-              ? `${fmtNum(latestPoint.gross_exposure / latestPoint.equity, 2)}× equity`
-              : undefined
-          }
-          icon={<ArrowDownUp className="h-4 w-4" />}
-        />
-        <MetricCard
-          label="Account Drawdown"
-          value={latestPoint && isFiniteNumber(latestPoint.drawdown) ? fmtPct(latestPoint.drawdown, 2) : "—"}
-          hint={
-            latestPoint && isFiniteNumber(latestPoint.daily_return)
-              ? `Day ${fmtSignedPct(latestPoint.daily_return, 2)}`
-              : undefined
-          }
-          icon={<ShieldAlert className="h-4 w-4" />}
-          tone={
-            latestPoint && isFiniteNumber(latestPoint.drawdown) && Math.abs(latestPoint.drawdown) >= 0.05
-              ? "warning"
-              : "default"
-          }
-        />
-        <MetricCard
-          label="Netted Positions"
-          value={fmtNum(byTicker.length, 0)}
-          hint={`${orders.length} orders · ${fills.length} fills`}
-          icon={<Layers className="h-4 w-4" />}
-        />
-      </div>
+      {latest && (
+        <Figures>
+          <MetricCard
+            label="Account value"
+            value={fmtMoney(latest.equity, 0)}
+            hint={`At the close on ${fmtDay(latest.session_date)}`}
+          />
+          <MetricCard
+            label="Last day"
+            value={fmtSignedPct(latest.daily_return, 2)}
+            tone={!latest.daily_return ? "default" : latest.daily_return > 0 ? "positive" : "negative"}
+          />
+          <MetricCard label="Below its last high" value={depth(latest.drawdown)} />
+          <MetricCard
+            label="Invested"
+            value={fmtMoney(latest.gross_exposure, 0)}
+            hint={`${share(latest.gross_exposure)} of the account`}
+          />
+          <MetricCard label="Cash" value={fmtMoney(latest.cash, 0)} hint={`${share(latest.cash)} of the account`} />
+        </Figures>
+      )}
 
-      {/* Sub-Tabs */}
       <Tabs defaultValue="equity">
         <TabsList>
-          <TabsTrigger value="equity">
-            <Activity className="h-3.5 w-3.5" aria-hidden="true" />
-            Account Equity
-          </TabsTrigger>
-          <TabsTrigger value="positions">
-            <Briefcase className="h-3.5 w-3.5" aria-hidden="true" />
-            Positions &amp; Exposure ({byTicker.length})
-          </TabsTrigger>
-          <TabsTrigger value="orders">
-            <Send className="h-3.5 w-3.5" aria-hidden="true" />
-            Orders ({orders.length})
-          </TabsTrigger>
-          <TabsTrigger value="fills">
-            <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-            Fills ({fills.length})
-          </TabsTrigger>
-          <TabsTrigger value="deployments">
-            <Layers className="h-3.5 w-3.5" aria-hidden="true" />
-            Deployment NAV ({deploymentNavs.length})
-          </TabsTrigger>
+          <TabsTrigger value="equity">Value</TabsTrigger>
+          <TabsTrigger value="positions">Holdings ({byTicker.length})</TabsTrigger>
+          <TabsTrigger value="orders">Orders ({orders.length})</TabsTrigger>
+          <TabsTrigger value="fills">Fills ({fills.length})</TabsTrigger>
+          <TabsTrigger value="deployments">By strategy ({charted.length})</TabsTrigger>
         </TabsList>
 
-        {/* Tab 1: Account Equity & Drawdown */}
-        <TabsContent value="equity" className="space-y-4">
+        <TabsContent value="equity" className="space-y-5">
           <PaperEquityChart
-            title="Paper Account Equity & Cash"
-            description="Daily Alpaca paper account equity (solid) and cash balance (dashed) in USD."
-            seriesName="Paper Equity"
-            dates={accountNav.map((p) => p.session_date)}
+            title="Account value and cash"
+            seriesName="Account value"
+            dates={sessions}
             values={accountNav.map((p) => p.equity)}
             secondaryName="Cash"
             secondaryValues={accountNav.map((p) => p.cash)}
             exportFilename="quant-paper-account-equity"
-            emptyTitle="No paper NAV yet"
-            emptyDescription="Account equity is recorded once the daily paper trading cycle runs."
           />
-
-          {accountNav.length >= 2 && hasAccountDrawdown && (
-            <DrawdownChart
-              dates={accountNav.map((p) => p.session_date)}
-              drawdown={accountNav.map((p) => p.drawdown ?? 0)}
-            />
+          {accountNav.length >= 2 && accountNav.some((p) => isFiniteNumber(p.drawdown)) && (
+            <DrawdownChart dates={sessions} drawdown={accountNav.map((p) => p.drawdown ?? 0)} />
           )}
         </TabsContent>
 
-        {/* Tab 2: Positions & Netted Exposure */}
-        <TabsContent value="positions" className="space-y-4">
+        <TabsContent value="positions" className="space-y-5">
           <Card>
-            <CardHeader
-              title="Netted Exposure by Ticker"
-              description="Combined paper positions netted across all active deployments, largest cost basis first."
-              icon={<ArrowDownUp className="h-4 w-4" />}
-              meta={byTicker.length}
-            />
+            <CardHeader title="What the account holds" description="All strategies added together, largest first." />
             <CardContent>
               {byTicker.length === 0 ? (
-                <EmptyState
-                  title="No netted exposure yet"
-                  description="Netted positions appear here once deployments hold paper shares."
-                />
+                <EmptyState title="Nothing held yet" description="Holdings show up after the first order fills." />
               ) : (
                 <DataTable
-                  caption="Netted paper exposure by ticker"
+                  caption="Holdings by ticker"
                   data={byTicker}
                   columns={exposureColumns}
-                  searchPlaceholder="Search ticker…"
+                  searchPlaceholder="Search ticker"
                   csvFilename="quant-paper-exposure-by-ticker.csv"
                 />
               )}
             </CardContent>
           </Card>
 
-          <Card>
-            <CardHeader
-              title="Allocations by Deployment"
-              description="Non-zero virtual sub-ledger holdings owned by each strategy deployment."
-              icon={<Layers className="h-4 w-4" />}
-              meta={positions.length}
-            />
-            <CardContent>
-              {positions.length === 0 ? (
-                <EmptyState
-                  title="No paper positions yet"
-                  description="Sub-ledger holdings are written after fills settle in the trading cycle."
-                />
-              ) : (
+          {positions.length > 0 && (
+            <Card>
+              <CardHeader title="Which strategy owns what" />
+              <CardContent>
                 <DataTable
-                  caption="Paper positions by deployment"
+                  caption="Holdings by strategy"
                   data={positions}
                   columns={positionColumns}
-                  searchPlaceholder="Filter deployment or ticker…"
-                  csvFilename="quant-paper-positions-by-deployment.csv"
+                  searchPlaceholder="Search strategy or ticker"
+                  csvFilename="quant-paper-holdings-by-strategy.csv"
                 />
-              )}
-            </CardContent>
-          </Card>
+              </CardContent>
+            </Card>
+          )}
         </TabsContent>
 
-        {/* Tab 3: Orders */}
         <TabsContent value="orders">
           <Card>
-            <CardHeader
-              title="Paper Orders"
-              description="Up to 200 newest broker orders routed to Alpaca Paper (rebalance, protective exit, and liquidation intents)."
-              icon={<Send className="h-4 w-4" />}
-              meta={orders.length}
-            />
+            <CardHeader title="Orders sent to Alpaca paper" description="The newest 200." />
             <CardContent>
               {orders.length === 0 ? (
-                <EmptyState
-                  title="No paper orders yet"
-                  description="Orders appear here once the trading cycle submits netted instructions."
-                />
+                <EmptyState title="No orders yet" description="The worker sends them during its daily run." />
               ) : (
                 <DataTable
                   caption="Paper orders, newest first"
                   data={orders}
                   columns={orderColumns}
-                  searchPlaceholder="Search ticker, intent, or status…"
+                  searchPlaceholder="Search ticker, status or reason"
                   csvFilename="quant-paper-orders.csv"
                 />
               )}
@@ -539,60 +426,40 @@ export function PaperPage() {
           </Card>
         </TabsContent>
 
-        {/* Tab 4: Fills */}
-        <TabsContent value="fills" className="space-y-4">
+        <TabsContent value="fills">
           <Card>
             <CardHeader
-              title="Paper Fills"
-              description="Up to 200 newest execution fills, distinguishing Alpaca Paper broker fills from internal cross fills."
-              icon={<CheckCircle2 className="h-4 w-4" />}
-              meta={fills.length}
+              title="Fills"
+              description="The newest 200. When two strategies want opposite sides of a ticker, they trade with each other first."
             />
-            <CardContent>
+            <CardContent className="space-y-4">
               {fills.length === 0 ? (
-                <EmptyState title="No fills yet" description="Execution fills appear here once paper orders execute." />
+                <EmptyState title="No fills yet" description="A fill shows up here once an order goes through." />
               ) : (
                 <DataTable
                   caption="Paper fills, newest first"
                   data={fills}
                   columns={fillColumns}
-                  searchPlaceholder="Search ticker or source…"
+                  searchPlaceholder="Search ticker"
                   csvFilename="quant-paper-fills.csv"
                 />
               )}
+              <p className="max-w-prose text-sm text-[var(--q-text-secondary)]">
+                Slippage is not shown, because the price at the moment of the decision is not recorded. Paper fills
+                never change the costs a backtest assumes.
+              </p>
             </CardContent>
           </Card>
-
-          <InlineAlert tone="info" title="Execution slippage">
-            Slippage against decision price is not computed until decision-price telemetry is added to the fill ledger
-            contract. Paper fills never calibrate backtest cost tables (ADR-035).
-          </InlineAlert>
         </TabsContent>
 
-        {/* Tab 5: Per-Deployment NAV */}
-        <TabsContent value="deployments" className="space-y-4">
-          {!deploymentNavs.some((series) => series.points.length >= 2) ? (
+        <TabsContent value="deployments" className="space-y-5">
+          {charted.length === 0 ? (
             <EmptyState
-              title="No per-deployment NAV history yet"
-              description="Each active deployment plots its own dollar sub-ledger NAV once at least two daily sessions are recorded."
+              title="No strategy has a history yet"
+              description="Each strategy gets its own chart after two days on paper."
             />
           ) : (
-            deploymentNavs.map((series) => {
-              if (series.points.length < 2) return null;
-              const last = series.points[series.points.length - 1]!;
-              return (
-                <div key={series.deployment_id} className="space-y-2">
-                  <PaperEquityChart
-                    title={`${series.deployment_name} — Sub-Ledger NAV`}
-                    description={`Latest session ${last.session_date} · Drawdown ${fmtPct(last.drawdown, 2)} · Daily return ${fmtSignedPct(last.daily_return, 2)} · Risk scale ${fmtNum(last.risk_scale, 2)} · Risk budget use ${fmtPct(last.risk_budget_use, 1)}`}
-                    seriesName="NAV (USD)"
-                    dates={series.points.map((p) => p.session_date)}
-                    values={series.points.map((p) => p.nav)}
-                    exportFilename={`quant-nav-${series.deployment_name}`}
-                  />
-                </div>
-              );
-            })
+            charted.map((series) => <StrategyValue key={series.deployment_id} series={series} />)
           )}
         </TabsContent>
       </Tabs>

@@ -2,11 +2,11 @@ import { useCallback, useMemo } from "react";
 import { Badge } from "@/components/ui/Badge";
 import { EmptyState } from "@/components/ui/States";
 import { computeMonthlyAnnualReturns, isFiniteNumber, type AlignedComparisonSeries } from "@/lib/analytics";
-import { fmtMoney, fmtNum, fmtPct, fmtSignedPct, humanize } from "@/lib/format";
+import { fmtAxis, fmtDay, fmtMoney, fmtNum, fmtPct, fmtSignedPct, humanize } from "@/lib/format";
 import { ChartCard } from "./ChartCard";
 import { buildTooltipNode, type ChartPalette } from "./echarts-core";
 
-const MONTH_LABELS = [
+const YEAR_COLUMNS = [
   "Jan",
   "Feb",
   "Mar",
@@ -19,254 +19,318 @@ const MONTH_LABELS = [
   "Oct",
   "Nov",
   "Dec",
-  "Annual",
+  "Year",
 ] as const;
 
-const SERIES_DASHES: ReadonlyArray<"solid" | "dashed" | "dotted" | number[]> = [
-  "solid",
-  "dashed",
-  "dotted",
-  [8, 3, 2, 3],
-];
+/** Each series has its own dash as well as its own colour. */
+const DASHES: ReadonlyArray<"solid" | number[]> = ["solid", [7, 4], [2, 3], [9, 3, 2, 3]];
 
-function tooltipContainerStyle(palette: ChartPalette) {
+const FONT_SIZE = 13;
+
+const day = (value: string) => fmtDay(value, { year: true });
+
+const month = (value: string) => {
+  const date = new Date(`${value.slice(0, 7)}-01T00:00:00`);
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString("en-US", { month: "short", year: "numeric" });
+};
+
+/** Axis dates say no more than they need, and never the same month twice in a row. */
+function axisDate(dates: readonly string[]): (value: string) => string {
+  if (dates[0]?.slice(0, 4) === dates.at(-1)?.slice(0, 4)) return (value) => fmtDay(value);
+  const months = new Set(dates.map((date) => date.slice(0, 7))).size;
+  return months === dates.length || months > 24 ? month : day;
+}
+
+const lastOf = (values: ReadonlyArray<number | null>) => values.filter(isFiniteNumber).at(-1);
+
+// --- Shared parts ---
+
+function axisText(palette: ChartPalette) {
+  return { color: palette.textSecondary, fontFamily: palette.font, fontSize: FONT_SIZE };
+}
+
+function tooltipBox(palette: ChartPalette) {
   return {
-    backgroundColor: palette.bgElevated,
-    borderColor: palette.borderDefault,
-    borderWidth: 1,
-    textStyle: { color: palette.textPrimary, fontFamily: palette.fontSans, fontSize: 12 },
+    backgroundColor: palette.plate,
+    borderColor: palette.track,
+    borderWidth: 2,
+    borderRadius: 0,
+    confine: true,
+    textStyle: { color: palette.text, fontFamily: palette.font, fontSize: 14 },
   };
 }
 
-// --- 1. Equity & Frictionless NAV Curve ---
+interface LineSeries {
+  name: string;
+  values: ReadonlyArray<number | null | undefined>;
+  color?: string;
+  area?: boolean;
+  /** Draw it in its own panel under the first one, with its own axis. */
+  panel?: "lower";
+}
+
+interface TimeOptions {
+  dates: readonly string[];
+  series: readonly LineSeries[];
+  format: (value: number) => string;
+  axis: "pct" | "num" | "money";
+  formatDate?: (date: string) => string;
+  /** Upper end of the axis, where the data has a natural one. */
+  max?: number;
+  /** Let the axis start away from zero. */
+  scale?: boolean;
+  zeroLine?: boolean;
+}
+
+/** One or more lines over time, with a zoom slider and one tooltip for every line. */
+function timeOption(
+  palette: ChartPalette,
+  { dates, series, format, axis, formatDate = day, max, scale = false, zeroLine = false }: TimeOptions,
+) {
+  const lower = series.some((line) => line.panel === "lower");
+  const legend = series.length > 1 && !lower;
+  // Long names get a line each, so none is cut off on a phone.
+  const stacked = legend && series.some((line) => line.name.length > 16);
+  const top = stacked ? 20 + series.length * 22 : legend ? 44 : lower ? 28 : 12;
+  const side = { left: axis === "money" ? 84 : 56, right: 16 };
+  const grids = lower
+    ? [
+        { ...side, top, height: "46%" },
+        { ...side, top: "68%", bottom: 64 },
+      ]
+    : [{ ...side, top, bottom: 64 }];
+  const labelDate = axisDate(dates);
+  const upperName = series.find((line) => line.panel !== "lower")?.name;
+  const lowerName = series.find((line) => line.panel === "lower")?.name;
+
+  return {
+    animation: false,
+    backgroundColor: "transparent",
+    grid: grids,
+    axisPointer: { link: [{ xAxisIndex: "all" }] },
+    tooltip: {
+      trigger: "axis",
+      ...tooltipBox(palette),
+      formatter: (params: unknown) => {
+        const list = (Array.isArray(params) ? params : []) as Array<{
+          axisValue?: string;
+          seriesName?: string;
+          value?: unknown;
+          color?: string;
+        }>;
+        return buildTooltipNode(
+          formatDate(String(list[0]?.axisValue ?? "")),
+          list.map((item) => ({
+            label: String(item.seriesName ?? ""),
+            value: isFiniteNumber(item.value) ? format(item.value) : "—",
+            color: typeof item.color === "string" ? item.color : undefined,
+          })),
+        );
+      },
+    },
+    ...(legend
+      ? {
+          legend: {
+            top: 0,
+            left: 0,
+            orient: stacked ? "vertical" : "horizontal",
+            itemWidth: 34,
+            // The dash alone says which series it is.
+            itemStyle: { opacity: 0 },
+            itemGap: stacked ? 8 : 20,
+            textStyle: { color: palette.text, fontFamily: palette.font, fontSize: FONT_SIZE },
+          },
+        }
+      : {}),
+    dataZoom: [
+      {
+        type: "slider",
+        xAxisIndex: grids.map((_, index) => index),
+        height: 18,
+        bottom: 6,
+        showDetail: false,
+        brushSelect: false,
+        borderColor: palette.rule,
+        fillerColor: "transparent",
+        handleStyle: { color: palette.plate, borderColor: palette.track },
+        moveHandleStyle: { color: palette.track },
+        dataBackground: { lineStyle: { color: palette.rule }, areaStyle: { color: palette.rule } },
+        selectedDataBackground: {
+          lineStyle: { color: palette.textSecondary },
+          areaStyle: { color: palette.textSecondary },
+        },
+      },
+    ],
+    xAxis: grids.map((_, index) => ({
+      type: "category",
+      gridIndex: index,
+      data: [...dates],
+      boundaryGap: false,
+      axisTick: { show: false },
+      axisLine: { onZero: false, lineStyle: { color: palette.track } },
+      axisLabel: {
+        ...axisText(palette),
+        show: index === grids.length - 1,
+        hideOverlap: true,
+        formatter: labelDate,
+      },
+    })),
+    yAxis: grids.map((_, index) => ({
+      type: "value",
+      gridIndex: index,
+      scale,
+      splitNumber: index === 1 ? 2 : 5,
+      ...(max === undefined ? {} : { max }),
+      ...(lower
+        ? {
+            name: index === 0 ? upperName : lowerName,
+            nameLocation: "end",
+            nameGap: 10,
+            nameTextStyle: { ...axisText(palette), color: palette.text, fontWeight: 600, align: "left" },
+          }
+        : {}),
+      splitLine: { lineStyle: { color: palette.rule } },
+      axisLabel: { ...axisText(palette), formatter: (value: number) => fmtAxis(value, axis) },
+    })),
+    series: series.map((line, index) => {
+      const color = line.color ?? palette.series[index % palette.series.length];
+      const panel = line.panel === "lower" ? 1 : 0;
+      return {
+        name: line.name,
+        type: "line",
+        xAxisIndex: panel,
+        yAxisIndex: panel,
+        showSymbol: false,
+        connectNulls: true,
+        data: line.values.map((value) => (isFiniteNumber(value) ? value : null)),
+        lineStyle: { width: 2, color, type: DASHES[index % DASHES.length] },
+        itemStyle: { color },
+        ...(line.area ? { areaStyle: { color, opacity: 0.18 } } : {}),
+        ...(zeroLine
+          ? {
+              markLine: {
+                silent: true,
+                symbol: "none",
+                label: { show: false },
+                lineStyle: { color: palette.track, type: "solid", width: 1 },
+                data: [{ yAxis: 0 }],
+              },
+            }
+          : {}),
+      };
+    }),
+  };
+}
+
+function CheckBadge({ passed }: { passed: boolean }) {
+  return <Badge tone={passed ? "positive" : "negative"}>{passed ? "Passed" : "Failed"}</Badge>;
+}
+
+// --- Growth ---
 
 export function EquityCurveChart({
-  dates,
-  nav,
-  frictionlessNav,
+  dates = [],
+  nav = [],
+  frictionlessNav = [],
 }: {
   dates?: string[];
   nav?: number[];
   frictionlessNav?: number[];
 }) {
-  const valid = Boolean(dates && nav && dates.length >= 2 && nav.some(isFiniteNumber));
+  const valid = dates.length >= 2 && nav.some(isFiniteNumber);
+  const hasFree = frictionlessNav.some(isFiniteNumber);
 
   const buildOption = useCallback(
-    (palette: ChartPalette) => ({
-      animation: false,
-      backgroundColor: "transparent",
-      grid: { left: 56, right: 20, top: 36, bottom: 52 },
-      tooltip: {
-        trigger: "axis",
-        ...tooltipContainerStyle(palette),
-        formatter: (params: unknown) => {
-          const list = Array.isArray(params) ? params : [];
-          const first = list[0] as { axisValueLabel?: string } | undefined;
-          return buildTooltipNode(
-            String(first?.axisValueLabel ?? ""),
-            list.map((item) => {
-              const p = item as { seriesName?: string; value?: unknown; color?: string };
-              return {
-                label: String(p.seriesName ?? ""),
-                value: isFiniteNumber(p.value) ? fmtNum(p.value, 3) : "—",
-                color: typeof p.color === "string" ? p.color : undefined,
-              };
-            }),
-          );
-        },
-      },
-      legend: {
-        top: 4,
-        left: 0,
-        textStyle: { color: palette.textSecondary, fontFamily: palette.fontSans, fontSize: 12 },
-      },
-      dataZoom: [
-        { type: "inside", xAxisIndex: 0 },
-        {
-          type: "slider",
-          xAxisIndex: 0,
-          height: 18,
-          bottom: 6,
-          borderColor: palette.borderSubtle,
-          textStyle: { color: palette.textMuted, fontFamily: palette.fontMono, fontSize: 10 },
-        },
-      ],
-      xAxis: {
-        type: "category",
-        data: dates ?? [],
-        axisLine: { lineStyle: { color: palette.borderDefault } },
-        axisLabel: { color: palette.textMuted, fontFamily: palette.fontMono, fontSize: 11 },
-      },
-      yAxis: {
-        type: "value",
+    (palette: ChartPalette) =>
+      timeOption(palette, {
+        dates,
         scale: true,
-        splitLine: { lineStyle: { color: palette.borderSubtle } },
-        axisLabel: {
-          color: palette.textMuted,
-          fontFamily: palette.fontMono,
-          fontSize: 11,
-          formatter: (v: number) => fmtNum(v, 2),
-        },
-      },
-      series: [
-        {
-          name: "Net NAV",
-          type: "line",
-          showSymbol: false,
-          data: nav ?? [],
-          lineStyle: { width: 2, color: palette.series[0], type: "solid" },
-          itemStyle: { color: palette.series[0] },
-        },
-        ...(frictionlessNav && frictionlessNav.some(isFiniteNumber)
-          ? [
-              {
-                name: "Frictionless NAV",
-                type: "line",
-                showSymbol: false,
-                data: frictionlessNav,
-                lineStyle: { width: 1.75, color: palette.series[1], type: "dashed" },
-                itemStyle: { color: palette.series[1] },
-              },
-            ]
-          : []),
-      ],
-    }),
-    [dates, frictionlessNav, nav],
+        axis: "num",
+        format: (v) => fmtNum(v, 3),
+        series: [
+          { name: "After costs", values: nav },
+          ...(hasFree ? [{ name: "Before costs", values: frictionlessNav }] : []),
+        ],
+      }),
+    [dates, frictionlessNav, hasFree, nav],
   );
 
-  const tableRows = useMemo(() => {
-    if (!dates || !nav) return [];
-    const hasFrict = Boolean(frictionlessNav && frictionlessNav.some(isFiniteNumber));
-    return dates.map((d, i) =>
-      hasFrict ? [d, fmtNum(nav[i], 3), fmtNum(frictionlessNav?.[i], 3)] : [d, fmtNum(nav[i], 3)],
-    );
-  }, [dates, frictionlessNav, nav]);
+  const tableRows = useMemo(
+    () => dates.map((d, i) => [day(d), fmtNum(nav[i], 3), ...(hasFree ? [fmtNum(frictionlessNav[i], 3)] : [])]),
+    [dates, frictionlessNav, hasFree, nav],
+  );
 
   if (!valid) {
-    return <EmptyState title="No weekly equity curve" description="Weekly NAV series was not recorded for this run." />;
+    return <EmptyState title="No growth chart" description="This test did not record its weekly values." />;
   }
 
-  const hasFrict = Boolean(frictionlessNav && frictionlessNav.some(isFiniteNumber));
-  const lastNet = [...(nav ?? [])].reverse().find(isFiniteNumber);
-  const lastFrict = hasFrict ? [...(frictionlessNav ?? [])].reverse().find(isFiniteNumber) : null;
-  const summary = `${dates![0]} to ${dates![dates!.length - 1]} (${dates!.length} weekly points). Net NAV ends at ${fmtNum(lastNet, 3)}${lastFrict !== null ? `; Frictionless NAV ends at ${fmtNum(lastFrict, 3)}` : ""}.`;
+  const last = lastOf(nav);
+  const lastFree = lastOf(frictionlessNav);
+  const summary = `1 at the start grows to ${fmtNum(last, 2)} by ${day(dates[dates.length - 1]!)}${
+    hasFree ? `, or ${fmtNum(lastFree, 2)} if trading cost nothing` : ""
+  }.`;
 
   return (
     <ChartCard
-      title="Equity Curve (Net vs Frictionless NAV)"
-      description="Solid line = net of costs; dashed line = frictionless pre-cost NAV."
+      title="Growth"
       summary={summary}
       exportFilename="quant-equity-curve"
       buildOption={buildOption}
-      tableColumns={
-        hasFrict
-          ? [{ label: "Date" }, { label: "Net NAV", align: "end" }, { label: "Frictionless NAV", align: "end" }]
-          : [{ label: "Date" }, { label: "Net NAV", align: "end" }]
-      }
+      tableColumns={[
+        { label: "Week" },
+        { label: "After costs", align: "end" },
+        ...(hasFree ? [{ label: "Before costs", align: "end" as const }] : []),
+      ]}
       tableRows={tableRows}
     />
   );
 }
 
-// --- 2. Underwater Drawdown ---
+// --- Drawdown ---
 
-export function DrawdownChart({ dates, drawdown }: { dates?: string[]; drawdown?: number[] }) {
-  // Backend stores drawdowns as non-negative magnitudes (or negative in older fixtures).
-  // Display underwater strictly <= 0 so peak-to-trough depth reads intuitively downward.
-  const underwater = useMemo(
-    () => (drawdown ?? []).map((v) => (isFiniteNumber(v) ? (v > 0 ? -v : v) : null)),
-    [drawdown],
-  );
-
-  const valid = Boolean(dates && dates.length >= 2 && underwater.some(isFiniteNumber));
+export function DrawdownChart({ dates = [], drawdown = [] }: { dates?: string[]; drawdown?: number[] }) {
+  // The server stores depth as a positive number. Below zero reads as a fall.
+  const depth = useMemo(() => drawdown.map((v) => (isFiniteNumber(v) ? 0 - Math.abs(v) : null)), [drawdown]);
+  const valid = dates.length >= 2 && depth.some(isFiniteNumber);
 
   const buildOption = useCallback(
-    (palette: ChartPalette) => ({
-      animation: false,
-      backgroundColor: "transparent",
-      grid: { left: 56, right: 20, top: 20, bottom: 52 },
-      tooltip: {
-        trigger: "axis",
-        ...tooltipContainerStyle(palette),
-        formatter: (params: unknown) => {
-          const list = Array.isArray(params) ? params : [];
-          const p = list[0] as { axisValueLabel?: string; value?: unknown } | undefined;
-          return buildTooltipNode(String(p?.axisValueLabel ?? ""), [
-            {
-              label: "Drawdown",
-              value: isFiniteNumber(p?.value) ? fmtPct(p.value, 2) : "—",
-              color: palette.negative,
-            },
-          ]);
-        },
-      },
-      dataZoom: [
-        { type: "inside", xAxisIndex: 0 },
-        {
-          type: "slider",
-          xAxisIndex: 0,
-          height: 18,
-          bottom: 6,
-          borderColor: palette.borderSubtle,
-          textStyle: { color: palette.textMuted, fontFamily: palette.fontMono, fontSize: 10 },
-        },
-      ],
-      xAxis: {
-        type: "category",
-        data: dates ?? [],
-        axisLine: { lineStyle: { color: palette.borderDefault } },
-        axisLabel: { color: palette.textMuted, fontFamily: palette.fontMono, fontSize: 11 },
-      },
-      yAxis: {
-        type: "value",
+    (palette: ChartPalette) =>
+      timeOption(palette, {
+        dates,
+        axis: "pct",
         max: 0,
-        splitLine: { lineStyle: { color: palette.borderSubtle } },
-        axisLabel: {
-          color: palette.textMuted,
-          fontFamily: palette.fontMono,
-          fontSize: 11,
-          formatter: (v: number) => fmtPct(v, 0),
-        },
-      },
-      series: [
-        {
-          name: "Underwater Drawdown",
-          type: "line",
-          showSymbol: false,
-          data: underwater,
-          lineStyle: { width: 1.75, color: palette.negative },
-          itemStyle: { color: palette.negative },
-          areaStyle: { color: palette.negative, opacity: 0.16 },
-        },
-      ],
-    }),
-    [dates, underwater],
+        format: (v) => fmtPct(v, 2),
+        series: [{ name: "Below its last high", values: depth, color: palette.negative, area: true }],
+      }),
+    [dates, depth],
   );
 
-  const tableRows = useMemo(() => (dates ?? []).map((d, i) => [d, fmtPct(underwater[i], 2)]), [dates, underwater]);
+  const tableRows = useMemo(() => dates.map((d, i) => [day(d), fmtPct(depth[i], 2)]), [dates, depth]);
 
   if (!valid) {
-    return <EmptyState title="No drawdown series" description="Underwater drawdown points were not recorded." />;
+    return <EmptyState title="No drawdown chart" description="This test did not record its falls." />;
   }
 
-  const deepest = Math.min(...underwater.filter(isFiniteNumber));
-  const summary = `Deepest weekly underwater drawdown: ${fmtPct(deepest, 2)} across ${dates!.length} observations.`;
-
+  const deepest = Math.min(...depth.filter(isFiniteNumber));
+  const when = dates[depth.indexOf(deepest)];
   return (
     <ChartCard
-      title="Underwater Drawdown"
-      description="Peak-to-trough decline from running high-water mark."
-      summary={summary}
-      heightClass="h-60"
+      title="Drawdown"
+      summary={
+        deepest === 0
+          ? "It never closed a week below its last high."
+          : `At its lowest it was ${fmtPct(Math.abs(deepest), 2)} below its last high${when ? `, on ${day(when)}` : ""}.`
+      }
+      heightClass="h-64"
       exportFilename="quant-drawdown"
       buildOption={buildOption}
-      tableColumns={[{ label: "Date" }, { label: "Drawdown", align: "end" }]}
+      tableColumns={[{ label: "Date" }, { label: "Below its last high", align: "end" }]}
       tableRows={tableRows}
     />
   );
 }
 
-// --- 3. Rolling 36-Month Sharpe ---
+// --- Rolling Sharpe ---
 
 export interface RollingSharpePoint {
   month: string;
@@ -280,111 +344,43 @@ export function RollingSharpeChart({
   points: ReadonlyArray<RollingSharpePoint>;
   positiveShare?: number | null;
 }) {
-  const valid = points.length >= 2 && points.some((p) => isFiniteNumber(p.sharpe));
+  const values = points.map((p) => p.sharpe).filter(isFiniteNumber);
 
   const buildOption = useCallback(
-    (palette: ChartPalette) => ({
-      animation: false,
-      backgroundColor: "transparent",
-      grid: { left: 52, right: 20, top: 24, bottom: 52 },
-      tooltip: {
-        trigger: "axis",
-        ...tooltipContainerStyle(palette),
-        formatter: (params: unknown) => {
-          const list = Array.isArray(params) ? params : [];
-          const p = list[0] as { axisValueLabel?: string; value?: unknown } | undefined;
-          return buildTooltipNode(String(p?.axisValueLabel ?? ""), [
-            {
-              label: "36m Rolling Sharpe",
-              value: isFiniteNumber(p?.value) ? fmtNum(p.value, 2) : "—",
-              color: palette.series[0],
-            },
-          ]);
-        },
-      },
-      dataZoom: [
-        { type: "inside", xAxisIndex: 0 },
-        {
-          type: "slider",
-          xAxisIndex: 0,
-          height: 18,
-          bottom: 6,
-          borderColor: palette.borderSubtle,
-          textStyle: { color: palette.textMuted, fontFamily: palette.fontMono, fontSize: 10 },
-        },
-      ],
-      xAxis: {
-        type: "category",
-        data: points.map((p) => p.month),
-        axisLine: { lineStyle: { color: palette.borderDefault } },
-        axisLabel: { color: palette.textMuted, fontFamily: palette.fontMono, fontSize: 11 },
-      },
-      yAxis: {
-        type: "value",
-        splitLine: { lineStyle: { color: palette.borderSubtle } },
-        axisLabel: {
-          color: palette.textMuted,
-          fontFamily: palette.fontMono,
-          fontSize: 11,
-          formatter: (v: number) => fmtNum(v, 1),
-        },
-      },
-      series: [
-        {
-          name: "Rolling 36m Sharpe",
-          type: "line",
-          showSymbol: false,
-          data: points.map((p) => p.sharpe),
-          lineStyle: { width: 2, color: palette.series[0] },
-          itemStyle: { color: palette.series[0] },
-          markLine: {
-            silent: true,
-            symbol: "none",
-            lineStyle: { color: palette.textMuted, type: "dashed", width: 1 },
-            data: [{ yAxis: 0, name: "Zero" }],
-          },
-        },
-      ],
-    }),
+    (palette: ChartPalette) =>
+      timeOption(palette, {
+        dates: points.map((p) => p.month),
+        formatDate: month,
+        axis: "num",
+        zeroLine: true,
+        format: (v) => fmtNum(v, 2),
+        series: [{ name: "Sharpe over 3 years", values: points.map((p) => p.sharpe) }],
+      }),
     [points],
   );
 
-  const tableRows = useMemo(() => points.map((p) => [p.month, fmtNum(p.sharpe, 2)]), [points]);
+  const tableRows = useMemo(() => points.map((p) => [month(p.month), fmtNum(p.sharpe, 2)]), [points]);
 
-  if (!valid) {
-    return (
-      <EmptyState
-        title="No 36-month rolling Sharpe series"
-        description="Requires at least 36 monthly return observations."
-      />
-    );
+  if (points.length < 2 || values.length === 0) {
+    return <EmptyState title="No 3-year Sharpe chart" description="It needs at least 36 months of returns." />;
   }
-
-  const vals = points.map((p) => p.sharpe).filter(isFiniteNumber);
-  const summary = `Rolling 36-month Sharpe spans ${points[0]!.month} to ${points[points.length - 1]!.month}: min ${fmtNum(Math.min(...vals), 2)}, max ${fmtNum(Math.max(...vals), 2)}${isFiniteNumber(positiveShare) ? `, positive in ${fmtPct(positiveShare, 0)} of windows` : ""}.`;
 
   return (
     <ChartCard
-      title="Rolling 36-Month Sharpe"
-      description="Trailing 3-year annualised excess Sharpe with zero reference line."
-      summary={summary}
-      meta={
-        isFiniteNumber(positiveShare) ? (
-          <Badge tone={positiveShare >= 0.7 ? "positive" : "warning"}>
-            {fmtPct(positiveShare, 0)} positive windows
-          </Badge>
-        ) : undefined
-      }
+      title="Sharpe over the 3 years before"
+      summary={`Between ${fmtNum(Math.min(...values), 2)} and ${fmtNum(Math.max(...values), 2)}${
+        isFiniteNumber(positiveShare) ? `, and above zero ${fmtPct(positiveShare, 0)} of the time` : ""
+      }.`}
       heightClass="h-64"
       exportFilename="quant-rolling-sharpe"
       buildOption={buildOption}
-      tableColumns={[{ label: "Month" }, { label: "Rolling 36m Sharpe", align: "end" }]}
+      tableColumns={[{ label: "3 years to" }, { label: "Sharpe", align: "end" }]}
       tableRows={tableRows}
     />
   );
 }
 
-// --- 4. Monthly & Annual Returns Grid ---
+// --- Returns by month and year ---
 
 export function MonthlyReturnsChart({ dates, nav }: { dates?: string[]; nav?: number[] }) {
   const rows = useMemo(() => computeMonthlyAnnualReturns(dates, nav), [dates, nav]);
@@ -392,93 +388,56 @@ export function MonthlyReturnsChart({ dates, nav }: { dates?: string[]; nav?: nu
   const buildOption = useCallback(
     (palette: ChartPalette) => {
       const years = rows.map((r) => String(r.year));
-      const cells: Array<[number, number, number | "-"]> = [];
-      let maxAbs = 0.05;
-
-      rows.forEach((row, yIdx) => {
-        row.months.forEach((val, mIdx) => {
-          if (val !== null) {
-            maxAbs = Math.max(maxAbs, Math.abs(val));
-            cells.push([mIdx, yIdx, Number((val * 100).toFixed(2))]);
-          }
-        });
-        if (row.annual !== null) {
-          cells.push([12, yIdx, Number((row.annual * 100).toFixed(2))]);
-        }
-      });
-
-      const bound = Math.min(25, Math.ceil(maxAbs * 100));
-
+      const cells = rows.flatMap((row, y) =>
+        [...row.months, row.annual].flatMap((value, x) => (value === null ? [] : [[x, y, value]])),
+      );
+      const monthly = rows.flatMap((row) => row.months).filter(isFiniteNumber);
+      const bound = Math.max(0.05, ...monthly.map(Math.abs));
       return {
         animation: false,
         backgroundColor: "transparent",
-        grid: { left: 52, right: 16, top: 16, bottom: 48 },
+        grid: { left: 48, right: 4, top: 28, bottom: 4 },
         tooltip: {
           position: "top",
-          ...tooltipContainerStyle(palette),
+          ...tooltipBox(palette),
           formatter: (param: unknown) => {
-            const p = param as { value?: [number, number, number] };
-            const [colIdx, rowIdx, pct] = p.value ?? [0, 0, 0];
-            const yr = years[rowIdx] ?? "";
-            const col = MONTH_LABELS[colIdx] ?? "";
-            return buildTooltipNode(`${yr} · ${col}`, [
-              {
-                label: "Return",
-                value: `${pct >= 0 ? "+" : ""}${pct.toFixed(2)}%`,
-                color: pct >= 0 ? palette.positive : palette.negative,
-              },
+            const [x = 0, y = 0, value] = (param as { value?: [number, number, number] }).value ?? [];
+            const column = YEAR_COLUMNS[x];
+            return buildTooltipNode(column === "Year" ? `All of ${years[y]}` : `${column} ${years[y]}`, [
+              { label: "Return", value: fmtSignedPct(value, 2) },
             ]);
           },
         },
         xAxis: {
           type: "category",
-          data: [...MONTH_LABELS],
-          splitArea: { show: false },
-          axisLine: { lineStyle: { color: palette.borderDefault } },
-          axisLabel: { color: palette.textMuted, fontFamily: palette.fontMono, fontSize: 11 },
+          position: "top",
+          data: [...YEAR_COLUMNS],
+          axisLine: { show: false },
+          axisTick: { show: false },
+          axisLabel: { ...axisText(palette), interval: 0 },
         },
         yAxis: {
           type: "category",
           data: years,
           inverse: true,
-          axisLine: { lineStyle: { color: palette.borderDefault } },
-          axisLabel: { color: palette.textMuted, fontFamily: palette.fontMono, fontSize: 11 },
+          axisLine: { show: false },
+          axisTick: { show: false },
+          axisLabel: axisText(palette),
         },
-        visualMap: {
-          min: -bound,
-          max: bound,
-          calculable: false,
-          orient: "horizontal",
-          left: "center",
-          bottom: 4,
-          itemHeight: 140,
-          itemWidth: 10,
-          textStyle: { color: palette.textMuted, fontFamily: palette.fontMono, fontSize: 10 },
-          inRange: {
-            color: [palette.heat[0], palette.bgElevated, palette.heat[4]],
-          },
-          formatter: (v: number) => `${v >= 0 ? "+" : ""}${v.toFixed(0)}%`,
-        },
+        visualMap: { show: false, min: -bound, max: bound, inRange: { color: palette.heat } },
         series: [
           {
-            name: "Monthly Return",
+            name: "Return",
             type: "heatmap",
             data: cells,
             label: {
               show: true,
-              fontFamily: palette.fontMono,
-              fontSize: 10,
-              color: palette.textPrimary,
-              formatter: (p: { value?: [number, number, number] }) => {
-                const v = p.value?.[2];
-                return typeof v === "number" ? `${v >= 0 ? "+" : ""}${v.toFixed(1)}` : "";
-              },
+              fontFamily: palette.font,
+              fontSize: FONT_SIZE,
+              color: palette.text,
+              formatter: (p: { value?: [number, number, number] }) => fmtSignedPct(p.value?.[2], 1).replace("%", ""),
             },
-            itemStyle: {
-              borderColor: palette.bgSurface,
-              borderWidth: 2,
-              borderRadius: 3,
-            },
+            itemStyle: { borderColor: palette.surface, borderWidth: 2 },
           },
         ],
       };
@@ -487,38 +446,31 @@ export function MonthlyReturnsChart({ dates, nav }: { dates?: string[]; nav?: nu
   );
 
   const tableRows = useMemo(
-    () => rows.map((r) => [String(r.year), ...r.months.map((v) => fmtSignedPct(v, 2)), fmtSignedPct(r.annual, 2)]),
+    () => rows.map((r) => [String(r.year), ...[...r.months, r.annual].map((v) => fmtSignedPct(v, 2))]),
     [rows],
   );
 
   if (rows.length === 0) {
-    return (
-      <EmptyState
-        title="No monthly returns grid"
-        description="Insufficient weekly NAV observations to derive calendar monthly returns."
-      />
-    );
+    return <EmptyState title="No returns by month" description="The test is too short to split into months." />;
   }
 
-  const annuals = rows.map((r) => r.annual).filter(isFiniteNumber);
-  const posYears = annuals.filter((v) => v > 0).length;
-  const summary = `Calendar returns across ${rows.length} years (${rows[0]!.year}–${rows[rows.length - 1]!.year}); ${posYears} of ${annuals.length} years positive.`;
-
+  const years = rows.map((r) => r.annual).filter(isFiniteNumber);
   return (
     <ChartCard
-      title="Monthly & Annual Returns (%)"
-      description="Derived from month-end weekly NAV points. Every cell prints its signed percentage."
-      summary={summary}
-      heightClass={rows.length > 8 ? "h-96" : "h-72"}
+      title="Return in each month and year"
+      summary={`${years.filter((v) => v > 0).length} of ${years.length} years made money.`}
+      description="Figures are percentages."
+      heightClass={rows.length > 14 ? "h-[36rem]" : rows.length > 8 ? "h-96" : "h-64"}
+      minWidthClass="min-w-[46rem]"
       exportFilename="quant-monthly-returns"
       buildOption={buildOption}
-      tableColumns={[{ label: "Year" }, ...MONTH_LABELS.map((m) => ({ label: m, align: "end" as const }))]}
+      tableColumns={[{ label: "Year" }, ...YEAR_COLUMNS.map((label) => ({ label, align: "end" as const }))]}
       tableRows={tableRows}
     />
   );
 }
 
-// --- 5. Sensitivity Tornado Bars ---
+// --- One setting at a time ---
 
 export interface TornadoRow {
   param: string;
@@ -529,103 +481,87 @@ export interface TornadoRow {
 }
 
 export function SensitivityTornadoChart({ rows }: { rows: ReadonlyArray<TornadoRow> }) {
-  const usable = useMemo(() => rows.filter((row) => Array.isArray(row.r) && row.r.some(isFiniteNumber)), [rows]);
+  const usable = useMemo(
+    () =>
+      rows.flatMap((row) => {
+        const ratios = Array.isArray(row.r) ? row.r.filter(isFiniteNumber) : [];
+        return ratios.length > 0 ? [{ ...row, low: Math.min(...ratios), high: Math.max(...ratios) }] : [];
+      }),
+    [rows],
+  );
 
   const buildOption = useCallback(
-    (palette: ChartPalette) => {
-      const labels = usable.map((row) => `${humanize(row.param)}${row.passed === false ? " (FAILED)" : ""}`);
-      const mins = usable.map((row) => Math.min(...row.r.filter(isFiniteNumber)));
-      const spans = usable.map((row, i) => {
-        const hi = Math.max(...row.r.filter(isFiniteNumber));
-        return Math.max(0.02, hi - mins[i]!);
-      });
-      const allVals = usable.flatMap((row) => row.r.filter(isFiniteNumber));
-      const xMin = Math.min(0, ...allVals, 1);
-      const xMax = Math.max(1.5, ...allVals);
-
-      return {
-        animation: false,
-        backgroundColor: "transparent",
-        grid: { left: 160, right: 24, top: 20, bottom: 36 },
-        tooltip: {
-          trigger: "axis",
-          axisPointer: { type: "shadow" },
-          ...tooltipContainerStyle(palette),
-          formatter: (params: unknown) => {
-            const list = Array.isArray(params) ? params : [];
-            const first = list[0] as { dataIndex?: number } | undefined;
-            const idx = first?.dataIndex ?? 0;
-            const row = usable[idx];
-            if (!row) return "";
-            const vals = row.r.filter(isFiniteNumber);
-            return buildTooltipNode(humanize(row.param), [
-              { label: "Judged on", value: humanize(row.metric ?? "sharpe") },
-              { label: "Min ratio", value: fmtNum(Math.min(...vals), 2) },
-              { label: "Max ratio", value: fmtNum(Math.max(...vals), 2) },
-              {
-                label: "Plateau",
-                value: row.passed === true ? "Passed" : row.passed === false ? "Failed" : "—",
-                color: row.passed === false ? palette.negative : palette.positive,
-              },
-            ]);
-          },
+    (palette: ChartPalette) => ({
+      animation: false,
+      backgroundColor: "transparent",
+      grid: { left: 108, right: 20, top: 28, bottom: 32 },
+      tooltip: {
+        trigger: "axis",
+        axisPointer: { type: "shadow" },
+        ...tooltipBox(palette),
+        formatter: (params: unknown) => {
+          const first = (Array.isArray(params) ? params[0] : undefined) as { dataIndex?: number } | undefined;
+          const row = usable[first?.dataIndex ?? 0];
+          if (!row) return "";
+          return buildTooltipNode(humanize(row.param), [
+            { label: "Lowest", value: fmtPct(row.low, 0) },
+            { label: "Highest", value: fmtPct(row.high, 0) },
+            { label: "Measured on", value: humanize(row.metric ?? "sharpe") },
+            { label: "Check", value: row.passed === true ? "Passed" : row.passed === false ? "Failed" : "—" },
+          ]);
         },
-        xAxis: {
-          type: "value",
-          min: Number(xMin.toFixed(2)),
-          max: Number((xMax + 0.1).toFixed(2)),
-          splitLine: { lineStyle: { color: palette.borderSubtle } },
-          axisLabel: {
-            color: palette.textMuted,
-            fontFamily: palette.fontMono,
-            fontSize: 11,
-            formatter: (v: number) => `${fmtNum(v, 2)}×`,
-          },
+      },
+      xAxis: {
+        type: "value",
+        // Quarters, so the line at 100% falls on a tick.
+        min: Math.floor(Math.min(0, ...usable.map((row) => row.low)) * 4) / 4,
+        max: Math.ceil(Math.max(1.25, ...usable.map((row) => row.high)) * 4) / 4,
+        interval: usable.some((row) => row.high > 2.5 || row.low < -1) ? 0.5 : 0.25,
+        splitLine: { lineStyle: { color: palette.rule } },
+        axisLabel: {
+          ...axisText(palette),
+          hideOverlap: true,
+          formatter: (value: number) => fmtAxis(value, "pct"),
         },
-        yAxis: {
-          type: "category",
-          inverse: true,
-          data: labels,
-          axisLine: { lineStyle: { color: palette.borderDefault } },
-          axisLabel: { color: palette.textPrimary, fontFamily: palette.fontSans, fontSize: 12 },
+      },
+      yAxis: {
+        type: "category",
+        inverse: true,
+        data: usable.map((row) => `${humanize(row.param)}${row.passed === false ? " (failed)" : ""}`),
+        axisTick: { show: false },
+        axisLine: { lineStyle: { color: palette.track } },
+        axisLabel: { ...axisText(palette), color: palette.text, width: 96, overflow: "break" },
+      },
+      series: [
+        // An unseen bar carries the start of each range. Its own stack keeps low values below zero honest.
+        {
+          type: "bar",
+          stack: "range",
+          stackStrategy: "all",
+          silent: true,
+          itemStyle: { color: "transparent" },
+          data: usable.map((row) => row.low),
         },
-        series: [
-          {
-            name: "Base",
-            type: "bar",
-            stack: "swing",
+        {
+          type: "bar",
+          stack: "range",
+          stackStrategy: "all",
+          barMaxWidth: 18,
+          data: usable.map((row) => ({
+            value: Math.max(0.02, row.high - row.low),
+            itemStyle: { color: row.passed === false ? palette.negative : palette.series[0] },
+          })),
+          markLine: {
             silent: true,
-            itemStyle: { color: "transparent" },
-            data: mins,
+            symbol: "none",
+            lineStyle: { color: palette.track, type: "solid", width: 2 },
+            // The setting names run downwards, so the start of this line is its top.
+            label: { formatter: "Your settings", position: "start", ...axisText(palette), color: palette.text },
+            data: [{ xAxis: 1 }],
           },
-          {
-            name: "Ratio Swing",
-            type: "bar",
-            stack: "swing",
-            barMaxWidth: 22,
-            data: spans.map((span, i) => ({
-              value: span,
-              itemStyle: {
-                color: usable[i]?.passed === false ? palette.negative : palette.series[0],
-                borderRadius: 4,
-              },
-            })),
-            markLine: {
-              silent: true,
-              symbol: "none",
-              lineStyle: { color: palette.warning, type: "dashed", width: 1.5 },
-              label: {
-                formatter: "1.00 = default",
-                color: palette.textSecondary,
-                fontFamily: palette.fontMono,
-                fontSize: 10,
-              },
-              data: [{ xAxis: 1 }],
-            },
-          },
-        ],
-      };
-    },
+        },
+      ],
+    }),
     [usable],
   );
 
@@ -635,45 +571,42 @@ export function SensitivityTornadoChart({ rows }: { rows: ReadonlyArray<TornadoR
         humanize(row.param),
         humanize(row.metric ?? "sharpe"),
         (row.values ?? []).map((v) => (isFiniteNumber(v) ? fmtNum(v, 3) : String(v))).join(", "),
-        row.r.map((v) => (isFiniteNumber(v) ? v.toFixed(2) : "—")).join(", "),
+        row.r.map((v) => fmtPct(v, 0)).join(", "),
         row.passed === true ? "Passed" : row.passed === false ? "Failed" : "—",
       ]),
     [usable],
   );
 
   if (usable.length === 0) {
-    return <EmptyState title="No one-at-a-time tornado results" />;
+    return <EmptyState title="No settings were moved one at a time" />;
   }
 
-  const failedCount = usable.filter((r) => r.passed === false).length;
-  const summary = `${usable.length} parameters swept one at a time around 1.00 default; ${failedCount} failed the plateau check.`;
-
+  const failed = usable.filter((row) => row.passed === false).length;
   return (
     <ChartCard
-      title="Sensitivity Tornado (Ratio to Default)"
-      description="Each bar spans the parameter's lowest to highest metric ratio across ±20% sweeps. Failed rows are explicitly labelled."
-      summary={summary}
-      meta={
-        <Badge tone={failedCount === 0 ? "positive" : "negative"}>
-          {failedCount === 0 ? "All sweeps passed" : `${failedCount} failed`}
-        </Badge>
+      title="One setting at a time"
+      summary={
+        failed === 0
+          ? `All ${usable.length} settings hold up when they move by up to 20%.`
+          : `${failed} of ${usable.length} settings do not hold up when they move by up to 20%.`
       }
-      heightClass={usable.length > 5 ? "h-80" : "h-64"}
+      description="Each bar runs from the worst to the best result, as a share of the result with your settings."
+      heightClass={usable.length > 8 ? "h-[30rem]" : usable.length > 4 ? "h-80" : "h-56"}
       exportFilename="quant-sensitivity-tornado"
       buildOption={buildOption}
       tableColumns={[
-        { label: "Parameter" },
-        { label: "Metric" },
-        { label: "Values" },
-        { label: "Ratios to default" },
-        { label: "Result" },
+        { label: "Setting" },
+        { label: "Measured on" },
+        { label: "Values tried" },
+        { label: "Share of your result" },
+        { label: "Check" },
       ]}
       tableRows={tableRows}
     />
   );
 }
 
-// --- 6. 2D Sensitivity Heatmap ---
+// --- Two settings at a time ---
 
 export interface SensitivityHeatmapData {
   name: string;
@@ -686,282 +619,177 @@ export interface SensitivityHeatmapData {
   passed?: boolean;
 }
 
+const settingValue = (value: unknown) => (isFiniteNumber(value) ? fmtAxis(value) : String(value));
+
 export function SensitivityHeatmapChart({ data, threshold }: { data: SensitivityHeatmapData; threshold: number }) {
   const xs = useMemo(() => (Array.isArray(data.x_values) ? data.x_values : []), [data.x_values]);
   const ys = useMemo(() => (Array.isArray(data.y_values) ? data.y_values : []), [data.y_values]);
   const byX = Array.isArray(data.r) && data.r.length === xs.length;
+  const xName = humanize(data.x);
+  const yName = humanize(data.y);
 
   const cellAt = useCallback(
     (i: number, j: number): number | null => {
-      const val = byX ? data.r?.[i]?.[j] : data.r?.[j]?.[i];
-      return isFiniteNumber(val) ? val : null;
+      const value = byX ? data.r?.[i]?.[j] : data.r?.[j]?.[i];
+      return isFiniteNumber(value) ? value : null;
     },
     [byX, data.r],
   );
 
   const buildOption = useCallback(
     (palette: ChartPalette) => {
-      const points: Array<{
-        value: [number, number, number];
-        itemStyle?: Record<string, unknown>;
-      }> = [];
-
-      for (let i = 0; i < xs.length; i += 1) {
-        for (let j = 0; j < ys.length; j += 1) {
-          const val = cellAt(i, j);
-          if (val === null) continue;
-          const below = val < threshold;
-          points.push({
-            value: [i, j, Number(val.toFixed(2))],
-            itemStyle: below
-              ? {
-                  borderColor: palette.negative,
-                  borderWidth: 2,
-                  borderType: "dashed",
-                }
-              : {
-                  borderColor: palette.bgSurface,
-                  borderWidth: 2,
-                },
-          });
-        }
-      }
-
+      const axis = (name: string, values: unknown[]) => ({
+        type: "category",
+        name,
+        data: values.map(settingValue),
+        axisTick: { show: false },
+        axisLine: { show: false },
+        axisLabel: axisText(palette),
+        nameTextStyle: { ...axisText(palette), color: palette.text, fontWeight: 600 },
+      });
       return {
         animation: false,
         backgroundColor: "transparent",
-        grid: { left: 76, right: 20, top: 18, bottom: 64 },
+        grid: { left: 64, right: 8, top: 36, bottom: 56 },
         tooltip: {
           position: "top",
-          ...tooltipContainerStyle(palette),
+          ...tooltipBox(palette),
           formatter: (param: unknown) => {
-            const p = param as { value?: [number, number, number] };
-            const [i, j, val] = p.value ?? [0, 0, 0];
-            return buildTooltipNode(`${humanize(data.x)} × ${humanize(data.y)}`, [
-              { label: humanize(data.x), value: String(xs[i] ?? "") },
-              { label: humanize(data.y), value: String(ys[j] ?? "") },
-              {
-                label: "Ratio to ref",
-                value: `${val.toFixed(2)}× (${val < threshold ? `below ${threshold}` : `≥ ${threshold}`})`,
-                color: val < threshold ? palette.negative : palette.positive,
-              },
-            ]);
+            const [i = 0, j = 0, value = 0] = (param as { value?: [number, number, number] }).value ?? [];
+            return buildTooltipNode(
+              value < threshold ? `Below the ${fmtPct(threshold, 0)} mark` : `Above the ${fmtPct(threshold, 0)} mark`,
+              [
+                { label: xName, value: settingValue(xs[i]) },
+                { label: yName, value: settingValue(ys[j]) },
+                { label: "Share of your result", value: fmtPct(value, 0) },
+              ],
+            );
           },
         },
-        xAxis: {
-          type: "category",
-          name: humanize(data.x),
-          nameLocation: "middle",
-          nameGap: 26,
-          nameTextStyle: { color: palette.textSecondary, fontFamily: palette.fontSans, fontSize: 11 },
-          data: xs.map((v) => (isFiniteNumber(v) ? fmtNum(v, 3) : String(v))),
-          axisLine: { lineStyle: { color: palette.borderDefault } },
-          axisLabel: { color: palette.textMuted, fontFamily: palette.fontMono, fontSize: 11 },
-        },
+        xAxis: { ...axis(xName, xs), nameLocation: "middle", nameGap: 32 },
         yAxis: {
-          type: "category",
-          name: humanize(data.y),
-          nameTextStyle: { color: palette.textSecondary, fontFamily: palette.fontSans, fontSize: 11 },
-          data: ys.map((v) => (isFiniteNumber(v) ? fmtNum(v, 3) : String(v))),
-          axisLine: { lineStyle: { color: palette.borderDefault } },
-          axisLabel: { color: palette.textMuted, fontFamily: palette.fontMono, fontSize: 11 },
+          ...axis(yName, ys),
+          nameLocation: "end",
+          nameTextStyle: { ...axisText(palette), color: palette.text, fontWeight: 600, align: "left" },
         },
-        visualMap: {
-          min: 0,
-          max: 1.25,
-          orient: "horizontal",
-          left: "center",
-          bottom: 4,
-          itemHeight: 140,
-          itemWidth: 10,
-          textStyle: { color: palette.textMuted, fontFamily: palette.fontMono, fontSize: 10 },
-          inRange: {
-            color: [palette.heat[0], palette.heat[1], palette.heat[2], palette.heat[4]],
-          },
-        },
+        visualMap: { show: false, min: 0, max: 1.25, inRange: { color: palette.heat } },
         series: [
           {
             name: data.name,
             type: "heatmap",
-            data: points,
+            data: xs.flatMap((_, i) =>
+              ys.flatMap((__, j) => {
+                const value = cellAt(i, j);
+                if (value === null) return [];
+                const below = value < threshold;
+                return [
+                  {
+                    value: [i, j, value],
+                    itemStyle: {
+                      borderColor: below ? palette.negative : palette.surface,
+                      borderWidth: 2,
+                      borderType: below ? "dashed" : "solid",
+                    },
+                  },
+                ];
+              }),
+            ),
             label: {
               show: true,
-              fontFamily: palette.fontMono,
-              fontSize: 11,
+              fontFamily: palette.font,
+              fontSize: 14,
               fontWeight: 600,
-              color: palette.textPrimary,
+              color: palette.text,
               formatter: (p: { value?: [number, number, number] }) => {
-                const v = p.value?.[2];
-                return typeof v === "number" ? `${v.toFixed(2)}${v < threshold ? "*" : ""}` : "";
+                const value = p.value?.[2] ?? 0;
+                return `${fmtPct(value, 0)}${value < threshold ? " *" : ""}`;
               },
             },
           },
         ],
       };
     },
-    [cellAt, data.name, data.x, data.y, threshold, xs, ys],
+    [cellAt, data.name, threshold, xName, xs, yName, ys],
   );
 
-  const tableRows = useMemo(() => {
-    const out: string[][] = [];
-    for (let j = ys.length - 1; j >= 0; j -= 1) {
-      const yVal = ys[j];
-      out.push([
-        `${humanize(data.y)} ${isFiniteNumber(yVal) ? fmtNum(yVal, 3) : String(yVal)}`,
-        ...xs.map((_, i) => {
-          const val = cellAt(i, j);
-          if (val === null) return "—";
-          return val < threshold ? `${val.toFixed(2)} (below)` : val.toFixed(2);
-        }),
-      ]);
-    }
-    return out;
-  }, [cellAt, data.y, threshold, xs, ys]);
-
-  const summary = `${xs.length}×${ys.length} grid of ${humanize(data.x)} vs ${humanize(data.y)}.${isFiniteNumber(data.share) ? ` ${fmtPct(data.share, 0)} of valid cells ≥ ${threshold} threshold.` : ""} Cells below ${threshold} carry a dashed outline and asterisk (*).`;
+  const tableRows = useMemo(
+    () =>
+      ys
+        .map((yValue, j) => [
+          `${yName} ${settingValue(yValue)}`,
+          ...xs.map((_, i) => {
+            const value = cellAt(i, j);
+            return value === null ? "—" : `${fmtPct(value, 0)}${value < threshold ? " (below)" : ""}`;
+          }),
+        ])
+        .reverse(),
+    [cellAt, threshold, xs, yName, ys],
+  );
 
   return (
     <ChartCard
-      title={`Heatmap: ${humanize(data.x)} × ${humanize(data.y)}`}
-      description={`Metric ratio to reference cell. Dashed border & '*' mark cells below ${threshold}.`}
-      summary={summary}
-      meta={
-        <div className="flex items-center gap-1.5">
-          {isFiniteNumber(data.share) && (
-            <Badge tone="neutral">
-              {fmtPct(data.share, 0)} ≥ {threshold}
-            </Badge>
-          )}
-          {data.passed !== undefined && (
-            <Badge tone={data.passed ? "positive" : "negative"}>{data.passed ? "Passed" : "Failed"}</Badge>
-          )}
-        </div>
+      title={`${xName} and ${yName.toLowerCase()} together`}
+      summary={
+        isFiniteNumber(data.share)
+          ? `${fmtPct(data.share, 0)} of the mixes keep at least ${fmtPct(threshold, 0)} of your result.`
+          : `The mark is ${fmtPct(threshold, 0)} of your result.`
       }
-      heightClass="h-80"
+      description="A dashed edge and a star mean a mix falls short."
+      meta={data.passed !== undefined && <CheckBadge passed={data.passed} />}
       exportFilename={`quant-heatmap-${data.x}-${data.y}`}
       buildOption={buildOption}
       tableColumns={[
-        { label: `${humanize(data.y)} \\ ${humanize(data.x)}` },
-        ...xs.map((v) => ({
-          label: isFiniteNumber(v) ? fmtNum(v, 3) : String(v),
-          align: "end" as const,
-        })),
+        { label: `${yName} \\ ${xName}` },
+        ...xs.map((value) => ({ label: settingValue(value), align: "end" as const })),
       ]}
       tableRows={tableRows}
     />
   );
 }
 
-// --- 7. Multi-Run Normalized Overlay Chart ---
+// --- Tests side by side ---
 
 export function MultiRunOverlayChart({ aligned }: { aligned: AlignedComparisonSeries }) {
-  const valid = aligned.dates.length >= 2 && aligned.runs.some((r) => r.values.some(isFiniteNumber));
+  const { dates, runs } = aligned;
+  const valid = dates.length >= 2 && runs.some((r) => r.values.some(isFiniteNumber));
 
   const buildOption = useCallback(
-    (palette: ChartPalette) => ({
-      animation: false,
-      backgroundColor: "transparent",
-      grid: { left: 56, right: 20, top: 44, bottom: 52 },
-      tooltip: {
-        trigger: "axis",
-        ...tooltipContainerStyle(palette),
-        formatter: (params: unknown) => {
-          const list = Array.isArray(params) ? params : [];
-          const first = list[0] as { axisValueLabel?: string } | undefined;
-          return buildTooltipNode(
-            String(first?.axisValueLabel ?? ""),
-            list.map((item) => {
-              const p = item as { seriesName?: string; value?: unknown; color?: string };
-              return {
-                label: String(p.seriesName ?? ""),
-                value: isFiniteNumber(p.value) ? fmtNum(p.value, 2) : "—",
-                color: typeof p.color === "string" ? p.color : undefined,
-              };
-            }),
-          );
-        },
-      },
-      legend: {
-        top: 4,
-        left: 0,
-        textStyle: { color: palette.textSecondary, fontFamily: palette.fontSans, fontSize: 11 },
-      },
-      dataZoom: [
-        { type: "inside", xAxisIndex: 0 },
-        {
-          type: "slider",
-          xAxisIndex: 0,
-          height: 18,
-          bottom: 6,
-          borderColor: palette.borderSubtle,
-          textStyle: { color: palette.textMuted, fontFamily: palette.fontMono, fontSize: 10 },
-        },
-      ],
-      xAxis: {
-        type: "category",
-        data: aligned.dates,
-        axisLine: { lineStyle: { color: palette.borderDefault } },
-        axisLabel: { color: palette.textMuted, fontFamily: palette.fontMono, fontSize: 11 },
-      },
-      yAxis: {
-        type: "value",
+    (palette: ChartPalette) =>
+      timeOption(palette, {
+        dates,
         scale: true,
-        splitLine: { lineStyle: { color: palette.borderSubtle } },
-        axisLabel: {
-          color: palette.textMuted,
-          fontFamily: palette.fontMono,
-          fontSize: 11,
-          formatter: (v: number) => fmtNum(v, 0),
-        },
-      },
-      series: aligned.runs.map((run, idx) => ({
-        name: run.label,
-        type: "line",
-        showSymbol: false,
-        connectNulls: true,
-        data: run.values,
-        lineStyle: {
-          width: 2,
-          color: palette.series[idx % palette.series.length],
-          type: SERIES_DASHES[idx % SERIES_DASHES.length],
-        },
-        itemStyle: { color: palette.series[idx % palette.series.length] },
-      })),
-    }),
-    [aligned],
+        axis: "num",
+        format: (v) => fmtNum(v, 1),
+        series: runs.map((run) => ({ name: run.label, values: run.values })),
+      }),
+    [dates, runs],
   );
 
   const tableRows = useMemo(
-    () => aligned.dates.map((d, i) => [d, ...aligned.runs.map((r) => fmtNum(r.values[i], 2))]),
-    [aligned],
+    () => dates.map((d, i) => [day(d), ...runs.map((r) => fmtNum(r.values[i], 1))]),
+    [dates, runs],
   );
 
   if (!valid) {
-    return (
-      <EmptyState
-        title="No overlapping equity curves to overlay"
-        description="Select at least 2 succeeded runs with weekly series."
-      />
-    );
+    return <EmptyState title="Nothing to draw" description="These tests did not record their weekly values." />;
   }
-
-  const summary = `Normalized NAV (base = 100) across ${aligned.runs.length} runs from ${aligned.dates[0]} to ${aligned.dates[aligned.dates.length - 1]}. Series use distinct colors and stroke dash patterns.`;
 
   return (
     <ChartCard
-      title="Normalized Equity Comparison (Base = 100)"
-      description="Each run starts at 100 on its first observation. Click legend items to toggle series."
-      summary={summary}
-      heightClass="h-80"
+      title="Growth side by side"
+      summary={`Each test starts at 100. By the end: ${runs
+        .map((run) => `${run.label.replace(/ \([^)]*\)$/, "")} at ${fmtNum(lastOf(run.values), 0)}`)
+        .join("; ")}.`}
+      heightClass="h-96"
       exportFilename="quant-run-comparison"
       buildOption={buildOption}
-      tableColumns={[{ label: "Date" }, ...aligned.runs.map((r) => ({ label: r.label, align: "end" as const }))]}
+      tableColumns={[{ label: "Week" }, ...runs.map((r) => ({ label: r.label, align: "end" as const }))]}
       tableRows={tableRows}
     />
   );
 }
 
-// --- 8. Paper Account & Per-Deployment USD Equity Curve ---
+// --- Paper account ---
 
 export function PaperEquityChart({
   title,
@@ -970,145 +798,65 @@ export function PaperEquityChart({
   dates,
   values,
   secondaryName,
-  secondaryValues,
+  secondaryValues = [],
   exportFilename = "quant-paper-equity",
-  emptyTitle = "No paper NAV yet",
-  emptyDescription = "It is recorded once the daily paper trading cycle runs.",
+  emptyTitle = "No paper value yet",
+  emptyDescription = "The first point comes after the first day of paper trading.",
 }: {
   title: string;
   description?: string;
   seriesName?: string;
   dates: readonly string[];
   values: readonly number[];
+  /** A second amount of money. It gets its own panel and axis, so neither flattens the other. */
   secondaryName?: string;
   secondaryValues?: readonly number[];
   exportFilename?: string;
   emptyTitle?: string;
   emptyDescription?: string;
 }) {
-  const valid = dates.length >= 2 && values.length >= 2;
-  const hasSecondary = Boolean(secondaryName && secondaryValues && secondaryValues.length >= 2);
+  const second = secondaryName && secondaryValues.length >= 2 ? secondaryName : null;
 
   const buildOption = useCallback(
-    (palette: ChartPalette) => ({
-      animation: false,
-      backgroundColor: "transparent",
-      grid: { left: 72, right: 20, top: hasSecondary ? 40 : 22, bottom: 52 },
-      tooltip: {
-        trigger: "axis",
-        ...tooltipContainerStyle(palette),
-        formatter: (params: unknown) => {
-          const list = Array.isArray(params) ? params : [];
-          const first = list[0] as { axisValueLabel?: string } | undefined;
-          return buildTooltipNode(
-            String(first?.axisValueLabel ?? ""),
-            list.map((item) => {
-              const p = item as { seriesName?: string; value?: unknown; color?: string };
-              return {
-                label: String(p.seriesName ?? ""),
-                value: isFiniteNumber(p.value) ? fmtMoney(p.value) : "—",
-                color: typeof p.color === "string" ? p.color : undefined,
-              };
-            }),
-          );
-        },
-      },
-      ...(hasSecondary
-        ? {
-            legend: {
-              top: 4,
-              left: 0,
-              textStyle: { color: palette.textSecondary, fontFamily: palette.fontSans, fontSize: 11 },
-            },
-          }
-        : {}),
-      dataZoom: [
-        { type: "inside", xAxisIndex: 0 },
-        {
-          type: "slider",
-          xAxisIndex: 0,
-          height: 18,
-          bottom: 6,
-          borderColor: palette.borderSubtle,
-          textStyle: { color: palette.textMuted, fontFamily: palette.fontMono, fontSize: 10 },
-        },
-      ],
-      xAxis: {
-        type: "category",
-        data: [...dates],
-        axisLine: { lineStyle: { color: palette.borderDefault } },
-        axisLabel: { color: palette.textMuted, fontFamily: palette.fontMono, fontSize: 11 },
-      },
-      yAxis: {
-        type: "value",
+    (palette: ChartPalette) =>
+      timeOption(palette, {
+        dates,
         scale: true,
-        splitLine: { lineStyle: { color: palette.borderSubtle } },
-        axisLabel: {
-          color: palette.textMuted,
-          fontFamily: palette.fontMono,
-          fontSize: 11,
-          formatter: (v: number) => fmtMoney(v, 0),
-        },
-      },
-      series: [
-        {
-          name: seriesName,
-          type: "line",
-          showSymbol: false,
-          data: [...values],
-          lineStyle: { width: 2, color: palette.series[0] },
-          itemStyle: { color: palette.series[0] },
-        },
-        ...(hasSecondary
-          ? [
-              {
-                name: secondaryName,
-                type: "line",
-                showSymbol: false,
-                data: [...(secondaryValues ?? [])],
-                lineStyle: { width: 1.5, type: "dashed", color: palette.series[1] },
-                itemStyle: { color: palette.series[1] },
-              },
-            ]
-          : []),
-      ],
-    }),
-    [dates, hasSecondary, secondaryName, secondaryValues, seriesName, values],
+        axis: "money",
+        format: (v) => fmtMoney(v),
+        series: [
+          { name: seriesName, values },
+          ...(second ? [{ name: second, values: secondaryValues, panel: "lower" as const }] : []),
+        ],
+      }),
+    [dates, second, secondaryValues, seriesName, values],
   );
 
   const tableRows = useMemo(
-    () =>
-      dates.map((d, i) =>
-        hasSecondary ? [d, fmtMoney(values[i]), fmtMoney(secondaryValues?.[i])] : [d, fmtMoney(values[i])],
-      ),
-    [dates, hasSecondary, secondaryValues, values],
+    () => dates.map((d, i) => [day(d), fmtMoney(values[i]), ...(second ? [fmtMoney(secondaryValues[i])] : [])]),
+    [dates, second, secondaryValues, values],
   );
 
-  if (!valid) {
+  if (dates.length < 2 || values.length < 2) {
     return <EmptyState title={emptyTitle} description={emptyDescription} />;
   }
-
-  const startVal = values[0];
-  const endVal = values[values.length - 1];
-  const summary = `${seriesName} from ${dates[0]} (${fmtMoney(startVal)}) to ${dates[dates.length - 1]} (${fmtMoney(endVal)}).`;
 
   return (
     <ChartCard
       title={title}
       description={description}
-      summary={summary}
-      heightClass="h-72"
+      summary={`${seriesName} went from ${fmtMoney(values[0], 0)} on ${day(dates[0]!)} to ${fmtMoney(
+        values[values.length - 1],
+        0,
+      )} on ${day(dates[dates.length - 1]!)}.`}
+      heightClass={second ? "h-[26rem]" : "h-80"}
       exportFilename={exportFilename}
       buildOption={buildOption}
-      tableColumns={
-        hasSecondary
-          ? [
-              { label: "Session" },
-              { label: seriesName, align: "end" },
-              { label: secondaryName ?? "Secondary", align: "end" },
-            ]
-          : [{ label: "Session" }, { label: seriesName, align: "end" }]
-      }
+      tableColumns={[
+        { label: "Day" },
+        { label: seriesName, align: "end" },
+        ...(second ? [{ label: second, align: "end" as const }] : []),
+      ]}
       tableRows={tableRows}
     />
   );

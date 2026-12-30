@@ -1,33 +1,36 @@
 import { useMemo } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import type { ColumnDef } from "@tanstack/react-table";
-import { ArrowRight, Layers, Plus, RefreshCw } from "lucide-react";
+import { Plus, RefreshCw } from "lucide-react";
 import { quantKeys, quantQueries } from "@/api/queries";
 import type { DeploymentStage, DeploymentSummary } from "@/api/types";
+import { useAuth } from "@/auth/AuthContext";
 import {
   Button,
   Card,
   CardContent,
-  CardHeader,
   DataTable,
-  derivePipelineFromSummary,
   ErrorState,
+  FilterBar,
   HindsightBadge,
   LoadingState,
+  MiniLine,
+  PageHeader,
   StageBadge,
   VerdictBadge,
-  WaypointRail,
 } from "@/components/ui";
-import { cn } from "@/lib/cn";
 import { fmtDate, fmtMoney, humanize } from "@/lib/format";
+import { lineFromSummary, strategyHref } from "@/lib/pipeline";
 
-const STAGE_FILTERS: ReadonlyArray<{ value: "all" | DeploymentStage; label: string }> = [
+type StageFilter = "all" | DeploymentStage;
+
+const STAGE_FILTERS: ReadonlyArray<{ value: StageFilter; label: string }> = [
   { value: "all", label: "All" },
-  { value: "paper", label: "Paper" },
-  { value: "shadow", label: "Shadow" },
-  { value: "backtested", label: "Backtested" },
-  { value: "draft", label: "Draft" },
+  { value: "draft", label: "Drafts" },
+  { value: "backtested", label: "Tested" },
+  { value: "shadow", label: "In shadow" },
+  { value: "paper", label: "On paper" },
   { value: "paused", label: "Paused" },
   { value: "stopped", label: "Stopped" },
 ];
@@ -36,16 +39,13 @@ const VALID_STAGES = new Set<string>(STAGE_FILTERS.map((f) => f.value));
 
 export function DeploymentsPage() {
   const navigate = useNavigate();
+  const { isResearchOnly } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const rawStage = searchParams.get("stage") ?? "all";
-  const stageFilter = (VALID_STAGES.has(rawStage) ? rawStage : "all") as "all" | DeploymentStage;
+  const stageFilter = (VALID_STAGES.has(rawStage) ? rawStage : "all") as StageFilter;
 
-  const setStageFilter = (next: "all" | DeploymentStage) => {
-    if (next === "all") {
-      setSearchParams({}, { replace: true });
-    } else {
-      setSearchParams({ stage: next }, { replace: true });
-    }
+  const setStageFilter = (next: StageFilter) => {
+    setSearchParams(next === "all" ? {} : { stage: next }, { replace: true });
   };
 
   const query = useQuery({
@@ -55,193 +55,151 @@ export function DeploymentsPage() {
 
   const rows = useMemo(() => {
     const all = query.data?.deployments ?? [];
-    if (stageFilter === "all") return all;
-    return all.filter((item) => item.stage === stageFilter);
+    return stageFilter === "all" ? all : all.filter((item) => item.stage === stageFilter);
   }, [query.data?.deployments, stageFilter]);
 
-  const stageCounts = useMemo(() => {
-    const counts: Record<string, number> = { all: 0 };
-    for (const item of query.data?.deployments ?? []) {
-      counts.all = (counts.all ?? 0) + 1;
-      counts[item.stage] = (counts[item.stage] ?? 0) + 1;
-    }
-    return counts;
+  const filters = useMemo(() => {
+    const all = query.data?.deployments ?? [];
+    return STAGE_FILTERS.map((filter) => ({
+      ...filter,
+      count: filter.value === "all" ? all.length : all.filter((item) => item.stage === filter.value).length,
+    }));
   }, [query.data?.deployments]);
 
   const columns = useMemo<ColumnDef<DeploymentSummary, unknown>[]>(
     () => [
       {
         accessorKey: "name",
-        header: "Deployment",
+        header: "Strategy",
+        meta: { wrap: true },
         cell: ({ row }) => (
-          <div className="min-w-[160px] space-y-0.5">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="font-medium text-[var(--q-text-primary)]">{row.original.name}</span>
-              {row.original.hindsight_selected && <HindsightBadge />}
-            </div>
-            <span className="q-num block text-[11px] text-[var(--q-text-muted)]">
-              {row.original.template_label} · {humanize(row.original.template)} · v{row.original.current_version}
-              {row.original.active_version ? ` (live v${row.original.active_version})` : ""}
+          <div className="lg:min-w-52">
+            <Link
+              to={strategyHref(row.original.id)}
+              className="q-display text-base font-semibold underline-offset-4 hover:underline"
+            >
+              {row.original.name}
+            </Link>
+            <span className="q-num block text-xs text-[var(--q-text-secondary)]">
+              {humanize(row.original.template)}, version {row.original.current_version}
+              {row.original.active_version && row.original.active_version !== row.original.current_version
+                ? ` (version ${row.original.active_version} is running)`
+                : ""}
             </span>
+            {row.original.hindsight_selected && (
+              <span className="mt-1 block">
+                <HindsightBadge />
+              </span>
+            )}
           </div>
         ),
       },
       {
         accessorKey: "stage",
-        header: "Stage",
+        header: "Now",
         cell: ({ row }) => <StageBadge stage={row.original.stage} />,
       },
       {
-        id: "pipeline",
-        header: "Pipeline",
-        enableSorting: false,
+        id: "line",
+        header: "What happens next",
+        meta: { wrap: true },
+        accessorFn: (row) => lineFromSummary(row, { isResearchOnly }).instruction,
         cell: ({ row }) => {
-          const guidance = derivePipelineFromSummary(row.original);
+          const state = lineFromSummary(row.original, { isResearchOnly });
           return (
-            <div className="flex flex-col gap-1">
-              <WaypointRail waypoints={guidance.waypoints} compact />
-              <span className="max-w-[190px] truncate text-[11px] text-[var(--q-text-muted)]">
-                {guidance.nextAction}
-              </span>
+            <div className="flex min-w-96 items-center gap-4">
+              <MiniLine line={state} className="w-48 shrink-0" />
+              <span>{state.instruction}</span>
             </div>
           );
         },
       },
       {
         accessorKey: "latest_verdict",
-        header: "Verdict",
+        header: "Test result",
         cell: ({ row }) => {
           const r = row.original;
-          const vState = r.verdict_state ?? (r.stage === "draft" && !r.latest_verdict ? "none" : undefined);
+          const state = r.verdict_state ?? (r.stage === "draft" && !r.latest_verdict ? "none" : undefined);
           return (
-            <div className="flex flex-wrap items-center gap-1">
-              <VerdictBadge verdict={r.latest_verdict} verdictState={vState} verdictNote={r.verdict_note} />
-              {r.activation_label && <VerdictBadge verdict={r.activation_label} prefix="Act" />}
+            <div className="flex flex-col items-start gap-1">
+              <VerdictBadge verdict={r.latest_verdict} verdictState={state} verdictNote={r.verdict_note} />
+              {r.activation_label && r.activation_label !== r.latest_verdict && (
+                <VerdictBadge verdict={r.activation_label} prefix="When it started" />
+              )}
             </div>
           );
         },
       },
       {
         accessorKey: "allocated_capital",
-        header: "Capital",
+        header: "Money it may use",
         meta: { align: "end" },
-        cell: ({ row }) => fmtMoney(row.original.allocated_capital),
+        cell: ({ row }) => fmtMoney(row.original.allocated_capital, 0),
       },
       {
         accessorKey: "updated_at",
-        header: "Updated",
+        header: "Last change",
         meta: { align: "end" },
         cell: ({ row }) => fmtDate(row.original.updated_at, { time: false }),
       },
-      {
-        id: "open",
-        header: "Launchpad",
-        enableSorting: false,
-        enableHiding: false,
-        meta: { align: "end" },
-        cell: ({ row }) => (
-          <Button
-            variant="outline"
-            size="sm"
-            aria-label={`Open ${row.original.name}`}
-            onClick={() => navigate(`/deployments/${encodeURIComponent(row.original.id)}`)}
-          >
-            <span>Open</span>
-            <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-          </Button>
-        ),
-      },
     ],
-    [navigate],
+    [isResearchOnly],
   );
 
   if (query.isLoading) {
-    return <LoadingState message="Loading deployments…" />;
+    return <LoadingState message="Loading strategies…" />;
   }
   if (query.isError || !query.data) {
     return (
       <ErrorState
-        message={query.error instanceof Error ? query.error.message : "Could not load deployments."}
+        message={query.error instanceof Error ? query.error.message : "Could not load strategies."}
         onRetry={() => void query.refetch()}
       />
     );
   }
 
+  const filterLabel = STAGE_FILTERS.find((f) => f.value === stageFilter)?.label.toLowerCase();
+
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="q-display text-2xl font-bold text-[var(--q-text-primary)]">Deployments</h1>
-          <p className="text-xs text-[var(--q-text-secondary)]">
-            Every strategy from initial research draft through shadow and simulated paper execution. Click any row to
-            resume its Launchpad.
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
-            loading={query.isFetching}
-            onClick={() => void query.refetch()}
-          >
-            Refresh
-          </Button>
-          <Button
-            variant="primary"
-            size="sm"
-            leftIcon={<Plus className="h-3.5 w-3.5" />}
-            onClick={() => navigate("/new")}
-          >
-            New deployment
-          </Button>
-        </div>
-      </div>
-
-      {/* Stage filter pills */}
-      <div role="group" aria-label="Filter deployments by stage" className="flex flex-wrap gap-1.5">
-        {STAGE_FILTERS.map((f) => {
-          const count = stageCounts[f.value] ?? 0;
-          const active = stageFilter === f.value;
-          return (
-            <button
-              key={f.value}
-              type="button"
-              aria-pressed={active}
-              onClick={() => setStageFilter(f.value)}
-              className={cn(
-                "inline-flex items-center gap-1.5 rounded-[var(--q-radius-sm)] border px-3 py-1 text-xs font-medium transition-colors cursor-pointer",
-                active
-                  ? "border-[var(--q-accent-border)] bg-[var(--q-accent-soft)] text-[var(--q-accent)]"
-                  : "border-[var(--q-border-default)] bg-[var(--q-bg-surface)] text-[var(--q-text-secondary)] hover:border-[var(--q-border-strong)] hover:text-[var(--q-text-primary)]",
-              )}
+      <PageHeader
+        title="Strategies"
+        description="Every strategy you have made, from draft to paper."
+        actions={
+          <>
+            <Button
+              variant="ghost"
+              leftIcon={<RefreshCw className="h-4 w-4" />}
+              loading={query.isFetching}
+              onClick={() => void query.refetch()}
             >
-              <span>{f.label}</span>
-              <span className="q-num text-[11px] opacity-80">{count}</span>
-            </button>
-          );
-        })}
-      </div>
+              Refresh
+            </Button>
+            <Button variant="primary" leftIcon={<Plus className="h-4 w-4" />} onClick={() => navigate("/new")}>
+              New strategy
+            </Button>
+          </>
+        }
+      />
+
+      <FilterBar label="Show strategies that are" options={filters} value={stageFilter} onChange={setStageFilter} />
 
       <Card>
-        <CardHeader title="Strategy deployments" meta={rows.length} icon={<Layers className="h-4 w-4" />} />
         <CardContent>
           <DataTable
-            caption="Quant strategy deployments"
+            caption="Strategies"
             data={rows}
             columns={columns}
-            searchPlaceholder="Search by name, template, or stage…"
-            csvFilename="quant-deployments"
-            emptyTitle={
-              stageFilter === "all" ? "No deployments yet" : `No ${humanize(stageFilter).toLowerCase()} deployments`
-            }
+            searchPlaceholder="Search strategies"
+            csvFilename="quant-strategies"
+            emptyTitle={stageFilter === "all" ? "No strategies yet" : `No strategies under "${filterLabel}"`}
             emptyDescription={
               stageFilter === "all"
-                ? "Create a strategy deployment to start pre-registration and backtesting."
-                : "Try selecting another stage filter or create a new deployment."
+                ? "Make your first one with New strategy. It starts as a draft and trades nothing."
+                : "Choose All to see the others."
             }
             getRowId={(row) => row.id}
-            onRowClick={(row) => navigate(`/deployments/${encodeURIComponent(row.id)}`)}
+            onRowClick={(row) => navigate(strategyHref(row.id))}
           />
         </CardContent>
       </Card>

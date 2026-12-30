@@ -34,7 +34,7 @@ export function Dialog({
       }}
     >
       <RadixDialog.Portal>
-        <RadixDialog.Overlay className="fixed inset-0 z-[var(--q-z-modal)] bg-[var(--q-bg-overlay)] backdrop-blur-[2px]" />
+        <RadixDialog.Overlay className="fixed inset-0 z-[var(--q-z-modal)] bg-[var(--q-bg-overlay)]" />
         <RadixDialog.Content
           onEscapeKeyDown={(e) => {
             if (preventClose) e.preventDefault();
@@ -44,18 +44,16 @@ export function Dialog({
           }}
           className={cn(
             "fixed left-1/2 top-1/2 z-[var(--q-z-modal)] w-[calc(100vw-2rem)] -translate-x-1/2 -translate-y-1/2",
-            "rounded-[var(--q-radius-lg)] border border-[var(--q-border-default)] bg-[var(--q-bg-elevated)] shadow-[var(--q-shadow-lg)]",
+            "border-2 border-[var(--q-control)] bg-[var(--q-bg-surface)] shadow-[var(--q-shadow-float)]",
             "flex max-h-[85vh] flex-col focus:outline-none",
             maxWidthClass,
           )}
         >
-          <div className="flex items-start justify-between gap-4 border-b border-[var(--q-border-subtle)] px-5 py-4">
+          <div className="flex items-start justify-between gap-4 px-5 pt-5">
             <div>
-              <RadixDialog.Title className="text-base font-semibold text-[var(--q-text-primary)]">
-                {title}
-              </RadixDialog.Title>
+              <RadixDialog.Title className="text-lg font-semibold">{title}</RadixDialog.Title>
               {description && (
-                <RadixDialog.Description className="mt-1 text-xs text-[var(--q-text-secondary)]">
+                <RadixDialog.Description className="mt-1.5 text-[var(--q-text-secondary)]">
                   {description}
                 </RadixDialog.Description>
               )}
@@ -69,11 +67,7 @@ export function Dialog({
             )}
           </div>
           <div className="overflow-y-auto px-5 py-4">{children}</div>
-          {footer && (
-            <div className="flex items-center justify-end gap-2 border-t border-[var(--q-border-subtle)] px-5 py-3">
-              {footer}
-            </div>
-          )}
+          {footer && <div className="flex flex-wrap items-center justify-end gap-3 px-5 pb-5">{footer}</div>}
         </RadixDialog.Content>
       </RadixDialog.Portal>
     </RadixDialog.Root>
@@ -147,21 +141,19 @@ export function Drawer({ open, onOpenChange, title, description, side = "right",
   return (
     <RadixDialog.Root open={open} onOpenChange={onOpenChange}>
       <RadixDialog.Portal>
-        <RadixDialog.Overlay className="fixed inset-0 z-[var(--q-z-modal)] bg-[var(--q-bg-overlay)] backdrop-blur-[2px]" />
+        <RadixDialog.Overlay className="fixed inset-0 z-[var(--q-z-modal)] bg-[var(--q-bg-overlay)]" />
         <RadixDialog.Content
           className={cn(
             "fixed top-0 bottom-0 z-[var(--q-z-modal)] flex w-[min(92vw,440px)] flex-col",
-            "border-[var(--q-border-default)] bg-[var(--q-bg-elevated)] shadow-[var(--q-shadow-lg)] focus:outline-none",
-            side === "right" ? "right-0 border-l" : "left-0 border-r",
+            "border-[var(--q-control)] bg-[var(--q-bg-surface)] shadow-[var(--q-shadow-float)] focus:outline-none",
+            side === "right" ? "right-0 border-l-2" : "left-0 border-r-2",
           )}
         >
-          <div className="flex items-start justify-between gap-4 border-b border-[var(--q-border-subtle)] px-5 py-4">
+          <div className="flex items-start justify-between gap-4 px-5 pt-5">
             <div>
-              <RadixDialog.Title className="text-base font-semibold text-[var(--q-text-primary)]">
-                {title}
-              </RadixDialog.Title>
+              <RadixDialog.Title className="text-lg font-semibold">{title}</RadixDialog.Title>
               {description && (
-                <RadixDialog.Description className="mt-1 text-xs text-[var(--q-text-secondary)]">
+                <RadixDialog.Description className="mt-1.5 text-[var(--q-text-secondary)]">
                   {description}
                 </RadixDialog.Description>
               )}
@@ -173,11 +165,7 @@ export function Drawer({ open, onOpenChange, title, description, side = "right",
             </RadixDialog.Close>
           </div>
           <div className="flex-1 overflow-y-auto px-5 py-4">{children}</div>
-          {footer && (
-            <div className="flex items-center justify-end gap-2 border-t border-[var(--q-border-subtle)] px-5 py-3">
-              {footer}
-            </div>
-          )}
+          {footer && <div className="flex flex-wrap items-center justify-end gap-3 px-5 pb-5">{footer}</div>}
         </RadixDialog.Content>
       </RadixDialog.Portal>
     </RadixDialog.Root>

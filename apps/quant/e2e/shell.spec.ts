@@ -1,4 +1,23 @@
 import { expect, test, type Page } from "@playwright/test";
+import {
+  makeAlertsOut,
+  makeBacktestOut,
+  makeBacktestSummary,
+  makeBudgetsOut,
+  makeCatalog,
+  makeDataHealthOut,
+  makeDeploymentOut,
+  makeExposureOut,
+  makeFillsOut,
+  makeGlobalLimits,
+  makeNavOut,
+  makeOrdersOut,
+  makeOverview,
+  makePortfolioLimitsOut,
+  makePresets,
+  makeRiskEventsOut,
+  makeTicker,
+} from "../src/test/fixtures";
 
 const MOCK_ADMIN = {
   id: "admin-1",
@@ -193,6 +212,13 @@ test.beforeEach(async ({ page }) => {
       }),
     }),
   );
+  await page.route("**/api/quant/nav", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ account: [], deployments: [] }),
+    }),
+  );
   await page.route("**/api/quant/alerts?*", (route) =>
     route.fulfill({
       status: 200,
@@ -276,26 +302,26 @@ test("supports Command Palette search for backtest runs and tickers with zero er
   const { consoleErrors, thirdPartyRequests } = attachStrictMonitors(page);
 
   await page.goto("/quant/");
-  await expect(page.getByRole("heading", { name: "Desk Overview" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: /waiting for you/i })).toBeVisible();
 
   await page.keyboard.press("Control+k");
   const paletteInput = page.getByRole("combobox", {
-    name: "Search commands, deployments, runs, and tickers",
+    name: "Search pages, strategies, runs and tickers",
   });
   await paletteInput.fill("99999999");
   await expect(page.getByRole("option", { name: /99999999/i })).toBeVisible();
   // R7: Navigate directly with keyboard Enter without clicking
   await paletteInput.press("Enter");
-  await expect(page.getByRole("heading", { level: 1, name: /Multi-Asset Trend Core · v2/i })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Multi-Asset Trend Core, version 2" })).toBeVisible();
 
   await page.getByRole("button", { name: "Open quick jump command palette" }).click();
   const tickerInput = page.getByRole("combobox", {
-    name: "Search commands, deployments, runs, and tickers",
+    name: "Search pages, strategies, runs and tickers",
   });
   await tickerInput.fill("SPY");
   await expect(page.getByRole("option", { name: /SPY/i })).toBeVisible();
   await page.getByRole("option", { name: /SPY/i }).click();
-  await expect(page.getByRole("heading", { level: 1, name: "Data & Instruments" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Data" })).toBeVisible();
 
   expect(consoleErrors).toEqual([]);
   expect(thirdPartyRequests).toEqual([]);
@@ -314,23 +340,23 @@ test("adapts cleanly across desktop (1440px), laptop (1280px), tablet (1024px & 
     expect(scrollWidth).toBeLessThanOrEqual(clientWidth);
   };
 
-  // Desktop 1440px — full-width 2-Tier Top Pipeline Masthead with zero sidebar
+  // Desktop 1440px — one masthead row with every page on it, and no sidebar
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/quant/");
-  const headerBrand = page.locator("header").getByRole("link", { name: "Quant Research Desk home" });
+  const headerBrand = page.locator("header").getByRole("link", { name: "Quant home" });
   await expect(headerBrand).toBeVisible();
   await expect(page.locator("aside[data-sidebar-mode]")).toHaveCount(0);
   await expect(page.getByRole("navigation", { name: "Quant navigation" })).toBeVisible();
-  await expect(page.locator("header").getByRole("button", { name: /New strategy/i })).toBeVisible();
+  await expect(page.locator("header").getByRole("button", { name: "New strategy" })).toBeVisible();
   await expectNoHorizontalOverflow();
 
-  // Laptop 1280px — pipeline navigation stays visible with zero overflow
+  // Laptop 1280px — navigation stays visible with zero overflow
   await page.setViewportSize({ width: 1280, height: 800 });
   await expect(headerBrand).toBeVisible();
   await expect(page.getByRole("navigation", { name: "Quant navigation" })).toBeVisible();
   await expectNoHorizontalOverflow();
 
-  // Tablet landscape 1024px — desktop pipeline masthead stays readable without overflow
+  // Tablet landscape 1024px — desktop masthead stays readable without overflow
   await page.setViewportSize({ width: 1024, height: 768 });
   await expect(headerBrand).toBeVisible();
   await expect(page.getByRole("navigation", { name: "Quant navigation" })).toBeVisible();
@@ -345,18 +371,18 @@ test("adapts cleanly across desktop (1440px), laptop (1280px), tablet (1024px & 
   await expect(tabletDrawer).toBeVisible();
   await expectNoHorizontalOverflow();
   await tabletDrawer.getByRole("link", { name: /Strategies/i }).click();
-  await expect(page.getByRole("heading", { level: 1, name: "Deployments" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Strategies" })).toBeVisible();
 
-  // Mobile 390px — mobile drawer navigates to Data & Alerts, paired view opens Alerts
+  // Mobile 390px — mobile drawer opens Data, and the view switch opens Alerts
   await page.setViewportSize({ width: 390, height: 844 });
   await expectNoHorizontalOverflow();
   await page.getByRole("button", { name: "Open navigation menu" }).click();
   const mobileDrawer = page.getByRole("dialog", { name: "Quant" });
   await expect(mobileDrawer).toBeVisible();
-  await mobileDrawer.getByRole("link", { name: /Data & Alerts/i }).click();
-  await expect(page.getByRole("heading", { level: 1, name: "Data & Instruments" })).toBeVisible();
+  await mobileDrawer.getByRole("link", { name: "Data and alerts" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Data" })).toBeVisible();
   await page
-    .getByRole("navigation", { name: "Operations views" })
+    .getByRole("navigation", { name: "Data and alerts views" })
     .getByRole("link", { name: /Alerts/i })
     .click();
   await expect(page.getByRole("heading", { level: 1, name: "Alerts" })).toBeVisible();
@@ -364,4 +390,129 @@ test("adapts cleanly across desktop (1440px), laptop (1280px), tablet (1024px & 
 
   expect(consoleErrors).toEqual([]);
   expect(thirdPartyRequests).toEqual([]);
+});
+
+const STRATEGY = "/deployments/11111111-1111-1111-1111-111111111111";
+const REPORT = "/validation/99999999-aaaa-bbbb-cccc-dddddddddddd";
+
+/** Every page and every tab that has an address. The rest open by hand in the captures. */
+const ROUTES = [
+  "/",
+  "/deployments",
+  "/new",
+  ...["config", "prereg", "research", "limits", "lifecycle"].map((step) => `${STRATEGY}?step=${step}`),
+  "/backtests",
+  ...["summary", "curves", "sensitivity", "diagnostics", "prereg"].map((tab) => `${REPORT}?tab=${tab}`),
+  "/compare?runs=run-a,run-b",
+  "/paper",
+  "/risk",
+  "/data?q=SPY",
+  "/alerts",
+];
+
+const PATH_BODIES: Record<string, unknown> = {
+  "/overview": makeOverview(),
+  "/deployments": { deployments: makeOverview().deployments },
+  "/catalog": makeCatalog(),
+  "/presets": makePresets(),
+  "/backtests": { runs: [makeBacktestSummary({ id: "run-a" }), makeBacktestSummary({ id: "run-b" })] },
+  "/limits": makeGlobalLimits(),
+  "/portfolio-limits": makePortfolioLimitsOut(),
+  "/budgets": makeBudgetsOut(),
+  "/risk-events": makeRiskEventsOut(),
+  "/nav": makeNavOut(),
+  "/exposure": makeExposureOut(),
+  "/orders": makeOrdersOut(),
+  "/fills": makeFillsOut(),
+  "/data/health": makeDataHealthOut(),
+  "/alerts": makeAlertsOut(),
+  "/universe/check": {
+    valid: true,
+    kind: "preset",
+    preset: "core_etf_5",
+    tickers: ["SPY", "TLT", "GLD", "DBC", "VNQ"],
+    asset_classes: { SPY: "equity", TLT: "bond", GLD: "commodity", DBC: "commodity", VNQ: "real_estate" },
+    refusals: [],
+    warnings: [],
+    derivable: null,
+    reference_as_of: "2026-12-18",
+  },
+  "/tickers/search": { query: "SPY", template: null, as_of: "2026-12-18", results: [makeTicker()] },
+};
+
+for (const path of ROUTES) {
+  test(`does not scroll sideways at 375, 768, 1024 or 1280px: ${path}`, async ({ page }) => {
+    const unknownPaths: string[] = [];
+    await page.route("**/api/quant/**", (route) => {
+      const key = new URL(route.request().url()).pathname.replace(/^.*\/api\/quant/, "");
+      const body =
+        PATH_BODIES[key] ??
+        (key.startsWith("/deployments/") ? makeDeploymentOut() : null) ??
+        (key.startsWith("/backtests/") ? makeBacktestOut({ id: key.split("/").pop() }) : null);
+      if (!body) unknownPaths.push(key);
+      return route.fulfill({
+        status: body ? 200 : 404,
+        contentType: "application/json",
+        body: JSON.stringify(body ?? {}),
+      });
+    });
+
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.goto(`/quant${path}`);
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    await page.waitForLoadState("networkidle");
+
+    for (const width of [375, 768, 1024, 1280]) {
+      await page.setViewportSize({ width, height: 812 });
+      await expect
+        .poll(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth))
+        .toBeLessThanOrEqual(0);
+      // R14: the paper-only plate is on every page at every width
+      await expect(page.getByText("Paper trading only").filter({ visible: true }).first()).toBeVisible();
+    }
+    expect(unknownPaths).toEqual([]);
+  });
+}
+
+test("a busy header fits a phone, and a shadow strategy with an alert keeps its button", async ({ page }) => {
+  const overview = makeOverview();
+  const [first] = overview.deployments;
+  const [alert] = makeAlertsOut().alerts;
+  const bodies: Record<string, unknown> = {
+    ...PATH_BODIES,
+    "/overview": {
+      ...overview,
+      open_alerts: 12,
+      open_p1_alerts: 1,
+      deployments: [
+        { ...first, stage: "shadow", current_version: 1, active_version: 1, latest_verdict: "paper-eligible" },
+      ],
+      heartbeat: {
+        ...overview.heartbeat,
+        running: [{ id: "job-1", kind: "backtest", deployment_id: first?.id, deployment_name: first?.name }],
+      },
+    },
+    "/alerts": { alerts: [{ ...alert, severity: "P1", deployment_id: first?.id, acknowledged_at: null }] },
+  };
+  await page.route("**/api/quant/**", (route) => {
+    const body = bodies[new URL(route.request().url()).pathname.replace(/^.*\/api\/quant/, "")];
+    return route.fulfill({
+      status: body ? 200 : 404,
+      contentType: "application/json",
+      body: JSON.stringify(body ?? {}),
+    });
+  });
+
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto("/quant/");
+  await expect(page.getByRole("button", { name: "Background jobs (1 active)" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /12 open alerts/ })).toBeVisible();
+
+  for (const width of [375, 768, 1024, 1280]) {
+    await page.setViewportSize({ width, height: 812 });
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth))
+      .toBeLessThanOrEqual(0);
+    await expect(page.getByRole("link", { name: /^Check the alert/ }).filter({ visible: true })).toHaveCount(1);
+  }
 });

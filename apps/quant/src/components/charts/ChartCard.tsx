@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useRef, type ReactNode } from "react";
 import { Download } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { cn } from "@/lib/cn";
-import { usePreferences, type QuantTheme } from "@/lib/theme";
+import { usePreferences } from "@/lib/theme";
 import { echarts, readChartPalette, type ChartPalette } from "./echarts-core";
 
 export interface ChartTableColumn {
@@ -12,12 +12,16 @@ export interface ChartTableColumn {
 
 export interface ChartCardProps {
   title: string;
+  /** How to read the chart. */
   description?: string;
+  /** What it shows, in one or two sentences with the numbers. */
   summary: string;
   meta?: ReactNode;
   heightClass?: string;
   exportFilename?: string;
-  buildOption: (palette: ChartPalette, theme: QuantTheme) => Record<string, unknown>;
+  /** Smallest width at which the drawing stays readable. Narrower screens scroll it sideways. */
+  minWidthClass?: string;
+  buildOption: (palette: ChartPalette) => Record<string, unknown>;
   tableColumns: ReadonlyArray<ChartTableColumn>;
   tableRows: ReadonlyArray<ReadonlyArray<string>>;
 }
@@ -37,7 +41,8 @@ export function ChartCard({
   description,
   summary,
   meta,
-  heightClass = "h-72",
+  heightClass = "h-80",
+  minWidthClass,
   exportFilename,
   buildOption,
   tableColumns,
@@ -52,10 +57,9 @@ export function ChartCard({
   useEffect(() => {
     if (!canvasSupported || !hostRef.current) return;
     const el = hostRef.current;
-    const palette = readChartPalette(theme);
     const chart = echarts.init(el, undefined, { renderer: "canvas" });
     instanceRef.current = chart;
-    chart.setOption(buildOption(palette, theme), true);
+    chart.setOption(buildOption(readChartPalette()), true);
 
     const observer =
       typeof ResizeObserver !== "undefined"
@@ -75,11 +79,10 @@ export function ChartCard({
   const exportPng = () => {
     const chart = instanceRef.current;
     if (!chart) return;
-    const palette = readChartPalette(theme);
     const dataUrl = chart.getDataURL({
       type: "png",
       pixelRatio: 2,
-      backgroundColor: palette.bgSurface,
+      backgroundColor: readChartPalette().surface,
     });
     const link = document.createElement("a");
     link.href = dataUrl;
@@ -94,94 +97,90 @@ export function ChartCard({
   };
 
   return (
-    <figure className="overflow-hidden rounded-[var(--q-radius-lg)] border border-[var(--q-border-default)] bg-[var(--q-bg-surface)] shadow-[var(--q-shadow-sm)]">
-      <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[var(--q-border-subtle)] px-4 py-3">
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <figcaption id={captionId} className="q-display text-sm font-semibold text-[var(--q-text-primary)]">
-              {title}
-            </figcaption>
-            {meta}
-          </div>
-          {description && <p className="mt-0.5 text-xs text-[var(--q-text-muted)]">{description}</p>}
+    <figure className="min-w-0 bg-[var(--q-bg-surface)] p-5">
+      <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
+        <div className="min-w-0 flex-1 basis-48">
+          <figcaption id={captionId} className="q-display text-lg font-semibold">
+            {title}
+          </figcaption>
+          <p className="q-num max-w-prose text-[var(--q-text-secondary)]">
+            {summary}
+            {description && ` ${description}`}
+          </p>
         </div>
-        <Button
-          variant="outline"
-          size="sm"
-          leftIcon={<Download className="h-3.5 w-3.5" />}
-          aria-label={`Export ${title} as PNG`}
-          onClick={exportPng}
-        >
-          PNG
-        </Button>
+        <div className="flex flex-wrap items-center gap-3">
+          {meta}
+          <Button
+            variant="ghost"
+            size="sm"
+            leftIcon={<Download className="h-4 w-4" />}
+            aria-label={`Save "${title}" as a picture`}
+            onClick={exportPng}
+          >
+            <span className="max-sm:sr-only">Save picture</span>
+          </Button>
+        </div>
       </div>
 
-      <div className="p-4 space-y-3">
+      <div className="mt-4 overflow-x-auto">
         <div
           ref={hostRef}
           role="img"
           aria-labelledby={captionId}
           aria-description={summary}
-          className={cn("w-full", heightClass)}
+          className={cn("w-full", heightClass, minWidthClass)}
         />
-
-        <p className="text-xs text-[var(--q-text-secondary)]">{summary}</p>
-
-        <details className="rounded-[var(--q-radius-sm)] border border-[var(--q-border-subtle)] bg-[var(--q-bg-inset)] px-3 py-2 text-xs">
-          <summary className="cursor-pointer font-medium text-[var(--q-text-secondary)] hover:text-[var(--q-text-primary)]">
-            Data table: {title} ({tableRows.length} rows)
-          </summary>
-          <div className="mt-2 max-h-64 overflow-auto">
-            <table className="w-full border-collapse text-left">
-              <caption className="sr-only">{title} data table</caption>
-              <thead>
-                <tr className="border-b border-[var(--q-border-default)]">
-                  {tableColumns.map((col) => (
-                    <th
-                      key={col.label}
-                      scope="col"
-                      className={cn(
-                        "whitespace-nowrap px-2.5 py-1.5 text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--q-text-muted)]",
-                        col.align === "end" && "text-right",
-                      )}
-                    >
-                      {col.label}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--q-border-subtle)]">
-                {tableRows.map((row, rIdx) => (
-                  <tr key={rIdx}>
-                    {row.map((cell, cIdx) => {
-                      const alignEnd = tableColumns[cIdx]?.align === "end";
-                      return cIdx === 0 ? (
-                        <th
-                          key={cIdx}
-                          scope="row"
-                          className="q-num whitespace-nowrap px-2.5 py-1 font-medium text-[var(--q-text-primary)]"
-                        >
-                          {cell}
-                        </th>
-                      ) : (
-                        <td
-                          key={cIdx}
-                          className={cn(
-                            "whitespace-nowrap px-2.5 py-1 text-[var(--q-text-secondary)]",
-                            alignEnd && "q-num text-right",
-                          )}
-                        >
-                          {cell}
-                        </td>
-                      );
-                    })}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </details>
       </div>
+
+      <details className="mt-3">
+        <summary className="min-h-6 cursor-pointer text-sm font-medium">
+          Show as a table<span className="sr-only">: {title}</span>
+        </summary>
+        <div className="mt-2 max-h-80 overflow-auto">
+          <table className="w-full border-collapse text-left text-sm">
+            <caption className="sr-only">{title}</caption>
+            <thead className="sticky top-0 bg-[var(--q-bg-surface)]">
+              <tr className="border-b-2 border-[var(--q-track)]">
+                {tableColumns.map((col) => (
+                  <th
+                    key={col.label}
+                    scope="col"
+                    className={cn(
+                      "whitespace-nowrap px-3 py-1.5 text-xs font-semibold text-[var(--q-text-secondary)] first:pl-0",
+                      col.align === "end" && "text-right",
+                    )}
+                  >
+                    {col.label}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[var(--q-rule)]">
+              {tableRows.map((row, rIdx) => (
+                <tr key={rIdx}>
+                  {row.map((cell, cIdx) =>
+                    cIdx === 0 ? (
+                      <th key={cIdx} scope="row" className="q-num whitespace-nowrap py-1 pr-3 font-medium">
+                        {cell}
+                      </th>
+                    ) : (
+                      <td
+                        key={cIdx}
+                        className={cn(
+                          "whitespace-nowrap px-3 py-1",
+                          tableColumns[cIdx]?.align === "end" && "q-num text-right",
+                        )}
+                      >
+                        {cell}
+                      </td>
+                    ),
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </details>
     </figure>
   );
 }

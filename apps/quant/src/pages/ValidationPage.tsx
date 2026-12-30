@@ -1,25 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-  Activity,
-  AlertTriangle,
-  ArrowLeft,
-  CheckCircle2,
-  FileText,
-  FlaskConical,
-  GitCompare,
-  Layers,
-  Loader2,
-  Lock,
-  RefreshCw,
-  Sliders,
-  XCircle,
-} from "lucide-react";
+import { CheckCircle2, Loader2, Lock, RefreshCw, XCircle } from "lucide-react";
 import { quantSend } from "@/api/client";
 import { useJobTracker } from "@/api/JobTrackerContext";
 import { quantKeys, quantQueries } from "@/api/queries";
-import type { JobOut } from "@/api/types";
+import type { BacktestSummary, JobOut } from "@/api/types";
 import {
   DrawdownChart,
   EquityCurveChart,
@@ -30,6 +16,8 @@ import {
   type RollingSharpePoint,
 } from "@/components/charts/QuantCharts";
 import { B2DiagnosticsView } from "@/components/quant/B2DiagnosticsView";
+import { HoldoutProvenanceNotices } from "@/components/quant/HoldoutNotices";
+import { ResultsNav } from "@/components/quant/SectionNav";
 import {
   Badge,
   Button,
@@ -39,18 +27,24 @@ import {
   ConfirmDialog,
   EmptyState,
   ErrorState,
+  Facts,
+  Figures,
   GlossaryHint,
   HindsightBadge,
   InlineAlert,
   LoadingState,
   MetricCard,
+  PageHeader,
   Select,
+  Switch,
   Tabs,
   TabsContent,
   TabsList,
   TabsTrigger,
+  VERDICT_WORDS,
   VerdictBadge,
   useToast,
+  type FactItem,
 } from "@/components/ui";
 import {
   B2_SECTIONS,
@@ -64,10 +58,11 @@ import {
   isFiniteNumber,
   type MetricFormatKind,
 } from "@/lib/analytics";
-import { cn } from "@/lib/cn";
-import { fmtDate, fmtNum, fmtPct, humanize } from "@/lib/format";
-import { lookupGlossary, QUANT_GLOSSARY } from "@/lib/glossary";
-import { HoldoutProvenanceNotices } from "./DeploymentWorkspacePage";
+import { fmtDate, fmtDay, fmtNum, fmtPct, humanize } from "@/lib/format";
+import { gateLabel, gateWhy } from "@/lib/gates";
+import { lookupGlossary } from "@/lib/glossary";
+import { strategyHref } from "@/lib/pipeline";
+import { RUN_KIND_LABELS, runKind, STATUS_WORDS, VERDICT_MEANING } from "@/lib/run-words";
 
 export { getValidationPollInterval };
 
@@ -78,25 +73,38 @@ const B2_FIELD_MAP = new Map<string, { label: string; format: MetricFormatKind }
   B2_SECTIONS.flatMap((sec) => sec.fields.map((f) => [f.path, { label: f.label, format: f.format }])),
 );
 
-function GateResultBadge({ passed, applicable }: { passed?: boolean | null; applicable?: boolean }) {
-  if (applicable === false) {
-    return <Badge tone="neutral">Not applicable</Badge>;
-  }
+function CheckResult({ passed, applicable }: { passed?: boolean | null; applicable?: boolean }) {
+  if (applicable === false) return <Badge>Does not apply</Badge>;
   if (passed === true) {
     return (
-      <Badge tone="positive" icon={<CheckCircle2 className="h-3 w-3" />}>
+      <Badge tone="positive" icon={<CheckCircle2 />}>
         Passed
       </Badge>
     );
   }
   if (passed === false) {
     return (
-      <Badge tone="negative" icon={<XCircle className="h-3 w-3" />}>
+      <Badge tone="negative" icon={<XCircle />}>
         Failed
       </Badge>
     );
   }
-  return <Badge tone="neutral">Pending</Badge>;
+  return <Badge>Not judged yet</Badge>;
+}
+
+/** The four figures the report opens with. The rest follow in a list, so none shows twice. */
+const LEAD_FIGURES = ["sharpe", "cagr", "max_dd", "break_even_cost_multiple"];
+
+function headlineFacts(metrics: Record<string, unknown>, keys: (key: string) => boolean): FactItem[] {
+  return HEADLINE_METRICS.filter((m) => keys(m.key)).map((m) => {
+    const glossary = lookupGlossary(m.key);
+    return {
+      key: m.key,
+      label: m.label,
+      value: formatMetricValue(metrics[m.key], m.format),
+      aside: glossary && <GlossaryHint term={m.label} definition={glossary} />,
+    };
+  });
 }
 
 function isPercentGate(name: string | undefined): boolean {
@@ -131,6 +139,14 @@ function resolveCommittedMetricValue(
     if (leaf in summaryMetrics) return summaryMetrics[leaf];
   }
   return undefined;
+}
+
+function runOptionLabel(run: BacktestSummary): string {
+  const result = run.verdict ? VERDICT_WORDS[run.verdict] : (STATUS_WORDS[run.status] ?? humanize(run.status));
+  const kind = runKind(run);
+  return `${run.deployment_name}, version ${run.version}, ${fmtDate(run.created_at, { time: false })}: ${result}${
+    kind === "single" ? "" : ` (${RUN_KIND_LABELS[kind].toLowerCase()})`
+  }`;
 }
 
 export function ValidationPage() {
@@ -200,42 +216,39 @@ export function ValidationPage() {
   const pickerOptions = useMemo(() => {
     const opts = recentRuns.map((run) => ({
       value: run.id,
-      label: `${run.deployment_name} v${run.version} · ${fmtDate(run.created_at, { time: false })} · ${
-        run.verdict ? humanize(run.verdict) : humanize(run.status)
-      }${run.mode && run.mode !== "single" ? ` · ${humanize(run.mode)}` : ""}`,
+      label: runOptionLabel(run),
     }));
     if (activeRunId && detailQuery.data && !recentRuns.some((r) => r.id === activeRunId)) {
       const r = detailQuery.data;
       opts.unshift({
         value: r.id,
-        label: `${r.deployment_name} v${r.version} · ${fmtDate(r.created_at, { time: false })} · ${
-          r.verdict ? humanize(r.verdict) : humanize(r.status)
-        }`,
+        label: runOptionLabel(r),
       });
     }
     return opts;
   }, [activeRunId, detailQuery.data, recentRuns]);
 
   if (runsQuery.isLoading && !routeRunId) {
-    return <LoadingState message="Loading backtest runs…" />;
+    return <LoadingState message="Loading tests…" />;
   }
   if (runsQuery.isError && !routeRunId) {
     return (
       <ErrorState
-        message={runsQuery.error instanceof Error ? runsQuery.error.message : "Could not load runs."}
+        message={runsQuery.error instanceof Error ? runsQuery.error.message : "Could not load the tests."}
         onRetry={() => void runsQuery.refetch()}
       />
     );
   }
   if (!activeRunId) {
     return (
-      <div className="space-y-4">
-        <h1 className="q-display text-2xl font-bold text-[var(--q-text-primary)]">Validation &amp; Analytics</h1>
+      <div className="space-y-5">
+        <ResultsNav />
+        <PageHeader title="Report" />
         <EmptyState
-          title="No backtest runs yet"
-          description="Queue a backtest from the Backtests screen or any pre-registered Deployment Workspace."
+          title="No tests yet"
+          description="A report appears here once a strategy has been tested."
           action={
-            <Button variant="primary" size="sm" onClick={() => navigate("/backtests")}>
+            <Button variant="primary" onClick={() => navigate("/backtests")}>
               Go to Backtests
             </Button>
           }
@@ -245,12 +258,12 @@ export function ValidationPage() {
   }
 
   if (detailQuery.isLoading) {
-    return <LoadingState message="Loading validation tearsheet…" />;
+    return <LoadingState message="Loading the report…" />;
   }
   if (detailQuery.isError || !detailQuery.data) {
     return (
       <ErrorState
-        message={detailQuery.error instanceof Error ? detailQuery.error.message : "Could not load validation report."}
+        message={detailQuery.error instanceof Error ? detailQuery.error.message : "Could not load the report."}
         onRetry={() => void detailQuery.refetch()}
       />
     );
@@ -298,9 +311,12 @@ export function ValidationPage() {
   const applicableGates = allGates.filter((g) => g.applicable !== false);
   const passedGateCount = applicableGates.filter((g) => g.passed === true).length;
   const failedGateCount = applicableGates.filter((g) => g.passed === false).length;
-  const displayedGates = failedGatesOnly
-    ? allGates.filter((g) => g.applicable !== false && g.passed === false)
-    : allGates;
+  // Failed checks first: they are what a reader has to act on.
+  const rank = (gate: (typeof allGates)[number]) =>
+    gate.applicable === false ? 3 : gate.passed === false ? 0 : gate.passed === true ? 2 : 1;
+  const displayedGates = (
+    failedGatesOnly ? allGates.filter((g) => g.applicable !== false && g.passed === false) : [...allGates]
+  ).sort((x, y) => rank(x) - rank(y));
 
   const canRunHoldout = run.status === "succeeded" && run.matches_version && !run.holdout;
 
@@ -311,7 +327,7 @@ export function ValidationPage() {
     setHoldoutBusy(false);
     setHoldoutConfirmOpen(false);
     if (!res.ok || !res.data) {
-      setHoldoutError(res.message || "Could not queue holdout.");
+      setHoldoutError(res.message || "Could not start the holdout.");
       return;
     }
     trackJob({
@@ -320,350 +336,246 @@ export function ValidationPage() {
       deploymentId: run.deployment_id,
       status: res.data.status,
       progress: res.data.progress,
-      label: `Holdout · ${run.deployment_name}`,
+      label: `Holdout of ${run.deployment_name}`,
     });
     notify({
-      title: "One-time holdout queued",
-      description: "Tracking progress in the topbar Jobs monitor.",
+      title: "One-time holdout started",
+      description: "You can follow it under Jobs at the top.",
       tone: "info",
     });
   };
 
+  const kind = runKind(run);
+  const unfinished =
+    run.status === "succeeded" && (run.sensitivity_status === "pending" || run.sensitivity_status === "in_progress");
+  const verdictLine = run.verdict
+    ? VERDICT_MEANING[run.verdict]
+    : run.verdict_note ||
+      (kind === "single"
+        ? unfinished
+          ? "The verdict comes when the nearby settings are tested too."
+          : ""
+        : `A ${RUN_KIND_LABELS[kind].toLowerCase()} gives no verdict. Only a full test does.`);
+  const nearbyProgress =
+    isFiniteNumber(sensProgress?.done) && isFiniteNumber(sensProgress?.total) && sensProgress.total > 0
+      ? { done: sensProgress.done, total: sensProgress.total }
+      : null;
+  const nearbyParts: FactItem[] = sens
+    ? [
+        { label: "Overall", value: <CheckResult passed={sens.plateau} /> },
+        { label: "One setting at a time", value: <CheckResult passed={sens.plateau_oat} /> },
+        { label: "Two at a time", value: <CheckResult passed={sens.plateau_heatmaps} /> },
+        { label: "All at random", value: <CheckResult passed={sens.plateau_joint} /> },
+        { label: "Random mixes that made money", value: fmtPct(sens.joint_positive_share, 0) },
+        { label: "Sharpe kept by the middle mix", value: fmtPct(sens.joint_median_r, 0) },
+      ]
+    : [];
+
   return (
     <div className="space-y-5">
-      {/* Breadcrumb back to Deployment Workspace (R13) */}
-      <div className="flex flex-wrap items-center gap-3 text-xs">
-        <Link
-          to={`/deployments/${encodeURIComponent(run.deployment_id)}`}
-          className="inline-flex items-center gap-1.5 font-medium text-[var(--q-accent)] hover:underline"
-        >
-          <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-          Deployment workspace ({run.deployment_name})
-        </Link>
-        <span className="text-[var(--q-text-muted)]" aria-hidden="true">
-          ·
-        </span>
-        <Link to="/backtests" className="text-[var(--q-text-secondary)] hover:underline">
-          All backtest runs
-        </Link>
-      </div>
-
-      {/* Header & Run Picker */}
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div className="min-w-0 space-y-1.5">
-          <div className="flex flex-wrap items-center gap-2">
-            <h1 className="q-display text-2xl font-bold text-[var(--q-text-primary)]">
-              {run.deployment_name} · v{run.version}
-            </h1>
+      <ResultsNav />
+      <PageHeader
+        crumb={
+          <Link to={strategyHref(run.deployment_id, "research")} className="underline underline-offset-4">
+            Back to {run.deployment_name}
+          </Link>
+        }
+        title={`${run.deployment_name}, version ${run.version}`}
+        meta={
+          <>
             <VerdictBadge
               verdict={run.verdict}
               verdictState={effectiveVerdictState}
               verdictNote={run.verdict_note}
               prefix="Verdict"
             />
-            {run.data_quality?.flagged && (
-              <Badge tone="warning" icon={<AlertTriangle className="h-3 w-3" />}>
-                Data-quality flag
-              </Badge>
-            )}
             {run.hindsight_selected && <HindsightBadge />}
-            {(run.mode === "combined" || !run.matches_version) && <Badge tone="neutral">Combined run</Badge>}
-            {run.mode === "walk_forward" && <Badge tone="neutral">Walk-forward</Badge>}
-          </div>
-          <p className="q-num text-xs text-[var(--q-text-secondary)]">
-            Run {run.id.slice(0, 8)} · Status: {humanize(run.status)} · Window:{" "}
-            {run.start_date ? `${run.start_date} → ${run.end_date}` : "—"} · Snapshot:{" "}
-            {run.snapshot?.session_date ?? run.snapshot_session_date ?? "—"} · Finished: {fmtDate(run.finished_at)}
-          </p>
-        </div>
+            <span className="q-num text-xs text-[var(--q-text-secondary)]">
+              {RUN_KIND_LABELS[kind]}
+              {run.start_date
+                ? ` over ${fmtDay(run.start_date, { year: true })} to ${fmtDay(run.end_date, { year: true })}`
+                : ""}
+              , finished {fmtDate(run.finished_at)}
+            </span>
+          </>
+        }
+        actions={
+          <>
+            <Button
+              variant="ghost"
+              leftIcon={<RefreshCw className="h-4 w-4" />}
+              loading={detailQuery.isFetching}
+              onClick={() => void detailQuery.refetch()}
+            >
+              Refresh
+            </Button>
+            <Button onClick={() => navigate(`/compare?runs=${encodeURIComponent(run.id)}`)}>Compare with others</Button>
+          </>
+        }
+      />
 
-        <div className="flex flex-wrap items-end gap-2">
-          {pickerOptions.length > 0 && (
-            <Select
-              label="Select run"
-              value={activeRunId}
-              onValueChange={(nextId) => navigate(`/validation/${encodeURIComponent(nextId)}`)}
-              options={pickerOptions}
-              className="min-w-[260px]"
+      {pickerOptions.length > 1 && (
+        <Select
+          label="Show another report"
+          value={activeRunId}
+          onValueChange={(nextId) => navigate(`/validation/${encodeURIComponent(nextId)}`)}
+          options={pickerOptions}
+          className="max-w-xl"
+        />
+      )}
+
+      {run.status === "failed" && (
+        <InlineAlert tone="negative" title="The test stopped with an error">
+          {run.error || "It did not finish. Start it again from Backtests."}
+        </InlineAlert>
+      )}
+      {(run.status === "running" || unfinished) && (
+        <div role="status" aria-live="polite" className="space-y-3 bg-[var(--q-bg-surface)] p-5">
+          <p className="flex items-center gap-3 font-medium">
+            <Loader2 className="h-5 w-5 shrink-0 animate-spin" aria-hidden="true" />
+            {!unfinished
+              ? "The test is running. This page updates on its own."
+              : nearbyProgress
+                ? `Testing nearby settings: ${nearbyProgress.done} of ${nearbyProgress.total} done. The verdict comes after that.`
+                : "Next it tests nearby settings. The verdict comes after that."}
+          </p>
+          {unfinished && nearbyProgress && (
+            <progress
+              aria-label="Nearby settings tested"
+              value={nearbyProgress.done}
+              max={nearbyProgress.total}
+              className="h-2 w-full accent-[var(--q-accent)]"
             />
           )}
-          <Button
-            variant="outline"
-            size="sm"
-            leftIcon={<GitCompare className="h-3.5 w-3.5" />}
-            onClick={() => navigate(`/compare?runs=${encodeURIComponent(run.id)}`)}
-          >
-            Compare
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
-            loading={detailQuery.isFetching}
-            onClick={() => void detailQuery.refetch()}
-          >
-            Refresh
-          </Button>
         </div>
-      </div>
-
-      {/* Verdict Note, Data-Quality Caveats, Snapshot Warnings & Trial-Family Holdout (R12, R13) */}
-      {run.verdict_note && (
-        <InlineAlert tone="info" title="Verdict status note">
-          {run.verdict_note}
-        </InlineAlert>
       )}
 
       {run.data_quality?.flagged && run.data_quality.reasons.length > 0 && (
-        <InlineAlert tone="warning" title="Snapshot data-quality caveat (display only)">
-          <ul className="list-disc space-y-0.5 pl-4">
+        <InlineAlert tone="warning" title="Some of the prices behind this test are doubtful">
+          <ul>
             {run.data_quality.reasons.map((reason, idx) => (
-              <li key={`${reason.code}-${reason.dataset}-${idx}`}>
-                {humanize(reason.code)} in <span className="q-num">{reason.dataset}</span>:{" "}
-                <span className="q-num font-medium">
-                  {fmtNum(reason.count, 0)} / {fmtNum(reason.rows, 0)} rows ({fmtPct(reason.share, 2)} vs{" "}
-                  {fmtPct(reason.threshold, 2)} threshold)
-                </span>
+              <li key={`${reason.code}-${reason.dataset}-${idx}`} className="q-num">
+                {humanize(reason.code)} in {reason.dataset}: {fmtNum(reason.count, 0)} of {fmtNum(reason.rows, 0)} rows
+                ({fmtPct(reason.share, 2)}, where {fmtPct(reason.threshold, 2)} is normal)
               </li>
             ))}
           </ul>
-        </InlineAlert>
-      )}
-
-      {run.snapshot && run.snapshot.warnings.length > 0 && (
-        <InlineAlert tone="info" title={`Snapshot ${run.snapshot.session_date} non-blocking warnings`}>
-          <p className="q-num">
-            {run.snapshot.warnings
-              .map((w) =>
-                w.dataset
-                  ? `${humanize(w.code)} (${w.dataset}: ${fmtNum(w.count, 0)})`
-                  : `${humanize(w.code)} (${fmtNum(w.count, 0)})`,
-              )
-              .join(" · ")}
-          </p>
+          The verdict does not take this into account.
         </InlineAlert>
       )}
 
       <HoldoutProvenanceNotices familyHoldout={run.family_holdout} sourceHoldout={run.source_holdout} />
 
-      {/* Live status notices */}
-      {run.status === "failed" && (
-        <InlineAlert tone="negative" title="Backtest failed">
-          {run.error || "The backtest did not complete."}
-        </InlineAlert>
-      )}
-      {run.status === "running" && (
-        <div
-          role="status"
-          aria-live="polite"
-          className="flex items-center gap-2.5 rounded-[var(--q-radius-md)] border border-[var(--q-info-border)] bg-[var(--q-info-soft)] px-4 py-3 text-xs text-[var(--q-text-primary)]"
-        >
-          <Loader2 className="h-4 w-4 animate-spin text-[var(--q-info)]" aria-hidden="true" />
-          <span>Backtest is running. Polling automatically for completion…</span>
-        </div>
-      )}
-      {run.status === "succeeded" &&
-        (run.sensitivity_status === "pending" || run.sensitivity_status === "in_progress") && (
-          <div
-            role="status"
-            aria-live="polite"
-            className="space-y-2 rounded-[var(--q-radius-md)] border border-[var(--q-info-border)] bg-[var(--q-info-soft)] px-4 py-3 text-xs text-[var(--q-text-primary)]"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-2 font-medium">
-                <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--q-info)]" aria-hidden="true" />
-                {run.sensitivity_status === "pending"
-                  ? "Sensitivity grid queued — final verdict waits for grid completion."
-                  : isFiniteNumber(sensProgress?.done) && isFiniteNumber(sensProgress?.total)
-                    ? `Sensitivity grid running: ${sensProgress.done} of ${sensProgress.total} configurations complete.`
-                    : "Sensitivity grid running — polling automatically…"}
-              </span>
-            </div>
-            {isFiniteNumber(sensProgress?.done) && isFiniteNumber(sensProgress?.total) && sensProgress.total > 0 && (
-              <progress
-                aria-label="Sensitivity grid progress"
-                value={sensProgress.done}
-                max={sensProgress.total}
-                className="h-1.5 w-full overflow-hidden rounded-full accent-[var(--q-accent-fill)]"
-              />
-            )}
-          </div>
-        )}
-
-      {/* 5-Tab Institutional Tearsheet (URL-synced via ?tab=) */}
       {run.status === "succeeded" && (
         <Tabs value={activeTab} onValueChange={setActiveTab}>
-          <TabsList aria-label="Validation tearsheet sections">
-            <TabsTrigger value="summary">
-              <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Summary &amp; Gates</span>
-              {applicableGates.length > 0 && (
-                <span className="q-num text-[11px] opacity-80">
-                  ({passedGateCount}/{applicableGates.length})
-                </span>
-              )}
-            </TabsTrigger>
-            <TabsTrigger value="curves">
-              <Activity className="h-3.5 w-3.5" aria-hidden="true" />
-              Performance &amp; Curves
-            </TabsTrigger>
-            <TabsTrigger value="sensitivity">
-              <Sliders className="h-3.5 w-3.5" aria-hidden="true" />
-              Robustness &amp; Sensitivity
-            </TabsTrigger>
-            <TabsTrigger value="diagnostics">
-              <Layers className="h-3.5 w-3.5" aria-hidden="true" />
-              Analytical Diagnostics
-            </TabsTrigger>
-            <TabsTrigger value="prereg">
-              <FileText className="h-3.5 w-3.5" aria-hidden="true" />
-              Pre-Reg &amp; Holdout
-            </TabsTrigger>
+          <TabsList aria-label="Parts of the report">
+            <TabsTrigger value="summary">Summary</TabsTrigger>
+            <TabsTrigger value="curves">Charts</TabsTrigger>
+            <TabsTrigger value="sensitivity">Nearby settings</TabsTrigger>
+            <TabsTrigger value="diagnostics">All figures</TabsTrigger>
+            <TabsTrigger value="prereg">Hypothesis and holdout</TabsTrigger>
           </TabsList>
 
-          {/* Tab 1: Summary & Gates */}
-          <TabsContent value="summary" className="space-y-4">
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-              <MetricCard
-                label="Sharpe ratio"
-                value={formatMetricValue(run.metrics?.sharpe, "num2")}
-                hint={`Deflated SR ${formatMetricValue(run.metrics?.dsr, "num3")}`}
-              />
-              <MetricCard
-                label="CAGR"
-                value={formatMetricValue(run.metrics?.cagr, "signedPct")}
-                hint={`Vol ${formatMetricValue(run.metrics?.vol, "pct")}`}
-              />
-              <MetricCard
-                label="Max drawdown"
-                value={formatMetricValue(run.metrics?.max_dd, "pct")}
-                hint={`Calmar ${formatMetricValue(run.metrics?.calmar, "num2")}`}
-              />
-              <MetricCard
-                label="Break-even cost mult."
-                value={formatMetricValue(run.metrics?.break_even_cost_multiple, "ratio")}
-                hint={`Cost drag ${formatMetricValue(run.metrics?.cost_drag_bp, "bp")}`}
-              />
-            </div>
-
-            <Card>
-              <CardHeader title="Headline metrics" icon={<FlaskConical className="h-4 w-4" />} />
-              <CardContent>
-                {run.metrics ? (
-                  <dl className="grid gap-2.5 text-xs sm:grid-cols-3 lg:grid-cols-5">
-                    {HEADLINE_METRICS.map((m) => {
-                      const glossary = lookupGlossary(m.key);
-                      return (
-                        <div
-                          key={m.key}
-                          className="rounded-[var(--q-radius-sm)] border border-[var(--q-border-subtle)] bg-[var(--q-bg-inset)] px-3 py-2"
-                        >
-                          <dt className="flex items-center justify-between gap-1 text-[11px] text-[var(--q-text-muted)]">
-                            <span>{m.label}</span>
-                            {glossary && <GlossaryHint term={m.label} definition={glossary} />}
-                          </dt>
-                          <dd className="q-num mt-0.5 text-sm font-medium text-[var(--q-text-primary)]">
-                            {formatMetricValue(run.metrics?.[m.key], m.format)}
-                          </dd>
-                        </div>
-                      );
-                    })}
-                  </dl>
-                ) : (
-                  <EmptyState title="No headline metrics recorded" />
-                )}
-              </CardContent>
-            </Card>
+          <TabsContent value="summary" className="space-y-5">
+            {run.metrics ? (
+              <div className="bg-[var(--q-bg-surface)]">
+                <Figures className="bg-transparent">
+                  {headlineFacts(run.metrics, (key) => LEAD_FIGURES.includes(key)).map((item) => (
+                    <MetricCard
+                      key={item.key}
+                      label={
+                        <span className="flex items-center gap-1">
+                          {item.label}
+                          {item.aside}
+                        </span>
+                      }
+                      value={String(item.value)}
+                    />
+                  ))}
+                </Figures>
+                <Facts
+                  className="border-t border-[var(--q-rule)] p-5 lg:grid-cols-6"
+                  items={headlineFacts(run.metrics, (key) => !LEAD_FIGURES.includes(key))}
+                />
+              </div>
+            ) : (
+              <EmptyState title="This test has no figures" />
+            )}
 
             <Card>
               <CardHeader
-                title="Validation gates"
-                meta={applicableGates.length > 0 ? `${passedGateCount}/${applicableGates.length} passed` : 0}
-                icon={<CheckCircle2 className="h-4 w-4" />}
+                title={
+                  applicableGates.length > 0
+                    ? `${passedGateCount} of ${applicableGates.length} checks passed`
+                    : "No checks yet"
+                }
+                description={verdictLine}
                 actions={
-                  failedGateCount > 0 ? (
-                    <button
-                      type="button"
-                      aria-pressed={failedGatesOnly}
-                      onClick={() => setFailedGatesOnly((f) => !f)}
-                      className={cn(
-                        "rounded-[var(--q-radius-full)] border px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer",
-                        failedGatesOnly
-                          ? "border-[var(--q-negative-border)] bg-[var(--q-negative-soft)] text-[var(--q-negative)]"
-                          : "border-[var(--q-border-default)] bg-[var(--q-bg-inset)] text-[var(--q-text-secondary)] hover:text-[var(--q-text-primary)]",
-                      )}
-                    >
-                      Failed only ({failedGateCount})
-                    </button>
-                  ) : undefined
+                  failedGateCount > 0 && (
+                    <Switch
+                      checked={failedGatesOnly}
+                      onCheckedChange={setFailedGatesOnly}
+                      label={`Only the ${failedGateCount} that failed`}
+                    />
+                  )
                 }
               />
-              <CardContent>
-                {displayedGates.length > 0 ? (
-                  <div className="overflow-x-auto">
-                    <table className="w-full border-collapse text-left text-xs">
-                      <caption className="sr-only">Validation gate results</caption>
-                      <thead>
-                        <tr className="border-b border-[var(--q-border-default)] text-[11px] uppercase tracking-[0.04em] text-[var(--q-text-muted)]">
-                          <th scope="col" className="px-3 py-2">
-                            Gate
-                          </th>
-                          <th scope="col" className="px-3 py-2 text-right">
-                            Value
-                          </th>
-                          <th scope="col" className="px-3 py-2 text-right">
-                            Threshold
-                          </th>
-                          <th scope="col" className="px-3 py-2">
-                            Result
-                          </th>
-                          <th scope="col" className="px-3 py-2">
-                            Note
-                          </th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-[var(--q-border-subtle)]">
-                        {displayedGates.map((gate, idx) => {
-                          const glossary = gate.name ? lookupGlossary(gate.name) : undefined;
-                          const isFailed = gate.applicable !== false && gate.passed === false;
-                          return (
-                            <tr
-                              key={`${gate.name ?? "gate"}-${idx}`}
-                              className={isFailed ? "bg-[var(--q-negative-soft)]" : undefined}
-                            >
-                              <th scope="row" className="px-3 py-2 font-medium text-[var(--q-text-primary)]">
-                                <span className="inline-flex items-center gap-1.5">
-                                  <span>{humanize(gate.name)}</span>
-                                  {glossary && <GlossaryHint term={humanize(gate.name)} definition={glossary} />}
-                                </span>
-                              </th>
-                              <td className="q-num px-3 py-2 text-right text-[var(--q-text-primary)]">
-                                {formatGateCell(gate.value, gate.name)}
-                              </td>
-                              <td className="q-num px-3 py-2 text-right text-[var(--q-text-secondary)]">
-                                {formatGateCell(gate.threshold, gate.name)}
-                              </td>
-                              <td className="px-3 py-2">
-                                <GateResultBadge passed={gate.passed} applicable={gate.applicable} />
-                              </td>
-                              <td className="px-3 py-2 text-[var(--q-text-secondary)]">
-                                {gate.note ? String(gate.note) : "—"}
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                ) : (
-                  <EmptyState title="No gate results yet" />
-                )}
-              </CardContent>
+              {displayedGates.length > 0 && (
+                <CardContent>
+                  <ul className="divide-y divide-[var(--q-rule)]">
+                    {displayedGates.map((gate, idx) => {
+                      const name = gate.name ?? "";
+                      const why = gateWhy(name);
+                      return (
+                        <li
+                          key={`${name}-${idx}`}
+                          className="grid gap-x-8 gap-y-1 py-4 md:grid-cols-[9.5rem_minmax(0,1fr)_auto]"
+                        >
+                          <span>
+                            <CheckResult passed={gate.passed} applicable={gate.applicable} />
+                          </span>
+                          <span className="min-w-0">
+                            <strong className="q-display block text-base font-semibold">
+                              {name ? gateLabel(name) : "Unnamed check"}
+                            </strong>
+                            {why && <span className="block text-[var(--q-text-secondary)]">{why}</span>}
+                            {gate.note ? <span className="block">{String(gate.note)}</span> : null}
+                            {name && <span className="text-xs text-[var(--q-text-secondary)]">{humanize(name)}</span>}
+                          </span>
+                          {gate.applicable !== false && (
+                            <dl className="q-num flex gap-6 md:text-right">
+                              <div className="md:min-w-20">
+                                <dt className="text-xs text-[var(--q-text-secondary)]">Result</dt>
+                                <dd className="font-semibold">{formatGateCell(gate.value, gate.name)}</dd>
+                              </div>
+                              <div className="md:min-w-20">
+                                <dt className="text-xs text-[var(--q-text-secondary)]">Pass mark</dt>
+                                <dd>{formatGateCell(gate.threshold, gate.name)}</dd>
+                              </div>
+                            </dl>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </CardContent>
+              )}
             </Card>
+
+            {run.snapshot && (
+              <p className="q-num text-xs text-[var(--q-text-secondary)]">
+                Prices up to {fmtDay(run.snapshot.session_date ?? run.snapshot_session_date, { year: true })}
+                {run.snapshot.warnings.length > 0
+                  ? `, with small warnings that change nothing: ${run.snapshot.warnings
+                      .map((w) => `${humanize(w.code)}${w.dataset ? ` in ${w.dataset}` : ""} (${fmtNum(w.count, 0)})`)
+                      .join(", ")}`
+                  : ""}
+                . Test {run.id.slice(0, 8)}.
+              </p>
+            )}
           </TabsContent>
 
-          {/* Tab 2: Performance & Curves */}
-          <TabsContent value="curves" className="space-y-4">
+          <TabsContent value="curves" className="space-y-5">
             <EquityCurveChart
               dates={run.weekly_series?.dates}
               nav={run.weekly_series?.nav}
@@ -674,74 +586,32 @@ export function ValidationPage() {
             <RollingSharpeChart points={rollingPoints} positiveShare={rollingPosShare} />
           </TabsContent>
 
-          {/* Tab 3: Robustness & Sensitivity */}
-          <TabsContent value="sensitivity" className="space-y-4">
+          <TabsContent value="sensitivity" className="space-y-5">
             {run.sensitivity_status === "none" ? (
               <EmptyState
-                title="No sensitivity grid for this run"
-                description={
-                  run.mode === "walk_forward"
-                    ? "Walk-forward runs are stability checks and do not enqueue a parameter sensitivity grid."
-                    : run.mode === "combined" || !run.matches_version
-                      ? "Combined runs net multiple strategies into one book; each deployment's single backtest runs its own grid."
-                      : "No sensitivity grid follows this run."
-                }
+                title="This test did not try nearby settings"
+                description="Only a full test of one strategy does."
               />
             ) : run.sensitivity_status === "failed" ? (
-              <InlineAlert tone="negative" title="Sensitivity grid failed">
-                The parameter sensitivity grid job failed, so this run cannot receive a final verdict. Queue a new
-                single backtest to re-evaluate.
+              <InlineAlert tone="negative" title="The nearby settings could not be tested">
+                So this test has no verdict. Run a full test again to get one.
               </InlineAlert>
             ) : run.sensitivity_status !== "done" ? (
               <EmptyState
-                title="Sensitivity grid in progress"
-                description="Live progress is shown above. Tornado bars and 2D heatmaps render automatically once complete."
+                title="Nearby settings are being tested"
+                description="The charts appear here when they are done."
               />
             ) : !sens ? (
-              <EmptyState title="Sensitivity grid finished without payload" />
+              <EmptyState title="The nearby settings came back empty" description="Run a full test again." />
             ) : (
               <>
                 <Card>
                   <CardHeader
-                    title="Parameter plateau summary"
-                    description="Verifies strategy robustness across ±20% one-at-a-time sweeps, 2D interaction heatmaps, and 200 Latin-hypercube joint draws."
-                    icon={<Sliders className="h-4 w-4" />}
+                    title="Does it still work when the settings move?"
+                    description="A real effect holds up with slightly different settings. A lucky one falls apart."
                   />
                   <CardContent>
-                    <dl className="grid gap-3 text-xs sm:grid-cols-3 lg:grid-cols-6">
-                      <div>
-                        <dt className="text-[var(--q-text-muted)]">Overall plateau</dt>
-                        <dd className="mt-1">
-                          <GateResultBadge passed={sens.plateau} />
-                        </dd>
-                      </div>
-                      <div>
-                        <dt className="text-[var(--q-text-muted)]">One-at-a-time</dt>
-                        <dd className="mt-1">
-                          <GateResultBadge passed={sens.plateau_oat} />
-                        </dd>
-                      </div>
-                      <div>
-                        <dt className="text-[var(--q-text-muted)]">2D Heatmaps</dt>
-                        <dd className="mt-1">
-                          <GateResultBadge passed={sens.plateau_heatmaps} />
-                        </dd>
-                      </div>
-                      <div>
-                        <dt className="text-[var(--q-text-muted)]">Joint draws</dt>
-                        <dd className="mt-1">
-                          <GateResultBadge passed={sens.plateau_joint} />
-                        </dd>
-                      </div>
-                      <div>
-                        <dt className="text-[var(--q-text-muted)]">Joint positive share</dt>
-                        <dd className="q-num mt-1 text-sm font-medium">{fmtPct(sens.joint_positive_share, 0)}</dd>
-                      </div>
-                      <div>
-                        <dt className="text-[var(--q-text-muted)]">Joint median ratio</dt>
-                        <dd className="q-num mt-1 text-sm font-medium">{fmtNum(sens.joint_median_r, 2)}</dd>
-                      </div>
-                    </dl>
+                    <Facts className="sm:grid-cols-3 lg:grid-cols-6" items={nearbyParts} />
                   </CardContent>
                 </Card>
 
@@ -757,116 +627,104 @@ export function ValidationPage() {
             )}
           </TabsContent>
 
-          {/* Tab 4: Analytical Diagnostics */}
           <TabsContent value="diagnostics">
             <B2DiagnosticsView diagnostics={run.diagnostics} />
           </TabsContent>
 
-          {/* Tab 5: Pre-Registration & Holdout */}
-          <TabsContent value="prereg" className="space-y-4">
+          <TabsContent value="prereg" className="space-y-5">
             <Card>
               <CardHeader
-                title="Version pre-registration"
-                description="Committed before the first backtest; frozen and immutable."
-                icon={<FileText className="h-4 w-4" />}
+                title="What you wrote down before the test"
+                description={run.preregistration ? "Locked before the first test of this version." : undefined}
               />
-              <CardContent>
+              <CardContent className="space-y-5">
                 {run.preregistration ? (
-                  <div className="space-y-4 text-xs">
-                    <div>
-                      <p className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--q-text-muted)]">
-                        Hypothesis
-                      </p>
-                      <p className="mt-1 whitespace-pre-wrap text-sm text-[var(--q-text-primary)]">
-                        {String(run.preregistration.hypothesis ?? "—")}
-                      </p>
-                    </div>
-                    <dl className="grid gap-3 border-t border-[var(--q-border-subtle)] pt-3 sm:grid-cols-3">
-                      <div>
-                        <dt className="text-[var(--q-text-muted)]">Max drawdown limit</dt>
-                        <dd className="q-num mt-0.5 font-medium">
-                          {isFiniteNumber(run.preregistration.max_drawdown_limit)
+                  <>
+                    <p className="max-w-prose whitespace-pre-wrap text-lg">
+                      {String(run.preregistration.hypothesis ?? "No hypothesis")}
+                    </p>
+                    <Facts
+                      className="sm:grid-cols-3"
+                      items={[
+                        {
+                          label: "Deepest fall you accept",
+                          value: isFiniteNumber(run.preregistration.max_drawdown_limit)
                             ? fmtPct(run.preregistration.max_drawdown_limit)
-                            : "—"}
-                        </dd>
-                      </div>
-                      <div>
-                        <dt className="text-[var(--q-text-muted)]">Published Sharpe</dt>
-                        <dd className="q-num mt-0.5 font-medium">
-                          {isFiniteNumber(run.preregistration.published_sharpe)
-                            ? `${fmtNum(run.preregistration.published_sharpe, 2)} (${String(run.preregistration.published_source ?? "")})`
-                            : "Not stated"}
-                        </dd>
-                      </div>
-                      <div>
-                        <dt className="text-[var(--q-text-muted)]">Tightened gates</dt>
-                        <dd className="q-num mt-0.5 font-medium">
-                          {Object.keys(preregGates).length > 0
-                            ? Object.entries(preregGates)
-                                .map(([k, v]) => `${humanize(k)}: ${fmtNum(v, 3)}`)
-                                .join("; ")
-                            : "Defaults"}
-                        </dd>
-                      </div>
-                    </dl>
+                            : "—",
+                        },
+                        {
+                          label: "Published Sharpe",
+                          value: isFiniteNumber(run.preregistration.published_sharpe)
+                            ? `${fmtNum(run.preregistration.published_sharpe, 2)}${
+                                run.preregistration.published_source
+                                  ? `, from ${String(run.preregistration.published_source)}`
+                                  : ""
+                              }`
+                            : "Not given",
+                        },
+                        {
+                          label: "Stricter pass marks",
+                          value:
+                            Object.keys(preregGates).length > 0
+                              ? Object.entries(preregGates)
+                                  .map(([k, v]) => `${gateLabel(k)}: ${fmtNum(v, 3)}`)
+                                  .join("; ")
+                              : "None",
+                        },
+                      ]}
+                    />
 
-                    {/* Committed Metrics vs. Achieved Backtest & Holdout Results (R13) */}
                     {committedMetrics.length > 0 && (
-                      <div className="border-t border-[var(--q-border-subtle)] pt-3">
-                        <p className="mb-2 text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--q-text-muted)]">
-                          Committed metrics vs. achieved results
-                        </p>
-                        <div className="overflow-x-auto rounded-[var(--q-radius-sm)] border border-[var(--q-border-subtle)]">
-                          <table className="w-full border-collapse text-left text-xs">
-                            <caption className="sr-only">
-                              Pre-registered metrics compared with backtest and holdout results
-                            </caption>
-                            <thead className="bg-[var(--q-bg-inset)] text-[11px] uppercase tracking-[0.04em] text-[var(--q-text-muted)]">
-                              <tr className="border-b border-[var(--q-border-subtle)]">
-                                <th scope="col" className="px-3 py-1.5">
-                                  Committed metric
-                                </th>
-                                <th scope="col" className="px-3 py-1.5 text-right">
-                                  Backtest
-                                </th>
-                                <th scope="col" className="px-3 py-1.5 text-right">
-                                  Holdout
-                                </th>
-                              </tr>
-                            </thead>
-                            <tbody className="divide-y divide-[var(--q-border-subtle)]">
-                              {committedMetrics.map((metricPath) => {
-                                const def = B2_FIELD_MAP.get(metricPath);
-                                const fmtKind: MetricFormatKind = def?.format ?? "num3";
-                                const btVal = resolveCommittedMetricValue(metricPath, run.diagnostics, run.metrics);
-                                const hoVal = run.holdout
-                                  ? resolveCommittedMetricValue(metricPath, holdoutDiagnostics, holdoutSummary)
-                                  : undefined;
-                                return (
-                                  <tr key={metricPath}>
-                                    <th scope="row" className="px-3 py-1.5 font-medium text-[var(--q-text-primary)]">
-                                      <span>{def?.label ?? humanize(metricPath)}</span>{" "}
-                                      <span className="q-num text-[11px] font-normal text-[var(--q-text-muted)]">
-                                        ({metricPath})
-                                      </span>
-                                    </th>
-                                    <td className="q-num px-3 py-1.5 text-right font-medium text-[var(--q-text-primary)]">
-                                      {formatMetricValue(btVal, fmtKind)}
-                                    </td>
-                                    <td className="q-num px-3 py-1.5 text-right text-[var(--q-text-secondary)]">
-                                      {run.holdout ? formatMetricValue(hoVal, fmtKind) : "Not run"}
-                                    </td>
-                                  </tr>
-                                );
-                              })}
-                            </tbody>
-                          </table>
-                        </div>
+                      <div className="overflow-x-auto">
+                        <table className="w-full border-collapse text-left">
+                          <caption className="q-display pb-2 text-left text-base font-semibold">
+                            The numbers you said you would judge it by
+                          </caption>
+                          <thead className="text-xs text-[var(--q-text-secondary)]">
+                            <tr className="border-b-2 border-[var(--q-track)]">
+                              <th scope="col" className="py-2 pr-4 font-semibold">
+                                Figure
+                              </th>
+                              <th scope="col" className="px-3 py-2 text-right font-semibold">
+                                Test
+                              </th>
+                              <th scope="col" className="py-2 pl-3 text-right font-semibold">
+                                Holdout
+                              </th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-[var(--q-rule)]">
+                            {committedMetrics.map((metricPath) => {
+                              const def = B2_FIELD_MAP.get(metricPath);
+                              const fmtKind: MetricFormatKind = def?.format ?? "num3";
+                              const btVal = resolveCommittedMetricValue(metricPath, run.diagnostics, run.metrics);
+                              const hoVal = run.holdout
+                                ? resolveCommittedMetricValue(metricPath, holdoutDiagnostics, holdoutSummary)
+                                : undefined;
+                              return (
+                                <tr key={metricPath}>
+                                  <th scope="row" className="py-2 pr-4 font-medium">
+                                    {def?.label ?? humanize(metricPath.split(".").pop())}
+                                    <span className="block text-xs font-normal text-[var(--q-text-secondary)]">
+                                      {metricPath}
+                                    </span>
+                                  </th>
+                                  <td className="q-num px-3 py-2 text-right font-semibold">
+                                    {formatMetricValue(btVal, fmtKind)}
+                                  </td>
+                                  <td className="q-num py-2 pl-3 text-right">
+                                    {run.holdout ? formatMetricValue(hoVal, fmtKind) : "Not run"}
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
                       </div>
                     )}
-                  </div>
+                  </>
                 ) : (
-                  <EmptyState title="No pre-registration stored on this run" />
+                  <p>Nothing was written down for this test.</p>
                 )}
               </CardContent>
             </Card>
@@ -874,68 +732,46 @@ export function ValidationPage() {
             <Card>
               <CardHeader
                 title="One-time holdout"
-                description="Final out-of-sample test run at most once per version."
-                icon={<Lock className="h-4 w-4" />}
+                description="One run on recent data the strategy has never seen. You get one go per version."
                 actions={
                   canRunHoldout && (
                     <Button
-                      variant="primary"
-                      size="sm"
-                      leftIcon={<Lock className="h-3.5 w-3.5" />}
+                      leftIcon={<Lock className="h-4 w-4" />}
                       loading={holdoutBusy}
                       onClick={() => setHoldoutConfirmOpen(true)}
                     >
-                      Run one-time holdout
+                      Run the one-time holdout
                     </Button>
                   )
                 }
               />
-              <CardContent className="space-y-3">
+              <CardContent className="space-y-4">
                 {holdoutError && <InlineAlert tone="negative">{holdoutError}</InlineAlert>}
                 {run.holdout ? (
-                  <div className="space-y-3 text-xs">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <GateResultBadge passed={run.holdout.passed} />
+                  <>
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                      <CheckResult passed={run.holdout.passed} />
                       <span className="q-num text-[var(--q-text-secondary)]">
-                        Window: {run.holdout.holdout_start} → {run.holdout.holdout_end}
-                      </span>
-                      <span className="q-num text-[var(--q-text-muted)]">
-                        Recorded {fmtDate(run.holdout.created_at)}
+                        Data from {fmtDay(run.holdout.holdout_start, { year: true })} to{" "}
+                        {fmtDay(run.holdout.holdout_end, { year: true })}, run {fmtDate(run.holdout.created_at)}
                       </span>
                     </div>
-                    {holdoutPassRule && (
-                      <p className="text-[11px] text-[var(--q-text-muted)]">Pass rule: {holdoutPassRule}</p>
-                    )}
+                    {holdoutPassRule && <p>To pass: {holdoutPassRule}</p>}
                     {holdoutSummary && (
-                      <dl className="grid gap-2.5 sm:grid-cols-4">
-                        {HEADLINE_METRICS.filter(
-                          (m) =>
-                            m.key in holdoutSummary &&
-                            holdoutSummary[m.key] !== undefined &&
-                            typeof holdoutSummary[m.key] !== "object",
-                        ).map((m) => (
-                          <div
-                            key={m.key}
-                            className="rounded-[var(--q-radius-sm)] border border-[var(--q-border-subtle)] bg-[var(--q-bg-inset)] px-3 py-2"
-                          >
-                            <dt className="text-[11px] text-[var(--q-text-muted)]">{m.label}</dt>
-                            <dd className="q-num mt-0.5 text-sm font-medium text-[var(--q-text-primary)]">
-                              {formatMetricValue(holdoutSummary[m.key], m.format)}
-                            </dd>
-                          </div>
-                        ))}
-                      </dl>
+                      <Facts
+                        items={headlineFacts(
+                          holdoutSummary,
+                          (key) => holdoutSummary[key] !== undefined && typeof holdoutSummary[key] !== "object",
+                        )}
+                      />
                     )}
-                  </div>
+                  </>
                 ) : (
-                  <EmptyState
-                    title="One-time holdout has not been run"
-                    description={
-                      run.matches_version
-                        ? "Trigger the one-time holdout when ready to consume this version's out-of-sample evaluation."
-                        : "Holdout runs are available on single backtests matching the deployment's current version."
-                    }
-                  />
+                  <p>
+                    {run.matches_version
+                      ? "Not run yet."
+                      : "Only a full test of the strategy's current version can have a holdout."}
+                  </p>
                 )}
               </CardContent>
             </Card>
@@ -943,16 +779,12 @@ export function ValidationPage() {
         </Tabs>
       )}
 
-      <div className="hidden" aria-hidden="true">
-        {QUANT_GLOSSARY.dsr}
-      </div>
-
       <ConfirmDialog
         open={holdoutConfirmOpen}
         onOpenChange={setHoldoutConfirmOpen}
-        title={`Run one-time holdout for ${run.deployment_name} v${run.version}?`}
-        body="This holdout can only be executed once per version. Its result is final and cannot be repeated."
-        confirmLabel="Run holdout once"
+        title={`Run the holdout for ${run.deployment_name}, version ${run.version}?`}
+        body="You can do this once per version. The result is final and cannot be repeated."
+        confirmLabel="Run it once"
         destructive={false}
         loading={holdoutBusy}
         onConfirm={runHoldout}

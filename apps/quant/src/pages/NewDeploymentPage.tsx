@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowRight, ChevronLeft, ChevronRight, Pencil, Plus, RotateCcw, Sparkles } from "lucide-react";
+import { Check, Plus, RotateCcw } from "lucide-react";
 import { quantSend } from "@/api/client";
 import { issueSentence } from "@/api/messages";
 import { quantKeys, quantQueries } from "@/api/queries";
@@ -22,18 +22,19 @@ import {
   type UniverseDraftState,
 } from "@/components/quant/UniversePicker";
 import {
-  Badge,
   Button,
   Card,
   CardContent,
   CardHeader,
   ConfirmDialog,
   ErrorState,
+  Field,
   GlossaryHint,
   HindsightBadge,
   InlineAlert,
   LifecycleStepper,
   LoadingState,
+  PageHeader,
   StageBadge,
   useToast,
   type LifecycleStep,
@@ -41,33 +42,39 @@ import {
 import { cn } from "@/lib/cn";
 import { fmtNum, humanize } from "@/lib/format";
 import { QUANT_GLOSSARY } from "@/lib/glossary";
-import { buildInitialParamValues, collectChangedParams, validateNumberString } from "@/lib/params-schema";
+import {
+  buildInitialParamValues,
+  collectChangedParams,
+  extractTemplateFields,
+  validateNumberString,
+} from "@/lib/params-schema";
+import { STEP_LABELS, strategyHref, type StepId } from "@/lib/pipeline";
 
 type WizardStepId = "template" | "universe" | "params" | "review";
-const WIZARD_STEPS: ReadonlyArray<{ id: WizardStepId; label: string; guide: string }> = [
+const WIZARD_STEPS: ReadonlyArray<{ id: WizardStepId; label: string; title: string; guide: string }> = [
   {
     id: "template",
-    label: "1. Strategy",
-    guide:
-      "Pick the trading logic family first. Each template encodes a specific economic edge and rebalance schedule.",
+    label: "Method",
+    title: "How should it trade?",
+    guide: "Each method is a published way of trading. Pick the one whose reason you believe.",
   },
   {
     id: "universe",
-    label: "2. Universe",
-    guide:
-      "Choose which assets this strategy trades before naming or tuning it. Presets avoid hindsight selection bias.",
+    label: "Tickers",
+    title: "What may it trade?",
+    guide: "A ready-made list is the safer choice. A list you pick yourself is marked as picked with hindsight.",
   },
   {
     id: "params",
-    label: "3. Name & Parameters",
-    guide:
-      "Give this strategy a clear name, declare any offline trials, and keep defaults unless you have a reason to tune.",
+    label: "Name and settings",
+    title: "Name it and check the settings",
+    guide: "The settings start at their published values. Keep them unless you have a reason to change one.",
   },
   {
     id: "review",
-    label: "4. Review & Create",
-    guide:
-      "Creates Draft v1 safely with zero orders. Next, the Launchpad guides you through pre-registration, backtesting, limits, and launch.",
+    label: "Review",
+    title: "Is this right?",
+    guide: "This makes a draft. It trades nothing until you start it yourself.",
   },
 ];
 
@@ -78,37 +85,38 @@ const RECOMMENDED_PAIRINGS: ReadonlyArray<{
   preset: string;
 }> = [
   {
-    title: "Crisis diversifier (T1)",
-    goal: "Multi-asset trend on 20 global ETFs",
+    title: "Something for a crisis",
+    goal: "Follows trends in 20 funds across the world's markets",
     template: "trend_ensemble",
     preset: "multi_asset_20",
   },
   {
-    title: "Core stock book (F1)",
-    goal: "Value, momentum, quality & low-vol US equities",
+    title: "A core stock book",
+    goal: "US stocks that are cheap, rising, profitable and steady",
     template: "multi_factor",
     preset: "us_stocks_rule",
   },
   {
-    title: "Concentrated rotation (T3)",
-    goal: "Top-K momentum across 11 Sector SPDRs",
+    title: "A few strong sectors",
+    goal: "The strongest of the 11 sector funds",
     template: "momentum_rotation",
     preset: "sector_spdrs_11",
   },
   {
-    title: "Defensive equities (F2)",
-    goal: "Low-volatility 100-stock quarterly formula",
+    title: "Calmer stocks",
+    goal: "100 steady US stocks, changed each quarter",
     template: "conservative_formula",
     preset: "us_stocks_rule",
   },
 ];
 
-const LAUNCHPAD_PREVIEW_STEPS = [
-  { step: "1. Pre-register", note: "Lock hypothesis & max drawdown gate (required before backtest)" },
-  { step: "2. Backtest", note: "Run simulation + sensitivity grid for verdict (optional 1× holdout)" },
-  { step: "3. Limits", note: "Set simulated paper dollar caps & stops (optional for shadow)" },
-  { step: "4. Launch", note: "Dry-run in shadow or activate on Alpaca paper (Step-Up)" },
-] as const;
+/** What the strategy page asks for once the draft exists. */
+const NEXT_STEPS: ReadonlyArray<{ step: StepId; note: string }> = [
+  { step: "prereg", note: "Say what you expect and the deepest fall you accept. The test stays locked until you do." },
+  { step: "research", note: "Test it on past data. You get a verdict: passed, not proven or failed." },
+  { step: "limits", note: "Set how much money it may use. Shadow does not need this." },
+  { step: "lifecycle", note: "Start it in shadow, where it sends no orders, or on paper." },
+];
 
 export function NewDeploymentPage() {
   const idPrefix = useId();
@@ -159,7 +167,7 @@ export function NewDeploymentPage() {
     }
     let cancelled = false;
     const trials = validateNumberString(offlineTrialsText, {
-      label: "Offline trials",
+      label: "Trials you ran elsewhere",
       integer: true,
       min: 0,
       max: 100_000,
@@ -186,13 +194,13 @@ export function NewDeploymentPage() {
   }, [changedParams, name, offlineTrialsText, resolvedUniverse, selectedTemplate, stepIdx]);
 
   if (catalogQuery.isLoading || presetsQuery.isLoading) {
-    return <LoadingState message="Loading strategy catalog and presets…" />;
+    return <LoadingState message="Loading methods and ticker lists…" />;
   }
   if (catalogQuery.isError || presetsQuery.isError || !catalog) {
     const err = catalogQuery.error ?? presetsQuery.error;
     return (
       <ErrorState
-        message={err instanceof Error ? err.message : "Could not load catalog."}
+        message={err instanceof Error ? err.message : "Could not load the methods."}
         onRetry={() => {
           void catalogQuery.refetch();
           void presetsQuery.refetch();
@@ -264,18 +272,16 @@ export function NewDeploymentPage() {
               ? universeDraft.presetKey
               : null;
         const presetLabel = presetKey ? presets.find((p) => p.key === presetKey)?.name : null;
-        const customTag = resolvedUniverse?.kind === "custom" ? `Custom (${resolvedUniverse.tickers.length})` : null;
+        const customTag = resolvedUniverse?.kind === "custom" ? `${resolvedUniverse.tickers.length} own tickers` : null;
         const suffix = presetLabel ?? customTag;
-        const raw = suffix
-          ? `${selectedTemplate.label} ${selectedTemplate.name} — ${suffix}`
-          : `${selectedTemplate.label} ${selectedTemplate.name}`;
+        const raw = suffix ? `${selectedTemplate.name}, ${suffix}` : selectedTemplate.name;
         return raw.slice(0, 80);
       })()
     : "";
 
   const handleNextFromTemplate = () => {
     if (!selectedTemplate) {
-      setStepError("Select a strategy template to continue.");
+      setStepError("Choose a method first.");
       return;
     }
     if (!universeDraft) {
@@ -310,26 +316,26 @@ export function NewDeploymentPage() {
     const cleanName = name.trim();
     if (!cleanName || cleanName.length > 80) {
       setNameError(true);
-      setStepError("Enter a deployment name between 1 and 80 characters.");
+      setStepError("Give it a name of 1 to 80 characters.");
       return;
     }
 
     const trials = validateNumberString(offlineTrialsText, {
-      label: "Offline trials",
+      label: "Trials you ran elsewhere",
       integer: true,
       min: 0,
       max: 100_000,
     });
     if (trials.error || trials.value === null) {
       setTrialsError(true);
-      setStepError(trials.error || "Invalid offline trials value.");
+      setStepError(trials.error || "Enter a whole number of trials.");
       return;
     }
 
     const { changed, errors } = collectChangedParams(selectedTemplate, paramValues);
     if (Object.keys(errors).length > 0) {
       setParamErrors(errors);
-      setStepError("Fix the highlighted parameter errors before continuing.");
+      setStepError("Some settings need fixing. Each one says what is wrong.");
       return;
     }
 
@@ -340,7 +346,7 @@ export function NewDeploymentPage() {
   const handleCreate = async () => {
     if (!selectedTemplate || !resolvedUniverse) return;
     const trials = validateNumberString(offlineTrialsText, {
-      label: "Offline trials",
+      label: "Trials you ran elsewhere",
       integer: true,
       min: 0,
       max: 100_000,
@@ -363,7 +369,7 @@ export function NewDeploymentPage() {
     setSubmitting(false);
 
     if (!res.ok || !res.data) {
-      setStepError(res.message || "Could not create deployment.");
+      setStepError(res.message || "Could not create the strategy.");
       setApiIssues(res.issues);
       return;
     }
@@ -374,10 +380,12 @@ export function NewDeploymentPage() {
     void queryClient.invalidateQueries({ queryKey: quantKeys.overview() });
 
     const warningNote =
-      created.warnings.length > 0 ? ` Created with ${created.warnings.length} ticker warning(s).` : "";
+      created.warnings.length > 0
+        ? ` ${created.warnings.length} ${created.warnings.length === 1 ? "ticker has" : "tickers have"} a warning.`
+        : "";
     notify({
-      title: `${created.name} created as draft`,
-      description: `Pre-register your hypothesis next to unlock backtesting.${warningNote}`,
+      title: `${created.name} is saved as a draft`,
+      description: `Next, write down what you expect from it.${warningNote}`,
       tone: created.warnings.length > 0 ? "warning" : "positive",
     });
 
@@ -388,63 +396,70 @@ export function NewDeploymentPage() {
     if (!resolvedUniverse) return "—";
     if (resolvedUniverse.kind === "preset") {
       const preset = presets.find((p) => p.key === resolvedUniverse.preset);
-      return preset ? `${preset.name} (${preset.key})` : resolvedUniverse.preset;
+      return preset ? preset.name : resolvedUniverse.preset;
     }
     if (resolvedUniverse.kind === "derived") {
       const preset = presets.find((p) => p.key === resolvedUniverse.preset);
-      return `Derived from ${preset ? preset.name : resolvedUniverse.preset} (dropped: ${resolvedUniverse.drop.join(", ")})`;
+      return `${preset ? preset.name : resolvedUniverse.preset}, without ${resolvedUniverse.drop.join(", ")}`;
     }
-    return `Custom list (${resolvedUniverse.tickers.length}): ${resolvedUniverse.tickers.join(" ")}`;
+    return `Your own ${resolvedUniverse.tickers.length} tickers: ${resolvedUniverse.tickers.join(", ")}`;
   };
 
   const currentStep = WIZARD_STEPS[stepIdx]!;
+  const fields = selectedTemplate ? extractTemplateFields(selectedTemplate) : null;
+  const fieldLabels = new Map(
+    fields ? [...fields.coreFields, ...fields.optionalRuleFields].map((field) => [field.key, field.label]) : [],
+  );
+
+  const goTo = (index: number) => {
+    setStepError(null);
+    setStepIdx(index);
+  };
+  const changeButton = (what: string, index: number) => (
+    <Button size="sm" aria-label={`Change ${what}`} onClick={() => goTo(index)}>
+      Change
+    </Button>
+  );
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="q-display text-2xl font-bold text-[var(--q-text-primary)]">New Deployment</h1>
-          <p className="text-xs text-[var(--q-text-secondary)]">
-            Pick a strategy and universe, name and tune parameters, and save Draft v1 to continue in the Launchpad.
-          </p>
-        </div>
-        <Button
-          variant="outline"
-          size="sm"
-          leftIcon={<RotateCcw className="h-3.5 w-3.5" />}
-          onClick={handleStartOverClick}
-        >
-          Start over
-        </Button>
-      </div>
+      <PageHeader
+        crumb={
+          <Link to="/deployments" className="underline underline-offset-4">
+            All strategies
+          </Link>
+        }
+        title="New strategy"
+        description="Four short steps make a draft. Nothing trades until you start it yourself."
+        actions={
+          isDirty && (
+            <Button variant="ghost" leftIcon={<RotateCcw className="h-4 w-4" />} onClick={handleStartOverClick}>
+              Start over
+            </Button>
+          )
+        }
+      />
 
       <LifecycleStepper
+        ariaLabel="Steps to a new strategy"
         steps={stepperItems}
         onSelect={(id) => {
-          const targetIdx = WIZARD_STEPS.findIndex((s) => s.id === id);
-          if (targetIdx >= 0 && targetIdx < stepIdx) {
-            setStepError(null);
-            setStepIdx(targetIdx);
-          }
+          const target = WIZARD_STEPS.findIndex((s) => s.id === id);
+          if (target >= 0 && target < stepIdx) goTo(target);
         }}
       />
 
       <Card>
-        <CardHeader
-          title={`Step ${stepIdx + 1} of ${WIZARD_STEPS.length}: ${currentStep.label.replace(/^\d+\.\s*/, "")}`}
-          description={currentStep.guide}
-        />
-        <CardContent className="space-y-5">
-          {/* Step 1: Strategy Template */}
+        <CardHeader title={currentStep.title} description={currentStep.guide} />
+        <CardContent className="space-y-6">
           {stepIdx === 0 && (
-            <div className="space-y-4">
+            <>
               {catalog.templates.length >= 2 && presets.length > 0 && (
-                <div className="space-y-2 rounded-[var(--q-radius-md)] border border-[var(--q-border-subtle)] bg-[var(--q-bg-inset)] p-3.5">
-                  <p className="flex items-center gap-1.5 text-xs font-semibold text-[var(--q-text-primary)]">
-                    <Sparkles className="h-3.5 w-3.5 text-[var(--q-warning)]" aria-hidden="true" />
-                    Recommended starter pairings
-                  </p>
-                  <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                <div role="group" aria-labelledby={`${idPrefix}-starters`}>
+                  <h3 id={`${idPrefix}-starters`} className="text-base">
+                    Good places to start
+                  </h3>
+                  <div className="mt-2 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
                     {RECOMMENDED_PAIRINGS.filter((rec) => catalog.templates.some((t) => t.key === rec.template)).map(
                       (rec) => {
                         const active =
@@ -455,16 +470,20 @@ export function NewDeploymentPage() {
                           <button
                             key={rec.title}
                             type="button"
+                            aria-pressed={active}
                             onClick={() => selectTemplate(rec.template, rec.preset)}
                             className={cn(
-                              "rounded-[var(--q-radius-sm)] border p-2.5 text-left text-xs transition-colors cursor-pointer",
+                              "cursor-pointer border-2 p-3 text-left",
                               active
-                                ? "border-[var(--q-accent-signal)] bg-[var(--q-accent-soft)]"
-                                : "border-[var(--q-border-subtle)] bg-[var(--q-bg-surface)] hover:border-[var(--q-border-strong)]",
+                                ? "border-[var(--q-accent)] bg-[var(--q-accent-soft)]"
+                                : "border-[var(--q-control)] bg-[var(--q-bg-plate)] hover:bg-[var(--q-bg-hover)]",
                             )}
                           >
-                            <p className="font-semibold text-[var(--q-text-primary)]">{rec.title}</p>
-                            <p className="mt-0.5 text-[11px] text-[var(--q-text-secondary)]">{rec.goal}</p>
+                            <span className="q-display flex items-center justify-between gap-2 text-base font-semibold">
+                              {rec.title}
+                              {active && <Check className="h-5 w-5 shrink-0" aria-hidden="true" />}
+                            </span>
+                            <span className="block font-sans font-normal">{rec.goal}</span>
                           </button>
                         );
                       },
@@ -473,26 +492,24 @@ export function NewDeploymentPage() {
                 </div>
               )}
 
-              <fieldset className="space-y-3">
-                <legend className="text-xs font-semibold uppercase tracking-[0.06em] text-[var(--q-text-muted)]">
-                  Choose a strategy template
-                </legend>
-                <div className="grid gap-3 lg:grid-cols-2">
+              <fieldset>
+                <legend className="q-display text-base font-semibold">All methods</legend>
+                <div className="divide-y divide-[var(--q-rule)]">
                   {catalog.templates.map((tpl) => {
                     const selected = templateKey === tpl.key;
-                    const universeDesc =
+                    const id = `${idPrefix}-${tpl.key}`;
+                    const trades =
                       tpl.universe_kind === "rule"
-                        ? "Rule-built from US common stocks"
-                        : `${humanize(tpl.universe_kind)} · ${tpl.min_tickers}–${tpl.max_tickers ?? "∞"} tickers`;
-
+                        ? "US stocks chosen by a rule"
+                        : tpl.max_tickers
+                          ? `${tpl.min_tickers} to ${tpl.max_tickers} tickers`
+                          : `${tpl.min_tickers} tickers or more`;
                     return (
                       <label
                         key={tpl.key}
                         className={cn(
-                          "flex cursor-pointer items-start gap-3 rounded-[var(--q-radius-md)] border p-4 transition-colors",
-                          selected
-                            ? "border-[var(--q-accent-signal)] bg-[var(--q-accent-soft)]"
-                            : "border-[var(--q-border-subtle)] bg-[var(--q-bg-inset)] hover:border-[var(--q-border-strong)]",
+                          "-mx-5 flex cursor-pointer items-start gap-4 px-5 py-4",
+                          selected ? "bg-[var(--q-accent-soft)]" : "hover:bg-[var(--q-bg-hover)]",
                         )}
                       >
                         <input
@@ -501,60 +518,52 @@ export function NewDeploymentPage() {
                           value={tpl.key}
                           checked={selected}
                           onChange={() => {
-                            if (tpl.key !== templateKey) {
-                              selectTemplate(tpl.key);
-                            }
+                            if (tpl.key !== templateKey) selectTemplate(tpl.key);
                           }}
-                          className="mt-1 accent-[var(--q-accent-fill)]"
+                          aria-labelledby={`${id}-name`}
+                          aria-describedby={`${id}-about`}
+                          className="mt-1 size-5 shrink-0"
                         />
-                        <div className="min-w-0 flex-1 space-y-2">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="q-display text-sm font-semibold text-[var(--q-text-primary)]">
-                              {tpl.label} · {tpl.name}
+                        <span className="min-w-0 flex-1">
+                          <span className="flex flex-wrap items-baseline gap-x-4">
+                            <span id={`${id}-name`} className="q-display text-lg font-semibold">
+                              {tpl.name}
                             </span>
-                            <Badge tone="neutral">{humanize(tpl.family)}</Badge>
-                            <Badge tone="neutral">{humanize(tpl.schedule)}</Badge>
-                          </div>
-
-                          <dl className="space-y-1 text-xs">
-                            <div>
-                              <dt className="inline font-medium text-[var(--q-text-muted)]">Edge: </dt>
-                              <dd className="inline text-[var(--q-text-secondary)]">{tpl.edge_source}</dd>
-                            </div>
-                            <div>
-                              <dt className="inline font-medium text-[var(--q-text-muted)]">Persists because: </dt>
-                              <dd className="inline text-[var(--q-text-secondary)]">{tpl.persists_because}</dd>
-                            </div>
-                            <div>
-                              <dt className="inline font-medium text-[var(--q-text-muted)]">Fails when: </dt>
-                              <dd className="inline text-[var(--q-text-secondary)]">{tpl.fails_when}</dd>
-                            </div>
-                          </dl>
-
-                          <p className="q-num pt-0.5 text-[11px] text-[var(--q-text-muted)]">
-                            Warm-up: {fmtNum(tpl.warmup_sessions, 0)} sessions · {universeDesc}
-                          </p>
-
-                          {(tpl.refuses_cash_like || tpl.backtest_only_short) && (
-                            <p className="text-[11px] text-[var(--q-text-muted)]">
-                              {[
-                                tpl.refuses_cash_like ? "Refuses cash-like funds." : null,
-                                tpl.backtest_only_short ? "Short side is backtest-only." : null,
-                              ]
-                                .filter(Boolean)
-                                .join(" ")}
-                            </p>
-                          )}
-                        </div>
+                            <span className="q-num font-sans text-xs text-[var(--q-text-secondary)]">
+                              Trades {humanize(tpl.schedule).toLowerCase()}. {trades}. Needs{" "}
+                              {fmtNum(tpl.warmup_sessions, 0)} days of history.
+                            </span>
+                          </span>
+                          <span
+                            id={`${id}-about`}
+                            className="mt-1 grid gap-x-8 gap-y-2 font-sans text-[var(--q-text-secondary)] lg:grid-cols-3"
+                          >
+                            <span>
+                              <strong className="block font-semibold text-[var(--q-text-primary)]">Why it works</strong>
+                              {tpl.edge_source}
+                            </span>
+                            <span>
+                              <strong className="block font-semibold text-[var(--q-text-primary)]">Why it lasts</strong>
+                              {tpl.persists_because}
+                            </span>
+                            <span>
+                              <strong className="block font-semibold text-[var(--q-text-primary)]">
+                                When it loses
+                              </strong>
+                              {tpl.fails_when}
+                              {tpl.refuses_cash_like && " It does not accept funds that act like cash."}
+                              {tpl.backtest_only_short && " Short positions exist only in tests."}
+                            </span>
+                          </span>
+                        </span>
                       </label>
                     );
                   })}
                 </div>
               </fieldset>
-            </div>
+            </>
           )}
 
-          {/* Step 2: Universe */}
           {stepIdx === 1 && selectedTemplate && universeDraft && (
             <UniversePicker
               template={selectedTemplate}
@@ -565,83 +574,51 @@ export function NewDeploymentPage() {
             />
           )}
 
-          {/* Step 3: Name & Parameters */}
           {stepIdx === 2 && selectedTemplate && (
-            <div className="space-y-5">
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div className="space-y-1">
-                  <label
-                    htmlFor={`${idPrefix}-name`}
-                    className="block text-xs font-medium text-[var(--q-text-secondary)]"
-                  >
-                    Deployment name
-                  </label>
-                  <input
+            <>
+              <div className="grid gap-x-8 gap-y-5 sm:grid-cols-2">
+                <div>
+                  <Field
                     id={`${idPrefix}-name`}
-                    type="text"
+                    label="Strategy name"
                     required
                     maxLength={80}
                     autoComplete="off"
-                    aria-invalid={nameError ? "true" : undefined}
                     value={name}
-                    onChange={(e) => {
-                      setName(e.target.value);
-                      if (nameError) setNameError(false);
+                    onValueChange={(value) => {
+                      setName(value);
+                      setNameError(false);
                     }}
-                    placeholder={suggestedName || "e.g. Global Multi-Asset Trend v1"}
-                    className={cn(
-                      "h-9 w-full rounded-[var(--q-radius-sm)] border bg-[var(--q-bg-inset)] px-3 text-sm text-[var(--q-text-primary)]",
-                      nameError ? "border-[var(--q-negative)]" : "border-[var(--q-border-default)]",
-                    )}
+                    hint="Each strategy needs a different name."
+                    error={nameError ? "Give it a name of 1 to 80 characters." : undefined}
                   />
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <p className="text-[11px] text-[var(--q-text-muted)]">
-                      1 to 80 characters, unique across deployments.
-                    </p>
-                    {!name.trim() && suggestedName && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setName(suggestedName);
-                          setNameError(false);
-                        }}
-                        className="text-[11px] font-medium text-[var(--q-accent)] hover:underline cursor-pointer"
-                      >
-                        Use suggested name
-                      </button>
-                    )}
-                  </div>
-                </div>
-
-                <div className="space-y-1">
-                  <div className="flex items-center gap-1.5">
-                    <label
-                      htmlFor={`${idPrefix}-trials`}
-                      className="block text-xs font-medium text-[var(--q-text-secondary)]"
+                  {!name.trim() && suggestedName && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setName(suggestedName);
+                        setNameError(false);
+                      }}
+                      className="mt-1 min-h-6 cursor-pointer text-left text-sm font-medium text-[var(--q-accent)] underline underline-offset-4"
                     >
-                      Offline trials
-                    </label>
-                    <GlossaryHint term="offline trials" definition={QUANT_GLOSSARY.offline_trials} />
-                  </div>
-                  <input
-                    id={`${idPrefix}-trials`}
-                    type="text"
-                    inputMode="numeric"
-                    aria-invalid={trialsError ? "true" : undefined}
-                    value={offlineTrialsText}
-                    onChange={(e) => {
-                      setOfflineTrialsText(e.target.value);
-                      if (trialsError) setTrialsError(false);
-                    }}
-                    className={cn(
-                      "q-num h-9 w-full rounded-[var(--q-radius-sm)] border bg-[var(--q-bg-inset)] px-3 text-sm text-[var(--q-text-primary)]",
-                      trialsError ? "border-[var(--q-negative)]" : "border-[var(--q-border-default)]",
-                    )}
-                  />
-                  <p className="text-[11px] text-[var(--q-text-muted)]">
-                    Trials tested outside this desk before v1; included in Deflated Sharpe.
-                  </p>
+                      Use “{suggestedName}”
+                    </button>
+                  )}
                 </div>
+                <Field
+                  id={`${idPrefix}-trials`}
+                  label="Trials you ran elsewhere"
+                  aside={<GlossaryHint term="trials you ran elsewhere" definition={QUANT_GLOSSARY.offline_trials} />}
+                  inputMode="numeric"
+                  numeric
+                  value={offlineTrialsText}
+                  onValueChange={(value) => {
+                    setOfflineTrialsText(value);
+                    setTrialsError(false);
+                  }}
+                  hint="Leave it at 0 if this is your first try at the idea."
+                  error={trialsError ? "Enter a whole number from 0 to 100,000." : undefined}
+                />
               </div>
 
               <ParamsFormFields
@@ -650,26 +627,22 @@ export function NewDeploymentPage() {
                 onChange={(key, value) => setParamValues((prev) => ({ ...prev, [key]: value }))}
                 errors={paramErrors}
               />
-            </div>
+            </>
           )}
 
-          {/* Step 4: Review & Create */}
           {stepIdx === 3 && selectedTemplate && resolvedUniverse && (
-            <div className="space-y-4">
+            <>
               {preview && preview.duplicates.length > 0 && (
-                <InlineAlert tone="warning" title="This exact configuration already exists">
-                  <p>
-                    Config hash <span className="q-num font-medium">{preview.config_hash.slice(0, 12)}</span> is already
-                    held by:
-                  </p>
-                  <ul className="mt-1 list-disc space-y-0.5 pl-4">
+                <InlineAlert tone="warning" title="You already have this strategy">
+                  <p>The same method, tickers and settings are in:</p>
+                  <ul className="mt-1 space-y-1">
                     {preview.duplicates.map((dup) => (
-                      <li key={`${dup.deployment_id}-${dup.version}`} className="flex items-center gap-2">
+                      <li key={`${dup.deployment_id}-${dup.version}`} className="flex flex-wrap items-center gap-2">
                         <Link
-                          to={`/deployments/${encodeURIComponent(dup.deployment_id)}`}
-                          className="font-medium text-[var(--q-accent)] hover:underline"
+                          to={strategyHref(dup.deployment_id)}
+                          className="font-semibold underline underline-offset-4"
                         >
-                          {dup.name} (v{dup.version})
+                          {dup.name}, version {dup.version}
                         </Link>
                         <StageBadge stage={dup.stage} />
                       </li>
@@ -678,110 +651,78 @@ export function NewDeploymentPage() {
                 </InlineAlert>
               )}
 
-              <div className="rounded-[var(--q-radius-md)] border border-[var(--q-border-default)] bg-[var(--q-bg-inset)] p-4">
-                <dl className="grid gap-3.5 text-xs sm:grid-cols-2">
-                  <div>
-                    <div className="flex items-center justify-between gap-2">
-                      <dt className="text-[var(--q-text-muted)]">Template</dt>
-                      <button
-                        type="button"
-                        onClick={() => setStepIdx(0)}
-                        className="inline-flex items-center gap-1 text-[11px] text-[var(--q-accent)] hover:underline cursor-pointer"
-                      >
-                        <Pencil className="h-2.5 w-2.5" aria-hidden="true" />
-                        <span>Edit</span>
-                      </button>
-                    </div>
-                    <dd className="mt-0.5 text-sm font-medium text-[var(--q-text-primary)]">
-                      {selectedTemplate.label} · {selectedTemplate.name}
-                    </dd>
-                  </div>
-                  <div>
-                    <div className="flex items-center justify-between gap-2">
-                      <dt className="text-[var(--q-text-muted)]">Name</dt>
-                      <button
-                        type="button"
-                        onClick={() => setStepIdx(2)}
-                        className="inline-flex items-center gap-1 text-[11px] text-[var(--q-accent)] hover:underline cursor-pointer"
-                      >
-                        <Pencil className="h-2.5 w-2.5" aria-hidden="true" />
-                        <span>Edit</span>
-                      </button>
-                    </div>
-                    <dd className="mt-0.5 text-sm font-semibold text-[var(--q-text-primary)]">{name.trim()}</dd>
-                  </div>
-                  <div>
-                    <dt className="text-[var(--q-text-muted)]">Changed parameters</dt>
-                    <dd className="q-num mt-0.5 text-[var(--q-text-primary)]">
-                      {Object.keys(changedParams).length > 0
+              <dl className="divide-y divide-[var(--q-rule)]">
+                {[
+                  { label: "Name", value: name.trim(), edit: changeButton("the name", 2) },
+                  { label: "Method", value: selectedTemplate.name, edit: changeButton("the method", 0) },
+                  {
+                    label: "Tickers",
+                    value: (
+                      <>
+                        {universeSummary()}
+                        {resolvedUniverse.kind !== "preset" && (
+                          <span className="mt-1 block">
+                            <HindsightBadge />
+                          </span>
+                        )}
+                      </>
+                    ),
+                    edit: changeButton("the tickers", 1),
+                  },
+                  {
+                    label: "Settings",
+                    value:
+                      Object.keys(changedParams).length > 0
                         ? Object.entries(changedParams)
-                            .map(([k, v]) => `${k} = ${String(v)}`)
+                            .map(([key, value]) => {
+                              const label = fieldLabels.get(key) ?? humanize(key);
+                              return `${label}: ${typeof value === "boolean" ? (value ? "on" : "off") : String(value)}`;
+                            })
                             .join(", ")
-                        : "None (published defaults)"}
-                    </dd>
+                        : "All at their published values",
+                    edit: changeButton("the settings", 2),
+                  },
+                  {
+                    label: "Trials you ran elsewhere",
+                    value: offlineTrialsText,
+                    edit: changeButton("the trials", 2),
+                  },
+                ].map((row) => (
+                  <div
+                    key={row.label}
+                    className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-6 py-3 sm:grid-cols-[13rem_minmax(0,1fr)_auto]"
+                  >
+                    <dt className="text-[var(--q-text-secondary)] max-sm:col-span-2">{row.label}</dt>
+                    <dd className="q-num min-w-0 break-words font-medium">{row.value}</dd>
+                    <dd>{row.edit}</dd>
                   </div>
-                  <div>
-                    <dt className="text-[var(--q-text-muted)]">Offline trials</dt>
-                    <dd className="q-num mt-0.5 text-[var(--q-text-primary)]">
-                      {offlineTrialsText}
-                      {preview ? ` · Hash ${preview.config_hash.slice(0, 12)}` : ""}
-                    </dd>
-                  </div>
-                  <div className="sm:col-span-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <dt className="text-[var(--q-text-muted)]">Universe</dt>
-                      <button
-                        type="button"
-                        onClick={() => setStepIdx(1)}
-                        className="inline-flex items-center gap-1 text-[11px] text-[var(--q-accent)] hover:underline cursor-pointer"
-                      >
-                        <Pencil className="h-2.5 w-2.5" aria-hidden="true" />
-                        <span>Edit</span>
-                      </button>
-                    </div>
-                    <dd className="q-num mt-0.5 break-words text-[var(--q-text-primary)]">{universeSummary()}</dd>
-                  </div>
-                </dl>
+                ))}
+              </dl>
 
-                {(resolvedUniverse.kind === "custom" || resolvedUniverse.kind === "derived") && (
-                  <div className="mt-3 flex items-center gap-2 border-t border-[var(--q-border-subtle)] pt-3">
-                    <HindsightBadge />
-                    <span className="text-xs text-[var(--q-text-secondary)]">
-                      Custom and derived universes carry a permanent hindsight-selected marker on this version.
-                    </span>
-                  </div>
-                )}
-              </div>
-
-              {/* Plain-English What Happens Next Launchpad Roadmap */}
-              <div className="rounded-[var(--q-radius-md)] border border-[var(--q-accent-border)] bg-[var(--q-accent-soft)] p-4">
-                <p className="flex items-center gap-1.5 text-xs font-semibold text-[var(--q-text-primary)]">
-                  <ArrowRight className="h-3.5 w-3.5 text-[var(--q-accent)]" aria-hidden="true" />
-                  What happens next after saving Draft v1
-                </p>
-                <p className="mt-0.5 text-xs text-[var(--q-text-secondary)]">
-                  Creating a deployment places no orders. You will land in its Launchpad to finish four clear gates:
-                </p>
-                <ol className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-                  {LAUNCHPAD_PREVIEW_STEPS.map((item) => (
-                    <li
-                      key={item.step}
-                      className="rounded-[var(--q-radius-sm)] border border-[var(--q-border-subtle)] bg-[var(--q-bg-surface)] p-2.5 text-xs"
-                    >
-                      <p className="q-display font-semibold text-[var(--q-text-primary)]">{item.step}</p>
-                      <p className="mt-0.5 text-[11px] text-[var(--q-text-secondary)]">{item.note}</p>
+              <div>
+                <h3 className="text-base">What happens after you create it</h3>
+                <ol className="mt-2 grid gap-x-8 gap-y-4 sm:grid-cols-2 lg:grid-cols-4">
+                  {NEXT_STEPS.map((item) => (
+                    <li key={item.step} className="border-t-4 border-[var(--q-track)] pt-2">
+                      <strong className="q-display block font-semibold">{STEP_LABELS[item.step]}</strong>
+                      <span className="text-[var(--q-text-secondary)]">{item.note}</span>
                     </li>
                   ))}
                 </ol>
+                {preview && (
+                  <p className="q-num mt-4 text-xs text-[var(--q-text-secondary)]">
+                    Fingerprint of these settings: {preview.config_hash.slice(0, 12)}
+                  </p>
+                )}
               </div>
-            </div>
+            </>
           )}
 
           {stepError && <InlineAlert tone="negative">{stepError}</InlineAlert>}
 
           {apiIssues.length > 0 && (
-            <InlineAlert tone="negative" title="Ticker validation issues">
-              <ul className="list-disc pl-4">
+            <InlineAlert tone="negative" title="These tickers cannot be used">
+              <ul className="list-disc pl-5">
                 {apiIssues.map((issue, idx) => (
                   <li key={`${issue.code}-${issue.ticker ?? idx}`}>{issueSentence(issue)}</li>
                 ))}
@@ -789,36 +730,27 @@ export function NewDeploymentPage() {
             </InlineAlert>
           )}
 
-          {/* Step Navigation Footer */}
-          <div className="flex items-center justify-between border-t border-[var(--q-border-subtle)] pt-4">
-            <Button
-              variant="outline"
-              leftIcon={<ChevronLeft className="h-4 w-4" />}
-              disabled={stepIdx === 0 || submitting}
-              onClick={() => {
-                setStepError(null);
-                setStepIdx((prev) => Math.max(0, prev - 1));
-              }}
-            >
-              Back
-            </Button>
-
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--q-rule)] pt-4">
+            {stepIdx > 0 ? (
+              <Button disabled={submitting} onClick={() => goTo(stepIdx - 1)}>
+                Back
+              </Button>
+            ) : (
+              <span />
+            )}
             {stepIdx === 0 && (
               <Button variant="primary" onClick={handleNextFromTemplate}>
-                <span>Next: Universe</span>
-                <ChevronRight className="h-4 w-4" aria-hidden="true" />
+                Next: tickers
               </Button>
             )}
             {stepIdx === 1 && (
               <Button variant="primary" loading={submitting} onClick={() => void handleNextFromUniverse()}>
-                <span>Next: Name &amp; Parameters</span>
-                <ChevronRight className="h-4 w-4" aria-hidden="true" />
+                Next: name and settings
               </Button>
             )}
             {stepIdx === 2 && (
               <Button variant="primary" onClick={handleNextFromParams}>
-                <span>Next: Review</span>
-                <ChevronRight className="h-4 w-4" aria-hidden="true" />
+                Next: review
               </Button>
             )}
             {stepIdx === 3 && (
@@ -828,7 +760,7 @@ export function NewDeploymentPage() {
                 loading={submitting}
                 onClick={() => void handleCreate()}
               >
-                Create deployment
+                Create strategy
               </Button>
             )}
           </div>
@@ -838,8 +770,8 @@ export function NewDeploymentPage() {
       <ConfirmDialog
         open={resetConfirmOpen}
         onOpenChange={setResetConfirmOpen}
-        title="Discard draft and start over?"
-        body="All template, universe, and parameter selections in this wizard will be cleared."
+        title="Start over?"
+        body="Everything you filled in on these four steps is cleared."
         confirmLabel="Start over"
         destructive
         onConfirm={resetWizardNow}

@@ -468,7 +468,7 @@ export function makeBacktestOut(overrides: Partial<BacktestOut> = {}): BacktestO
     },
     gate_results: [
       {
-        name: "dsr_min",
+        name: "dsr",
         value: 0.968,
         threshold: 0.95,
         passed: true,
@@ -476,7 +476,7 @@ export function makeBacktestOut(overrides: Partial<BacktestOut> = {}): BacktestO
         note: "Exceeds 0.95 floor across 4 trials",
       },
       {
-        name: "max_drawdown_limit",
+        name: "max_drawdown",
         value: 0.14,
         threshold: 0.2,
         passed: true,

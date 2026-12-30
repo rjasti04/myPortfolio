@@ -1,9 +1,11 @@
 import { useMemo, useState } from "react";
-import { Search } from "lucide-react";
 import { Card, CardContent, CardHeader } from "@/components/ui/Card";
+import { Facts } from "@/components/ui/Facts";
+import { Field } from "@/components/ui/Field";
 import { EmptyState } from "@/components/ui/States";
 import { GlossaryHint } from "@/components/ui/Tooltip";
-import { B2_SECTIONS, formatMetricValue, getDiagValue, isFiniteNumber } from "@/lib/analytics";
+import { B2_SECTIONS, formatMetricValue, getDiagValue } from "@/lib/analytics";
+import { cn } from "@/lib/cn";
 import { fmtNum, fmtPct, fmtSignedPct, humanize } from "@/lib/format";
 import { lookupGlossary } from "@/lib/glossary";
 
@@ -13,6 +15,67 @@ interface SubperiodRow {
   vol?: number | null;
   sharpe?: number | null;
   max_dd?: number | null;
+}
+
+const PERIOD_WORDS: Record<string, string> = {
+  full: "The whole test",
+  ex_2008: "Without 2008",
+  pre_2021: "Before 2021",
+  post_2021: "From 2021 on",
+};
+
+/** A few rows of named figures. */
+function FigureTable({
+  title,
+  description,
+  columns,
+  rows,
+}: {
+  title: string;
+  description: string;
+  columns: readonly string[];
+  rows: ReadonlyArray<readonly string[]>;
+}) {
+  return (
+    <Card>
+      <CardHeader title={title} description={description} />
+      <CardContent className="overflow-x-auto">
+        <table className="w-full border-collapse text-left text-sm">
+          <caption className="sr-only">{title}</caption>
+          <thead>
+            <tr className="border-b-2 border-[var(--q-track)]">
+              {columns.map((column, index) => (
+                <th
+                  key={column}
+                  scope="col"
+                  className={cn(
+                    "whitespace-nowrap px-3 py-2 text-xs font-semibold text-[var(--q-text-secondary)] first:pl-0 last:pr-0",
+                    index > 0 && "text-right",
+                  )}
+                >
+                  {column}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-[var(--q-rule)]">
+            {rows.map(([name, ...figures]) => (
+              <tr key={name}>
+                <th scope="row" className="py-2 pr-3 font-medium">
+                  {name}
+                </th>
+                {figures.map((figure, index) => (
+                  <td key={columns[index + 1]} className="q-num whitespace-nowrap px-3 py-2 text-right last:pr-0">
+                    {figure}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </CardContent>
+    </Card>
+  );
 }
 
 export function B2DiagnosticsView({ diagnostics }: { diagnostics: Record<string, unknown> | null | undefined }) {
@@ -31,254 +94,112 @@ export function B2DiagnosticsView({ diagnostics }: { diagnostics: Record<string,
   }, [q]);
 
   if (!diagnostics || typeof diagnostics !== "object") {
-    return (
-      <EmptyState
-        title="No analytical diagnostics stored"
-        description="Complete a backtest run to populate the 60+ structured analytical diagnostics."
-      />
-    );
+    return <EmptyState title="No figures stored" description="They are worked out when a test finishes." />;
   }
 
-  const subperiods = getDiagValue(diagnostics, "stability.subperiods") as Record<string, SubperiodRow> | undefined;
-  const factorBetas = getDiagValue(diagnostics, "benchmark.factor.betas") as Record<string, number | null> | undefined;
-  const factorBetaT = getDiagValue(diagnostics, "benchmark.factor.beta_t") as Record<string, number | null> | undefined;
-  const icDecay = getDiagValue(diagnostics, "signal.ic_decay") as Record<string, number | null> | undefined;
-  const quintileReturns = getDiagValue(diagnostics, "signal.quintile_returns") as Array<number | null> | undefined;
-  const byAssetClass = getDiagValue(diagnostics, "signal.by_asset_class") as Record<string, number | null> | undefined;
+  const record = <T,>(path: string) => getDiagValue(diagnostics, path) as Record<string, T> | undefined;
+  const subperiods = Object.entries(record<SubperiodRow>("stability.subperiods") ?? {});
+  const betas = Object.entries(record<number | null>("benchmark.factor.betas") ?? {});
+  const betaT = record<number | null>("benchmark.factor.beta_t");
+  const icDecay = Object.entries(record<number | null>("signal.ic_decay") ?? {});
+  const byAssetClass = Object.entries(record<number | null>("signal.by_asset_class") ?? {});
+  const fifths = getDiagValue(diagnostics, "signal.quintile_returns") as Array<number | null> | undefined;
+  const wanted = (words: string) => !q || words.includes(q);
+
+  const tables = [
+    subperiods.length > 0 && wanted("periods subperiods regime 2008 2021") && (
+      <FigureTable
+        key="periods"
+        title="Period by period"
+        description="A strategy that only works in one stretch of history is a warning."
+        columns={["Period", "Days", "CAGR", "Volatility", "Sharpe", "Max drawdown"]}
+        rows={subperiods.map(([period, row]) => [
+          PERIOD_WORDS[period] ?? humanize(period),
+          fmtNum(row?.n, 0),
+          fmtSignedPct(row?.cagr, 2),
+          fmtPct(row?.vol, 2),
+          fmtNum(row?.sharpe, 2),
+          fmtPct(row?.max_dd, 2),
+        ])}
+      />
+    ),
+    betas.length > 0 && wanted("factor betas mkt smb hml mom") && (
+      <FigureTable
+        key="factors"
+        title="Known effects behind the return"
+        description="How far each well-known market effect explains it. A t-stat past 2 or -2 is unlikely to be luck."
+        columns={["Effect", "Beta", "t-stat (Newey-West)"]}
+        rows={betas.map(([name, value]) => [name.toUpperCase(), fmtNum(value, 3), fmtNum(betaT?.[name], 2)])}
+      />
+    ),
+    byAssetClass.length > 0 && wanted("asset class attribution contribution") && (
+      <FigureTable
+        key="classes"
+        title="Where the return came from"
+        description="Added up over the whole test, before costs."
+        columns={["Asset class", "Share of the return"]}
+        rows={byAssetClass.map(([name, value]) => [humanize(name), fmtSignedPct(value, 2)])}
+      />
+    ),
+    icDecay.length > 0 && wanted("ic decay horizon signal") && (
+      <FigureTable
+        key="decay"
+        title="How long the signal lasts"
+        description="Its correlation with returns this many months later. Further from zero is stronger."
+        columns={["Months later", "Rank IC"]}
+        rows={icDecay.map(([months, value]) => [months, fmtNum(value, 3)])}
+      />
+    ),
+    Array.isArray(fifths) && fifths.length > 0 && wanted("quintile q1 q5 spread fifth") && (
+      <FigureTable
+        key="fifths"
+        title="Weakest to strongest signal"
+        description="Average return over the next month, with tickers split into five groups by signal."
+        columns={["Group", "Next month"]}
+        rows={fifths.map((value, index) => [
+          index === 0 ? "Q1 (weakest)" : index === fifths.length - 1 ? `Q${index + 1} (strongest)` : `Q${index + 1}`,
+          fmtSignedPct(value, 2),
+        ])}
+      />
+    ),
+  ].filter(Boolean);
 
   return (
-    <div className="space-y-4">
-      <div className="relative max-w-sm">
-        <Search
-          className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--q-text-muted)]"
-          aria-hidden="true"
-        />
-        <input
-          type="search"
-          value={filter}
-          onChange={(e) => setFilter(e.target.value)}
-          placeholder="Filter diagnostics (e.g. ulcer, cvar, dsr, lo)…"
-          aria-label="Filter analytical diagnostics"
-          className="h-9 w-full rounded-[var(--q-radius-sm)] border border-[var(--q-border-default)] bg-[var(--q-bg-inset)] pl-8 pr-3 text-xs text-[var(--q-text-primary)] placeholder:text-[var(--q-text-muted)]"
-        />
-      </div>
+    <div className="space-y-5">
+      <Field
+        type="search"
+        label="Find a figure"
+        placeholder="Sharpe, turnover, beta"
+        value={filter}
+        onValueChange={setFilter}
+        className="max-w-sm"
+      />
 
-      {/* Scalar Diagnostic Sections */}
-      <div className="grid gap-4 lg:grid-cols-2">
+      {filteredSections.length === 0 && tables.length === 0 && (
+        <EmptyState title={`No figure matches "${filter.trim()}"`} />
+      )}
+
+      <div className="grid items-start gap-5 lg:grid-cols-2">
         {filteredSections.map((section) => (
           <Card key={section.id}>
-            <CardHeader title={section.title} description={section.description} meta={section.fields.length} />
+            <CardHeader title={section.title} description={section.description} />
             <CardContent>
-              <dl className="grid grid-cols-2 gap-x-4 gap-y-2.5 text-xs">
-                {section.fields.map((field) => {
-                  const raw = getDiagValue(diagnostics, field.path);
-                  const hint = lookupGlossary(field.path);
-                  return (
-                    <div
-                      key={field.path}
-                      className="rounded-[var(--q-radius-sm)] border border-[var(--q-border-subtle)] bg-[var(--q-bg-inset)] px-2.5 py-2"
-                    >
-                      <dt className="flex items-center justify-between gap-1 text-[11px] text-[var(--q-text-muted)]">
-                        <span>{field.label}</span>
-                        {hint && <GlossaryHint term={field.label} definition={hint} />}
-                      </dt>
-                      <dd className="q-num mt-0.5 text-sm font-medium text-[var(--q-text-primary)]">
-                        {formatMetricValue(raw, field.format)}
-                      </dd>
-                    </div>
-                  );
+              <Facts
+                className="sm:grid-cols-3"
+                items={section.fields.map((field) => {
+                  const definition = lookupGlossary(field.path);
+                  return {
+                    key: field.path,
+                    label: field.label,
+                    value: formatMetricValue(getDiagValue(diagnostics, field.path), field.format),
+                    aside: definition && <GlossaryHint term={field.label} definition={definition} />,
+                  };
                 })}
-              </dl>
+              />
             </CardContent>
           </Card>
         ))}
-      </div>
-
-      {/* Regime Subperiods Table */}
-      {subperiods && Object.keys(subperiods).length > 0 && (!q || "subperiods regime 2008 2021".includes(q)) && (
-        <Card>
-          <CardHeader
-            title="Regime Subperiods"
-            description="Performance stability across full sample, excluding 2008 GFC, pre-2021, and post-2021 regimes."
-          />
-          <CardContent>
-            <div className="overflow-x-auto">
-              <table className="w-full border-collapse text-left text-xs">
-                <caption className="sr-only">Regime subperiod performance</caption>
-                <thead>
-                  <tr className="border-b border-[var(--q-border-default)] text-[11px] uppercase tracking-[0.04em] text-[var(--q-text-muted)]">
-                    <th scope="col" className="px-3 py-2">
-                      Regime
-                    </th>
-                    <th scope="col" className="px-3 py-2 text-right">
-                      Sessions
-                    </th>
-                    <th scope="col" className="px-3 py-2 text-right">
-                      CAGR
-                    </th>
-                    <th scope="col" className="px-3 py-2 text-right">
-                      Volatility
-                    </th>
-                    <th scope="col" className="px-3 py-2 text-right">
-                      Sharpe
-                    </th>
-                    <th scope="col" className="px-3 py-2 text-right">
-                      Max DD
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--q-border-subtle)]">
-                  {Object.entries(subperiods).map(([periodKey, row]) => (
-                    <tr key={periodKey}>
-                      <th scope="row" className="px-3 py-2 font-medium text-[var(--q-text-primary)]">
-                        {humanize(periodKey)}
-                      </th>
-                      <td className="q-num px-3 py-2 text-right text-[var(--q-text-secondary)]">{fmtNum(row?.n, 0)}</td>
-                      <td className="q-num px-3 py-2 text-right text-[var(--q-text-primary)]">
-                        {fmtSignedPct(row?.cagr, 2)}
-                      </td>
-                      <td className="q-num px-3 py-2 text-right text-[var(--q-text-secondary)]">
-                        {fmtPct(row?.vol, 2)}
-                      </td>
-                      <td className="q-num px-3 py-2 text-right font-medium text-[var(--q-text-primary)]">
-                        {fmtNum(row?.sharpe, 2)}
-                      </td>
-                      <td className="q-num px-3 py-2 text-right text-[var(--q-text-secondary)]">
-                        {fmtPct(row?.max_dd, 2)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </CardContent>
-        </Card>
-      )}
-
-      {/* Structured Attribution Sub-tables: Factor Betas, Asset Classes, IC Decay, Quintiles */}
-      <div className="grid gap-4 lg:grid-cols-2">
-        {factorBetas && Object.keys(factorBetas).length > 0 && (!q || "factor betas mkt smb hml mom".includes(q)) && (
-          <Card>
-            <CardHeader title="Factor Regression Betas" description="Newey-West HAC exposures to in-house factors." />
-            <CardContent>
-              <table className="w-full border-collapse text-left text-xs">
-                <caption className="sr-only">Factor betas</caption>
-                <thead>
-                  <tr className="border-b border-[var(--q-border-default)] text-[11px] uppercase tracking-[0.04em] text-[var(--q-text-muted)]">
-                    <th scope="col" className="px-3 py-1.5">
-                      Factor
-                    </th>
-                    <th scope="col" className="px-3 py-1.5 text-right">
-                      Beta
-                    </th>
-                    <th scope="col" className="px-3 py-1.5 text-right">
-                      NW t-stat
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--q-border-subtle)]">
-                  {Object.entries(factorBetas).map(([name, val]) => (
-                    <tr key={name}>
-                      <th scope="row" className="px-3 py-1.5 font-medium text-[var(--q-text-primary)]">
-                        {name.toUpperCase()}
-                      </th>
-                      <td className="q-num px-3 py-1.5 text-right text-[var(--q-text-primary)]">{fmtNum(val, 3)}</td>
-                      <td className="q-num px-3 py-1.5 text-right text-[var(--q-text-secondary)]">
-                        {fmtNum(factorBetaT?.[name], 2)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </CardContent>
-          </Card>
-        )}
-
-        {byAssetClass &&
-          Object.keys(byAssetClass).length > 0 &&
-          (!q || "asset class attribution contribution".includes(q)) && (
-            <Card>
-              <CardHeader
-                title="Return Attribution by Asset Class"
-                description="Cumulative gross contribution split by asset class."
-              />
-              <CardContent>
-                <table className="w-full border-collapse text-left text-xs">
-                  <caption className="sr-only">Return by asset class</caption>
-                  <thead>
-                    <tr className="border-b border-[var(--q-border-default)] text-[11px] uppercase tracking-[0.04em] text-[var(--q-text-muted)]">
-                      <th scope="col" className="px-3 py-1.5">
-                        Asset class
-                      </th>
-                      <th scope="col" className="px-3 py-1.5 text-right">
-                        Contribution
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[var(--q-border-subtle)]">
-                    {Object.entries(byAssetClass).map(([cls, val]) => (
-                      <tr key={cls}>
-                        <th scope="row" className="px-3 py-1.5 font-medium text-[var(--q-text-primary)]">
-                          {humanize(cls)}
-                        </th>
-                        <td className="q-num px-3 py-1.5 text-right text-[var(--q-text-primary)]">
-                          {fmtSignedPct(val, 2)}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </CardContent>
-            </Card>
-          )}
-
-        {icDecay && Object.keys(icDecay).length > 0 && (!q || "ic decay horizon signal".includes(q)) && (
-          <Card>
-            <CardHeader
-              title="Signal IC Decay (1–12 Months)"
-              description="Mean Spearman rank IC across forward holding horizons."
-            />
-            <CardContent>
-              <dl className="grid grid-cols-3 gap-2 text-xs sm:grid-cols-4">
-                {Object.entries(icDecay).map(([h, val]) => (
-                  <div
-                    key={h}
-                    className="rounded-[var(--q-radius-sm)] border border-[var(--q-border-subtle)] bg-[var(--q-bg-inset)] px-2.5 py-1.5"
-                  >
-                    <dt className="text-[11px] text-[var(--q-text-muted)]">{h}m horizon</dt>
-                    <dd className="q-num font-medium text-[var(--q-text-primary)]">
-                      {isFiniteNumber(val) ? fmtNum(val, 3) : "—"}
-                    </dd>
-                  </div>
-                ))}
-              </dl>
-            </CardContent>
-          </Card>
-        )}
-
-        {Array.isArray(quintileReturns) &&
-          quintileReturns.length > 0 &&
-          (!q || "quintile q1 q5 spread".includes(q)) && (
-            <Card>
-              <CardHeader
-                title="Signal Quintile Returns (Q1 → Q5)"
-                description="Mean forward 1-month return across signal quintiles."
-              />
-              <CardContent>
-                <dl className="grid grid-cols-5 gap-2 text-xs">
-                  {quintileReturns.map((val, idx) => (
-                    <div
-                      key={idx}
-                      className="rounded-[var(--q-radius-sm)] border border-[var(--q-border-subtle)] bg-[var(--q-bg-inset)] px-2 py-2 text-center"
-                    >
-                      <dt className="text-[11px] text-[var(--q-text-muted)]">Q{idx + 1}</dt>
-                      <dd className="q-num mt-0.5 font-medium text-[var(--q-text-primary)]">{fmtSignedPct(val, 2)}</dd>
-                    </div>
-                  ))}
-                </dl>
-              </CardContent>
-            </Card>
-          )}
+        {tables}
       </div>
     </div>
   );

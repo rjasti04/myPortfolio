@@ -32,7 +32,7 @@ export function Tooltip({
           <RadixTooltip.Content
             side={side}
             sideOffset={6}
-            className="z-[var(--q-z-popover)] max-w-xs rounded-[var(--q-radius-sm)] border border-[var(--q-border-default)] bg-[var(--q-bg-elevated)] px-2.5 py-1.5 text-xs leading-relaxed text-[var(--q-text-primary)] shadow-[var(--q-shadow-md)]"
+            className="z-[var(--q-z-popover)] max-w-xs bg-[var(--q-text-primary)] px-3 py-2 text-xs text-[var(--q-bg-plate)] shadow-[var(--q-shadow-float)]"
           >
             {content}
           </RadixTooltip.Content>
@@ -55,9 +55,9 @@ export function GlossaryHint({ term, definition }: { term: string; definition: s
       <button
         type="button"
         aria-label={`Explain ${term}`}
-        className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[var(--q-text-muted)] transition-colors hover:text-[var(--q-accent)] cursor-pointer"
+        className="inline-flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center align-middle text-[var(--q-text-secondary)] hover:text-[var(--q-text-primary)]"
       >
-        <HelpCircle className="h-3 w-3" aria-hidden="true" />
+        <HelpCircle className="h-4 w-4" aria-hidden="true" />
       </button>
     </Tooltip>
   );

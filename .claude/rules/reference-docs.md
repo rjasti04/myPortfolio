@@ -17,7 +17,7 @@ in order ("add or change an API endpoint" -> `API.md` -> `BACKEND.md` ->
 `SECURITY.md#checklist-for-changes`). The table below is for budgeting the read
 once you know which doc you want.
 
-**These docs are also too big to read whole.** Together they are ~424,500
+**These docs are also too big to read whole.** Together they are ~423,500
 tokens, and every one is cleanly sectioned. Get the heading map first, then
 pull only the section you need:
 
@@ -31,7 +31,7 @@ whole doc only when you genuinely need all of it.
 
 | Doc | ~Tokens | Read it before... | Jump to a section with |
 | :--- | ---: | :--- | :--- |
-| `docs/ARCHITECTURE.md` | ~14,000 | you need the repo map, the request lifecycle, or how the tiers interact | `grep -n '^#\{2,3\} '` (25 headings) |
+| `docs/ARCHITECTURE.md` | ~13,500 | you need the repo map, the request lifecycle, or how the tiers interact | `grep -n '^#\{2,3\} '` (25 headings) |
 | `docs/API.md` | ~41,000 | adding or modifying a FastAPI route, or calling one from the client | `grep -n '^### ' docs/API.md` (54 endpoint sections) |
 | `docs/BACKEND.md` | ~42,000 | changing anything under `server/` - it is the package-by-package reference | `grep -n '^#\{2,3\} '` (46 headings) |
 | `docs/DATABASE.md` | ~23,500 | changing a model, an index, or writing a migration | `grep -n '^#\{2,3\} '` (28 headings) |

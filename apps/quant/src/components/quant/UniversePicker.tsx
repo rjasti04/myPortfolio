@@ -1,5 +1,5 @@
-import { useEffect, useId, useMemo, useState } from "react";
-import { CheckCircle2, Plus, RefreshCw, Search, ShieldCheck } from "lucide-react";
+import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
+import { RefreshCw } from "lucide-react";
 import { quantSend } from "@/api/client";
 import { useJobTracker } from "@/api/JobTrackerContext";
 import { issueSentence } from "@/api/messages";
@@ -15,13 +15,13 @@ import type {
   UniverseCheckOut,
   UniverseIn,
 } from "@/api/types";
-import { Badge, HindsightBadge } from "@/components/ui/Badge";
+import { HindsightBadge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Select } from "@/components/ui/Select";
 import { EmptyState, InlineAlert } from "@/components/ui/States";
 import { useToast } from "@/components/ui/Toast";
 import { cn } from "@/lib/cn";
-import { fmtMoney, fmtNum, humanize } from "@/lib/format";
+import { fmtDay, fmtMoney, fmtNum, humanize } from "@/lib/format";
 import { parseTickers, TICKER_PATTERN } from "@/lib/params-schema";
 
 export interface UniverseDraftState {
@@ -180,7 +180,7 @@ export function UniversePicker({
     });
     setBrokerBusy(false);
     if (!res.ok || !res.data) {
-      setBrokerError(res.message || "Could not queue broker lookup.");
+      setBrokerError(res.message || "Could not ask the broker.");
       return;
     }
     trackJob({
@@ -188,11 +188,11 @@ export function UniversePicker({
       kind: "broker_check",
       status: res.data.status,
       progress: res.data.progress,
-      label: `Broker check (${symbols.length} symbols)`,
+      label: `Broker check (${symbols.length} ${symbols.length === 1 ? "ticker" : "tickers"})`,
     });
     notify({
-      title: "Broker lookup queued",
-      description: `Checking Alpaca tradability for ${symbols.slice(0, 5).join(", ")}${symbols.length > 5 ? "…" : ""}. Re-check once finished.`,
+      title: "Asking the broker",
+      description: `Checking whether ${symbols.slice(0, 5).join(", ")}${symbols.length > 5 ? " and others" : ""} can be traded. Use Re-check when it is done.`,
       tone: "info",
     });
   };
@@ -200,7 +200,7 @@ export function UniversePicker({
   const runSearch = async () => {
     const q = searchQuery.trim();
     if (!TICKER_PATTERN.test(q)) {
-      setSearchError("Search using 1 to 16 letters, digits, dots, or hyphens.");
+      setSearchError("Search with 1 to 16 letters, digits, dots or hyphens.");
       return;
     }
     setSearchError(null);
@@ -210,7 +210,7 @@ export function UniversePicker({
     );
     setSearching(false);
     if (!res.ok || !res.data) {
-      setSearchError(res.message || "Could not search instruments.");
+      setSearchError(res.message || "Could not search.");
       return;
     }
     setSearchResult(res.data);
@@ -234,16 +234,16 @@ export function UniversePicker({
   const runValidate = async () => {
     const tickers = parseTickers(draft.tickersText);
     if (tickers.length === 0) {
-      setValidateError("Enter at least one ticker to validate.");
+      setValidateError("Type at least one ticker.");
       return;
     }
     const invalid = tickers.find((t) => !TICKER_PATTERN.test(t));
     if (invalid) {
-      setValidateError(`${invalid} is not a valid ticker symbol (letters, digits, dots, or hyphens, up to 16 chars).`);
+      setValidateError(`${invalid} is not a ticker. Use up to 16 letters, digits, dots or hyphens.`);
       return;
     }
     if (tickers.length > 500) {
-      setValidateError("A custom universe holds at most 500 tickers.");
+      setValidateError("Your list can hold at most 500 tickers.");
       return;
     }
 
@@ -264,7 +264,7 @@ export function UniversePicker({
     });
     setValidating(false);
     if (!res.ok || !res.data) {
-      setValidateError(res.message || "Could not validate tickers.");
+      setValidateError(res.message || "Could not check the tickers.");
       return;
     }
     onChange({
@@ -290,172 +290,79 @@ export function UniversePicker({
     ...(pCheck?.warnings ?? []),
   ]);
 
-  return (
-    <div className="space-y-4">
-      <fieldset className="space-y-2.5" disabled={disabled}>
-        <legend className="text-xs font-semibold uppercase tracking-[0.05em] text-[var(--q-text-muted)]">
-          Choose universe source
-        </legend>
+  const customChosen = draft.mode === "custom" && listAllowed;
 
-        <div className="grid gap-2.5 md:grid-cols-2">
+  return (
+    <div className="space-y-5">
+      <fieldset disabled={disabled}>
+        <legend className="q-display text-base font-semibold">What it may trade</legend>
+        <div className="mt-2 border-b border-[var(--q-rule)]">
           {fitting.map((preset) => {
             const selected = (draft.mode === "preset" || draft.mode === "derived") && draft.presetKey === preset.key;
             return (
-              <label
+              <UniverseOption
                 key={preset.key}
-                className={cn(
-                  "flex cursor-pointer items-start gap-3 rounded-[var(--q-radius-md)] border p-3.5 transition-colors",
-                  selected
-                    ? "border-[var(--q-accent)] bg-[var(--q-accent-soft)]"
-                    : "border-[var(--q-border-subtle)] bg-[var(--q-bg-surface)] hover:border-[var(--q-border-strong)]",
-                )}
+                name={`${idPrefix}-universe-choice`}
+                value={`preset:${preset.key}`}
+                selected={selected}
+                onSelect={() =>
+                  onChange({ ...draft, mode: "preset", presetKey: preset.key, derivedDrop: [], presetCheck: null })
+                }
+                title={preset.name}
+                note={preset.kind === "rule" ? "Picked by rule" : `${preset.tickers.length} tickers`}
+                badge={selected && draft.mode === "derived" ? <HindsightBadge /> : undefined}
               >
-                <input
-                  type="radio"
-                  name={`${idPrefix}-universe-choice`}
-                  value={`preset:${preset.key}`}
-                  checked={selected}
-                  onChange={() =>
-                    onChange({
-                      ...draft,
-                      mode: "preset",
-                      presetKey: preset.key,
-                      derivedDrop: [],
-                      presetCheck: null,
-                    })
-                  }
-                  className="mt-1 accent-[var(--q-accent-fill)]"
-                />
-                <div className="min-w-0 flex-1 space-y-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-sm font-semibold text-[var(--q-text-primary)]">{preset.name}</span>
-                    <Badge tone="neutral">{preset.kind === "rule" ? "Rule" : `${preset.tickers.length} tickers`}</Badge>
-                    {selected && draft.mode === "derived" && <HindsightBadge />}
-                  </div>
-                  <p className="text-xs text-[var(--q-text-secondary)]">{preset.description}</p>
-                  {preset.tickers.length > 0 && (
-                    <p className="q-num break-words text-[11px] text-[var(--q-text-muted)]">
-                      {preset.tickers.join(" ")}
-                    </p>
-                  )}
-                  <p className="text-[11px] text-[var(--q-text-muted)]">
-                    Frozen on {preset.created}; not chosen with hindsight.
-                  </p>
-                </div>
-              </label>
+                <p>{preset.description}</p>
+                {preset.tickers.length > 0 && <p className="q-num break-words">{preset.tickers.join(" ")}</p>}
+                <p className="text-xs">
+                  Fixed on {fmtDay(preset.created, { year: true })}, so it was not picked with hindsight.
+                </p>
+              </UniverseOption>
             );
           })}
-
-          <label
-            className={cn(
-              "flex items-start gap-3 rounded-[var(--q-radius-md)] border p-3.5 transition-colors",
-              !listAllowed ? "cursor-not-allowed opacity-60" : "cursor-pointer",
-              draft.mode === "custom" && listAllowed
-                ? "border-[var(--q-accent)] bg-[var(--q-accent-soft)]"
-                : "border-[var(--q-border-subtle)] bg-[var(--q-bg-surface)] hover:border-[var(--q-border-strong)]",
-            )}
+          <UniverseOption
+            name={`${idPrefix}-universe-choice`}
+            value="custom"
+            selected={customChosen}
+            disabled={!listAllowed}
+            onSelect={() => onChange({ ...draft, mode: "custom", derivedDrop: [] })}
+            title="Custom ticker list"
+            badge={<HindsightBadge />}
           >
-            <input
-              type="radio"
-              name={`${idPrefix}-universe-choice`}
-              value="custom"
-              disabled={!listAllowed || disabled}
-              checked={draft.mode === "custom" && listAllowed}
-              onChange={() =>
-                onChange({
-                  ...draft,
-                  mode: "custom",
-                  derivedDrop: [],
-                })
-              }
-              className="mt-1 accent-[var(--q-accent-fill)]"
-            />
-            <div className="min-w-0 flex-1 space-y-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-sm font-semibold text-[var(--q-text-primary)]">Custom ticker list</span>
-                <HindsightBadge />
-              </div>
-              <p className="text-xs text-[var(--q-text-secondary)]">
-                {listAllowed
-                  ? "Any custom list is permanently labelled hindsight-selected because picking names you already know performed well flatters backtests."
-                  : "This template builds its universe by rule from US common stocks, so custom lists are not allowed."}
-              </p>
-            </div>
-          </label>
+            <p>
+              {listAllowed
+                ? "Type your own tickers. The strategy keeps the hindsight label for good, because picking names you already know did well makes a test look better than it is."
+                : "This kind of strategy picks US stocks by rule, so it cannot use your own list."}
+            </p>
+          </UniverseOption>
         </div>
-
         {fitting.length === 0 && (
-          <EmptyState
-            title="No preset fits this template"
-            description="Provide and validate a custom ticker list below."
-          />
+          <EmptyState title="No ready-made list fits" description="Type and check your own list below." />
         )}
       </fieldset>
 
-      {/* Live Preset Check, Broker Check & Derived Preset Recovery (R11) */}
       {(draft.mode === "preset" || draft.mode === "derived") && (checkingPreset || pCheck) && (
-        <div
-          aria-live="polite"
-          className="space-y-3 rounded-[var(--q-radius-md)] border border-[var(--q-border-subtle)] bg-[var(--q-bg-surface)] p-3.5 text-xs"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="font-semibold text-[var(--q-text-primary)]">Preset eligibility check</span>
-              {pCheck?.reference_as_of && (
-                <span className="q-num text-[11px] text-[var(--q-text-muted)]">
-                  Reference as of {pCheck.reference_as_of}
-                </span>
-              )}
-              {draft.mode === "derived" && <Badge tone="warning">Derived ({draft.derivedDrop.length} dropped)</Badge>}
-            </div>
-            {!disabled && (
-              <div className="flex items-center gap-1.5">
-                {presetUncheckedBroker.length > 0 && (
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    leftIcon={<ShieldCheck className="h-3.5 w-3.5" />}
-                    loading={brokerBusy}
-                    onClick={() => void queueBrokerCheck(presetUncheckedBroker)}
-                  >
-                    Check at the broker
-                  </Button>
-                )}
-                <Button
-                  variant="outline"
-                  size="sm"
-                  leftIcon={<RefreshCw className="h-3 w-3" />}
-                  loading={checkingPreset}
-                  onClick={() => void recheckPreset()}
-                >
-                  Re-check
-                </Button>
-              </div>
-            )}
-          </div>
-
-          {brokerError && <InlineAlert tone="negative">{brokerError}</InlineAlert>}
-
+        <div aria-live="polite" className="space-y-3">
           {pCheck && draft.mode === "preset" && (
             <InlineAlert tone={pCheck.valid ? "positive" : "negative"}>
               {pCheck.valid
                 ? pCheck.tickers.length > 0
-                  ? `All ${pCheck.tickers.length} preset tickers pass current reference rules.`
-                  : "Rule-based preset passes current reference rules."
-                : "One or more symbols in this frozen preset currently fail a reference rule."}
+                  ? `All ${pCheck.tickers.length} tickers can be used.`
+                  : "This list can be used."
+                : `${pCheck.refusals.length === 1 ? "One ticker" : `${pCheck.refusals.length} tickers`} in this list cannot be used.`}
             </InlineAlert>
           )}
 
           {pCheck && draft.mode === "derived" && pCheck.derivable && (
-            <InlineAlert tone="warning" title="Using derived custom list (hindsight-selected)">
-              Dropping <span className="q-num font-semibold">{pCheck.derivable.drop.join(", ")}</span> and keeping the
-              remaining <span className="q-num font-semibold">{pCheck.derivable.tickers.length}</span> symbols with
-              immutable rule provenance.{" "}
+            <InlineAlert tone="warning" title="Using part of this list">
+              Leaves out <span className="q-num font-semibold">{pCheck.derivable.drop.join(", ")}</span> and keeps the
+              other <span className="q-num font-semibold">{pCheck.derivable.tickers.length}</span>. The strategy gets
+              the hindsight label, and the reason for each ticker left out is recorded.{" "}
               {!disabled && (
                 <button
                   type="button"
                   onClick={() => onChange({ ...draft, mode: "preset", derivedDrop: [] })}
-                  className="font-medium text-[var(--q-accent)] underline cursor-pointer"
+                  className="cursor-pointer font-semibold text-[var(--q-text-primary)] underline underline-offset-4"
                 >
                   Switch back to full preset
                 </button>
@@ -463,63 +370,57 @@ export function UniversePicker({
             </InlineAlert>
           )}
 
-          {pCheck && pCheck.refusals.length > 0 && draft.mode === "preset" && (
-            <div className="space-y-1.5">
-              <p className="font-semibold text-[var(--q-negative)]">Refused ({pCheck.refusals.length})</p>
-              <ul className="list-disc space-y-0.5 pl-4 text-[var(--q-text-secondary)]">
-                {pCheck.refusals.map((issue, idx) => (
-                  <li key={`${issue.code}-${issue.ticker ?? idx}`}>{issueSentence(issue)}</li>
-                ))}
-              </ul>
+          {pCheck && draft.mode === "preset" && <IssueList title="Refused" issues={pCheck.refusals} />}
+          {pCheck &&
+            draft.mode === "preset" &&
+            pCheck.refusals.length > 0 &&
+            !disabled &&
+            pCheck.derivable &&
+            listAllowed && (
+              <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+                <Button
+                  onClick={() => onChange({ ...draft, mode: "derived", derivedDrop: [...pCheck.derivable!.drop] })}
+                >
+                  Use this preset without refused tickers
+                </Button>
+                <p className="min-w-0 flex-1 basis-60 text-xs text-[var(--q-text-secondary)]">
+                  Keeps {pCheck.derivable.tickers.length} tickers and adds the hindsight label.
+                </p>
+              </div>
+            )}
+          {pCheck && <IssueList title="Worth knowing" issues={pCheck.warnings} />}
 
-              {!disabled && pCheck.derivable && listAllowed && (
-                <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-[var(--q-radius-sm)] border border-[var(--q-warning-border)] bg-[var(--q-warning-soft)] p-2.5">
-                  <div className="space-y-0.5">
-                    <p className="font-semibold text-[var(--q-text-primary)]">Recoverable without refused tickers</p>
-                    <p className="text-[11px] text-[var(--q-text-secondary)]">
-                      Creates a derived list of {pCheck.derivable.tickers.length} tickers (dropping{" "}
-                      <span className="q-num">{pCheck.derivable.drop.join(", ")}</span>) with recorded audit provenance
-                      and the hindsight-selected label.
-                    </p>
-                  </div>
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    onClick={() =>
-                      onChange({
-                        ...draft,
-                        mode: "derived",
-                        derivedDrop: [...pCheck.derivable!.drop],
-                      })
-                    }
-                  >
-                    Use this preset without refused tickers
-                  </Button>
-                </div>
+          {brokerError && <InlineAlert tone="negative">{brokerError}</InlineAlert>}
+          {!disabled && (
+            <div className="flex flex-wrap items-center gap-2">
+              {presetUncheckedBroker.length > 0 && (
+                <Button size="sm" loading={brokerBusy} onClick={() => void queueBrokerCheck(presetUncheckedBroker)}>
+                  Check at the broker
+                </Button>
               )}
-            </div>
-          )}
-
-          {pCheck && pCheck.warnings.length > 0 && (
-            <div className="space-y-1">
-              <p className="font-semibold text-[var(--q-warning)]">Warnings ({pCheck.warnings.length})</p>
-              <ul className="list-disc space-y-0.5 pl-4 text-[var(--q-text-secondary)]">
-                {pCheck.warnings.map((issue, idx) => (
-                  <li key={`${issue.code}-${issue.ticker ?? idx}`}>{issueSentence(issue)}</li>
-                ))}
-              </ul>
+              <Button
+                variant="ghost"
+                size="sm"
+                leftIcon={<RefreshCw className="h-4 w-4" />}
+                loading={checkingPreset}
+                onClick={() => void recheckPreset()}
+              >
+                Re-check
+              </Button>
+              {pCheck?.reference_as_of && (
+                <span className="q-num text-xs text-[var(--q-text-secondary)]">
+                  Instrument data from {fmtDay(pCheck.reference_as_of, { year: true })}
+                </span>
+              )}
             </div>
           )}
         </div>
       )}
 
-      {draft.mode === "custom" && listAllowed && (
-        <div className="space-y-4 rounded-[var(--q-radius-md)] border border-[var(--q-border-default)] bg-[var(--q-bg-surface)] p-4">
-          <div className="space-y-1">
-            <label
-              htmlFor={`${idPrefix}-tickers-input`}
-              className="block text-xs font-medium text-[var(--q-text-secondary)]"
-            >
+      {customChosen && (
+        <div className="space-y-4">
+          <div>
+            <label htmlFor={`${idPrefix}-tickers-input`} className="block text-sm font-semibold">
               Tickers ({template.min_tickers} to {template.max_tickers ?? 500})
             </label>
             <textarea
@@ -529,29 +430,71 @@ export function UniversePicker({
               disabled={disabled}
               value={draft.tickersText}
               onChange={(e) =>
-                onChange({
-                  ...draft,
-                  tickersText: e.target.value,
-                  validatedText: null,
-                  validation: null,
-                })
+                onChange({ ...draft, tickersText: e.target.value, validatedText: null, validation: null })
               }
-              placeholder="SPY QQQ TLT GLD DBC"
-              className="q-num w-full rounded-[var(--q-radius-sm)] border border-[var(--q-border-default)] bg-[var(--q-bg-inset)] p-2.5 text-sm text-[var(--q-text-primary)] placeholder:text-[var(--q-text-muted)]"
+              aria-describedby={`${idPrefix}-tickers-hint`}
+              className="q-num q-field mt-1 w-full p-3"
             />
-            <p className="text-[11px] text-[var(--q-text-muted)]">
-              Separate symbols with spaces or commas. Maximum 500 tickers.
+            <p id={`${idPrefix}-tickers-hint`} className="mt-1 text-xs text-[var(--q-text-secondary)]">
+              Put a space or a comma between tickers, for example SPY TLT GLD.
             </p>
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <Button loading={validating} disabled={disabled} onClick={() => void runValidate()}>
+                Validate list
+              </Button>
+              {customUncheckedBroker.length > 0 && !disabled && (
+                <Button loading={brokerBusy} onClick={() => void queueBrokerCheck(customUncheckedBroker)}>
+                  Check at the broker
+                </Button>
+              )}
+            </div>
           </div>
 
-          <div className="flex flex-wrap items-end gap-2">
-            <div className="min-w-[200px] flex-1 space-y-1">
-              <label
-                htmlFor={`${idPrefix}-ticker-search`}
-                className="block text-xs font-medium text-[var(--q-text-secondary)]"
-              >
-                Find an instrument
-              </label>
+          {brokerError && <InlineAlert tone="negative">{brokerError}</InlineAlert>}
+          {validateError && <InlineAlert tone="negative">{validateError}</InlineAlert>}
+
+          {validation && (
+            <div className="space-y-3" aria-live="polite">
+              <InlineAlert tone={validation.valid ? "positive" : "negative"}>
+                {validation.valid
+                  ? `${validation.tickers.length} ticker${validation.tickers.length === 1 ? "" : "s"} validated and ready.`
+                  : "Some tickers were refused. Fix the ones below to go on."}
+              </InlineAlert>
+              <IssueList title="Refused" issues={refusedIssues} />
+              <IssueList title="Worth knowing" issues={warningIssues} />
+              {assumedAssetClassIssues.length > 0 && assetClasses.length > 0 && (
+                <div>
+                  <p className="q-display font-semibold">Are these asset classes right?</p>
+                  <div className="mt-2 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                    {assumedAssetClassIssues.map((issue) => {
+                      const sym = issue.ticker!;
+                      return (
+                        <Select
+                          key={sym}
+                          label={`Asset class of ${sym}`}
+                          value={draft.assetClasses[sym] ?? validation.asset_classes[sym] ?? "other"}
+                          disabled={disabled}
+                          onValueChange={(next) =>
+                            onChange({
+                              ...draft,
+                              assetClasses: { ...draft.assetClasses, [sym]: next as AssetClass },
+                            })
+                          }
+                          options={assetClasses.map((ac) => ({ value: ac, label: humanize(ac) }))}
+                        />
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          <div className="border-t border-[var(--q-rule)] pt-4">
+            <label htmlFor={`${idPrefix}-ticker-search`} className="block text-sm font-semibold">
+              Find an instrument
+            </label>
+            <div className="mt-1 flex gap-2">
               <input
                 id={`${idPrefix}-ticker-search`}
                 type="search"
@@ -566,172 +509,135 @@ export function UniversePicker({
                     void runSearch();
                   }
                 }}
-                placeholder="Search symbol (e.g. SPY, QQQ, TLT)…"
-                className="q-num h-9 w-full rounded-[var(--q-radius-sm)] border border-[var(--q-border-default)] bg-[var(--q-bg-inset)] px-3 text-sm text-[var(--q-text-primary)]"
+                className="q-num q-field h-11 min-w-0 max-w-xs flex-1 px-3"
               />
-            </div>
-            <Button
-              variant="outline"
-              leftIcon={<Search className="h-3.5 w-3.5" />}
-              loading={searching}
-              disabled={disabled}
-              onClick={() => void runSearch()}
-            >
-              Search
-            </Button>
-            <Button
-              variant="secondary"
-              leftIcon={<CheckCircle2 className="h-3.5 w-3.5" />}
-              loading={validating}
-              disabled={disabled}
-              onClick={() => void runValidate()}
-            >
-              Validate list
-            </Button>
-            {customUncheckedBroker.length > 0 && !disabled && (
-              <Button
-                variant="outline"
-                leftIcon={<ShieldCheck className="h-3.5 w-3.5" />}
-                loading={brokerBusy}
-                onClick={() => void queueBrokerCheck(customUncheckedBroker)}
-              >
-                Check at the broker
+              <Button loading={searching} disabled={disabled} onClick={() => void runSearch()}>
+                Search
               </Button>
+            </div>
+            {searchError && (
+              <InlineAlert tone="negative" className="mt-3">
+                {searchError}
+              </InlineAlert>
             )}
-          </div>
-
-          {brokerError && <InlineAlert tone="negative">{brokerError}</InlineAlert>}
-          {searchError && <InlineAlert tone="negative">{searchError}</InlineAlert>}
-
-          {searchResult && (
-            <div
-              aria-live="polite"
-              className="space-y-2 rounded-[var(--q-radius-sm)] border border-[var(--q-border-subtle)] bg-[var(--q-bg-inset)] p-3"
-            >
-              <p className="text-[11px] text-[var(--q-text-muted)]">
-                {searchResult.as_of
-                  ? `Instrument reference as of ${searchResult.as_of}.`
-                  : "Instrument reference has not been refreshed yet."}
-              </p>
-              {searchResult.results.length === 0 ? (
-                <p className="text-xs text-[var(--q-text-secondary)]">No matching tickers.</p>
-              ) : (
-                <ul className="divide-y divide-[var(--q-border-subtle)]">
-                  {searchResult.results.slice(0, 8).map((item) => (
-                    <li
-                      key={`${item.permaticker}-${item.ticker}`}
-                      className="flex flex-wrap items-center justify-between gap-2 py-2 first:pt-0 last:pb-0"
-                    >
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="q-num text-sm font-semibold text-[var(--q-text-primary)]">
-                            {item.ticker}
-                          </span>
-                          <span className="text-xs text-[var(--q-text-secondary)]">
+            {searchResult && (
+              <div aria-live="polite" className="mt-3">
+                {searchResult.results.length === 0 ? (
+                  <p>No matching tickers.</p>
+                ) : (
+                  <ul className="divide-y divide-[var(--q-rule)]">
+                    {searchResult.results.slice(0, 8).map((item) => (
+                      <li
+                        key={`${item.permaticker}-${item.ticker}`}
+                        className="flex items-center justify-between gap-4 py-2"
+                      >
+                        <div className="min-w-0">
+                          <p className="q-num font-semibold">{item.ticker}</p>
+                          <p className="text-xs text-[var(--q-text-secondary)]">
                             {[
                               humanize(item.kind),
                               item.exchange,
                               item.sector,
-                              `${fmtNum(item.sessions, 0)} sessions`,
-                              item.median_dollar_volume ? `${fmtMoney(item.median_dollar_volume, 0)}/day` : null,
+                              `${fmtNum(item.sessions, 0)} trading days`,
+                              item.median_dollar_volume ? `${fmtMoney(item.median_dollar_volume, 0)} a day` : null,
                             ]
                               .filter(Boolean)
-                              .join(" · ")}
-                          </span>
+                              .join(", ")}
+                          </p>
+                          {item.issues.map((issue, idx) => (
+                            <p key={`${issue.code}-${idx}`} className="text-xs text-[var(--q-warning)]">
+                              {issueSentence(issue)}
+                            </p>
+                          ))}
                         </div>
-                        {item.issues.length > 0 && (
-                          <ul className="mt-1 space-y-0.5 text-[11px] text-[var(--q-warning)]">
-                            {item.issues.map((issue, idx) => (
-                              <li key={`${issue.code}-${idx}`}>{issueSentence(issue)}</li>
-                            ))}
-                          </ul>
-                        )}
-                      </div>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        leftIcon={<Plus className="h-3.5 w-3.5" />}
-                        aria-label={`Add ${item.ticker}`}
-                        disabled={disabled}
-                        onClick={() => addTicker(item)}
-                      >
-                        Add
-                      </Button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          )}
-
-          {validateError && <InlineAlert tone="negative">{validateError}</InlineAlert>}
-
-          {validation && (
-            <div className="space-y-3" aria-live="polite">
-              <InlineAlert tone={validation.valid ? "positive" : "negative"}>
-                {validation.valid
-                  ? `${validation.tickers.length} ticker${validation.tickers.length === 1 ? "" : "s"} validated and ready.`
-                  : "Some tickers were refused. Resolve the issues below before continuing."}
-              </InlineAlert>
-
-              {refusedIssues.length > 0 && (
-                <div className="space-y-1">
-                  <p className="text-xs font-semibold text-[var(--q-negative)]">Refused ({refusedIssues.length})</p>
-                  <ul className="list-disc space-y-0.5 pl-4 text-xs text-[var(--q-text-secondary)]">
-                    {refusedIssues.map((issue, idx) => (
-                      <li key={`${issue.code}-${issue.ticker ?? idx}`}>{issueSentence(issue)}</li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-
-              {warningIssues.length > 0 && (
-                <div className="space-y-1">
-                  <p className="text-xs font-semibold text-[var(--q-warning)]">Warnings ({warningIssues.length})</p>
-                  <ul className="list-disc space-y-0.5 pl-4 text-xs text-[var(--q-text-secondary)]">
-                    {warningIssues.map((issue, idx) => (
-                      <li key={`${issue.code}-${issue.ticker ?? idx}`}>{issueSentence(issue)}</li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-
-              {assumedAssetClassIssues.length > 0 && assetClasses.length > 0 && (
-                <div className="space-y-2 rounded-[var(--q-radius-sm)] border border-[var(--q-border-subtle)] bg-[var(--q-bg-inset)] p-3">
-                  <p className="text-xs font-semibold text-[var(--q-text-primary)]">Confirm assumed asset classes</p>
-                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                    {assumedAssetClassIssues.map((issue) => {
-                      const sym = issue.ticker!;
-                      const currentClass = draft.assetClasses[sym] ?? validation.asset_classes[sym] ?? "other";
-                      return (
-                        <Select
-                          key={sym}
-                          label={`Asset class of ${sym}`}
-                          value={currentClass}
+                        <Button
+                          size="sm"
+                          aria-label={`Add ${item.ticker}`}
                           disabled={disabled}
-                          onValueChange={(next) =>
-                            onChange({
-                              ...draft,
-                              assetClasses: {
-                                ...draft.assetClasses,
-                                [sym]: next as AssetClass,
-                              },
-                            })
-                          }
-                          options={assetClasses.map((ac) => ({
-                            value: ac,
-                            label: humanize(ac),
-                          }))}
-                        />
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
+                          onClick={() => addTicker(item)}
+                        >
+                          Add
+                        </Button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <p className="mt-2 text-xs text-[var(--q-text-secondary)]">
+                  {searchResult.as_of
+                    ? `Instrument data from ${fmtDay(searchResult.as_of, { year: true })}.`
+                    : "The instrument data has not been loaded yet."}
+                </p>
+              </div>
+            )}
+          </div>
         </div>
       )}
+    </div>
+  );
+}
+
+function UniverseOption({
+  name,
+  value,
+  selected,
+  disabled = false,
+  onSelect,
+  title,
+  note,
+  badge,
+  children,
+}: {
+  name: string;
+  value: string;
+  selected: boolean;
+  disabled?: boolean;
+  onSelect: () => void;
+  title: string;
+  note?: string;
+  badge?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <label
+      className={cn(
+        "flex items-start gap-3 border-t border-[var(--q-rule)] px-3 py-3 font-sans font-normal",
+        disabled ? "cursor-not-allowed text-[var(--q-text-secondary)]" : "cursor-pointer hover:bg-[var(--q-bg-hover)]",
+        selected && "bg-[var(--q-accent-soft)]",
+      )}
+    >
+      <input
+        type="radio"
+        name={name}
+        value={value}
+        checked={selected}
+        disabled={disabled}
+        onChange={onSelect}
+        className="mt-1 h-5 w-5 shrink-0"
+      />
+      <span className="min-w-0 flex-1">
+        <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <span className="q-display text-base font-semibold">{title}</span>
+          {note && <span className="q-num text-xs text-[var(--q-text-secondary)]">{note}</span>}
+          {badge}
+        </span>
+        <span className="block space-y-1 text-[var(--q-text-secondary)] [&>p]:text-sm">{children}</span>
+      </span>
+    </label>
+  );
+}
+
+function IssueList({ title, issues }: { title: string; issues: readonly TickerIssue[] }) {
+  if (issues.length === 0) return null;
+  return (
+    <div>
+      <p className="q-display font-semibold">
+        {title} ({issues.length})
+      </p>
+      <ul className="list-disc pl-5">
+        {issues.map((issue, idx) => (
+          <li key={`${issue.code}-${issue.ticker ?? idx}`}>{issueSentence(issue)}</li>
+        ))}
+      </ul>
     </div>
   );
 }
@@ -749,7 +655,7 @@ export async function resolveUniverseInput(
 > {
   if (draft.mode === "derived") {
     if (!draft.presetKey || draft.derivedDrop.length === 0) {
-      return { ok: false, error: "Choose a preset or custom ticker list.", draft };
+      return { ok: false, error: "Choose a list, or type your own tickers.", draft };
     }
     return {
       ok: true,
@@ -764,7 +670,7 @@ export async function resolveUniverseInput(
 
   if (draft.mode === "preset") {
     if (!draft.presetKey) {
-      return { ok: false, error: "Choose a preset or a custom ticker list.", draft };
+      return { ok: false, error: "Choose a list, or type your own tickers.", draft };
     }
     let pCheck = draft.presetCheck?.preset === draft.presetKey ? draft.presetCheck : null;
     let updatedDraft = draft;
@@ -783,7 +689,7 @@ export async function resolveUniverseInput(
       } else if (checkRes.status !== 404 && !checkRes.ok) {
         return {
           ok: false,
-          error: checkRes.message || "Could not verify preset eligibility.",
+          error: checkRes.message || "Could not check this list.",
           draft,
         };
       }
@@ -793,8 +699,8 @@ export async function resolveUniverseInput(
       return {
         ok: false,
         error: pCheck.derivable
-          ? 'This preset has refused tickers. Choose "Use this preset without refused tickers" or pick another universe.'
-          : "This preset currently fails one or more reference checks.",
+          ? 'Some tickers in this list were refused. Choose "Use this preset without refused tickers" or pick another list.'
+          : "This list cannot be used right now. Pick another one.",
         draft: updatedDraft,
       };
     }
@@ -809,21 +715,21 @@ export async function resolveUniverseInput(
   if (template.universe_kind === "rule") {
     return {
       ok: false,
-      error: "This template builds its universe by rule; choose a fitting preset.",
+      error: "This kind of strategy picks its stocks by rule. Choose one of the lists.",
       draft,
     };
   }
 
   const tickers = parseTickers(draft.tickersText);
   if (tickers.length === 0) {
-    return { ok: false, error: "Enter at least one ticker.", draft };
+    return { ok: false, error: "Type at least one ticker.", draft };
   }
   const invalid = tickers.find((t) => !TICKER_PATTERN.test(t));
   if (invalid) {
-    return { ok: false, error: `${invalid} is not a valid ticker symbol.`, draft };
+    return { ok: false, error: `${invalid} is not a ticker.`, draft };
   }
   if (tickers.length > 500) {
-    return { ok: false, error: "A custom universe holds at most 500 tickers.", draft };
+    return { ok: false, error: "Your list can hold at most 500 tickers.", draft };
   }
 
   const activeOverrides: Record<string, AssetClass> = {};
@@ -845,7 +751,7 @@ export async function resolveUniverseInput(
       },
     });
     if (!res.ok || !res.data) {
-      return { ok: false, error: res.message || "Ticker validation failed.", draft };
+      return { ok: false, error: res.message || "Could not check the tickers.", draft };
     }
     validation = res.data;
     updatedDraft = {
@@ -859,7 +765,7 @@ export async function resolveUniverseInput(
   if (!validation.valid) {
     return {
       ok: false,
-      error: "Fix the refused tickers before continuing.",
+      error: "Fix the refused tickers to go on.",
       draft: updatedDraft,
     };
   }

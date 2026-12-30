@@ -7,8 +7,8 @@ export const QUANT_THEME_KEY = "quant_theme";
 export const QUANT_DENSITY_KEY = "quant_density";
 
 export const QUANT_THEME_COLORS: Record<QuantTheme, string> = {
-  dark: "#0C1424",
-  light: "#F2F5FA",
+  dark: "#070D0A",
+  light: "#121C17",
 };
 
 interface PreferencesContextValue {

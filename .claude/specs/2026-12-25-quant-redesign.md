@@ -1,7 +1,7 @@
 # Technical Specification: Quant Frontend Redesign — Chartroom
 
 **Date**: 2026-12-25
-**Status**: Approved
+**Status**: Superseded by `.claude/specs/2026-12-30-quant-signal-box.md`
 **Related Intent**: `.claude/intents/2026-12-25-quant-redesign.md`
 **Target Audience**: Owner & Portfolio Work Sample
 

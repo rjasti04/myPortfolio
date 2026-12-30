@@ -1,12 +1,13 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Bell, Check, CheckCircle2, Database, Lock, RefreshCw } from "lucide-react";
+import { Check, CheckCircle2, CircleDot, RefreshCw } from "lucide-react";
 import { quantSend } from "@/api/client";
 import { opsKeys, opsQueries } from "@/api/ops-queries";
 import { quantKeys, quantQueries } from "@/api/queries";
 import type { AlertAckIn, AlertOut, AlertsOut, OverviewOut } from "@/api/types";
 import { useAuth } from "@/auth/AuthContext";
+import { DataNav } from "@/components/quant/SectionNav";
 import {
   Badge,
   Button,
@@ -14,17 +15,27 @@ import {
   CardContent,
   EmptyState,
   ErrorState,
+  Facts,
+  Field,
+  FilterBar,
   InlineAlert,
   LoadingState,
-  PairedViewSwitch,
+  PageHeader,
   SeverityBadge,
   useToast,
 } from "@/components/ui";
-import { cn } from "@/lib/cn";
 import { fmtDate, humanize } from "@/lib/format";
+import { strategyHref } from "@/lib/pipeline";
 
 type AlertStateFilter = "open" | "all";
 type SeverityFilter = "ALL" | "P1" | "P2" | "P3";
+
+const SEVERITY_FILTERS: ReadonlyArray<{ value: SeverityFilter; label: string }> = [
+  { value: "ALL", label: "Any urgency" },
+  { value: "P1", label: "Act now (P1)" },
+  { value: "P2", label: "Look today (P2)" },
+  { value: "P3", label: "For information (P3)" },
+];
 
 function renderInertDetail(detail: unknown): string {
   if (detail === null || detail === undefined) return "";
@@ -36,7 +47,7 @@ function renderInertDetail(detail: unknown): string {
   }
 }
 
-function AlertItemCard({
+function AlertItem({
   alert,
   deploymentName,
   readOnly,
@@ -60,11 +71,11 @@ function AlertItemCard({
     const res = await quantSend<AlertOut>(`/alerts/${encodeURIComponent(alert.id)}/ack`, { method: "POST", json });
     setBusy(false);
     if (!res.ok || !res.data) {
-      setError(res.message || "Could not acknowledge alert.");
+      setError(res.message || "Could not mark it as seen.");
       return;
     }
     notify({
-      title: "Alert acknowledged",
+      title: "Marked as seen",
       description: alert.title,
       tone: "positive",
     });
@@ -72,119 +83,84 @@ function AlertItemCard({
   };
 
   const hasDetail = alert.detail !== null && alert.detail !== undefined;
-  const railTone = alert.acknowledged_at
-    ? "border-l-[var(--q-border-strong)] opacity-80"
-    : alert.severity === "P1"
-      ? "border-l-[var(--q-negative)]"
-      : alert.severity === "P2"
-        ? "border-l-[var(--q-warning)]"
-        : "border-l-[var(--q-info)]";
 
   return (
-    <Card className={cn("border-l-[3px]", railTone)}>
-      <CardContent className="space-y-3 pt-4">
-        <div className="flex flex-wrap items-start justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <SeverityBadge severity={alert.severity} />
-            <h2 className="text-sm font-semibold text-[var(--q-text-primary)]">{alert.title}</h2>
-          </div>
-          {alert.acknowledged_at ? (
-            <Badge tone="positive" icon={<CheckCircle2 className="h-3 w-3" />}>
-              Acknowledged {fmtDate(alert.acknowledged_at)}
-            </Badge>
-          ) : (
-            <Badge tone="warning">Open</Badge>
-          )}
+    <li className="space-y-4 p-5">
+      <div className="flex flex-wrap items-start gap-x-4 gap-y-2">
+        <SeverityBadge severity={alert.severity} />
+        <div className="min-w-0 flex-1 basis-60">
+          <h2 className="text-lg">{alert.title}</h2>
+          <p className="q-num text-[var(--q-text-secondary)]">
+            {alert.deployment_id ? (
+              <Link to={strategyHref(alert.deployment_id)} className="font-medium underline underline-offset-4">
+                {deploymentName || `Strategy ${alert.deployment_id.slice(0, 8)}`}
+              </Link>
+            ) : (
+              "Whole account"
+            )}
+            . Last seen {fmtDate(alert.last_seen_at)}
+            {alert.occurrences > 1 ? `, ${alert.occurrences} times since ${fmtDate(alert.first_seen_at)}` : ""}.
+          </p>
         </div>
-
-        <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-xs sm:grid-cols-3 lg:grid-cols-6">
-          <div>
-            <dt className="text-[11px] text-[var(--q-text-muted)]">Kind</dt>
-            <dd className="mt-0.5 text-[var(--q-text-primary)]">{humanize(alert.kind)}</dd>
-          </div>
-          <div>
-            <dt className="text-[11px] text-[var(--q-text-muted)]">Source</dt>
-            <dd className="mt-0.5 text-[var(--q-text-primary)]">{humanize(alert.source)}</dd>
-          </div>
-          <div>
-            <dt className="text-[11px] text-[var(--q-text-muted)]">Occurrences</dt>
-            <dd className="q-num mt-0.5 font-medium text-[var(--q-text-primary)]">{alert.occurrences}</dd>
-          </div>
-          <div>
-            <dt className="text-[11px] text-[var(--q-text-muted)]">First seen</dt>
-            <dd className="q-num mt-0.5 text-[var(--q-text-secondary)]">{fmtDate(alert.first_seen_at)}</dd>
-          </div>
-          <div>
-            <dt className="text-[11px] text-[var(--q-text-muted)]">Last seen</dt>
-            <dd className="q-num mt-0.5 text-[var(--q-text-secondary)]">{fmtDate(alert.last_seen_at)}</dd>
-          </div>
-          <div>
-            <dt className="text-[11px] text-[var(--q-text-muted)]">Deployment</dt>
-            <dd className="mt-0.5">
-              {alert.deployment_id ? (
-                <Link
-                  to={`/deployments/${encodeURIComponent(alert.deployment_id)}`}
-                  className="font-medium text-[var(--q-accent)] hover:underline"
-                >
-                  {deploymentName || alert.deployment_id.slice(0, 8)}
-                </Link>
-              ) : (
-                <span className="text-[var(--q-text-muted)]">Account</span>
-              )}
-            </dd>
-          </div>
-        </dl>
-
-        {hasDetail && (
-          <details className="rounded-[var(--q-radius-sm)] border border-[var(--q-border-subtle)] bg-[var(--q-bg-inset)] px-3 py-2 text-xs">
-            <summary className="cursor-pointer font-medium text-[var(--q-text-secondary)]">Alert details</summary>
-            <pre className="q-num mt-2 max-h-56 overflow-auto whitespace-pre-wrap break-words text-[11px] text-[var(--q-text-secondary)]">
-              {renderInertDetail(alert.detail)}
-            </pre>
-          </details>
-        )}
-
         {alert.acknowledged_at ? (
-          alert.note && (
-            <div className="rounded-[var(--q-radius-sm)] border border-[var(--q-border-subtle)] bg-[var(--q-bg-inset)] px-3 py-2 text-xs">
-              <p className="text-[11px] font-medium text-[var(--q-text-muted)]">Acknowledgement note</p>
-              <p className="mt-0.5 whitespace-pre-wrap text-[var(--q-text-primary)]">{alert.note}</p>
-            </div>
-          )
-        ) : !readOnly ? (
-          <div className="space-y-2 border-t border-[var(--q-border-subtle)] pt-3">
-            {error && <InlineAlert tone="negative">{error}</InlineAlert>}
-            <div className="space-y-1">
-              <label
-                htmlFor={`alert-note-${alert.id}`}
-                className="block text-[11px] font-medium text-[var(--q-text-secondary)]"
-              >
-                Acknowledgement note (optional, max 1,000 chars)
-              </label>
-              <textarea
-                id={`alert-note-${alert.id}`}
-                rows={2}
-                maxLength={1000}
-                value={note}
-                onChange={(e) => setNote(e.target.value)}
-                placeholder="Record root cause or follow-up action…"
-                className="w-full rounded-[var(--q-radius-sm)] border border-[var(--q-border-default)] bg-[var(--q-bg-inset)] px-3 py-2 text-xs text-[var(--q-text-primary)] placeholder:text-[var(--q-text-muted)]"
-              />
-            </div>
+          <Badge tone="positive" icon={<CheckCircle2 />}>
+            Seen {fmtDate(alert.acknowledged_at)}
+          </Badge>
+        ) : (
+          <Badge tone="warning" icon={<CircleDot />}>
+            Open
+          </Badge>
+        )}
+      </div>
+
+      {alert.acknowledged_at && alert.note && (
+        <p className="whitespace-pre-wrap">
+          <strong className="font-semibold">Your note:</strong> {alert.note}
+        </p>
+      )}
+
+      <details>
+        <summary className="min-h-6 cursor-pointer text-sm font-medium">Details</summary>
+        <Facts
+          className="mt-3"
+          items={[
+            { label: "Kind", value: humanize(alert.kind) },
+            { label: "Raised by", value: humanize(alert.source) },
+            { label: "First seen", value: fmtDate(alert.first_seen_at) },
+            { label: "Times seen", value: alert.occurrences },
+          ]}
+        />
+        {hasDetail && (
+          <pre className="q-num mt-4 max-h-56 overflow-auto whitespace-pre-wrap break-words bg-[var(--q-bg-plate)] p-3 text-xs">
+            {renderInertDetail(alert.detail)}
+          </pre>
+        )}
+      </details>
+
+      {!alert.acknowledged_at && !readOnly && (
+        <div className="space-y-3">
+          {error && <InlineAlert tone="negative">{error}</InlineAlert>}
+          <div className="flex flex-wrap items-end gap-3">
+            <Field
+              id={`alert-note-${alert.id}`}
+              label="Note (optional)"
+              maxLength={1000}
+              value={note}
+              onValueChange={setNote}
+              className="min-w-0 flex-1 basis-64"
+            />
             <Button
-              variant="primary"
-              size="sm"
-              leftIcon={<Check className="h-3.5 w-3.5" />}
-              aria-label={`Acknowledge: ${alert.title}`}
+              leftIcon={<Check className="h-4 w-4" />}
+              aria-label={`Mark as seen: ${alert.title}`}
               loading={busy}
               onClick={() => void handleAck()}
             >
-              Acknowledge
+              Mark as seen
             </Button>
           </div>
-        ) : null}
-      </CardContent>
-    </Card>
+        </div>
+      )}
+    </li>
   );
 }
 
@@ -222,7 +198,7 @@ export function AlertsPage() {
       return { alerts: nextAlerts, open_count: nextOpenCount };
     });
 
-    // Update cached overview badge count immediately so Sidebar / TopBar drop without lag
+    // Update cached overview badge count immediately so the masthead count drops without lag
     queryClient.setQueryData<OverviewOut>(quantKeys.overview(), (prev) => {
       if (!prev) return prev;
       return {
@@ -246,7 +222,7 @@ export function AlertsPage() {
   );
 
   if (alertsQuery.isLoading) {
-    return <LoadingState message="Loading operational alerts…" />;
+    return <LoadingState message="Loading alerts…" />;
   }
 
   if (alertsQuery.isError || !alertsQuery.data) {
@@ -258,148 +234,72 @@ export function AlertsPage() {
     );
   }
 
+  const severityName = SEVERITY_FILTERS.find((f) => f.value === severityFilter)?.label.toLowerCase();
+
   return (
     <div className="space-y-5">
-      {/* Header */}
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div className="space-y-2">
-          <PairedViewSwitch
-            ariaLabel="Operations views"
-            items={[
-              {
-                to: "/data",
-                label: "Data & Instruments",
-                icon: <Database className="h-3.5 w-3.5" />,
-                active: false,
-              },
-              {
-                to: "/alerts",
-                label: "Alerts",
-                icon: <Bell className="h-3.5 w-3.5" />,
-                active: true,
-                badge: openCount > 0 ? openCount : undefined,
-                badgeTone: alerts.some((a) => !a.acknowledged_at && a.severity === "P1")
-                  ? "negative"
-                  : openCount > 0
-                    ? "warning"
-                    : "default",
-              },
-            ]}
-          />
-          <div className="space-y-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <h1 className="q-display text-2xl font-bold text-[var(--q-text-primary)]">Alerts</h1>
-              <Badge tone={openCount > 0 ? "warning" : "positive"} icon={<Bell className="h-3 w-3" />}>
-                {openCount} open
-              </Badge>
-              {isResearchOnly && (
-                <Badge tone="info" icon={<Lock className="h-3 w-3" />}>
-                  Read-only (ADR-037)
-                </Badge>
-              )}
-            </div>
-            <p className="text-xs text-[var(--q-text-secondary)]">
-              Operational P1–P3 alerts raised by the Quant worker and API alert watcher.
-            </p>
-          </div>
-        </div>
-
-        <Button
-          variant="outline"
-          size="sm"
-          leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
-          loading={alertsQuery.isFetching}
-          onClick={() => void alertsQuery.refetch()}
-        >
-          Refresh
-        </Button>
-      </div>
-
-      {isResearchOnly && (
-        <InlineAlert tone="info" title="Research access — read-only inbox">
-          Only the admin can acknowledge operational alerts (ADR-037).
-        </InlineAlert>
-      )}
-
-      {/* Filter Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div
-          role="group"
-          aria-label="Alert state filter"
-          className="inline-flex rounded-[var(--q-radius-sm)] border border-[var(--q-border-default)] bg-[var(--q-bg-surface)] p-0.5"
-        >
-          <button
-            type="button"
-            aria-pressed={stateFilter === "open"}
-            onClick={() => setStateFilter("open")}
-            className={`cursor-pointer rounded-[var(--q-radius-xs)] px-3 py-1.5 text-xs font-medium transition-colors ${
-              stateFilter === "open"
-                ? "bg-[var(--q-accent-soft)] text-[var(--q-accent)]"
-                : "text-[var(--q-text-secondary)] hover:text-[var(--q-text-primary)]"
-            }`}
+      <DataNav openAlerts={openCount} />
+      <PageHeader
+        title="Alerts"
+        description={
+          openCount === 0
+            ? "Nothing is open. The worker and the site raise an alert here when something needs a look."
+            : `${openCount} open. Marking an alert as seen closes it, and it opens again if the problem comes back.`
+        }
+        actions={
+          <Button
+            variant="ghost"
+            leftIcon={<RefreshCw className="h-4 w-4" />}
+            loading={alertsQuery.isFetching}
+            onClick={() => void alertsQuery.refetch()}
           >
-            Open ({openCount})
-          </button>
-          <button
-            type="button"
-            aria-pressed={stateFilter === "all"}
-            onClick={() => setStateFilter("all")}
-            className={`cursor-pointer rounded-[var(--q-radius-xs)] px-3 py-1.5 text-xs font-medium transition-colors ${
-              stateFilter === "all"
-                ? "bg-[var(--q-accent-soft)] text-[var(--q-accent)]"
-                : "text-[var(--q-text-secondary)] hover:text-[var(--q-text-primary)]"
-            }`}
-          >
-            All
-          </button>
-        </div>
+            Refresh
+          </Button>
+        }
+      />
 
-        <div role="group" aria-label="Severity filter" className="flex flex-wrap items-center gap-1.5">
-          {(["ALL", "P1", "P2", "P3"] as const).map((sev) => (
-            <button
-              key={sev}
-              type="button"
-              aria-pressed={severityFilter === sev}
-              onClick={() => setSeverityFilter(sev)}
-              className={`cursor-pointer rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
-                severityFilter === sev
-                  ? "border-[var(--q-accent-border)] bg-[var(--q-accent-soft)] text-[var(--q-accent)]"
-                  : "border-[var(--q-border-default)] bg-[var(--q-bg-surface)] text-[var(--q-text-secondary)] hover:bg-[var(--q-bg-subtle)]"
-              }`}
-            >
-              {sev === "ALL" ? "All severities" : sev}
-            </button>
-          ))}
-        </div>
-      </div>
+      {isResearchOnly && <InlineAlert tone="info">You can read alerts. The site owner marks them as seen.</InlineAlert>}
 
-      {/* Alert List */}
-      {filteredAlerts.length === 0 ? (
-        <EmptyState
-          title={
-            stateFilter === "open"
-              ? severityFilter === "ALL"
-                ? "No open alerts"
-                : `No open ${severityFilter} alerts`
-              : severityFilter === "ALL"
-                ? "No alerts recorded"
-                : `No ${severityFilter} alerts recorded`
-          }
-          description="Worker and API watcher alerts appear here when raised."
+      <div className="flex flex-wrap items-center justify-between gap-x-8 gap-y-2">
+        <FilterBar
+          label="Open or all alerts"
+          options={[
+            { value: "open", label: "Open", count: openCount },
+            { value: "all", label: "All" },
+          ]}
+          value={stateFilter}
+          onChange={setStateFilter}
         />
-      ) : (
-        <div className="space-y-3">
-          {filteredAlerts.map((alert) => (
-            <AlertItemCard
-              key={alert.id}
-              alert={alert}
-              deploymentName={alert.deployment_id ? deploymentNameById.get(alert.deployment_id) : null}
-              readOnly={isResearchOnly}
-              onAcknowledged={handleAcknowledged}
+        <FilterBar label="How urgent" options={SEVERITY_FILTERS} value={severityFilter} onChange={setSeverityFilter} />
+      </div>
+
+      <Card>
+        {filteredAlerts.length === 0 ? (
+          <CardContent>
+            <EmptyState
+              title={
+                severityFilter === "ALL"
+                  ? stateFilter === "open"
+                    ? "No open alerts"
+                    : "No alerts yet"
+                  : `No ${stateFilter === "open" ? "open " : ""}alerts under "${severityName}"`
+              }
             />
-          ))}
-        </div>
-      )}
+          </CardContent>
+        ) : (
+          <ul className="divide-y divide-[var(--q-rule)]">
+            {filteredAlerts.map((alert) => (
+              <AlertItem
+                key={alert.id}
+                alert={alert}
+                deploymentName={alert.deployment_id ? deploymentNameById.get(alert.deployment_id) : null}
+                readOnly={isResearchOnly}
+                onAcknowledged={handleAcknowledged}
+              />
+            ))}
+          </ul>
+        )}
+      </Card>
     </div>
   );
 }

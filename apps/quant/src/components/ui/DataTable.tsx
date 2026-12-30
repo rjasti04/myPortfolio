@@ -18,12 +18,16 @@ import { usePreferences } from "@/lib/theme";
 import { Button } from "./Button";
 import { EmptyState } from "./States";
 
-type ColumnAlignMeta = { align?: "start" | "end" | "left" | "right" } | undefined;
+type ColumnMeta = { align?: "start" | "end" | "left" | "right"; wrap?: boolean } | undefined;
 
 function isEndAligned(meta: unknown): boolean {
-  const align = (meta as ColumnAlignMeta)?.align;
+  const align = (meta as ColumnMeta)?.align;
   return align === "end" || align === "right";
 }
+
+/** Below desktop width the first column stays put while the rest scrolls sideways. */
+const PINNED =
+  "max-lg:sticky max-lg:left-0 max-lg:z-[1] max-lg:bg-[var(--q-bg-surface)] max-lg:min-w-28 max-lg:max-w-[46vw] max-lg:whitespace-normal max-lg:break-words";
 
 function isInteractiveTarget(target: EventTarget | null, rowEl: HTMLElement): boolean {
   if (!(target instanceof HTMLElement)) return false;
@@ -42,6 +46,8 @@ export interface DataTableProps<TData> {
   emptyDescription?: string;
   csvFilename?: string;
   pageSize?: number;
+  /** Column ids left out until the reader turns them on under Columns. */
+  hiddenColumns?: readonly string[];
   getRowId?: (row: TData, index: number) => string;
   onRowClick?: (row: TData) => void;
 }
@@ -50,18 +56,21 @@ export function DataTable<TData>({
   caption,
   data,
   columns,
-  searchPlaceholder = "Filter rows…",
-  emptyTitle = "No rows to display",
+  searchPlaceholder = "Search this table",
+  emptyTitle = "Nothing here yet",
   emptyDescription,
   csvFilename,
   pageSize = 25,
+  hiddenColumns = [],
   getRowId,
   onRowClick,
 }: DataTableProps<TData>) {
   const { density, toggleDensity } = usePreferences();
   const [sorting, setSorting] = useState<SortingState>([]);
   const [globalFilter, setGlobalFilter] = useState("");
-  const [columnVisibility, setColumnVisibility] = useState<VisibilityState>({});
+  const [columnVisibility, setColumnVisibility] = useState<VisibilityState>(() =>
+    Object.fromEntries(hiddenColumns.map((id) => [id, false])),
+  );
 
   const table = useReactTable({
     data,
@@ -85,7 +94,7 @@ export function DataTable<TData>({
   const isFilteredEmpty = rows.length === 0 && data.length > 0 && trimmedFilter.length > 0;
 
   const canExport = Boolean(csvFilename && totalFiltered > 0);
-  const cellPad = density === "compact" ? "px-3 py-1.5 text-xs" : "px-3.5 py-2.5 text-sm";
+  const cellPad = density === "compact" ? "px-3 py-1.5 text-xs" : "px-3 py-3 text-sm";
 
   const exportCsv = () => {
     if (!csvFilename) return;
@@ -114,11 +123,11 @@ export function DataTable<TData>({
   };
 
   return (
-    <div className="space-y-2.5">
+    <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="relative min-w-[200px] flex-1 max-w-xs">
           <Search
-            className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--q-text-muted)]"
+            className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--q-text-secondary)]"
             aria-hidden="true"
           />
           <input
@@ -127,19 +136,19 @@ export function DataTable<TData>({
             onChange={(e) => setGlobalFilter(e.target.value)}
             placeholder={searchPlaceholder}
             aria-label={searchPlaceholder}
-            className="h-8 w-full rounded-[var(--q-radius-sm)] border border-[var(--q-border-default)] bg-[var(--q-bg-inset)] pl-8 pr-3 text-xs text-[var(--q-text-primary)] placeholder:text-[var(--q-text-muted)]"
+            className="q-field h-10 w-full pl-9 pr-3 text-sm"
           />
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
           <Button
             variant="outline"
             size="sm"
             onClick={toggleDensity}
             leftIcon={<Rows3 className="h-3.5 w-3.5" />}
-            aria-label={`Table density: ${density}. Toggle density`}
+            aria-label={density === "compact" ? "Tight rows, change to roomy" : "Roomy rows, change to tight"}
           >
-            {density === "compact" ? "Compact" : "Comfortable"}
+            <span className="max-sm:sr-only">{density === "compact" ? "Tight rows" : "Roomy rows"}</span>
           </Button>
 
           {hideableColumns.length > 0 && (
@@ -153,26 +162,23 @@ export function DataTable<TData>({
                 <Popover.Content
                   align="end"
                   sideOffset={4}
-                  className="z-[var(--q-z-popover)] w-52 rounded-[var(--q-radius-md)] border border-[var(--q-border-default)] bg-[var(--q-bg-elevated)] p-2 shadow-[var(--q-shadow-md)]"
+                  className="z-[var(--q-z-popover)] w-56 border-2 border-[var(--q-control)] bg-[var(--q-bg-plate)] p-2 shadow-[var(--q-shadow-float)]"
                 >
-                  <p className="px-2 py-1 text-[11px] font-semibold uppercase tracking-[0.05em] text-[var(--q-text-muted)]">
-                    Toggle columns
-                  </p>
+                  <p className="q-display px-2 py-1 text-sm font-semibold">Show columns</p>
                   <div className="mt-1 space-y-1">
                     {hideableColumns.map((col) => {
                       const label = typeof col.columnDef.header === "string" ? col.columnDef.header : col.id;
                       return (
                         <label
                           key={col.id}
-                          className="flex items-center gap-2 rounded px-2 py-1 text-xs text-[var(--q-text-primary)] hover:bg-[var(--q-bg-subtle)] cursor-pointer"
+                          className="flex items-center gap-2 px-2 py-1.5 text-sm hover:bg-[var(--q-bg-hover)] cursor-pointer"
                         >
                           <input
                             type="checkbox"
                             checked={col.getIsVisible()}
                             onChange={col.getToggleVisibilityHandler()}
-                            className="accent-[var(--q-accent-fill)]"
                           />
-                          <span className="truncate">{label}</span>
+                          <span className="min-w-0">{label}</span>
                         </label>
                       );
                     })}
@@ -190,7 +196,9 @@ export function DataTable<TData>({
               leftIcon={<Download className="h-3.5 w-3.5" />}
               onClick={exportCsv}
             >
-              CSV
+              <span>
+                <span className="max-sm:sr-only">Download</span> CSV
+              </span>
             </Button>
           )}
         </div>
@@ -198,8 +206,8 @@ export function DataTable<TData>({
 
       {isFilteredEmpty ? (
         <EmptyState
-          title={`No rows match "${trimmedFilter}"`}
-          description={`Filtered 0 of ${data.length} available rows.`}
+          title={`Nothing matches "${trimmedFilter}"`}
+          description={`${data.length} ${data.length === 1 ? "row is" : "rows are"} hidden by this search.`}
           action={
             <Button
               variant="outline"
@@ -214,13 +222,13 @@ export function DataTable<TData>({
       ) : rows.length === 0 ? (
         <EmptyState title={emptyTitle} description={emptyDescription} />
       ) : (
-        <div className="overflow-x-auto rounded-[var(--q-radius-md)] border border-[var(--q-border-default)] bg-[var(--q-bg-surface)]">
+        <div className="relative overflow-x-auto">
           <table className="w-full border-collapse text-left">
             <caption className="sr-only">{caption}</caption>
-            <thead className="sticky top-0 z-[var(--q-z-sticky)] bg-[var(--q-bg-inset)]">
+            <thead>
               {table.getHeaderGroups().map((group) => (
-                <tr key={group.id} className="border-b border-[var(--q-border-default)]">
-                  {group.headers.map((header) => {
+                <tr key={group.id} className="border-b-2 border-[var(--q-track)]">
+                  {group.headers.map((header, index) => {
                     const sorted = header.column.getIsSorted();
                     const canSort = header.column.getCanSort();
                     const alignEnd = isEndAligned(header.column.columnDef.meta);
@@ -238,8 +246,9 @@ export function DataTable<TData>({
                                 : undefined
                         }
                         className={cn(
-                          "whitespace-nowrap px-3.5 py-2 text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--q-text-muted)]",
+                          "whitespace-nowrap px-3 py-2 text-xs font-semibold text-[var(--q-text-secondary)]",
                           alignEnd && "text-right",
+                          index === 0 && PINNED,
                         )}
                       >
                         {header.isPlaceholder ? null : canSort ? (
@@ -253,9 +262,9 @@ export function DataTable<TData>({
                           >
                             <span>{flexRender(header.column.columnDef.header, header.getContext())}</span>
                             {sorted === "asc" ? (
-                              <ArrowUp className="h-3 w-3 text-[var(--q-accent)]" aria-hidden="true" />
+                              <ArrowUp className="h-3 w-3" aria-hidden="true" />
                             ) : sorted === "desc" ? (
-                              <ArrowDown className="h-3 w-3 text-[var(--q-accent)]" aria-hidden="true" />
+                              <ArrowDown className="h-3 w-3" aria-hidden="true" />
                             ) : (
                               <ArrowUpDown className="h-3 w-3 opacity-50" aria-hidden="true" />
                             )}
@@ -269,22 +278,23 @@ export function DataTable<TData>({
                 </tr>
               ))}
             </thead>
-            <tbody className="divide-y divide-[var(--q-border-subtle)]">
+            <tbody className="divide-y divide-[var(--q-rule)]">
               {rows.map((row) => (
                 <tr
                   key={row.id}
                   onClick={onRowClick ? (e) => handleRowClick(e, row.original) : undefined}
-                  className={cn("transition-colors hover:bg-[var(--q-bg-subtle)]", onRowClick && "cursor-pointer")}
+                  className={cn("transition-colors hover:bg-[var(--q-bg-hover)]", onRowClick && "cursor-pointer")}
                 >
-                  {row.getVisibleCells().map((cell) => {
+                  {row.getVisibleCells().map((cell, index) => {
                     const alignEnd = isEndAligned(cell.column.columnDef.meta);
                     return (
                       <td
                         key={cell.id}
                         className={cn(
                           cellPad,
-                          "whitespace-nowrap text-[var(--q-text-primary)]",
+                          !(cell.column.columnDef.meta as ColumnMeta)?.wrap && "whitespace-nowrap",
                           alignEnd && "q-num text-right",
+                          index === 0 && PINNED,
                         )}
                       >
                         {flexRender(cell.column.columnDef.cell, cell.getContext())}
@@ -299,11 +309,11 @@ export function DataTable<TData>({
       )}
 
       {table.getPageCount() > 1 && (
-        <div className="flex items-center justify-between text-xs text-[var(--q-text-secondary)]">
+        <div className="flex items-center justify-between gap-3 text-xs text-[var(--q-text-secondary)]">
           <span className="q-num">
             Page {table.getState().pagination.pageIndex + 1} of {table.getPageCount()} ({totalFiltered} rows)
           </span>
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
             <Button
               variant="outline"
               size="sm"

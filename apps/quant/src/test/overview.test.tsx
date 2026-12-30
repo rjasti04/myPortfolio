@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "@/App";
@@ -30,7 +30,7 @@ describe("Quant Desk Overview & Kill Switch (R14)", () => {
     vi.restoreAllMocks();
   });
 
-  it("renders status strip, 5 KPI tiles, deployment cards, and risk events, and allows admin to engage and step-up release the kill switch", async () => {
+  it("shows account figures, the strategy board and risk events, and lets the admin stop trading and allow it again after a step-up", async () => {
     const user = userEvent.setup();
     window.localStorage.setItem(AUTH_TOKEN_KEY, makeJwt("admin-1"));
 
@@ -109,34 +109,35 @@ describe("Quant Desk Overview & Kill Switch (R14)", () => {
 
     render(<App basename="/" />);
 
-    expect(await screen.findByRole("heading", { name: "Desk Overview" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: /waiting for you/i })).toBeInTheDocument();
     // Null equity renders em-dash rather than inventing zero
-    expect(screen.getByText("No paper ledger yet")).toBeInTheDocument();
-    // R16: Deployment name appears on both deployment card and resolved recent risk event
+    expect(screen.getByText("No paper sessions yet")).toBeInTheDocument();
+    // R16: The strategy name appears on the board and on the recent risk event
     expect(screen.getAllByText("Trend Core Alpha").length).toBeGreaterThanOrEqual(2);
-    // R6: Untested draft deployment shows "Latest: No backtest" instead of "Latest: Pending"
-    expect(screen.getByText("Latest: No backtest")).toBeInTheDocument();
-    expect(screen.getByText(/Vol breach/i)).toBeInTheDocument();
-    expect(screen.getByText("Released: trading allowed")).toBeInTheDocument();
+    // R6: An untested draft says what to do next, not that a verdict is pending
+    expect(screen.getByText("Write down what you expect, then run its first test.")).toBeInTheDocument();
+    expect(screen.getByText(/The strategy's volatility limit/i)).toBeInTheDocument();
+    expect(screen.getByText("Off, trading allowed")).toBeInTheDocument();
 
-    // Engage kill switch with optional reason + ConfirmDialog
-    await user.type(screen.getByLabelText("Reason (optional)"), "Vol spike check");
-    await user.click(screen.getByRole("button", { name: "Engage kill switch" }));
-    expect(await screen.findByRole("dialog", { name: "Engage the kill switch?" })).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Engage" }));
+    // Stop all trading: a dialog confirms it and takes an optional reason
+    await user.click(screen.getByRole("button", { name: "Stop all trading" }));
+    const dialog = await screen.findByRole("dialog", { name: "Stop all trading?" });
+    await user.type(within(dialog).getByLabelText("Reason (optional)"), "Vol spike check");
+    expect(killEngaged).toBe(false);
+    await user.click(within(dialog).getByRole("button", { name: "Stop all trading" }));
 
-    expect(await screen.findByText("Engaged: no new orders")).toBeInTheDocument();
-    expect(screen.getByText("Vol spike check")).toBeInTheDocument();
+    expect(await screen.findByText("On, no new orders")).toBeInTheDocument();
+    expect(screen.getByText(/Vol spike check/)).toBeInTheDocument();
 
     // Release kill switch requires Step-Up re-authentication
-    await user.click(screen.getByRole("button", { name: "Release kill switch" }));
+    await user.click(screen.getByRole("button", { name: "Allow trading again" }));
     expect(await screen.findByRole("heading", { name: "Confirm it is you" })).toBeInTheDocument();
     await user.type(screen.getByLabelText("Password"), "owner-pw");
     await user.type(screen.getByLabelText("6-digit authenticator code"), "654321");
     await user.click(screen.getByRole("button", { name: "Confirm" }));
 
     await waitFor(() => {
-      expect(screen.getByText("Released: trading allowed")).toBeInTheDocument();
+      expect(screen.getByText("Off, trading allowed")).toBeInTheDocument();
     });
     expect(releaseAttempts).toBe(2);
   });
@@ -153,10 +154,10 @@ describe("Quant Desk Overview & Kill Switch (R14)", () => {
 
     render(<App basename="/" />);
 
-    expect(await screen.findByRole("heading", { name: "Desk Overview" })).toBeInTheDocument();
-    expect(screen.getByText("Released: trading allowed")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Engage kill switch/i })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Release kill switch/i })).not.toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: /waiting for you/i })).toBeInTheDocument();
+    expect(screen.getByText("Off, trading allowed")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Stop all trading" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Allow trading again" })).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Reason (optional)")).not.toBeInTheDocument();
   });
 
@@ -179,9 +180,82 @@ describe("Quant Desk Overview & Kill Switch (R14)", () => {
     });
 
     render(<App basename="/" />);
-    expect(await screen.findByRole("heading", { name: "Desk Overview" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: /waiting for you/i })).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Open paper account equity" }));
-    expect(await screen.findByRole("heading", { level: 1, name: "Paper Trading" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Paper account/ }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Paper book" })).toBeInTheDocument();
+  });
+
+  it("leads with the exact count and gives each waiting strategy its whole instruction and one way to the step that clears it (R5)", async () => {
+    window.localStorage.setItem(AUTH_TOKEN_KEY, makeJwt("admin-1"));
+    const funded = "33333333-3333-3333-3333-333333333333";
+    const draft = "44444444-4444-4444-4444-444444444444";
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.endsWith("/auth/me")) return jsonResponse(makeAdminUser());
+      if (url.endsWith("/quant/nav")) return jsonResponse(makeNavOut());
+      if (url.includes("/quant/alerts")) return jsonResponse({ alerts: [] });
+      if (url.endsWith("/quant/overview")) {
+        return jsonResponse(
+          makeOverview({
+            deployments: [
+              makeDeploymentSummary({ name: "Already Running", stage: "paper" }),
+              makeDeploymentSummary({
+                id: funded,
+                name: "Needs Money",
+                stage: "backtested",
+                active_version: null,
+                latest_verdict: "validated",
+                verdict_state: "judged",
+                allocated_capital: null,
+              }),
+              makeDeploymentSummary({
+                id: draft,
+                name: "Fresh Draft",
+                stage: "draft",
+                active_version: null,
+                latest_verdict: null,
+                verdict_state: "none",
+                allocated_capital: null,
+              }),
+            ],
+          }),
+        );
+      }
+      return jsonResponse({}, 404);
+    });
+
+    render(<App basename="/" />);
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "2 strategies are waiting for you" }),
+    ).toBeInTheDocument();
+
+    for (const [name, instruction, action, href] of [
+      [
+        "Needs Money",
+        "Tested. Set its money limits before it can run on paper. Shadow needs no limits.",
+        "Set money limits",
+        `/deployments/${funded}?step=limits`,
+      ],
+      // The list cannot say which first step a draft is on, so its own page picks the step.
+      [
+        "Fresh Draft",
+        "Write down what you expect, then run its first test.",
+        "Continue setup",
+        `/deployments/${draft}`,
+      ],
+    ] as const) {
+      const row = screen.getByRole("heading", { level: 2, name }).closest("li")!;
+      const text = within(row).getByText(instruction);
+      for (let el: HTMLElement | null = text; el && el !== row.parentElement; el = el.parentElement) {
+        expect(el.className).not.toMatch(/truncate|line-clamp|text-ellipsis|overflow-hidden/);
+      }
+      // One for the desktop track and one for the phone row; a media query shows only one.
+      const links = within(row).getAllByRole("link", { name: `${action}: ${name}` });
+      expect(new Set(links.map((link) => link.getAttribute("href")))).toEqual(new Set([href]));
+    }
+
+    const running = screen.getByRole("heading", { level: 2, name: "Already Running" }).closest("li")!;
+    expect(within(running).getAllByRole("link")).toHaveLength(1);
   });
 });

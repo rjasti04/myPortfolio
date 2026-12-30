@@ -74,24 +74,22 @@ describe("Quant AccessGate, native Login + 2FA, and ADR-035/037 RBAC (R10)", () 
     const { container } = render(<App basename="/" />);
 
     expect(await screen.findByRole("heading", { name: "Sign in to Quant" })).toBeInTheDocument();
-    // R1: Headerless 50-50 split landing gate with local first-party trading hero image & theme toggle
+    // R1: Headerless split sign-in page with the paper-only plate and theme toggle, and no image
     expect(container.querySelector("header")).toBeNull();
-    expect(screen.getByRole("region", { name: "Quant institutional desk showcase" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "About Quant" })).toBeInTheDocument();
     expect(screen.getByText("Paper trading only")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Theme:/i })).toBeInTheDocument();
-    const heroImg = container.querySelector('img[src="/quant/images/quant-hero-bg.jpg"]');
-    expect(heroImg).not.toBeNull();
 
     await user.type(screen.getByLabelText("Email or username"), "owner@rjasti.com");
     await user.type(screen.getByLabelText("Password"), "secret-pass");
     await user.click(screen.getByRole("button", { name: "Sign in" }));
 
-    expect(await screen.findByRole("heading", { name: "Two-factor verification" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "One more check" })).toBeInTheDocument();
     await user.type(screen.getByLabelText("Authenticator or recovery code"), "123456");
-    await user.click(screen.getByRole("button", { name: "Verify & enter" }));
+    await user.click(screen.getByRole("button", { name: "Check the code" }));
 
-    expect(await screen.findByRole("heading", { name: "Desk Overview" })).toBeInTheDocument();
-    expect(screen.queryByText(/Research access \(ADR-037\)/i)).not.toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: /waiting for you/i })).toBeInTheDocument();
+    expect(screen.queryByText("You have research access")).not.toBeInTheDocument();
   });
 
   it("clears spent single-use pre_auth_token on 2FA HTTP refusal but keeps it on network error", async () => {
@@ -116,28 +114,26 @@ describe("Quant AccessGate, native Login + 2FA, and ADR-035/037 RBAC (R10)", () 
     const { container } = render(<App basename="/" />);
 
     expect(await screen.findByRole("heading", { name: "Sign in to Quant" })).toBeInTheDocument();
-    // R1: Headerless 50-50 split landing gate with local first-party trading hero image & theme toggle
+    // R1: Headerless split sign-in page with the paper-only plate and theme toggle, and no image
     expect(container.querySelector("header")).toBeNull();
-    expect(screen.getByRole("region", { name: "Quant institutional desk showcase" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "About Quant" })).toBeInTheDocument();
     expect(screen.getByText("Paper trading only")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Theme:/i })).toBeInTheDocument();
-    const heroImg = container.querySelector('img[src="/quant/images/quant-hero-bg.jpg"]');
-    expect(heroImg).not.toBeNull();
 
     await user.type(screen.getByLabelText("Email or username"), "owner@rjasti.com");
     await user.type(screen.getByLabelText("Password"), "secret-pass");
     await user.click(screen.getByRole("button", { name: "Sign in" }));
 
-    expect(await screen.findByRole("heading", { name: "Two-factor verification" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "One more check" })).toBeInTheDocument();
 
     // Network failure keeps the 2FA screen open for retry
     await user.type(screen.getByLabelText("Authenticator or recovery code"), "123456");
-    await user.click(screen.getByRole("button", { name: "Verify & enter" }));
+    await user.click(screen.getByRole("button", { name: "Check the code" }));
     expect(await screen.findByText(/Could not reach the server/i)).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Two-factor verification" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "One more check" })).toBeInTheDocument();
 
     // HTTP refusal burns the single-use pre_auth_token and returns cleanly to password login
-    await user.click(screen.getByRole("button", { name: "Verify & enter" }));
+    await user.click(screen.getByRole("button", { name: "Check the code" }));
     expect(await screen.findByRole("heading", { name: "Sign in to Quant" })).toBeInTheDocument();
     expect(screen.getByText(/Invalid verification code\. Sign in again\./i)).toBeInTheDocument();
   });
@@ -155,8 +151,8 @@ describe("Quant AccessGate, native Login + 2FA, and ADR-035/037 RBAC (R10)", () 
 
     expect(await screen.findByRole("heading", { name: "Quant is not available" })).toBeInTheDocument();
     expect(container.querySelector("header")).toBeNull();
-    expect(screen.getByRole("region", { name: "Quant institutional desk showcase" })).toBeInTheDocument();
-    expect(screen.queryByText(/Desk Overview/i)).not.toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "About Quant" })).toBeInTheDocument();
+    expect(screen.queryByText(/waiting for you/i)).not.toBeInTheDocument();
   });
 
   it("does not reload or clear cache on a resource-level 404 when /overview is still 200", async () => {
@@ -244,8 +240,8 @@ describe("Quant AccessGate, native Login + 2FA, and ADR-035/037 RBAC (R10)", () 
 
     render(<App basename="/" />);
 
-    expect(await screen.findByText(/Research access \(ADR-037\)/i)).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Desk Overview" })).toBeInTheDocument();
+    expect(await screen.findByText("You have research access")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: /waiting for you/i })).toBeInTheDocument();
   });
 
   it("returns to Sign in on cross-tab storage logout event", async () => {
@@ -258,7 +254,7 @@ describe("Quant AccessGate, native Login + 2FA, and ADR-035/037 RBAC (R10)", () 
     });
 
     render(<App basename="/" />);
-    expect(await screen.findByRole("heading", { name: "Desk Overview" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: /waiting for you/i })).toBeInTheDocument();
 
     act(() => {
       window.localStorage.removeItem(AUTH_TOKEN_KEY);

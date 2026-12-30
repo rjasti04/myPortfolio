@@ -1,13 +1,16 @@
 import { useEffect, useId, useMemo, useState } from "react";
-import { Lock, Plus, Search, X } from "lucide-react";
+import { Lock, Plus, X } from "lucide-react";
 import { quantSend } from "@/api/client";
 import type { DeploymentOut, PreregistrationIn, PreregistrationRulesOut } from "@/api/types";
-import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
+import { Card, CardContent, CardHeader } from "@/components/ui/Card";
 import { ConfirmDialog } from "@/components/ui/Dialog";
+import { Facts } from "@/components/ui/Facts";
+import { Field } from "@/components/ui/Field";
 import { InlineAlert } from "@/components/ui/States";
 import { B2_SECTIONS } from "@/lib/analytics";
-import { fmtDate, fmtNum, fmtPct, humanize } from "@/lib/format";
+import { fmtDate, fmtNum, fmtPct } from "@/lib/format";
+import { gateLabel } from "@/lib/gates";
 import { sameParamValue, validateNumberString } from "@/lib/params-schema";
 
 export interface PreregDraftState {
@@ -126,84 +129,49 @@ export function PreregistrationView({
     const pubSource = typeof existing.published_source === "string" ? existing.published_source : null;
 
     return (
-      <div className="space-y-4">
-        <InlineAlert tone="positive" title="Pre-registration locked (write-once)">
-          This version (v{deployment.current_version.version}) is pre-registered
-          {lockedAt ? ` as of ${fmtDate(lockedAt)}` : ""}. A pre-registration is written once and can never be replaced.
-        </InlineAlert>
-
-        <div className="space-y-3 rounded-[var(--q-radius-md)] border border-[var(--q-border-subtle)] bg-[var(--q-bg-surface)] p-4">
+      <Card>
+        <CardHeader
+          title="What you wrote down"
+          description={`Locked for version ${deployment.current_version.version}${lockedAt ? ` on ${fmtDate(lockedAt)}` : ""}. Nobody can change it, so the test stays honest.`}
+        />
+        <CardContent className="space-y-5">
+          <blockquote className="max-w-prose border-l-4 border-[var(--q-track)] pl-4 whitespace-pre-wrap">
+            {String(existing.hypothesis ?? "—")}
+          </blockquote>
+          <Facts
+            className="sm:grid-cols-3"
+            items={[
+              { label: "Deepest fall you accept", value: maxDd !== null ? fmtPct(maxDd) : "—" },
+              { label: "Published Sharpe", value: pubSharpe !== null ? fmtNum(pubSharpe, 2) : "Not given" },
+              { label: "Source", value: pubSource || "—" },
+            ]}
+          />
           <div>
-            <p className="text-[11px] font-semibold uppercase tracking-[0.05em] text-[var(--q-text-muted)]">
-              Hypothesis
-            </p>
-            <p className="mt-1 whitespace-pre-wrap text-sm text-[var(--q-text-primary)]">
-              {String(existing.hypothesis ?? "—")}
-            </p>
+            <h3 className="text-base">Numbers you will judge it by</h3>
+            <ul className="mt-1 list-disc pl-5">
+              {metrics.map((metric) => (
+                <li key={metric}>
+                  {B2_LABEL_BY_PATH.get(metric) ?? metric}{" "}
+                  <span className="q-num text-xs break-all text-[var(--q-text-secondary)]">{metric}</span>
+                </li>
+              ))}
+            </ul>
           </div>
-
-          <div className="grid gap-3 border-t border-[var(--q-border-subtle)] pt-3 sm:grid-cols-2 lg:grid-cols-3">
-            <div>
-              <p className="text-[11px] font-semibold uppercase tracking-[0.05em] text-[var(--q-text-muted)]">
-                Max drawdown limit
-              </p>
-              <p className="q-num mt-0.5 text-sm font-medium text-[var(--q-text-primary)]">
-                {maxDd !== null ? fmtPct(maxDd) : "—"}
-              </p>
-            </div>
-            <div>
-              <p className="text-[11px] font-semibold uppercase tracking-[0.05em] text-[var(--q-text-muted)]">
-                Published Sharpe
-              </p>
-              <p className="q-num mt-0.5 text-sm font-medium text-[var(--q-text-primary)]">
-                {pubSharpe !== null ? fmtNum(pubSharpe, 2) : "Not stated"}
-              </p>
-            </div>
-            <div>
-              <p className="text-[11px] font-semibold uppercase tracking-[0.05em] text-[var(--q-text-muted)]">
-                Published source
-              </p>
-              <p className="mt-0.5 text-sm text-[var(--q-text-primary)]">{pubSource || "—"}</p>
-            </div>
-          </div>
-
-          <div className="border-t border-[var(--q-border-subtle)] pt-3">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.05em] text-[var(--q-text-muted)]">
-              Committed metrics ({metrics.length})
-            </p>
-            <div className="mt-1.5 flex flex-wrap gap-1.5">
-              {metrics.map((metric) => {
-                const friendly = B2_LABEL_BY_PATH.get(metric);
-                return (
-                  <Badge key={metric} tone="neutral">
-                    {friendly ? `${friendly} · ` : ""}
-                    <span className="q-num">{metric}</span>
-                  </Badge>
-                );
-              })}
-            </div>
-          </div>
-
           {Object.keys(gates).length > 0 && (
-            <div className="border-t border-[var(--q-border-subtle)] pt-3">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.05em] text-[var(--q-text-muted)]">
-                Tightened gate overrides
-              </p>
-              <dl className="mt-1.5 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            <div>
+              <h3 className="text-base">Pass marks you made stricter</h3>
+              <dl className="mt-1 divide-y divide-[var(--q-rule)]">
                 {Object.entries(gates).map(([key, value]) => (
-                  <div
-                    key={key}
-                    className="flex items-center justify-between rounded-[var(--q-radius-sm)] bg-[var(--q-bg-inset)] px-2.5 py-1.5 text-xs"
-                  >
-                    <dt className="text-[var(--q-text-secondary)]">{humanize(key)}</dt>
-                    <dd className="q-num font-medium text-[var(--q-text-primary)]">{fmtNum(value, 3)}</dd>
+                  <div key={key} className="flex justify-between gap-6 py-1.5">
+                    <dt>{gateLabel(key)}</dt>
+                    <dd className="q-num font-medium">{fmtNum(value, 3)}</dd>
                   </div>
                 ))}
               </dl>
             </div>
           )}
-        </div>
-      </div>
+        </CardContent>
+      </Card>
     );
   }
 
@@ -211,7 +179,7 @@ export function PreregistrationView({
     const cleaned = path.trim();
     if (!cleaned || draft.metrics.includes(cleaned)) return;
     if (draft.metrics.length >= rules.max_metrics) {
-      setError(`You can commit at most ${rules.max_metrics} metrics.`);
+      setError(`You can choose at most ${rules.max_metrics} numbers.`);
       return;
     }
     setError(null);
@@ -233,22 +201,22 @@ export function PreregistrationView({
 
     const metrics = draft.metrics.map((m) => m.trim()).filter(Boolean);
     if (metrics.length === 0 || metrics.length > rules.max_metrics) {
-      setError(`Select 1 to ${rules.max_metrics} distinct metrics to judge.`);
+      setError(`Choose 1 to ${rules.max_metrics} different numbers to judge it by.`);
       return;
     }
     if (metrics.some((m) => m.length > rules.metric_name_max) || new Set(metrics).size !== metrics.length) {
-      setError(`Metric names must be distinct and at most ${rules.metric_name_max} characters each.`);
+      setError(`Each number can appear once, with a name of at most ${rules.metric_name_max} characters.`);
       return;
     }
 
     const ddRes = validateNumberString(draft.maxDdText, {
-      label: "Max drawdown limit",
+      label: "Deepest fall you accept",
       required: true,
       above: 0,
       max: 1,
     });
     if (ddRes.error || ddRes.value === null) {
-      setError(ddRes.error || "Max drawdown limit is required.");
+      setError(ddRes.error || "Deepest fall you accept is required.");
       return;
     }
 
@@ -264,11 +232,11 @@ export function PreregistrationView({
     }
     const cleanSource = draft.publishedSource.trim();
     if ((sharpeRes.value === null) !== (cleanSource === "")) {
-      setError("Provide Published Sharpe and Published source together, or leave both empty.");
+      setError("Fill in both the published Sharpe and its source, or leave both empty.");
       return;
     }
     if (cleanSource.length > rules.source_max) {
-      setError(`Published source must be at most ${rules.source_max} characters.`);
+      setError(`The source can have at most ${rules.source_max} characters.`);
       return;
     }
 
@@ -277,7 +245,7 @@ export function PreregistrationView({
       const direction = rules.gate_directions[key] ?? "min";
       const raw = draft.gateDrafts[key] ?? String(fallback);
       const res = validateNumberString(raw, {
-        label: humanize(key),
+        label: gateLabel(key),
         required: true,
         min: direction === "min" ? fallback : null,
         max: direction === "max" ? fallback : null,
@@ -285,8 +253,8 @@ export function PreregistrationView({
       if (res.error || res.value === null) {
         setError(
           direction === "min"
-            ? `${humanize(key)} may only be tightened (at least ${fallback}).`
-            : `${humanize(key)} may only be tightened (at most ${fallback}).`,
+            ? `${gateLabel(key)} can only get stricter: ${fallback} or higher.`
+            : `${gateLabel(key)} can only get stricter: ${fallback} or lower.`,
         );
         return;
       }
@@ -316,7 +284,7 @@ export function PreregistrationView({
     setSubmitting(false);
     setPendingPayload(null);
     if (!res.ok || !res.data) {
-      setError(res.message || "Could not save pre-registration.");
+      setError(res.message || "Could not lock it.");
       return;
     }
     onUpdated(res.data);
@@ -327,84 +295,82 @@ export function PreregistrationView({
     /^[a-z0-9_.]+$/i.test(metricQuery.trim()) &&
     !draft.metrics.includes(metricQuery.trim());
 
+  const version = deployment.current_version.version;
+
   return (
-    <div className="space-y-4">
-      <InlineAlert tone="warning" title="Write once before your first backtest">
-        Commit your hypothesis, judged metrics, and max drawdown gate for v{deployment.current_version.version}. Once
-        saved, it is frozen on the server and can never be overwritten.
-      </InlineAlert>
-
-      <div className="space-y-4 rounded-[var(--q-radius-md)] border border-[var(--q-border-subtle)] bg-[var(--q-bg-surface)] p-4">
-        <div className="space-y-1">
-          <label
-            htmlFor={`${idPrefix}-hypothesis`}
-            className="block text-xs font-medium text-[var(--q-text-secondary)]"
-          >
-            Hypothesis
-          </label>
-          <textarea
-            id={`${idPrefix}-hypothesis`}
-            rows={4}
-            disabled={disabled}
-            minLength={rules.hypothesis_min}
-            maxLength={rules.hypothesis_max}
-            value={draft.hypothesis}
-            onChange={(e) => updateDraft({ hypothesis: e.target.value })}
-            placeholder="Describe the economic edge, why it should persist out of sample, and what would falsify it…"
-            className="w-full rounded-[var(--q-radius-sm)] border border-[var(--q-border-default)] bg-[var(--q-bg-inset)] p-2.5 text-sm text-[var(--q-text-primary)] placeholder:text-[var(--q-text-muted)]"
-          />
-          <p className="q-num text-[11px] text-[var(--q-text-muted)]">
-            {draft.hypothesis.trim().length} / {rules.hypothesis_max} chars (minimum {rules.hypothesis_min})
-          </p>
-        </div>
-
-        {/* Searchable Diagnostic Metric Chip Picker (R5) */}
-        <div className="space-y-2">
-          <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <label
-              htmlFor={`${idPrefix}-metric-search`}
-              className="block text-xs font-medium text-[var(--q-text-secondary)]"
-            >
-              Committed diagnostic metrics ({draft.metrics.length} / {rules.max_metrics})
+    <>
+      <Card>
+        <CardHeader
+          title="What do you expect, and why?"
+          description={`Write this down before the first test of version ${version}. Once locked it cannot be changed, so you cannot move the goalposts after you see the result.`}
+        />
+        <CardContent className="space-y-6">
+          <div>
+            <label htmlFor={`${idPrefix}-hypothesis`} className="block text-sm font-semibold">
+              Hypothesis
             </label>
-            <span className="text-[11px] text-[var(--q-text-muted)]">
-              Compared directly against backtest and holdout outcomes.
-            </span>
+            <textarea
+              id={`${idPrefix}-hypothesis`}
+              rows={5}
+              disabled={disabled}
+              minLength={rules.hypothesis_min}
+              maxLength={rules.hypothesis_max}
+              value={draft.hypothesis}
+              onChange={(e) => updateDraft({ hypothesis: e.target.value })}
+              aria-describedby={`${idPrefix}-hypothesis-hint`}
+              className="q-field mt-1 w-full p-3"
+            />
+            <p id={`${idPrefix}-hypothesis-hint`} className="mt-1 text-xs text-[var(--q-text-secondary)]">
+              Why should this make money, why should it keep working, and what would prove you wrong?{" "}
+              <span className="q-num">
+                {draft.hypothesis.trim().length} of {rules.hypothesis_max} characters, at least {rules.hypothesis_min}.
+              </span>
+            </p>
           </div>
 
-          {draft.metrics.length > 0 && (
-            <div className="flex flex-wrap gap-1.5">
-              {draft.metrics.map((metric) => {
-                const friendly = B2_LABEL_BY_PATH.get(metric);
-                return (
-                  <span
-                    key={metric}
-                    className="inline-flex items-center gap-1.5 rounded-[var(--q-radius-full)] border border-[var(--q-accent-border)] bg-[var(--q-accent-soft)] px-2.5 py-1 text-xs text-[var(--q-text-primary)]"
-                  >
-                    {friendly && <span className="font-medium">{friendly}</span>}
-                    <span className="q-num text-[11px] text-[var(--q-text-secondary)]">{metric}</span>
-                    {!disabled && (
-                      <button
-                        type="button"
-                        aria-label={`Remove ${friendly ?? metric}`}
-                        onClick={() => removeMetric(metric)}
-                        className="rounded p-0.5 text-[var(--q-text-muted)] hover:text-[var(--q-text-primary)] cursor-pointer"
-                      >
-                        <X className="h-3 w-3" aria-hidden="true" />
-                      </button>
-                    )}
-                  </span>
-                );
-              })}
-            </div>
-          )}
+          <Field
+            id={`${idPrefix}-max-dd`}
+            label="Deepest fall you accept"
+            hint="As a fraction from the highest point: 0.25 means 25%. The test fails if it falls further."
+            inputMode="decimal"
+            numeric
+            className="max-w-sm"
+            disabled={disabled}
+            value={draft.maxDdText}
+            onValueChange={(maxDdText) => updateDraft({ maxDdText })}
+          />
 
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="relative min-w-[220px] flex-1">
-              <Search
-                className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--q-text-muted)]"
-                aria-hidden="true"
-              />
+          <div>
+            <label htmlFor={`${idPrefix}-metric-search`} className="block text-sm font-semibold">
+              Numbers you will judge it by ({draft.metrics.length} of {rules.max_metrics})
+            </label>
+            {draft.metrics.length > 0 && (
+              <ul className="mt-2 flex flex-wrap gap-2">
+                {draft.metrics.map((metric) => {
+                  const friendly = B2_LABEL_BY_PATH.get(metric);
+                  return (
+                    <li
+                      key={metric}
+                      title={metric}
+                      className="inline-flex min-h-9 items-center gap-1 bg-[var(--q-bg-hover)] pl-3 text-sm font-medium"
+                    >
+                      {friendly ?? metric}
+                      {!disabled && (
+                        <button
+                          type="button"
+                          aria-label={`Remove ${friendly ?? metric}`}
+                          onClick={() => removeMetric(metric)}
+                          className="grid h-9 w-9 cursor-pointer place-items-center hover:bg-[var(--q-bg-surface)]"
+                        >
+                          <X className="h-4 w-4" aria-hidden="true" />
+                        </button>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+            <div className="mt-2 flex flex-wrap items-center gap-2">
               <input
                 id={`${idPrefix}-metric-search`}
                 type="search"
@@ -420,167 +386,109 @@ export function PreregistrationView({
                     else if (canAddCustomMetric) addMetric(metricQuery);
                   }
                 }}
-                placeholder="Search diagnostic metrics (e.g. Sortino,SPY correlation, IC, ulcer)…"
-                className="h-8 w-full rounded-[var(--q-radius-sm)] border border-[var(--q-border-default)] bg-[var(--q-bg-inset)] pl-8 pr-3 text-xs text-[var(--q-text-primary)] placeholder:text-[var(--q-text-muted)]"
+                placeholder="Find another, such as Sortino"
+                className="q-field h-11 min-w-0 flex-1 basis-56 px-3"
               />
+              {canAddCustomMetric && (
+                <Button leftIcon={<Plus className="h-4 w-4" />} onClick={() => addMetric(metricQuery)}>
+                  Add &ldquo;{metricQuery.trim()}&rdquo;
+                </Button>
+              )}
             </div>
-            {canAddCustomMetric && (
-              <Button
-                variant="outline"
-                size="sm"
-                leftIcon={<Plus className="h-3.5 w-3.5" />}
-                onClick={() => addMetric(metricQuery)}
-              >
-                Add &ldquo;{metricQuery.trim()}&rdquo;
-              </Button>
+            {!disabled && matchingMetricOptions.length > 0 && (
+              <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
+                {matchingMetricOptions.map((opt) => (
+                  <button
+                    key={opt.path}
+                    type="button"
+                    title={opt.path}
+                    onClick={() => addMetric(opt.path)}
+                    className="inline-flex min-h-8 cursor-pointer items-center gap-1 text-sm font-medium underline-offset-4 hover:underline"
+                  >
+                    <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
             )}
           </div>
 
-          {!disabled && matchingMetricOptions.length > 0 && (
-            <div className="flex flex-wrap gap-1.5 pt-0.5">
-              {matchingMetricOptions.map((opt) => (
-                <button
-                  key={opt.path}
-                  type="button"
-                  onClick={() => addMetric(opt.path)}
-                  className="inline-flex items-center gap-1 rounded-[var(--q-radius-full)] border border-[var(--q-border-subtle)] bg-[var(--q-bg-inset)] px-2.5 py-0.5 text-[11px] text-[var(--q-text-secondary)] transition-colors hover:border-[var(--q-border-strong)] hover:text-[var(--q-text-primary)] cursor-pointer"
-                >
-                  <Plus className="h-3 w-3 text-[var(--q-accent)]" aria-hidden="true" />
-                  <span>{opt.label}</span>
-                  <span className="q-num text-[10px] text-[var(--q-text-muted)]">({opt.path})</span>
-                </button>
+          <details open={draft.publishedSharpeText !== "" || draft.publishedSource !== "" || undefined}>
+            <summary className="min-h-6 cursor-pointer text-sm font-semibold">
+              Did you get the idea from a paper or a book? (optional)
+            </summary>
+            <div className="mt-3 grid gap-x-6 gap-y-5 sm:grid-cols-2">
+              <Field
+                id={`${idPrefix}-pub-sharpe`}
+                label="Published Sharpe"
+                hint="Above 0, up to 5. The test expects half of it, because published results shrink."
+                inputMode="decimal"
+                numeric
+                disabled={disabled}
+                value={draft.publishedSharpeText}
+                onValueChange={(publishedSharpeText) => updateDraft({ publishedSharpeText })}
+              />
+              <Field
+                id={`${idPrefix}-pub-source`}
+                label="Source"
+                hint="The paper or book that reports it."
+                maxLength={rules.source_max}
+                disabled={disabled}
+                value={draft.publishedSource}
+                onValueChange={(publishedSource) => updateDraft({ publishedSource })}
+              />
+            </div>
+          </details>
+
+          <details>
+            <summary className="min-h-6 cursor-pointer text-sm font-semibold">
+              Make the pass marks stricter (optional)
+            </summary>
+            <p className="mt-1 text-[var(--q-text-secondary)]">You can make a pass mark harder, never easier.</p>
+            <div className="mt-3 grid gap-x-6 gap-y-5 sm:grid-cols-2 xl:grid-cols-3">
+              {Object.entries(rules.gate_defaults).map(([key, fallback]) => (
+                <Field
+                  key={key}
+                  id={`${idPrefix}-gate-${key}`}
+                  label={gateLabel(key)}
+                  hint={
+                    (rules.gate_directions[key] ?? "min") === "max" ? `${fallback} or lower.` : `${fallback} or higher.`
+                  }
+                  inputMode="decimal"
+                  numeric
+                  disabled={disabled}
+                  value={draft.gateDrafts[key] ?? String(fallback)}
+                  onValueChange={(next) => updateDraft({ gateDrafts: { ...draft.gateDrafts, [key]: next } })}
+                />
               ))}
             </div>
-          )}
-        </div>
+          </details>
 
-        <div className="grid gap-3.5 sm:grid-cols-3">
-          <div className="space-y-1">
-            <label htmlFor={`${idPrefix}-max-dd`} className="block text-xs font-medium text-[var(--q-text-secondary)]">
-              Max drawdown limit (required)
-            </label>
-            <input
-              id={`${idPrefix}-max-dd`}
-              type="text"
-              inputMode="decimal"
-              disabled={disabled}
-              placeholder="0.25"
-              value={draft.maxDdText}
-              onChange={(e) => updateDraft({ maxDdText: e.target.value })}
-              className="q-num h-9 w-full rounded-[var(--q-radius-sm)] border border-[var(--q-border-default)] bg-[var(--q-bg-inset)] px-2.5 text-sm text-[var(--q-text-primary)]"
-            />
-            <p className="text-[11px] text-[var(--q-text-muted)]">
-              Maximum acceptable peak-to-trough loss fraction in (0, 1], e.g. 0.25 for 25%.
-            </p>
-          </div>
+          {error && <InlineAlert tone="negative">{error}</InlineAlert>}
 
-          <div className="space-y-1">
-            <label
-              htmlFor={`${idPrefix}-pub-sharpe`}
-              className="block text-xs font-medium text-[var(--q-text-secondary)]"
-            >
-              Published Sharpe (optional)
-            </label>
-            <input
-              id={`${idPrefix}-pub-sharpe`}
-              type="text"
-              inputMode="decimal"
-              disabled={disabled}
-              placeholder="0.80"
-              value={draft.publishedSharpeText}
-              onChange={(e) => updateDraft({ publishedSharpeText: e.target.value })}
-              className="q-num h-9 w-full rounded-[var(--q-radius-sm)] border border-[var(--q-border-default)] bg-[var(--q-bg-inset)] px-2.5 text-sm text-[var(--q-text-primary)]"
-            />
-            <p className="text-[11px] text-[var(--q-text-muted)]">
-              Literature Sharpe in (0, 5]; judged at 50% post-publication haircut.
-            </p>
-          </div>
-
-          <div className="space-y-1">
-            <label
-              htmlFor={`${idPrefix}-pub-source`}
-              className="block text-xs font-medium text-[var(--q-text-secondary)]"
-            >
-              Published source (optional)
-            </label>
-            <input
-              id={`${idPrefix}-pub-source`}
-              type="text"
-              maxLength={rules.source_max}
-              disabled={disabled}
-              placeholder="Moskowitz et al. (2012)"
-              value={draft.publishedSource}
-              onChange={(e) => updateDraft({ publishedSource: e.target.value })}
-              className="h-9 w-full rounded-[var(--q-radius-sm)] border border-[var(--q-border-default)] bg-[var(--q-bg-inset)] px-2.5 text-sm text-[var(--q-text-primary)]"
-            />
-            <p className="text-[11px] text-[var(--q-text-muted)]">Paper or book reporting the published Sharpe.</p>
-          </div>
-        </div>
-
-        <details className="rounded-[var(--q-radius-sm)] border border-[var(--q-border-subtle)] bg-[var(--q-bg-inset)] p-3">
-          <summary className="cursor-pointer text-xs font-semibold text-[var(--q-text-primary)]">
-            Tighten validation gates (optional)
-          </summary>
-          <p className="mt-1 text-[11px] text-[var(--q-text-muted)]">
-            Gates may only be tightened beyond defaults (`min` gates may rise; `max` gates may fall).
-          </p>
-          <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {Object.entries(rules.gate_defaults).map(([key, fallback]) => {
-              const dir = rules.gate_directions[key] ?? "min";
-              const gateId = `${idPrefix}-gate-${key}`;
-              return (
-                <div key={key} className="space-y-1">
-                  <label htmlFor={gateId} className="block text-xs font-medium text-[var(--q-text-secondary)]">
-                    {humanize(key)}
-                  </label>
-                  <input
-                    id={gateId}
-                    type="text"
-                    inputMode="decimal"
-                    disabled={disabled}
-                    value={draft.gateDrafts[key] ?? String(fallback)}
-                    onChange={(e) =>
-                      updateDraft({
-                        gateDrafts: { ...draft.gateDrafts, [key]: e.target.value },
-                      })
-                    }
-                    className="q-num h-8 w-full rounded-[var(--q-radius-sm)] border border-[var(--q-border-default)] bg-[var(--q-bg-surface)] px-2 text-xs text-[var(--q-text-primary)]"
-                  />
-                  <p className="q-num text-[10px] text-[var(--q-text-muted)]">
-                    {dir === "max" ? `≤ ${fallback} (lower is tighter)` : `≥ ${fallback} (higher is tighter)`}
-                  </p>
-                </div>
-              );
-            })}
-          </div>
-        </details>
-
-        {error && <InlineAlert tone="negative">{error}</InlineAlert>}
-
-        <div className="flex justify-end">
           <Button
             variant="primary"
             leftIcon={<Lock className="h-4 w-4" />}
             disabled={disabled}
             onClick={validateAndPrepare}
           >
-            Pre-register v{deployment.current_version.version}
+            Lock it for version {version}
           </Button>
-        </div>
-      </div>
+        </CardContent>
+      </Card>
 
       <ConfirmDialog
         open={Boolean(pendingPayload)}
         onOpenChange={(open) => {
           if (!open) setPendingPayload(null);
         }}
-        title={`Pre-register v${deployment.current_version.version}?`}
-        body="The hypothesis, committed metrics, max drawdown limit, and tightened gates are written once and can never be replaced."
-        confirmLabel="Pre-register"
+        title={`Lock this for version ${version}?`}
+        body="Your hypothesis, the numbers you judge it by, the deepest fall and any stricter pass marks are saved once. They can never be changed for this version."
+        confirmLabel="Lock it"
         destructive={false}
         loading={submitting}
         onConfirm={commitPreregistration}
       />
-    </div>
+    </>
   );
 }

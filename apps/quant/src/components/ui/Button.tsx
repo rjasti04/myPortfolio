@@ -2,8 +2,9 @@ import { forwardRef, type ButtonHTMLAttributes, type ReactNode } from "react";
 import { Loader2 } from "lucide-react";
 import { cn } from "@/lib/cn";
 
-export type ButtonVariant = "primary" | "secondary" | "outline" | "ghost" | "danger";
-export type ButtonSize = "sm" | "md" | "lg" | "icon";
+/** `stop` opens something destructive; `danger` is the button that does it. */
+export type ButtonVariant = "primary" | "outline" | "ghost" | "stop" | "danger";
+export type ButtonSize = "sm" | "md" | "icon";
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: ButtonVariant;
@@ -15,27 +16,27 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 
 const VARIANT_CLASSES: Record<ButtonVariant, string> = {
   primary:
-    "bg-[var(--q-accent-fill)] text-[var(--q-on-accent)] border border-transparent hover:enabled:bg-[var(--q-accent-fill-hover)]",
-  secondary:
-    "bg-[var(--q-bg-subtle)] text-[var(--q-text-primary)] border border-[var(--q-border-default)] hover:enabled:border-[var(--q-border-strong)]",
-  outline:
-    "bg-transparent text-[var(--q-text-primary)] border border-[var(--q-border-default)] hover:enabled:bg-[var(--q-bg-subtle)]",
-  ghost:
-    "bg-transparent text-[var(--q-text-secondary)] border border-transparent hover:enabled:bg-[var(--q-bg-subtle)] hover:enabled:text-[var(--q-text-primary)]",
+    "border-[var(--q-accent)] bg-[var(--q-accent)] text-[var(--q-on-accent)] hover:border-[var(--q-accent-strong)] hover:bg-[var(--q-accent-strong)]",
+  outline: "border-[var(--q-control)] bg-[var(--q-bg-plate)] text-[var(--q-text-primary)] hover:bg-[var(--q-bg-hover)]",
+  ghost: "border-transparent text-[var(--q-text-primary)] hover:bg-[var(--q-bg-hover)]",
+  stop: "border-[var(--q-negative)] bg-[var(--q-bg-plate)] text-[var(--q-negative)] hover:bg-[var(--q-negative-soft)]",
   danger:
-    "bg-[var(--q-negative-fill)] text-[var(--q-on-negative)] border border-transparent hover:enabled:bg-[var(--q-negative-fill-hover)]",
+    "border-[var(--q-negative)] bg-[var(--q-negative)] text-[var(--q-on-negative)] hover:border-[var(--q-negative-strong)] hover:bg-[var(--q-negative-strong)]",
 };
 
+/** A locked button is an outline with nothing in it. Its label should say what locks it. */
+const LOCKED_CLASSES =
+  "cursor-not-allowed border-dashed border-[var(--q-text-secondary)] text-[var(--q-text-secondary)]";
+
 const SIZE_CLASSES: Record<ButtonSize, string> = {
-  sm: "h-8 px-2.5 text-xs gap-1.5",
-  md: "h-9 px-3.5 text-sm gap-2",
-  lg: "h-10 px-4 text-sm gap-2",
-  icon: "h-9 w-9 p-0",
+  sm: "min-h-10 gap-1.5 px-3 text-sm",
+  md: "min-h-11 gap-2 px-4 text-sm",
+  icon: "h-10 w-10",
 };
 
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
   {
-    variant = "secondary",
+    variant = "outline",
     size = "md",
     loading = false,
     leftIcon,
@@ -56,10 +57,10 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       disabled={isDisabled}
       aria-busy={loading || undefined}
       className={cn(
-        "inline-flex items-center justify-center rounded-[var(--q-radius-sm)] font-medium whitespace-nowrap transition-colors duration-[var(--q-duration-fast)] select-none",
-        "disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer",
-        VARIANT_CLASSES[variant],
+        "inline-flex select-none items-center justify-center border-2 text-center font-semibold leading-tight transition-colors duration-[var(--q-duration-fast)]",
         SIZE_CLASSES[size],
+        disabled && !loading ? LOCKED_CLASSES : VARIANT_CLASSES[variant],
+        loading ? "cursor-progress" : !disabled && "cursor-pointer",
         className,
       )}
       {...props}

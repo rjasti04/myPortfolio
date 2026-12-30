@@ -1,61 +1,23 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-  AlertTriangle,
-  ArrowLeft,
-  ArrowRight,
-  CheckCircle2,
-  Circle,
-  CircleDot,
-  Compass,
-  Eye,
-  FileCode2,
-  FlaskConical,
-  Loader2,
-  Lock,
-  OctagonAlert,
-  Pause,
-  Play,
-  RefreshCw,
-  Save,
-  Send,
-  Sliders,
-} from "lucide-react";
+import { ArrowLeft, Eye, Loader2, Lock, RefreshCw, Send } from "lucide-react";
 import { quantSend } from "@/api/client";
 import { useJobTracker } from "@/api/JobTrackerContext";
-import { issueSentence, READINESS_MESSAGES } from "@/api/messages";
+import { READINESS_MESSAGES } from "@/api/messages";
 import { quantKeys, quantQueries } from "@/api/queries";
-import type {
-  AssetClass,
-  DeploymentOut,
-  DeploymentPatchIn,
-  DeploymentPreviewOut,
-  FamilyHoldoutOut,
-  JobOut,
-  JobsOut,
-  PresetOut,
-  ReadinessCode,
-  SourceHoldoutOut,
-  TemplateOut,
-  TickerIssue,
-} from "@/api/types";
+import type { DeploymentOut, JobOut, JobsOut, ReadinessCode } from "@/api/types";
 import { useAuth } from "@/auth/AuthContext";
 import { useStepUp } from "@/auth/StepUpContext";
+import { ConfigEditor } from "@/components/quant/ConfigEditor";
+import { HoldoutProvenanceNotices } from "@/components/quant/HoldoutNotices";
 import { LimitsAndRiskPanels } from "@/components/quant/LimitsAndRiskPanels";
-import { ParamsFormFields } from "@/components/quant/ParamsFormFields";
 import {
   buildInitialPreregDraft,
   isPreregDraftDirty,
   PreregistrationView,
   type PreregDraftState,
 } from "@/components/quant/PreregistrationView";
-import {
-  buildInitialUniverseDraft,
-  resolveUniverseInput,
-  UniversePicker,
-  type UniverseDraftState,
-} from "@/components/quant/UniversePicker";
 import {
   Badge,
   buildReturnHref,
@@ -64,21 +26,20 @@ import {
   CardContent,
   CardHeader,
   ConfirmDialog,
-  derivePipelineFromDeployment,
   EmptyState,
   ErrorState,
-  GlossaryHint,
+  Facts,
+  Field,
   HindsightBadge,
   InlineAlert,
   LoadingState,
-  ReadinessList,
+  PageHeader,
+  SignalChecks,
   StageBadge,
-  VerdictBadge,
-  WaypointRail,
+  StepTrack,
   useToast,
-  type LaunchpadStepId,
-  type ReadinessActionItem,
-  type WaypointState,
+  VERDICT_WORDS,
+  VerdictBadge,
 } from "@/components/ui";
 import {
   extractHoldoutSummaryMetrics,
@@ -88,37 +49,11 @@ import {
   isBacktestUnsettled,
 } from "@/lib/analytics";
 import { cn } from "@/lib/cn";
-import { fmtDate, fmtNum, fmtPct, humanize } from "@/lib/format";
-import { QUANT_GLOSSARY } from "@/lib/glossary";
-import {
-  buildInitialParamValues,
-  collectChangedParams,
-  sameParamValue,
-  validateNumberString,
-} from "@/lib/params-schema";
+import { fmtDate, fmtDay, fmtMoney, fmtNum, fmtPct, humanize } from "@/lib/format";
+import { lineFromDeployment, STEP_IDS, type SignalState, type StepId } from "@/lib/pipeline";
+import { VERDICT_MEANING } from "@/lib/run-words";
 
-type WorkspaceStepId = LaunchpadStepId;
-const VALID_STEPS: ReadonlySet<WorkspaceStepId> = new Set(["config", "prereg", "research", "limits", "lifecycle"]);
-
-const ACCOUNT_WIDE_CODES: ReadonlySet<ReadinessCode> = new Set([
-  "global_limits_missing",
-  "max_active_deployments",
-  "kill_switch_engaged",
-  "paper_trading_disabled",
-]);
-
-function extractAssetClassOverrides(universe: Record<string, unknown>): Record<string, AssetClass> {
-  const raw = universe.asset_classes;
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
-  return raw as Record<string, AssetClass>;
-}
-
-function sameRecords(a: Record<string, unknown>, b: Record<string, unknown>): boolean {
-  const keysA = Object.keys(a).sort();
-  const keysB = Object.keys(b).sort();
-  if (keysA.length !== keysB.length) return false;
-  return keysA.every((k, i) => k === keysB[i] && sameParamValue(a[k], b[k]));
-}
+const VALID_STEPS: ReadonlySet<StepId> = new Set(STEP_IDS);
 
 function formatHeadlineEntries(metrics: Record<string, unknown> | null | undefined) {
   if (!metrics) return [];
@@ -128,7 +63,7 @@ function formatHeadlineEntries(metrics: Record<string, unknown> | null | undefin
   ).map((m) => ({
     key: m.key,
     label: m.label,
-    display: formatMetricValue(metrics[m.key], m.format),
+    value: formatMetricValue(metrics[m.key], m.format),
   }));
   if (headlineRows.length > 0) return headlineRows.slice(0, 8);
   return Object.entries(metrics)
@@ -137,547 +72,135 @@ function formatHeadlineEntries(metrics: Record<string, unknown> | null | undefin
     .map(([k, v]) => ({
       key: k,
       label: humanize(k),
-      display: typeof v === "number" ? fmtNum(v, 3) : String(v ?? "—"),
+      value: typeof v === "number" ? fmtNum(v, 3) : String(v ?? "—"),
     }));
 }
 
-export function HoldoutProvenanceNotices({
-  familyHoldout,
-  sourceHoldout,
-}: {
-  familyHoldout?: FamilyHoldoutOut | null;
-  sourceHoldout?: SourceHoldoutOut | null;
-}) {
-  if (!familyHoldout && !sourceHoldout) return null;
-  return (
-    <div className="space-y-2">
-      {familyHoldout && (
-        <InlineAlert
-          tone={familyHoldout.own ? "info" : "warning"}
-          title={
-            familyHoldout.own ? "Out-of-sample holdout consumed by this version" : "Trial-family holdout already spent"
-          }
-        >
-          Holdout used on {fmtDate(familyHoldout.used_at, { time: false })} by{" "}
-          <Link
-            to={`/deployments/${encodeURIComponent(familyHoldout.deployment_id)}`}
-            className="font-medium text-[var(--q-accent)] hover:underline"
-          >
-            {familyHoldout.deployment_name} (v{familyHoldout.version})
-          </Link>
-          {familyHoldout.count > 1
-            ? ` · ${familyHoldout.count} holdouts run in this family (later runs count as trials).`
-            : " — the out-of-sample window is no longer unseen for this family."}
-        </InlineAlert>
-      )}
+interface Condition {
+  code: ReadinessCode;
+  clear: string;
+  /** Codes that mean the server could not judge this one yet. */
+  unknownWith?: readonly ReadinessCode[];
+}
 
-      {sourceHoldout && (
-        <InlineAlert tone="info" title={`Source preset (${sourceHoldout.preset}) holdout note`}>
-          {sourceHoldout.preset}&rsquo;s family used its holdout on {fmtDate(sourceHoldout.used_at, { time: false })} by{" "}
-          <Link
-            to={`/deployments/${encodeURIComponent(sourceHoldout.deployment_id)}`}
-            className="font-medium text-[var(--q-accent)] hover:underline"
-          >
-            {sourceHoldout.deployment_name} (v{sourceHoldout.version})
-          </Link>
-          .
-        </InlineAlert>
+/** What has to hold before a version starts, in the order a person would fix it. */
+const CONDITIONS: readonly Condition[] = [
+  { code: "invalid_status", clear: "This version can start from here" },
+  { code: "preregistration_missing", clear: "The hypothesis is locked" },
+  { code: "backtest_missing", clear: "It is tested on past data" },
+  { code: "validation_pending", clear: "The verdict is in", unknownWith: ["backtest_missing"] },
+  { code: "limits_missing", clear: "Its money limits are saved" },
+  { code: "global_limits_missing", clear: "The account has its limits" },
+  {
+    code: "capital_unavailable",
+    clear: "The account has enough money free",
+    unknownWith: ["limits_missing", "global_limits_missing"],
+  },
+  { code: "max_active_deployments", clear: "The account has room for it", unknownWith: ["global_limits_missing"] },
+  { code: "kill_switch_engaged", clear: "Trading is allowed" },
+  { code: "paper_trading_disabled", clear: "Paper trading is on at the server" },
+];
+
+const LOCK_SIGNALS: Partial<Record<ReadinessCode, SignalState>> = {
+  validation_pending: "idle",
+  invalid_status: "stop",
+  capital_unavailable: "stop",
+  max_active_deployments: "stop",
+  kill_switch_engaged: "stop",
+  paper_trading_disabled: "stop",
+};
+
+const things = (count: number) => (count === 1 ? "one thing" : `${count} things`);
+
+/** The things that lock a start button, each with its own signal and the way to clear it. */
+function LockList({
+  id,
+  codes,
+  shadow = false,
+  actionFor,
+}: {
+  id: string;
+  codes: readonly ReadinessCode[];
+  shadow?: boolean;
+  actionFor: (code: ReadinessCode) => ReactNode;
+}) {
+  const conditions = shadow ? CONDITIONS.slice(0, 3) : CONDITIONS;
+  const known = new Set(conditions.map((condition) => condition.code));
+  const clear = conditions.filter(
+    (condition) => !codes.includes(condition.code) && !condition.unknownWith?.some((code) => codes.includes(code)),
+  );
+  // A code this build does not know still has to show, so nothing locks the button in silence.
+  const locks = [
+    ...conditions.map((c) => c.code).filter((c) => codes.includes(c)),
+    ...codes.filter((c) => !known.has(c)),
+  ];
+  return (
+    <div>
+      {locks.length === 0 ? (
+        <p className="font-semibold">Nothing is in the way.</p>
+      ) : (
+        <p className="font-semibold">Locked by {things(locks.length)}:</p>
       )}
+      <SignalChecks
+        id={id}
+        checks={locks.map((code) => ({
+          key: code,
+          state: LOCK_SIGNALS[code] ?? "wait",
+          label: READINESS_MESSAGES[code] || humanize(code),
+          action: actionFor(code),
+        }))}
+      />
+      <details className="mt-2">
+        <summary className="min-h-6 cursor-pointer text-sm font-medium">
+          {clear.length} {clear.length === 1 ? "signal is" : "signals are"} clear
+        </summary>
+        <SignalChecks checks={clear.map(({ code, clear: label }) => ({ key: code, state: "clear", label }))} />
+      </details>
     </div>
   );
 }
 
-function ConfigEditorPanel({
-  deployment,
-  template,
-  presets,
-  assetClasses,
-  onUpdated,
-  onDirtyChange,
-}: {
-  deployment: DeploymentOut;
-  template: TemplateOut;
-  presets: PresetOut[];
-  assetClasses: AssetClass[];
-  onUpdated: (updated: DeploymentOut) => void;
-  onDirtyChange?: (dirty: boolean) => void;
-}) {
-  const idPrefix = useId();
-  const { notify } = useToast();
-  const isStopped = deployment.stage === "stopped";
-  const ver = deployment.current_version;
-
-  const [name, setName] = useState(deployment.name);
-  const [offlineTrialsText, setOfflineTrialsText] = useState(String(ver.offline_trials));
-  const [paramValues, setParamValues] = useState<Record<string, string | boolean>>(() =>
-    buildInitialParamValues(template, ver.params),
-  );
-  const [universeDraft, setUniverseDraft] = useState<UniverseDraftState>(() =>
-    buildInitialUniverseDraft(template, presets, {
-      kind: deployment.universe_kind,
-      preset: deployment.universe_preset,
-      tickers: ver.tickers,
-      assetClasses: extractAssetClassOverrides(ver.universe),
-    }),
-  );
-  const [paramErrors, setParamErrors] = useState<Record<string, string>>({});
-  const [preview, setPreview] = useState<DeploymentPreviewOut | null>(null);
-  const [saveError, setSaveError] = useState<string | null>(null);
-  const [warnings, setWarnings] = useState<TickerIssue[]>([]);
-  const [saving, setSaving] = useState(false);
-
-  useEffect(() => {
-    setName(deployment.name);
-    setOfflineTrialsText(String(deployment.current_version.offline_trials));
-    setParamValues(buildInitialParamValues(template, deployment.current_version.params));
-    setUniverseDraft(
-      buildInitialUniverseDraft(template, presets, {
-        kind: deployment.universe_kind,
-        preset: deployment.universe_preset,
-        tickers: deployment.current_version.tickers,
-        assetClasses: extractAssetClassOverrides(deployment.current_version.universe),
-      }),
-    );
-    setParamErrors({});
-    setPreview(null);
-  }, [
-    deployment.id,
-    deployment.name,
-    deployment.universe_kind,
-    deployment.universe_preset,
-    deployment.current_version,
-    template,
-    presets,
-  ]);
-
-  const currentChangedFromDefaults = useMemo(() => {
-    const baseline: Record<string, unknown> = {};
-    for (const key of ver.changed_from_default) {
-      if (key in ver.params) baseline[key] = ver.params[key];
-    }
-    return baseline;
-  }, [ver.changed_from_default, ver.params]);
-
-  const draftPreview = useMemo(() => {
-    const nameChanged = name.trim() !== deployment.name;
-    const trialsParsed = Number(offlineTrialsText.trim());
-    const trialsChanged = Number.isInteger(trialsParsed) && trialsParsed !== ver.offline_trials;
-
-    const { changed } = collectChangedParams(template, paramValues);
-    const paramsChanged = !sameRecords(changed, currentChangedFromDefaults);
-
-    const storedTickers = ver.tickers.join(" ");
-    const storedOverrides = extractAssetClassOverrides(ver.universe);
-    const universeChanged =
-      universeDraft.mode === "derived" ||
-      universeDraft.mode !== deployment.universe_kind ||
-      (universeDraft.mode === "preset" && universeDraft.presetKey !== deployment.universe_preset) ||
-      (universeDraft.mode === "custom" &&
-        (universeDraft.tickersText
-          .trim()
-          .toUpperCase()
-          .replace(/[\s,;]+/g, " ") !== storedTickers ||
-          !sameRecords(universeDraft.assetClasses, storedOverrides)));
-
-    const createsNewVersion = paramsChanged || universeChanged || trialsChanged;
-    const hasAnyChange = nameChanged || createsNewVersion;
-    return {
-      changed,
-      nameChanged,
-      paramsChanged,
-      universeChanged,
-      trialsChanged,
-      createsNewVersion,
-      hasAnyChange,
-    };
-  }, [
-    currentChangedFromDefaults,
-    deployment.name,
-    deployment.universe_kind,
-    deployment.universe_preset,
-    name,
-    offlineTrialsText,
-    paramValues,
-    template,
-    universeDraft,
-    ver.offline_trials,
-    ver.tickers,
-    ver.universe,
-  ]);
-
-  useEffect(() => {
-    onDirtyChange?.(draftPreview.hasAnyChange);
-  }, [draftPreview.hasAnyChange, onDirtyChange]);
-
-  // Preview duplicate configurations when parameter/preset edits would mint v+1 (R10).
-  useEffect(() => {
-    if (isStopped || !draftPreview.createsNewVersion) {
-      setPreview(null);
-      return;
-    }
-    if (universeDraft.mode === "custom" && !universeDraft.validation?.valid) {
-      setPreview(null);
-      return;
-    }
-    const previewUniverse =
-      universeDraft.mode === "preset" && universeDraft.presetKey
-        ? { kind: "preset" as const, preset: universeDraft.presetKey }
-        : universeDraft.mode === "derived" && universeDraft.presetKey && universeDraft.derivedDrop.length > 0
-          ? {
-              kind: "derived" as const,
-              preset: universeDraft.presetKey,
-              drop: universeDraft.derivedDrop,
-            }
-          : universeDraft.mode === "custom" && universeDraft.validation?.valid
-            ? {
-                kind: "custom" as const,
-                tickers: universeDraft.validation.tickers,
-                asset_classes: universeDraft.assetClasses,
-              }
-            : null;
-    if (!previewUniverse) return;
-
-    let cancelled = false;
-    const timer = window.setTimeout(async () => {
-      const trialsParsed = Number(offlineTrialsText.trim());
-      const res = await quantSend<DeploymentPreviewOut>("/deployments/preview", {
-        method: "POST",
-        json: {
-          name: name.trim() || deployment.name,
-          template: template.key,
-          params: draftPreview.changed,
-          universe: previewUniverse,
-          offline_trials: Number.isInteger(trialsParsed) ? trialsParsed : ver.offline_trials,
-        },
-      });
-      if (!cancelled && res.ok && res.data) {
-        setPreview(res.data);
-      }
-    }, 350);
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-    };
-  }, [
-    deployment.name,
-    draftPreview.changed,
-    draftPreview.createsNewVersion,
-    isStopped,
-    name,
-    offlineTrialsText,
-    template.key,
-    universeDraft,
-    ver.offline_trials,
-  ]);
-
-  const savePatch = async () => {
-    setSaveError(null);
-    setParamErrors({});
-    setWarnings([]);
-
-    const cleanName = name.trim();
-    if (!cleanName || cleanName.length > 80) {
-      setSaveError("Deployment name must be 1 to 80 characters.");
-      return;
-    }
-
-    const trialsRes = validateNumberString(offlineTrialsText, {
-      label: "Offline trials",
-      integer: true,
-      min: 0,
-      max: 100_000,
-    });
-    if (trialsRes.error || trialsRes.value === null) {
-      setSaveError(trialsRes.error || "Invalid offline trials value.");
-      return;
-    }
-
-    const { changed, errors } = collectChangedParams(template, paramValues);
-    if (Object.keys(errors).length > 0) {
-      setParamErrors(errors);
-      setSaveError("Fix the highlighted parameter values before saving.");
-      return;
-    }
-
-    const patch: DeploymentPatchIn = {};
-    if (cleanName !== deployment.name) {
-      patch.name = cleanName;
-    }
-    if (!sameRecords(changed, currentChangedFromDefaults)) {
-      patch.params = changed;
-    }
-    if (trialsRes.value !== ver.offline_trials) {
-      patch.offline_trials = trialsRes.value;
-    }
-
-    let nextDraft = universeDraft;
-    if (draftPreview.universeChanged) {
-      const resolved = await resolveUniverseInput(template, universeDraft);
-      nextDraft = resolved.draft;
-      setUniverseDraft(nextDraft);
-      if (!resolved.ok) {
-        setSaveError(resolved.error);
-        return;
-      }
-      patch.universe = resolved.universe;
-    }
-
-    if (Object.keys(patch).length === 0) {
-      setSaveError("No configuration changes to save.");
-      return;
-    }
-
-    setSaving(true);
-    const res = await quantSend<DeploymentOut>(`/deployments/${encodeURIComponent(deployment.id)}`, {
-      method: "PATCH",
-      json: patch,
-    });
-    setSaving(false);
-
-    if (!res.ok || !res.data) {
-      setSaveError(res.message || "Could not update deployment configuration.");
-      if (res.issues.length > 0) setWarnings(res.issues);
-      return;
-    }
-
-    setWarnings(res.data.warnings ?? []);
-    onDirtyChange?.(false);
-    onUpdated(res.data);
-    notify({
-      title:
-        res.data.current_version.version > ver.version
-          ? `Saved as v${res.data.current_version.version}`
-          : "Deployment renamed",
-      description:
-        res.data.current_version.version > ver.version
-          ? "Pre-register and backtest the new version before activating."
-          : `Updated name to ${res.data.name}.`,
-      tone: "positive",
-    });
-  };
-
-  const provenance = ver.universe_provenance;
-  const provPreset = provenance && typeof provenance.preset === "string" ? provenance.preset : null;
-  const provDropped =
-    provenance && Array.isArray(provenance.dropped)
-      ? (provenance.dropped as Array<{ ticker?: string; rule?: string; code?: string }>)
-      : [];
-
+/** Paper starts with a quarter of the strategy's money. Each car is one more quarter. */
+function SizeTrain({ fraction }: { fraction: number }) {
+  const cars = Math.max(1, Math.min(4, Math.round(fraction * 4)));
   return (
-    <div className="space-y-4">
-      {/* Stored version snapshot */}
-      <Card>
-        <CardHeader
-          title={`Current stored version (v${ver.version})`}
-          description={`Config hash ${ver.config_hash.slice(0, 16)} · Created ${fmtDate(ver.created_at)}`}
-          icon={<FileCode2 className="h-4 w-4" />}
-          meta={deployment.active_version ? `Running v${deployment.active_version}` : "Not running"}
+    <span role="img" aria-label={`${cars} of 4 quarters`} className="flex items-center gap-1">
+      {[4, 3, 2, 1].map((car) => (
+        <span
+          key={car}
+          className={cn(
+            "h-6 w-10",
+            car <= cars ? "bg-[var(--q-accent)]" : "border-2 border-dashed border-[var(--q-track-ahead)]",
+            car === 1 && "q-train",
+          )}
         />
-        <CardContent className="space-y-3 text-xs">
-          <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <div>
-              <dt className="text-[var(--q-text-muted)]">Changed from defaults</dt>
-              <dd className="q-num mt-0.5 font-medium text-[var(--q-text-primary)]">
-                {ver.changed_from_default.length > 0
-                  ? ver.changed_from_default.join(", ")
-                  : "None (published defaults)"}
-              </dd>
-            </div>
-            <div>
-              <dt className="text-[var(--q-text-muted)]">Optional rules enabled</dt>
-              <dd className="mt-0.5 font-medium text-[var(--q-text-primary)]">
-                {ver.enabled_optional_rules.length > 0 ? ver.enabled_optional_rules.join(", ") : "None"}
-              </dd>
-            </div>
-            <div>
-              <dt className="text-[var(--q-text-muted)]">Universe</dt>
-              <dd className="q-num mt-0.5 font-medium text-[var(--q-text-primary)]">
-                {deployment.universe_kind === "preset"
-                  ? `Preset: ${deployment.universe_preset}`
-                  : provPreset
-                    ? `Derived from ${provPreset} (${ver.tickers.length} tickers)`
-                    : `Custom (${ver.tickers.length} tickers)`}
-              </dd>
-            </div>
-            <div>
-              <dt className="text-[var(--q-text-muted)]">Offline trials</dt>
-              <dd className="q-num mt-0.5 font-medium text-[var(--q-text-primary)]">{fmtNum(ver.offline_trials, 0)}</dd>
-            </div>
-          </dl>
+      ))}
+    </span>
+  );
+}
 
-          {provPreset && (
-            <div className="rounded-[var(--q-radius-sm)] border border-[var(--q-border-subtle)] bg-[var(--q-bg-inset)] p-2.5">
-              <p className="font-medium text-[var(--q-text-primary)]">
-                Derived universe provenance (preset {provPreset})
-              </p>
-              {provDropped.length > 0 && (
-                <p className="mt-0.5 text-[11px] text-[var(--q-text-secondary)]">
-                  Rule-dropped symbols:{" "}
-                  <span className="q-num">
-                    {provDropped
-                      .map((d) => (d.ticker ? `${d.ticker} (${humanize(d.rule ?? d.code)})` : null))
-                      .filter(Boolean)
-                      .join(", ")}
-                  </span>
-                </p>
-              )}
-            </div>
-          )}
-
-          {ver.tickers.length > 0 && (
-            <div className="border-t border-[var(--q-border-subtle)] pt-2.5">
-              <p className="text-[11px] text-[var(--q-text-muted)]">Tickers</p>
-              <p className="q-num mt-0.5 break-words text-[var(--q-text-primary)]">{ver.tickers.join(" ")}</p>
-            </div>
-          )}
-        </CardContent>
-      </Card>
-
-      {/* In-place PATCH editor */}
-      <Card>
-        <CardHeader
-          title="Edit configuration"
-          description="Renaming updates in place. Changing parameters, universe, or offline trials writes a new version."
-          icon={<Sliders className="h-4 w-4" />}
-        />
-        <CardContent className="space-y-5">
-          {isStopped && (
-            <InlineAlert tone="info" title="Stopped deployment is immutable">
-              Stopped deployments cannot be edited or restarted.
-            </InlineAlert>
-          )}
-
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="space-y-1">
-              <label
-                htmlFor={`${idPrefix}-dep-name`}
-                className="block text-xs font-medium text-[var(--q-text-secondary)]"
-              >
-                Deployment name
-              </label>
-              <input
-                id={`${idPrefix}-dep-name`}
-                type="text"
-                maxLength={80}
-                disabled={isStopped}
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                className="h-9 w-full rounded-[var(--q-radius-sm)] border border-[var(--q-border-default)] bg-[var(--q-bg-inset)] px-3 text-sm text-[var(--q-text-primary)] disabled:opacity-50"
-              />
-            </div>
-
-            <div className="space-y-1">
-              <div className="flex items-center gap-1.5">
-                <label
-                  htmlFor={`${idPrefix}-offline-trials`}
-                  className="block text-xs font-medium text-[var(--q-text-secondary)]"
-                >
-                  Offline trials (Deflated Sharpe)
-                </label>
-                <GlossaryHint term="offline trials" definition={QUANT_GLOSSARY.offline_trials} />
-              </div>
-              <input
-                id={`${idPrefix}-offline-trials`}
-                type="text"
-                inputMode="numeric"
-                disabled={isStopped}
-                value={offlineTrialsText}
-                onChange={(e) => setOfflineTrialsText(e.target.value)}
-                className="q-num h-9 w-full rounded-[var(--q-radius-sm)] border border-[var(--q-border-default)] bg-[var(--q-bg-inset)] px-3 text-sm text-[var(--q-text-primary)] disabled:opacity-50"
-              />
-            </div>
-          </div>
-
-          <ParamsFormFields
-            template={template}
-            values={paramValues}
-            onChange={(key, value) => setParamValues((prev) => ({ ...prev, [key]: value }))}
-            errors={paramErrors}
-            disabled={isStopped}
-          />
-
-          <div className="border-t border-[var(--q-border-subtle)] pt-4">
-            <UniversePicker
-              template={template}
-              presets={presets}
-              assetClasses={assetClasses}
-              draft={universeDraft}
-              onChange={setUniverseDraft}
-              disabled={isStopped}
-            />
-          </div>
-
-          {draftPreview.hasAnyChange && !isStopped && (
-            <InlineAlert
-              tone={draftPreview.createsNewVersion ? "warning" : "info"}
-              title={
-                draftPreview.createsNewVersion ? `Will create version v${ver.version + 1}` : "In-place rename only"
-              }
-            >
-              {draftPreview.createsNewVersion
-                ? "Parameter, universe, or offline-trial edits write a new version. Pre-registration, backtest, and holdout will need to run for the new version."
-                : "Renaming keeps the current version, pre-registration, backtest, and holdout intact."}
-            </InlineAlert>
-          )}
-
-          {preview && preview.duplicates.length > 0 && !isStopped && (
-            <InlineAlert tone="warning" title="Duplicate configuration detected">
-              Hash <span className="q-num font-medium">{preview.config_hash.slice(0, 12)}</span> already exists on{" "}
-              {preview.duplicates.map((d) => `${d.name} (v${d.version})`).join(", ")}.
-            </InlineAlert>
-          )}
-
-          {saveError && <InlineAlert tone="negative">{saveError}</InlineAlert>}
-
-          {warnings.length > 0 && (
-            <InlineAlert tone="warning" title="Ticker warnings">
-              <ul className="list-disc pl-4">
-                {warnings.map((w, idx) => (
-                  <li key={`${w.code}-${w.ticker ?? idx}`}>{issueSentence(w)}</li>
-                ))}
-              </ul>
-            </InlineAlert>
-          )}
-
-          {!isStopped && (
-            <div className="flex justify-end">
-              <Button
-                variant="primary"
-                leftIcon={<Save className="h-4 w-4" />}
-                disabled={!draftPreview.hasAnyChange}
-                loading={saving}
-                onClick={() => void savePatch()}
-              >
-                {draftPreview.createsNewVersion ? `Save as v${ver.version + 1}` : "Save changes"}
-              </Button>
-            </div>
-          )}
-        </CardContent>
-      </Card>
+function NextStep({ children, actions }: { children: ReactNode; actions: ReactNode }) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-x-8 gap-y-3 border-t-4 border-[var(--q-track)] pt-4">
+      <p className="min-w-0 flex-1 basis-72">
+        <strong className="q-display font-semibold">What happens next. </strong>
+        {children}
+      </p>
+      <div className="flex flex-wrap gap-2">{actions}</div>
     </div>
   );
 }
 
-interface LaunchpadStageMeta {
-  id: WorkspaceStepId;
-  code: "DEF" | "PRG" | "TST" | "CAP" | "RUN";
-  label: string;
-  requirement: string;
-  shortDesc: string;
-  whatItMeans: string;
-  whatNext: string;
-  state: WaypointState;
-  detail?: string;
-}
-
-function LaunchpadStageIcon({ state }: { state: WaypointState }) {
-  if (state === "done")
-    return <CheckCircle2 className="h-4 w-4 shrink-0 text-[var(--q-positive)]" aria-hidden="true" />;
-  if (state === "current") return <CircleDot className="h-4 w-4 shrink-0 text-[var(--q-warning)]" aria-hidden="true" />;
-  if (state === "blocked") {
-    return <AlertTriangle className="h-4 w-4 shrink-0 text-[var(--q-negative)]" aria-hidden="true" />;
-  }
-  return <Circle className="h-4 w-4 shrink-0 text-[var(--q-text-muted)]" aria-hidden="true" />;
+function StopChoice({ title, children, action }: { title: string; children: ReactNode; action: ReactNode }) {
+  return (
+    <li className="flex flex-wrap items-center justify-between gap-x-8 gap-y-3 py-4">
+      <div className="min-w-0 flex-1 basis-72">
+        <h3 className="text-base">{title}</h3>
+        <div className="text-[var(--q-text-secondary)]">{children}</div>
+      </div>
+      {action}
+    </li>
+  );
 }
 
 export function DeploymentWorkspacePage() {
@@ -692,16 +215,16 @@ export function DeploymentWorkspacePage() {
   const pauseReasonId = useId();
   const overrideReasonId = useId();
 
-  const rawStep = searchParams.get("step") as WorkspaceStepId | null;
-  const explicitStep: WorkspaceStepId | null = rawStep && VALID_STEPS.has(rawStep) ? rawStep : null;
+  const rawStep = searchParams.get("step") as StepId | null;
+  const explicitStep: StepId | null = rawStep && VALID_STEPS.has(rawStep) ? rawStep : null;
 
-  const setActiveStep = (next: WorkspaceStepId) => {
+  const setActiveStep = (next: StepId) => {
     setSearchParams({ step: next }, { replace: true });
   };
 
   const [configDirty, setConfigDirty] = useState(false);
   const [limitsDirty, setLimitsDirty] = useState(false);
-  const [pendingStep, setPendingStep] = useState<WorkspaceStepId | null>(null);
+  const [pendingStep, setPendingStep] = useState<StepId | null>(null);
   const [preregDraft, setPreregDraft] = useState<PreregDraftState | null>(null);
   const [pauseReason, setPauseReason] = useState("");
   const [overrideReason, setOverrideReason] = useState("");
@@ -789,7 +312,7 @@ export function DeploymentWorkspacePage() {
   };
 
   if (depQuery.isLoading || catalogQuery.isLoading || presetsQuery.isLoading) {
-    return <LoadingState message="Loading deployment workspace…" />;
+    return <LoadingState message="Loading the strategy…" />;
   }
 
   if (depQuery.isError || !depQuery.data) {
@@ -800,10 +323,10 @@ export function DeploymentWorkspacePage() {
           className="inline-flex items-center gap-1.5 text-xs text-[var(--q-accent)] hover:underline"
         >
           <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-          Back to deployments
+          All strategies
         </Link>
         <ErrorState
-          message={depQuery.error instanceof Error ? depQuery.error.message : "Could not load deployment."}
+          message={depQuery.error instanceof Error ? depQuery.error.message : "Could not load the strategy."}
           onRetry={() => void depQuery.refetch()}
         />
       </div>
@@ -830,10 +353,10 @@ export function DeploymentWorkspacePage() {
     (j) => j.deploymentId === dep.id && (j.status === "queued" || j.status === "running"),
   );
 
-  const guidance = derivePipelineFromDeployment(dep, { isResearchOnly });
-  const activeStep: WorkspaceStepId = explicitStep ?? guidance.recommendedStep;
+  const lineState = lineFromDeployment(dep, { isResearchOnly });
+  const activeStep: StepId = explicitStep ?? lineState.at;
 
-  const requestStepChange = (next: WorkspaceStepId) => {
+  const requestStepChange = (next: StepId) => {
     if (next === activeStep) return;
     if ((activeStep === "config" && configDirty) || (activeStep === "limits" && limitsDirty)) {
       setPendingStep(next);
@@ -843,145 +366,72 @@ export function DeploymentWorkspacePage() {
   };
 
   const returnPath = `/deployments/${dep.id}?step=${activeStep}`;
-
-  const mapReadinessItem = (code: ReadinessCode): ReadinessActionItem => {
-    const message = READINESS_MESSAGES[code] || humanize(code);
+  const lockAction = (code: ReadinessCode): ReactNode => {
+    const go = (label: string, onClick: () => void) => (
+      <Button size="sm" onClick={onClick}>
+        {label}
+      </Button>
+    );
+    const toStep = (step: StepId, label: string) =>
+      step === activeStep ? null : go(label, () => requestStepChange(step));
     switch (code) {
       case "preregistration_missing":
-        return {
-          key: code,
-          message,
-          actionLabel: "Pre-register",
-          onAction: () => requestStepChange("prereg"),
-        };
+        return toStep("prereg", "Write it down");
       case "backtest_missing":
+        return toStep("research", "Test it");
       case "validation_pending":
-        return {
-          key: code,
-          message,
-          actionLabel: "Backtest",
-          onAction: () => requestStepChange("research"),
-        };
+        return toStep("research", "See progress");
       case "limits_missing":
       case "capital_unavailable":
-        return {
-          key: code,
-          message,
-          actionLabel: "Limits",
-          onAction: () => requestStepChange("limits"),
-        };
+        return toStep("limits", "Set limits");
       case "global_limits_missing":
       case "max_active_deployments":
-        return {
-          key: code,
-          message,
-          actionLabel: "Risk & Limits",
-          onAction: () => navigate(buildReturnHref("/risk", returnPath, dep.name)),
-        };
+        return go("Open Limits", () => navigate(buildReturnHref("/risk", returnPath, dep.name)));
       case "kill_switch_engaged":
-        return {
-          key: code,
-          message,
-          actionLabel: "Overview",
-          onAction: () => navigate(buildReturnHref("/", returnPath, dep.name)),
-        };
+        return go("Open Overview", () => navigate(buildReturnHref("/", returnPath, dep.name)));
       default:
-        return { key: code, message };
+        return null;
     }
   };
 
-  const shadowCodes = dep.readiness.shadow;
-  const activateCodes = dep.readiness.activate;
-  const shadowItems = shadowCodes.map(mapReadinessItem);
-  const activateItems = activateCodes.map(mapReadinessItem);
-  const shadowBlockers = shadowItems.map((i) => i.message);
-  const activateBlockers = activateItems.map((i) => i.message);
+  const version = dep.current_version.version;
+  const shadowLocked = dep.readiness.shadow.length > 0;
+  const paperLocked = dep.readiness.activate.length > 0;
+  const isRunningCurrentPaper = dep.stage === "paper" && dep.active_version === version;
+  const isRunningCurrentShadow = dep.stage === "shadow" && dep.active_version === version;
+  const testing = activeDeploymentJobs.length > 0 || shouldPollLatestBt;
+  const latestRun = dep.latest_backtest;
+  const latestIsCurrent = latestRun?.deployment_version_id === dep.current_version.id;
 
-  const strategyActivateItems = activateCodes.filter((c) => !ACCOUNT_WIDE_CODES.has(c)).map(mapReadinessItem);
-  const accountActivateItems = activateCodes.filter((c) => ACCOUNT_WIDE_CODES.has(c)).map(mapReadinessItem);
-
-  const isRunningCurrentPaper = dep.stage === "paper" && dep.active_version === dep.current_version.version;
-  const isRunningCurrentShadow = dep.stage === "shadow" && dep.active_version === dep.current_version.version;
-
-  const wpById = new Map(guidance.waypoints.map((w) => [w.id, w.state]));
-
-  const stages: LaunchpadStageMeta[] = [
-    {
-      id: "config",
-      code: "DEF",
-      label: `Configuration (v${dep.current_version.version})`,
-      requirement: "Required",
-      shortDesc: "Template, parameters & universe",
-      whatItMeans:
-        "Defines what this strategy trades and its parameters. Renaming updates in place; changing parameters or universe mints a new immutable version and resets pre-registration.",
-      whatNext: hasPrereg
-        ? `v${dep.current_version.version} is configured and pre-registered. Review backtest results or tune parameters to mint v${dep.current_version.version + 1}.`
-        : `Once v${dep.current_version.version} looks right, continue to Pre-Registration to lock your hypothesis.`,
-      state: wpById.get("config") ?? "done",
-      detail: configDirty ? "Unsaved" : undefined,
-    },
-    {
-      id: "prereg",
-      code: "PRG",
-      label: "Pre-Registration",
-      requirement: "Required before backtest",
-      shortDesc: "Write-once hypothesis & drawdown gate",
-      whatItMeans:
-        "Commits your hypothesis, tracked diagnostic metrics, and max drawdown limit before running a backtest so you cannot move the goalposts after seeing results. Write-once per version.",
-      whatNext: hasPrereg
-        ? `Pre-registration is locked for v${dep.current_version.version}. Continue to Backtest & Holdout.`
-        : "Locking pre-registration immediately unlocks backtesting for this version.",
-      state: wpById.get("prereg") ?? "pending",
-      detail: preregDirty ? "Draft" : undefined,
-    },
-    {
-      id: "research",
-      code: "TST",
-      label: "Backtest & Holdout",
-      requirement: "Required · Holdout optional",
-      shortDesc: "Simulation, sensitivity grid & 1× holdout",
-      whatItMeans:
-        "Runs a point-in-time single backtest plus a parameter sensitivity grid to earn a validation verdict. Optional: spend the irreversible one-time holdout on unseen out-of-sample data.",
-      whatNext: hasCurrentBacktest
-        ? isResearchOnly
-          ? "Backtest completed. Open the full Validation tearsheet or proceed to start in Shadow."
-          : "Inspect the full Validation tearsheet, optionally run the one-time holdout, or continue to Limits & Risk."
-        : "Queue a single backtest below to run validation gates and generate a verdict.",
-      state: wpById.get("research") ?? "pending",
-      detail: activeDeploymentJobs.length > 0 || shouldPollLatestBt ? "Running" : undefined,
-    },
-    {
-      id: "limits",
-      code: "CAP",
-      label: "Limits & Risk",
-      requirement: isResearchOnly ? "Owner-managed" : "Required for paper",
-      shortDesc: "Dollar caps, stop-losses & vol budget",
-      whatItMeans:
-        "Sets how much simulated paper capital this strategy may allocate and its per-order, daily, and position caps. Required before activating on paper; optional if you only run in Shadow.",
-      whatNext: isResearchOnly
-        ? "Dollar limits and risk thresholds are read-only in research mode (ADR-037)."
-        : dep.limits
-          ? "Dollar limits are saved. Continue to Lifecycle & Activation to launch in Shadow or Paper."
-          : "Save dollar limits above $0 (and ensure account-wide limits exist on Risk & Limits) to unlock Paper activation.",
-      state: wpById.get("limits") ?? "pending",
-      detail: limitsDirty ? "Unsaved" : undefined,
-    },
-    {
-      id: "lifecycle",
-      code: "RUN",
-      label: "Lifecycle & Activation",
-      requirement: "Shadow or Paper",
-      shortDesc: "Shadow dry-run, paper ramp & controls",
-      whatItMeans:
-        "Shadow tracks live signals with zero broker orders. Paper submits simulated Alpaca paper orders starting at a 25% sizing ramp and requires Step-Up re-authentication.",
-      whatNext: isRunningCurrentPaper
-        ? `v${dep.current_version.version} is active on simulated paper. Use Pause or Stop controls below if intervention is needed.`
-        : "Start in Shadow anytime after a succeeded backtest, or Activate on paper once all blockers clear.",
-      state: wpById.get("lifecycle") ?? "pending",
-    },
-  ];
-
-  const activeStageMeta = stages.find((s) => s.id === activeStep) ?? stages[0]!;
+  const notes: Record<StepId, ReactNode> = {
+    config: configDirty ? "Changes not saved" : `Version ${version}`,
+    prereg: hasPrereg ? "Locked" : preregDirty ? "Draft, not locked yet" : "Hypothesis to write",
+    research: testing
+      ? "Test running"
+      : latestRun && latestIsCurrent
+        ? latestRun.verdict
+          ? VERDICT_WORDS[latestRun.verdict]
+          : "No verdict yet"
+        : "Not tested yet",
+    limits: limitsDirty
+      ? "Changes not saved"
+      : dep.limits
+        ? fmtMoney(dep.limits.allocated_capital, 0)
+        : isResearchOnly
+          ? "Set by the site owner"
+          : "Not set yet",
+    lifecycle: isStopped
+      ? "Stopped for good"
+      : dep.stage === "paused"
+        ? "Paused"
+        : isRunningCurrentPaper
+          ? "Running on paper"
+          : isRunningCurrentShadow
+            ? "Running in shadow"
+            : (isResearchOnly ? shadowLocked : paperLocked)
+              ? `Locked by ${things(isResearchOnly ? dep.readiness.shadow.length : dep.readiness.activate.length)}`
+              : "Ready",
+  };
 
   const queueSingleBacktest = async () => {
     setActionBusy("backtest");
@@ -992,7 +442,7 @@ export function DeploymentWorkspacePage() {
     });
     setActionBusy(null);
     if (!res.ok || !res.data) {
-      setActionError(res.message || "Could not queue backtest.");
+      setActionError(res.message || "Could not start the test.");
       return;
     }
     for (const job of res.data.jobs) {
@@ -1002,12 +452,12 @@ export function DeploymentWorkspacePage() {
         deploymentId: dep.id,
         status: job.status,
         progress: job.progress,
-        label: `Backtest · ${dep.name}`,
+        label: `Test of ${dep.name}`,
       });
     }
     notify({
-      title: "Backtest queued",
-      description: "Tracking progress here and in the topbar Jobs monitor.",
+      title: "Test started",
+      description: "You can follow it here or under Jobs at the top.",
       tone: "info",
     });
   };
@@ -1028,7 +478,7 @@ export function DeploymentWorkspacePage() {
     setActionBusy(null);
     if (!res) return;
     if (!res.ok || !res.data) {
-      setActionError(res.message || "Action refused.");
+      setActionError(res.message || "That did not work.");
       return;
     }
     handleDeploymentUpdated(res.data);
@@ -1043,19 +493,19 @@ export function DeploymentWorkspacePage() {
     if (needsOverrideReason) {
       const trimmed = overrideReason.trim();
       if (trimmed.length < 20 || trimmed.length > 500) {
-        setActionError("Write a 20 to 500 character override reason to activate a rejected backtest.");
+        setActionError("It failed its test, so write 20 to 500 characters on why you want to run it anyway.");
         return;
       }
       await runLifecyclePost("activate", "activate", {
         json: { override_reason: trimmed },
         stepUp: true,
-        doneTitle: `${dep.name} is active on paper`,
+        doneTitle: `${dep.name} is running on paper`,
       });
       return;
     }
     await runLifecyclePost("activate", "activate", {
       stepUp: true,
-      doneTitle: `${dep.name} is active on paper`,
+      doneTitle: `${dep.name} is running on paper`,
     });
   };
 
@@ -1073,7 +523,7 @@ export function DeploymentWorkspacePage() {
       });
       setActionBusy(null);
       if (!res.ok || !res.data) {
-        setActionError(res.message || "Could not queue holdout.");
+        setActionError(res.message || "Could not start the holdout.");
         return;
       }
       trackJob({
@@ -1082,11 +532,11 @@ export function DeploymentWorkspacePage() {
         deploymentId: dep.id,
         status: res.data.status,
         progress: res.data.progress,
-        label: `Holdout · ${dep.name}`,
+        label: `Holdout of ${dep.name}`,
       });
       notify({
-        title: "One-time holdout queued",
-        description: "Tracking progress here and in the topbar Jobs monitor.",
+        title: "One-time holdout started",
+        description: "You can follow it here or under Jobs at the top.",
         tone: "info",
       });
       return;
@@ -1096,7 +546,7 @@ export function DeploymentWorkspacePage() {
       const trimmed = pauseReason.trim();
       await runLifecyclePost("pause", "pause", {
         json: trimmed ? { reason: trimmed } : {},
-        doneTitle: `${dep.name} paused`,
+        doneTitle: `${dep.name} is paused`,
       });
       return;
     }
@@ -1104,7 +554,7 @@ export function DeploymentWorkspacePage() {
     if (kind === "stop_hold") {
       await runLifecyclePost("stop_hold", "stop", {
         json: { mode: "hold" },
-        doneTitle: `${dep.name} stopped (positions held)`,
+        doneTitle: `${dep.name} is stopped and keeps its holdings`,
       });
       return;
     }
@@ -1112,7 +562,7 @@ export function DeploymentWorkspacePage() {
     if (kind === "stop_liquidate") {
       await runLifecyclePost("stop_liquidate", "stop", {
         json: { mode: "liquidate" },
-        doneTitle: `${dep.name} stopped (liquidating within caps)`,
+        doneTitle: `${dep.name} is stopped and is selling its holdings`,
       });
       return;
     }
@@ -1121,7 +571,7 @@ export function DeploymentWorkspacePage() {
       await runLifecyclePost("liquidate_now", "stop", {
         json: { mode: "liquidate", immediate: true },
         stepUp: true,
-        doneTitle: `${dep.name} stopped (immediate liquidation)`,
+        doneTitle: `${dep.name} is stopped and is selling everything now`,
       });
     }
   };
@@ -1133,238 +583,102 @@ export function DeploymentWorkspacePage() {
 
   return (
     <div className="space-y-5">
-      {/* Breadcrumb & Launchpad Header */}
-      <div className="space-y-3">
-        <Link
-          to="/deployments"
-          className="inline-flex items-center gap-1.5 text-xs text-[var(--q-accent)] hover:underline"
-        >
-          <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-          All deployments
-        </Link>
-
-        <div className="flex flex-wrap items-start justify-between gap-4 rounded-[var(--q-radius-lg)] border border-[var(--q-border-default)] bg-[var(--q-bg-surface)] p-4">
-          <div className="min-w-0 flex-1 space-y-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <h1 className="q-display text-2xl font-bold text-[var(--q-text-primary)]">{dep.name}</h1>
-              <StageBadge stage={dep.stage} />
-              {dep.activation_label && <VerdictBadge verdict={dep.activation_label} prefix="At activation" />}
-              {dep.current_version.hindsight_selected && <HindsightBadge />}
-            </div>
-            <div className="flex flex-wrap items-center gap-1.5">
-              <p className="q-num text-xs text-[var(--q-text-secondary)]">
-                {dep.template_label} · {humanize(dep.template)} ({humanize(dep.family)}) · {humanize(dep.schedule)} ·
-                Mode: {humanize(dep.mode)} · v{dep.current_version.version}
-                {dep.active_version ? ` (running v${dep.active_version})` : ""}
-                {dep.ramp ? ` · Ramp ${fmtPct(dep.ramp.fraction, 0)} since ${dep.ramp.started_on}` : ""}
-              </p>
-              {dep.ramp && <GlossaryHint term="paper sizing ramp" definition={QUANT_GLOSSARY.ramp} />}
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="rounded-[var(--q-radius-sm)] border border-[var(--q-border-subtle)] bg-[var(--q-bg-inset)] px-3 py-2">
-              <WaypointRail waypoints={guidance.waypoints} />
-            </div>
+      <PageHeader
+        crumb={
+          <Link to="/deployments" className="underline underline-offset-4">
+            All strategies
+          </Link>
+        }
+        title={dep.name}
+        description={<span className="text-lg leading-snug text-[var(--q-text-primary)]">{lineState.instruction}</span>}
+        meta={
+          <>
+            <StageBadge stage={dep.stage} />
+            {dep.current_version.hindsight_selected && <HindsightBadge />}
+            {dep.activation_label && <VerdictBadge verdict={dep.activation_label} prefix="When it started" />}
+            <span className="q-num text-xs text-[var(--q-text-secondary)]">
+              {humanize(dep.template)}, runs {humanize(dep.schedule).toLowerCase()}, version {version}
+              {dep.active_version && dep.active_version !== version
+                ? ` (version ${dep.active_version} is running)`
+                : ""}
+            </span>
+          </>
+        }
+        actions={
+          <>
             <Button
-              variant="outline"
-              size="sm"
-              leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
+              variant="ghost"
+              leftIcon={<RefreshCw className="h-4 w-4" />}
               loading={depQuery.isFetching}
               onClick={() => void depQuery.refetch()}
             >
               Refresh
             </Button>
-          </div>
-        </div>
+            {lineState.at !== activeStep && lineState.needsYou && (
+              <Button variant="primary" onClick={() => requestStepChange(lineState.at)}>
+                {lineState.action}
+              </Button>
+            )}
+          </>
+        }
+      />
 
-        {dep.activation_reason && (
-          <InlineAlert tone="warning" title="Activated with rejected-verdict override">
-            At activation: Rejected — override reason: {dep.activation_reason}
-          </InlineAlert>
+      {dep.paused_at && dep.stage === "paused" && (
+        <InlineAlert tone="warning" title={`Paused ${fmtDate(dep.paused_at)}`}>
+          By the {dep.paused_by ?? "owner"}
+          {dep.pause_reason ? `: ${dep.pause_reason}` : ". No reason was given."}
+        </InlineAlert>
+      )}
+      {dep.stopped_at && isStopped && (
+        <InlineAlert tone="info" title={`Stopped ${fmtDate(dep.stopped_at)}`}>
+          {dep.stop_mode === "liquidate" ? "Its holdings were sold." : "Its holdings were kept."} A stopped strategy
+          cannot start again.
+        </InlineAlert>
+      )}
+      {dep.activation_reason && (
+        <InlineAlert tone="warning" title="It runs even though it failed its test">
+          Your reason: {dep.activation_reason}
+        </InlineAlert>
+      )}
+
+      <StepTrack line={lineState} notes={notes} active={activeStep} onSelect={requestStepChange} />
+
+      <div
+        className={cn(
+          "grid items-start gap-5",
+          activeStep !== "lifecycle" && !isStopped && "lg:grid-cols-[minmax(0,1fr)_21rem]",
         )}
-
-        {dep.paused_at && dep.stage === "paused" && (
-          <InlineAlert tone="warning" title="Deployment paused">
-            Paused {fmtDate(dep.paused_at)} by {humanize(dep.paused_by)}
-            {dep.pause_reason ? ` — ${dep.pause_reason}` : "."}
-          </InlineAlert>
-        )}
-
-        {dep.stopped_at && isStopped && (
-          <InlineAlert tone="info" title="Deployment stopped">
-            Stopped {fmtDate(dep.stopped_at)} ({humanize(dep.stop_mode)}). Stopped deployments cannot be restarted.
-          </InlineAlert>
-        )}
-      </div>
-
-      {/* Split Launchpad Dossier: Left Checklist & Contextual Blockers | Right Active Step */}
-      <div className="grid items-start gap-5 lg:grid-cols-[310px_minmax(0,1fr)]">
-        {/* Left Launchpad Column */}
-        <aside className="space-y-4 lg:sticky lg:top-28">
-          <div className="rounded-[var(--q-radius-lg)] border border-[var(--q-border-default)] bg-[var(--q-bg-surface)] p-3">
-            <div className="mb-2.5 flex items-center justify-between border-b border-[var(--q-border-subtle)] pb-2">
-              <span className="q-display flex items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.06em] text-[var(--q-text-primary)]">
-                <Compass className="h-3.5 w-3.5 text-[var(--q-accent)]" aria-hidden="true" />
-                Launchpad checklist
-              </span>
-              <span className="q-num text-[11px] text-[var(--q-text-muted)]">v{dep.current_version.version}</span>
-            </div>
-
-            <nav aria-label="Research lifecycle">
-              <ol className="space-y-1.5">
-                {stages.map((stage, idx) => {
-                  const isCurrent = stage.id === activeStep;
-                  return (
-                    <li key={stage.id}>
-                      <button
-                        type="button"
-                        onClick={() => requestStepChange(stage.id)}
-                        aria-current={isCurrent ? "step" : undefined}
-                        className={cn(
-                          "flex w-full items-start gap-2.5 rounded-[var(--q-radius-sm)] border px-2.5 py-2 text-left transition-colors cursor-pointer",
-                          isCurrent
-                            ? "border-[var(--q-accent-signal)] bg-[var(--q-accent-soft)]"
-                            : "border-transparent bg-transparent hover:border-[var(--q-border-default)] hover:bg-[var(--q-bg-inset)]",
-                        )}
-                      >
-                        <span className="mt-0.5">
-                          <LaunchpadStageIcon state={stage.state} />
-                        </span>
-                        <div className="min-w-0 flex-1">
-                          <div className="flex flex-wrap items-center justify-between gap-1">
-                            <span className="text-xs font-semibold text-[var(--q-text-primary)]">{stage.label}</span>
-                            {stage.detail && (
-                              <span className="q-num rounded bg-[var(--q-warning-soft)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--q-warning)]">
-                                {stage.detail}
-                              </span>
-                            )}
-                          </div>
-                          <p className="mt-0.5 text-[11px] text-[var(--q-text-muted)]">
-                            <span className="q-num font-medium">{idx + 1}.</span> {stage.shortDesc}
-                          </p>
-                          <span className="mt-1 inline-block text-[10px] font-medium uppercase tracking-[0.04em] text-[var(--q-text-muted)]">
-                            {stage.requirement}
-                          </span>
-                        </div>
-                      </button>
-                    </li>
-                  );
-                })}
-              </ol>
-            </nav>
-          </div>
-
-          {/* Contextual Readiness & Next-Step Panel */}
-          {!isStopped && (
-            <div className="space-y-3 rounded-[var(--q-radius-lg)] border border-[var(--q-border-default)] bg-[var(--q-bg-surface)] p-3.5">
-              <div className="rounded-[var(--q-radius-sm)] border border-[var(--q-border-subtle)] bg-[var(--q-bg-inset)] p-2.5 text-xs">
-                <p className="text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--q-warning)]">
-                  Next step
-                </p>
-                <p className="mt-0.5 font-medium text-[var(--q-text-primary)]">{guidance.nextAction}</p>
-              </div>
-
-              {isResearchOnly ? (
-                <div className="space-y-2.5">
-                  <ReadinessList
-                    id="ws-ready-shadow"
-                    label="To start in shadow"
-                    blockers={shadowBlockers}
-                    items={shadowItems}
-                  />
-                  <p className="border-t border-[var(--q-border-subtle)] pt-2 text-[11px] text-[var(--q-text-muted)]">
-                    Paper capital caps and activation belong to the site owner (ADR-037).
-                  </p>
-                </div>
-              ) : (
-                <div className="space-y-3">
-                  <ReadinessList
-                    id="ws-ready-shadow"
-                    label="To start in shadow (optional dry-run)"
-                    blockers={shadowBlockers}
-                    items={shadowItems}
-                  />
-                  <div className="border-t border-[var(--q-border-subtle)] pt-3">
-                    {isRunningCurrentPaper ? (
-                      <div className="flex items-center gap-1.5 text-xs font-medium text-[var(--q-positive)]">
-                        <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>Active on paper (v{dep.current_version.version})</span>
-                      </div>
-                    ) : activateItems.length === 0 ? (
-                      <ReadinessList id="ws-ready-activate" label="To activate on paper" blockers={[]} items={[]} />
-                    ) : (
-                      <div id="ws-ready-activate" className="space-y-2.5">
-                        <p className="text-xs font-medium text-[var(--q-text-secondary)]">To activate on paper</p>
-                        {strategyActivateItems.length > 0 && (
-                          <div className="space-y-1">
-                            <p className="text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--q-text-muted)]">
-                              On this strategy
-                            </p>
-                            <ReadinessList
-                              label=""
-                              blockers={strategyActivateItems.map((i) => i.message)}
-                              items={strategyActivateItems}
-                            />
-                          </div>
-                        )}
-                        {accountActivateItems.length > 0 && (
-                          <div className="space-y-1">
-                            <p className="text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--q-text-muted)]">
-                              Account-wide
-                            </p>
-                            <ReadinessList
-                              label=""
-                              blockers={accountActivateItems.map((i) => i.message)}
-                              items={accountActivateItems}
-                            />
-                          </div>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-        </aside>
-
-        {/* Right Active Stage Pane */}
-        <div className="min-w-0 space-y-4">
-          {/* Plain-English Stage Guide */}
-          <div className="rounded-[var(--q-radius-md)] border border-[var(--q-border-default)] bg-[var(--q-bg-surface)] px-4 py-3 text-xs">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="q-display text-sm font-semibold text-[var(--q-text-primary)]">{activeStageMeta.label}</p>
-              <Badge tone="neutral">{activeStageMeta.requirement}</Badge>
-            </div>
-            <p className="mt-1 text-[var(--q-text-secondary)]">{activeStageMeta.whatItMeans}</p>
-            <p className="mt-1 text-[11px] text-[var(--q-accent)]">{activeStageMeta.whatNext}</p>
-          </div>
-
-          {activeStep === "config" && template && catalog && (
-            <div className="space-y-4">
-              <ConfigEditorPanel
-                key={dep.id}
-                deployment={dep}
-                template={template}
-                presets={presets}
-                assetClasses={catalog.asset_classes}
-                onUpdated={handleDeploymentUpdated}
-                onDirtyChange={setConfigDirty}
+      >
+        <div className="min-w-0 space-y-5">
+          {activeStep === "config" &&
+            (template && catalog ? (
+              <>
+                <ConfigEditor
+                  key={dep.id}
+                  deployment={dep}
+                  template={template}
+                  presets={presets}
+                  assetClasses={catalog.asset_classes}
+                  onUpdated={handleDeploymentUpdated}
+                  onDirtyChange={setConfigDirty}
+                />
+                {!isStopped && (
+                  <NextStep actions={<Button onClick={() => requestStepChange("prereg")}>Go to Write it down</Button>}>
+                    {hasPrereg
+                      ? `The hypothesis for version ${version} is already locked.`
+                      : "When the settings look right, write down what you expect before you test it."}
+                  </NextStep>
+                )}
+              </>
+            ) : (
+              <ErrorState
+                message="Could not load the settings for this kind of strategy."
+                onRetry={() => void catalogQuery.refetch()}
               />
-              {!isStopped && (
-                <div className="flex justify-end">
-                  <Button variant="outline" size="sm" onClick={() => requestStepChange("prereg")}>
-                    <span>Next step: Lock hypothesis</span>
-                    <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-                  </Button>
-                </div>
-              )}
-            </div>
-          )}
+            ))}
 
           {activeStep === "prereg" && catalog && (
-            <div className="space-y-4">
+            <>
               <PreregistrationView
                 key={dep.current_version.id}
                 deployment={dep}
@@ -1375,143 +689,125 @@ export function DeploymentWorkspacePage() {
                 onUpdated={handleDeploymentUpdated}
               />
               {hasPrereg && !isStopped && (
-                <div className="flex justify-end">
-                  <Button variant="primary" size="sm" onClick={() => requestStepChange("research")}>
-                    <span>Next step: Run backtest</span>
-                    <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-                  </Button>
-                </div>
+                <NextStep actions={<Button onClick={() => requestStepChange("research")}>Go to Test</Button>}>
+                  Test version {version} on past data.
+                </NextStep>
               )}
-            </div>
+            </>
           )}
 
           {activeStep === "research" && (
-            <div className="space-y-4">
+            <>
               <HoldoutProvenanceNotices familyHoldout={dep.family_holdout} sourceHoldout={dep.source_holdout} />
-
-              {(activeDeploymentJobs.length > 0 || shouldPollLatestBt) && (
-                <div
-                  role="status"
-                  aria-live="polite"
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--q-radius-md)] border border-[var(--q-info-border)] bg-[var(--q-info-soft)] px-4 py-3 text-xs text-[var(--q-text-primary)]"
-                >
-                  <span className="inline-flex items-center gap-2 font-medium">
-                    {!(liveRunQuery.isError && activeDeploymentJobs.length === 0) && (
-                      <Loader2 className="h-4 w-4 animate-spin text-[var(--q-info)]" aria-hidden="true" />
-                    )}
-                    {activeDeploymentJobs.length > 0
-                      ? activeDeploymentJobs
-                          .map(
-                            (j) =>
-                              `${j.label} (${humanize(j.status)}${typeof j.progress === "number" ? ` · ${Math.round(j.progress * 100)}%` : ""})`,
-                          )
-                          .join(" · ")
-                      : liveRunQuery.isError
-                        ? "Live status polling paused due to a network error."
-                        : typeof sensProgress?.done === "number" && typeof sensProgress?.total === "number"
-                          ? `Sensitivity grid running: ${sensProgress.done} of ${sensProgress.total} configurations complete.`
-                          : "Backtest / sensitivity grid in progress — refreshing automatically…"}
-                  </span>
-                  {liveRunQuery.isError && activeDeploymentJobs.length === 0 ? (
-                    <Button variant="outline" size="sm" onClick={() => void liveRunQuery.refetch()}>
-                      Retry status
-                    </Button>
-                  ) : (
-                    <span className="text-[11px] text-[var(--q-text-secondary)]">Auto-refreshing every 3s</span>
-                  )}
-                </div>
-              )}
-
               <Card>
                 <CardHeader
-                  title="Backtest &amp; validation"
-                  description="Run a single backtest of the current pre-registered version and inspect its validation report."
-                  icon={<FlaskConical className="h-4 w-4" />}
+                  title="Test on past data"
+                  description="Runs this version over history with realistic costs, then nudges every setting to see if the result holds."
                   actions={
                     !isStopped && (
                       <Button
-                        variant="primary"
-                        size="sm"
-                        leftIcon={<Play className="h-3.5 w-3.5" />}
+                        variant={latestIsCurrent ? "outline" : "primary"}
                         disabled={!hasPrereg}
+                        aria-describedby={hasPrereg ? undefined : "ws-test-locked"}
                         loading={actionBusy === "backtest"}
                         onClick={() => void queueSingleBacktest()}
                       >
-                        {dep.latest_backtest ? "Run backtest again" : "Run backtest"}
+                        {!hasPrereg
+                          ? "Run the test, locked until you write it down"
+                          : latestIsCurrent
+                            ? "Run the test again"
+                            : "Run the test"}
                       </Button>
                     )
                   }
                 />
-                <CardContent className="space-y-3">
+                <CardContent className="space-y-4">
                   {!hasPrereg && !isStopped && (
-                    <InlineAlert tone="warning" title="Pre-registration required first">
-                      Pre-register v{dep.current_version.version} before queuing a backtest.{" "}
-                      <button
-                        type="button"
-                        onClick={() => setActiveStep("prereg")}
-                        className="font-medium text-[var(--q-accent)] underline cursor-pointer"
-                      >
-                        Open Pre-Registration →
-                      </button>
-                    </InlineAlert>
+                    <div id="ws-test-locked">
+                      <SignalChecks
+                        checks={[
+                          {
+                            key: "prereg",
+                            state: "wait",
+                            label: "The test is locked until you write down what you expect.",
+                            action: (
+                              <Button size="sm" onClick={() => setActiveStep("prereg")}>
+                                Write it down
+                              </Button>
+                            ),
+                          },
+                        ]}
+                      />
+                    </div>
                   )}
-
-                  {dep.latest_backtest ? (
-                    <div className="space-y-3">
-                      <div className="flex flex-wrap items-center gap-2">
+                  {testing && (
+                    <div role="status" aria-live="polite" className="flex flex-wrap items-center gap-3">
+                      {!(liveRunQuery.isError && activeDeploymentJobs.length === 0) && (
+                        <Loader2 className="h-5 w-5 shrink-0 animate-spin" aria-hidden="true" />
+                      )}
+                      <span className="q-num min-w-0 flex-1">
+                        {activeDeploymentJobs.length > 0
+                          ? activeDeploymentJobs
+                              .map(
+                                (j) =>
+                                  `${j.label}: ${j.status === "queued" ? "waiting for the worker" : "running"}${typeof j.progress === "number" ? `, ${Math.round(j.progress * 100)}%` : ""}`,
+                              )
+                              .join(". ")
+                          : liveRunQuery.isError
+                            ? "Lost touch with the test. It may still be running."
+                            : typeof sensProgress?.done === "number" && typeof sensProgress?.total === "number"
+                              ? `Trying nearby settings: ${sensProgress.done} of ${sensProgress.total} done.`
+                              : "The test is running. This page updates on its own."}
+                      </span>
+                      {liveRunQuery.isError && activeDeploymentJobs.length === 0 && (
+                        <Button size="sm" onClick={() => void liveRunQuery.refetch()}>
+                          Check again
+                        </Button>
+                      )}
+                    </div>
+                  )}
+                  {latestRun ? (
+                    <>
+                      {!latestIsCurrent && (
+                        <InlineAlert tone="warning">
+                          This result is for an older version. Version {version} is not tested yet.
+                        </InlineAlert>
+                      )}
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
                         <VerdictBadge
-                          verdict={dep.latest_backtest.verdict}
-                          verdictState={dep.latest_backtest.verdict_state}
-                          verdictNote={dep.latest_backtest.verdict_note}
-                          prefix="Verdict"
+                          verdict={latestRun.verdict}
+                          verdictState={latestRun.verdict_state}
+                          verdictNote={latestRun.verdict_note}
                         />
-                        <Badge tone={dep.latest_backtest.sensitivity_status === "failed" ? "negative" : "neutral"}>
-                          Sensitivity: {humanize(dep.latest_backtest.sensitivity_status)}
-                        </Badge>
-                        <Badge tone="neutral">Status: {humanize(dep.latest_backtest.status)}</Badge>
-                        {dep.latest_backtest.snapshot_session_date && (
-                          <span className="q-num text-xs text-[var(--q-text-muted)]">
-                            Snapshot {dep.latest_backtest.snapshot_session_date}
+                        <p className="min-w-0 flex-1 basis-60">
+                          {latestRun.verdict_note ||
+                            (latestRun.verdict
+                              ? VERDICT_MEANING[latestRun.verdict]
+                              : latestRun.status === "failed"
+                                ? "The test stopped with an error."
+                                : "")}
+                          {latestRun.sensitivity_status === "failed"
+                            ? " The nearby-settings check did not finish."
+                            : ""}
+                        </p>
+                      </div>
+                      {backtestEntries.length > 0 && <Facts items={backtestEntries} />}
+                      <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+                        <Button onClick={() => navigate(`/validation/${encodeURIComponent(latestRun.id)}`)}>
+                          Read the full report
+                        </Button>
+                        <Link to="/backtests" className="text-sm font-medium underline underline-offset-4">
+                          Other kinds of test
+                        </Link>
+                        {latestRun.snapshot_session_date && (
+                          <span className="q-num text-xs text-[var(--q-text-secondary)]">
+                            Prices up to {fmtDay(latestRun.snapshot_session_date, { year: true })}
                           </span>
                         )}
                       </div>
-
-                      {dep.latest_backtest.verdict_note && (
-                        <p className="text-xs text-[var(--q-text-secondary)]">{dep.latest_backtest.verdict_note}</p>
-                      )}
-
-                      {backtestEntries.length > 0 && (
-                        <dl className="grid grid-cols-2 gap-2.5 rounded-[var(--q-radius-sm)] border border-[var(--q-border-subtle)] bg-[var(--q-bg-inset)] p-3 text-xs sm:grid-cols-4">
-                          {backtestEntries.map((entry) => (
-                            <div key={entry.key}>
-                              <dt className="text-[var(--q-text-muted)]">{entry.label}</dt>
-                              <dd className="q-num font-medium text-[var(--q-text-primary)]">{entry.display}</dd>
-                            </div>
-                          ))}
-                        </dl>
-                      )}
-
-                      <div className="flex flex-wrap items-center gap-2">
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={() => navigate(`/validation/${encodeURIComponent(dep.latest_backtest!.id)}`)}
-                        >
-                          Open validation report →
-                        </Button>
-                        <Link
-                          to="/backtests"
-                          className="text-xs font-medium text-[var(--q-text-secondary)] hover:text-[var(--q-accent)] hover:underline"
-                        >
-                          Walk-forward or combined book on Backtests →
-                        </Link>
-                      </div>
-                    </div>
+                    </>
                   ) : (
-                    <EmptyState
-                      title="No backtest of the current version yet"
-                      description="Once pre-registered, queue a single backtest to run the validation gates and sensitivity grid."
-                    />
+                    hasPrereg && !testing && <p>No test yet. It usually takes the worker a few minutes.</p>
                   )}
                 </CardContent>
               </Card>
@@ -1519,35 +815,34 @@ export function DeploymentWorkspacePage() {
               <Card>
                 <CardHeader
                   title="One-time holdout"
-                  description="Optional final exam: tests the current version once on unseen out-of-sample data. Irreversible and final."
-                  icon={<Lock className="h-4 w-4" />}
+                  description="The last exam: one run on recent data this strategy has never seen. You get one go per version, and you may skip it."
                   actions={
-                    !isStopped && (
+                    !isStopped &&
+                    !dep.holdout && (
                       <Button
-                        variant="secondary"
-                        size="sm"
-                        leftIcon={<Lock className="h-3.5 w-3.5" />}
+                        leftIcon={<Lock className="h-4 w-4" />}
                         disabled={!canRunHoldout}
+                        aria-describedby="ws-holdout-state"
                         loading={actionBusy === "holdout"}
                         onClick={() =>
                           setConfirmState({
                             kind: "holdout",
-                            title: `Run one-time holdout for v${dep.current_version.version}?`,
-                            body: "The holdout can only be run once per version. Its result is final and cannot be repeated.",
-                            confirmLabel: "Run holdout once",
+                            title: `Run the holdout for version ${version}?`,
+                            body: "You can do this once per version. The result is final and cannot be repeated.",
+                            confirmLabel: "Run it once",
                             destructive: false,
                           })
                         }
                       >
-                        Run one-time holdout
+                        Run the one-time holdout
                       </Button>
                     )
                   }
                 />
-                <CardContent>
+                <CardContent className="space-y-4 pt-3">
                   {dep.holdout ? (
-                    <div className="space-y-3 text-xs">
-                      <div className="flex flex-wrap items-center gap-2">
+                    <>
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
                         <Badge
                           tone={
                             dep.holdout.passed === true
@@ -1561,33 +856,21 @@ export function DeploymentWorkspacePage() {
                             ? "Holdout passed"
                             : dep.holdout.passed === false
                               ? "Holdout failed"
-                              : "Recorded"}
+                              : "Holdout done"}
                         </Badge>
                         <span className="q-num text-[var(--q-text-secondary)]">
-                          Window: {dep.holdout.holdout_start} → {dep.holdout.holdout_end}
+                          Data from {fmtDay(dep.holdout.holdout_start, { year: true })} to{" "}
+                          {fmtDay(dep.holdout.holdout_end, { year: true })}, run {fmtDate(dep.holdout.created_at)}
                         </span>
-                        <span className="q-num text-[var(--q-text-muted)]">Run {fmtDate(dep.holdout.created_at)}</span>
                       </div>
-                      {holdoutEntries.length > 0 && (
-                        <dl className="grid grid-cols-2 gap-2.5 rounded-[var(--q-radius-sm)] border border-[var(--q-border-subtle)] bg-[var(--q-bg-inset)] p-3 sm:grid-cols-4">
-                          {holdoutEntries.map((entry) => (
-                            <div key={entry.key}>
-                              <dt className="text-[var(--q-text-muted)]">{entry.label}</dt>
-                              <dd className="q-num font-medium text-[var(--q-text-primary)]">{entry.display}</dd>
-                            </div>
-                          ))}
-                        </dl>
-                      )}
-                    </div>
+                      {holdoutEntries.length > 0 && <Facts items={holdoutEntries} />}
+                    </>
                   ) : (
-                    <EmptyState
-                      title="Holdout not yet run for this version"
-                      description={
-                        hasCurrentBacktest
-                          ? "A succeeded backtest exists for this version. Run the one-time holdout when ready, or skip ahead to Shadow / Paper limits."
-                          : "Complete a succeeded backtest of the current version before running the one-time holdout."
-                      }
-                    />
+                    <p id="ws-holdout-state">
+                      {hasCurrentBacktest
+                        ? "Not run yet."
+                        : `Locked until version ${version} has a finished test on past data.`}
+                    </p>
                   )}
                 </CardContent>
               </Card>
@@ -1595,24 +878,26 @@ export function DeploymentWorkspacePage() {
               {actionError && <InlineAlert tone="negative">{actionError}</InlineAlert>}
 
               {hasCurrentBacktest && !isStopped && (
-                <div className="flex justify-end gap-2">
-                  {!isResearchOnly && (
-                    <Button variant="outline" size="sm" onClick={() => requestStepChange("limits")}>
-                      <span>Next step: Set dollar limits</span>
-                      <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-                    </Button>
-                  )}
-                  <Button variant="primary" size="sm" onClick={() => requestStepChange("lifecycle")}>
-                    <span>Next step: Launch</span>
-                    <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-                  </Button>
-                </div>
+                <NextStep
+                  actions={
+                    <>
+                      {!isResearchOnly && (
+                        <Button onClick={() => requestStepChange("limits")}>Go to Money limits</Button>
+                      )}
+                      <Button onClick={() => requestStepChange("lifecycle")}>Go to Start</Button>
+                    </>
+                  }
+                >
+                  {isResearchOnly
+                    ? "Start it in shadow to watch it on live prices."
+                    : "Set how much money it may use, or start it in shadow without any."}
+                </NextStep>
               )}
-            </div>
+            </>
           )}
 
           {activeStep === "limits" && (
-            <div className="space-y-4">
+            <>
               <LimitsAndRiskPanels
                 key={dep.id}
                 deployment={dep}
@@ -1621,50 +906,69 @@ export function DeploymentWorkspacePage() {
                 onDirtyChange={setLimitsDirty}
               />
               {!isStopped && (
-                <div className="flex justify-end">
-                  <Button variant="primary" size="sm" onClick={() => requestStepChange("lifecycle")}>
-                    <span>Next step: Launch</span>
-                    <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-                  </Button>
-                </div>
+                <NextStep actions={<Button onClick={() => requestStepChange("lifecycle")}>Go to Start</Button>}>
+                  Start it in shadow or on paper.
+                </NextStep>
               )}
-            </div>
+            </>
           )}
 
           {activeStep === "lifecycle" && (
-            <Card>
-              <CardHeader
-                title="Lifecycle &amp; activation"
-                description="Shadow runs on live data without orders. Activating places simulated paper orders only and requires Step-Up re-authentication."
-                icon={<CheckCircle2 className="h-4 w-4" />}
-              />
-              <CardContent className="space-y-4">
-                {isStopped ? (
-                  <InlineAlert tone="info" title="Stopped permanently">
-                    Stopped {fmtDate(dep.stopped_at)} ({humanize(dep.stop_mode)}). A stopped deployment cannot be
-                    restarted.
-                  </InlineAlert>
-                ) : isResearchOnly ? (
-                  <div className="space-y-3">
-                    {dep.stage === "paused" ? (
-                      <InlineAlert tone="info" title="Owner-managed resume (ADR-037)">
-                        This deployment is paused. Resuming, activating, and stopping stay with the site owner.
-                      </InlineAlert>
-                    ) : (
-                      <>
-                        <div className="rounded-[var(--q-radius-md)] border border-[var(--q-border-subtle)] bg-[var(--q-bg-inset)] p-3.5 text-xs">
-                          <p className="font-semibold text-[var(--q-text-primary)]">Shadow mode (live dry-run)</p>
-                          <p className="mt-1 text-[var(--q-text-secondary)]">
-                            Computes daily target weights on live Sharadar snapshots without routing broker orders or
-                            requiring dollar limits.
-                          </p>
-                        </div>
-                        <div className="flex flex-wrap items-center gap-2">
+            <>
+              {isRunningCurrentPaper && (
+                <Card>
+                  <CardHeader title={`Version ${version} is running on paper`} />
+                  <CardContent className="space-y-4 pt-3">
+                    {dep.ramp && (
+                      <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
+                        <SizeTrain fraction={dep.ramp.fraction} />
+                        <p className="min-w-0 flex-1 basis-72">
+                          It uses <strong className="q-num font-semibold">{fmtPct(dep.ramp.fraction, 0)}</strong> of its
+                          money, on paper since {fmtDay(dep.ramp.started_on, { year: true })}.
+                          {dep.ramp.fraction < 1 &&
+                            " Each month that it stays close to its shadow adds another quarter."}
+                        </p>
+                      </div>
+                    )}
+                    {!isResearchOnly && (
+                      <p>
+                        To change it, save new settings in{" "}
+                        <button
+                          type="button"
+                          onClick={() => requestStepChange("config")}
+                          className="cursor-pointer font-semibold text-[var(--q-accent)] underline underline-offset-4"
+                        >
+                          Set up
+                        </button>
+                        . That makes version {version + 1}, and this one keeps running until you start it.
+                      </p>
+                    )}
+                  </CardContent>
+                </Card>
+              )}
+
+              {!isStopped && !isRunningCurrentPaper && !(isResearchOnly && dep.stage === "paused") && (
+                <div className={cn("grid items-start gap-5", !isResearchOnly && "lg:grid-cols-2")}>
+                  <Card>
+                    <CardHeader
+                      title="In shadow"
+                      description="Follows live prices every day and sends no orders. It needs no money limits."
+                    />
+                    <CardContent className="space-y-4 pt-3">
+                      {isRunningCurrentShadow ? (
+                        <SignalChecks
+                          checks={[
+                            { key: "running", state: "clear", label: `Version ${version} is running in shadow now.` },
+                          ]}
+                        />
+                      ) : (
+                        <>
+                          <LockList id="ws-ready-shadow" codes={dep.readiness.shadow} shadow actionFor={lockAction} />
                           <Button
-                            variant="primary"
-                            leftIcon={<Eye className="h-4 w-4" />}
-                            disabled={shadowBlockers.length > 0}
-                            aria-describedby={shadowBlockers.length > 0 ? "ws-ready-shadow" : undefined}
+                            variant={isResearchOnly ? "primary" : "outline"}
+                            leftIcon={shadowLocked ? <Lock className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                            disabled={shadowLocked}
+                            aria-describedby={shadowLocked ? "ws-ready-shadow" : undefined}
                             loading={actionBusy === "shadow"}
                             onClick={() =>
                               void runLifecyclePost("shadow", "shadow", {
@@ -1672,260 +976,252 @@ export function DeploymentWorkspacePage() {
                               })
                             }
                           >
-                            Start in shadow
+                            {dep.stage === "paused" && dep.mode === "shadow" ? "Resume in shadow" : "Start in shadow"}
+                            {shadowLocked && `, locked by ${things(dep.readiness.shadow.length)}`}
                           </Button>
-                        </div>
-                        <InlineAlert tone="info">
-                          Activating on paper, pausing, and stopping stay with the site owner.
-                        </InlineAlert>
-                      </>
-                    )}
-                  </div>
-                ) : (
-                  <div className="space-y-5">
-                    {/* Plain-English Shadow vs. Paper comparison */}
-                    {!isRunningCurrentPaper && (
-                      <div className="grid gap-3 sm:grid-cols-2">
-                        <div className="rounded-[var(--q-radius-md)] border border-[var(--q-border-subtle)] bg-[var(--q-bg-inset)] p-3.5 text-xs">
-                          <div className="flex items-center justify-between gap-2">
-                            <p className="q-display font-semibold text-[var(--q-text-primary)]">Shadow dry-run</p>
-                            <Badge tone="info">Optional · Zero orders</Badge>
-                          </div>
-                          <p className="mt-1 text-[var(--q-text-secondary)]">
-                            Runs daily signals on live data with no Alpaca orders. Needs only pre-registration and a
-                            succeeded backtest.
-                          </p>
-                        </div>
-                        <div className="rounded-[var(--q-radius-md)] border border-[var(--q-accent-border)] bg-[var(--q-bg-inset)] p-3.5 text-xs">
-                          <div className="flex items-center justify-between gap-2">
-                            <p className="q-display font-semibold text-[var(--q-text-primary)]">Simulated paper</p>
-                            <Badge tone="warning">Step-Up · 25% ramp</Badge>
-                          </div>
-                          <p className="mt-1 text-[var(--q-text-secondary)]">
-                            Routes simulated Alpaca paper orders starting at 25% sizing ramp. Requires settled verdict,
-                            dollar limits, and released kill switch.
-                          </p>
-                        </div>
-                      </div>
-                    )}
+                        </>
+                      )}
+                    </CardContent>
+                  </Card>
 
-                    {/* Already-running current paper version clarity (avoids cryptic invalid_status) */}
-                    {isRunningCurrentPaper ? (
-                      <InlineAlert tone="positive" title={`Running v${dep.current_version.version} on simulated paper`}>
-                        This version is already active on paper
-                        {dep.ramp ? ` at ${fmtPct(dep.ramp.fraction, 0)} ramp` : ""}. To change parameters or universe,
-                        save v{dep.current_version.version + 1} in Configuration first.
-                      </InlineAlert>
-                    ) : (
-                      <>
-                        {/* Upfront Rejected-verdict override disclosure */}
-                        {needsOverrideReason && activateBlockers.length > 0 && (
-                          <InlineAlert tone="warning" title="Rejected verdict requires a written override">
-                            Once the remaining blockers clear, activating this rejected version on paper will require a
-                            20–500 character audit rationale recorded permanently.
-                          </InlineAlert>
-                        )}
-
-                        {needsOverrideReason && activateBlockers.length === 0 && (
-                          <div className="space-y-2 rounded-[var(--q-radius-md)] border border-[var(--q-warning-border)] bg-[var(--q-warning-soft)] p-3.5">
-                            <label
-                              htmlFor={overrideReasonId}
-                              className="block text-xs font-semibold text-[var(--q-text-primary)]"
-                            >
-                              Rejected backtest override rationale (required, 20–500 chars)
+                  {!isResearchOnly && (
+                    <Card>
+                      <CardHeader
+                        title="On paper"
+                        description="Sends simulated orders to the broker. It starts with a quarter of its money and grows each month it stays close to its shadow."
+                      />
+                      <CardContent className="space-y-4 pt-3">
+                        <LockList id="ws-ready-activate" codes={dep.readiness.activate} actionFor={lockAction} />
+                        {needsOverrideReason && (
+                          <div>
+                            <label htmlFor={overrideReasonId} className="block text-sm font-semibold">
+                              Why run it even though it failed its test?
                             </label>
-                            <p className="text-xs text-[var(--q-text-secondary)]">
-                              The latest backtest verdict is Rejected. Activating on paper requires a written
-                              justification recorded permanently in the audit log.
-                            </p>
                             <textarea
                               id={overrideReasonId}
-                              rows={2}
+                              rows={3}
                               minLength={20}
                               maxLength={500}
                               value={overrideReason}
                               onChange={(e) => setOverrideReason(e.target.value)}
-                              placeholder="Explain why this rejected version is safe to run on simulated paper…"
-                              className="w-full rounded-[var(--q-radius-sm)] border border-[var(--q-border-default)] bg-[var(--q-bg-surface)] px-3 py-2 text-xs text-[var(--q-text-primary)] placeholder:text-[var(--q-text-muted)]"
+                              aria-describedby={`${overrideReasonId}-hint`}
+                              className="q-field mt-1 w-full p-3"
                             />
-                            <p className="q-num text-[11px] text-[var(--q-text-muted)]">
-                              {overrideReason.trim().length} / 500 chars (minimum 20)
+                            <p
+                              id={`${overrideReasonId}-hint`}
+                              className="q-num mt-1 text-xs text-[var(--q-text-secondary)]"
+                            >
+                              {overrideReason.trim().length} of 500 characters, at least 20. It stays on the record.
                             </p>
                           </div>
                         )}
+                        <Button
+                          variant="primary"
+                          leftIcon={paperLocked ? <Lock className="h-4 w-4" /> : <Send className="h-4 w-4" />}
+                          disabled={paperLocked}
+                          aria-describedby={paperLocked ? "ws-ready-activate" : "ws-paper-note"}
+                          loading={actionBusy === "activate"}
+                          onClick={() => void handleActivateClick()}
+                        >
+                          {dep.stage === "paused" && dep.mode === "paper" ? "Resume on paper" : "Start on paper"}
+                          {paperLocked && `, locked by ${things(dep.readiness.activate.length)}`}
+                        </Button>
+                        <p id="ws-paper-note" className="text-xs text-[var(--q-text-secondary)]">
+                          Asks for your password and authenticator code.
+                        </p>
+                      </CardContent>
+                    </Card>
+                  )}
+                </div>
+              )}
 
-                        {/* Launch actions: Shadow & Activate */}
-                        <div className="flex flex-wrap items-center gap-2.5">
-                          {!isRunningCurrentShadow && (
+              {actionError && <InlineAlert tone="negative">{actionError}</InlineAlert>}
+
+              {isResearchOnly && !isStopped && (
+                <InlineAlert tone="info">
+                  The site owner starts, pauses, resumes and stops strategies on paper.
+                </InlineAlert>
+              )}
+
+              {!isResearchOnly && !isStopped && (
+                <Card>
+                  <CardHeader title={canHoldPositions ? "Pause or stop" : "Stop for good"} />
+                  <CardContent className="pt-0 pb-2">
+                    <ul className="divide-y divide-[var(--q-rule)]">
+                      {(dep.stage === "shadow" || dep.stage === "paper") && (
+                        <StopChoice
+                          title="Pause"
+                          action={
                             <Button
-                              variant="secondary"
-                              leftIcon={<Eye className="h-4 w-4" />}
-                              disabled={shadowBlockers.length > 0}
-                              aria-describedby={shadowBlockers.length > 0 ? "ws-ready-shadow" : undefined}
-                              loading={actionBusy === "shadow"}
+                              loading={actionBusy === "pause"}
                               onClick={() =>
-                                void runLifecyclePost("shadow", "shadow", {
-                                  doneTitle: `${dep.name} is running in shadow`,
+                                setConfirmState({
+                                  kind: "pause",
+                                  title: `Pause ${dep.name}?`,
+                                  body: `It stops trading and keeps its holdings. Start it ${dep.stage === "paper" ? "on paper" : "in shadow"} again to resume.`,
+                                  confirmLabel: "Pause",
+                                  destructive: false,
                                 })
                               }
                             >
-                              Start in shadow
+                              Pause
                             </Button>
-                          )}
-
-                          <Button
-                            variant="primary"
-                            leftIcon={<Send className="h-4 w-4" />}
-                            disabled={activateBlockers.length > 0}
-                            aria-describedby={activateBlockers.length > 0 ? "ws-ready-activate" : undefined}
-                            loading={actionBusy === "activate"}
-                            onClick={() => void handleActivateClick()}
-                          >
-                            Activate on paper (Step-Up)
-                          </Button>
-                        </div>
-                      </>
-                    )}
-
-                    {/* Pause (running shadow or paper only) */}
-                    {(dep.stage === "shadow" || dep.stage === "paper") && (
-                      <div className="flex flex-wrap items-end gap-2 border-t border-[var(--q-border-subtle)] pt-4">
-                        <div className="min-w-[220px] flex-1 space-y-1">
-                          <label
-                            htmlFor={pauseReasonId}
-                            className="block text-xs font-medium text-[var(--q-text-secondary)]"
-                          >
-                            Pause reason (optional)
-                          </label>
-                          <input
-                            id={pauseReasonId}
-                            type="text"
-                            maxLength={500}
-                            value={pauseReason}
-                            onChange={(e) => setPauseReason(e.target.value)}
-                            placeholder="e.g. Reviewing quarterly rebalance"
-                            className="h-9 w-full rounded-[var(--q-radius-sm)] border border-[var(--q-border-default)] bg-[var(--q-bg-inset)] px-3 text-sm text-[var(--q-text-primary)]"
-                          />
-                        </div>
-                        <Button
-                          variant="outline"
-                          leftIcon={<Pause className="h-4 w-4" />}
-                          loading={actionBusy === "pause"}
-                          onClick={() =>
-                            setConfirmState({
-                              kind: "pause",
-                              title: `Pause ${dep.name}?`,
-                              body: `It stops trading and keeps its positions. ${dep.stage === "paper" ? "Activate it on paper" : "Start it in shadow"} again to resume.`,
-                              confirmLabel: "Pause",
-                              destructive: false,
-                            })
                           }
                         >
-                          Pause
-                        </Button>
-                      </div>
-                    )}
-
-                    {/* Contextual Permanent Stop Controls */}
-                    {canHoldPositions ? (
-                      <div className="space-y-2 border-t border-[var(--q-border-subtle)] pt-4">
-                        <p className="text-xs font-semibold uppercase tracking-[0.04em] text-[var(--q-negative)]">
-                          Permanent stop controls
-                        </p>
-                        <div className="flex flex-wrap items-center gap-2">
-                          <Button
-                            variant="danger"
-                            size="sm"
-                            leftIcon={<OctagonAlert className="h-3.5 w-3.5" />}
-                            loading={actionBusy === "stop_hold"}
-                            onClick={() =>
-                              setConfirmState({
-                                kind: "stop_hold",
-                                title: `Stop ${dep.name} and hold?`,
-                                body: "Stops permanently and retains existing positions. This cannot be undone.",
-                                confirmLabel: "Stop and hold",
-                                destructive: true,
-                              })
+                          <p>Stops trading and keeps its holdings. You can resume it later.</p>
+                          <Field
+                            id={pauseReasonId}
+                            label="Reason (optional)"
+                            maxLength={500}
+                            className="mt-3 max-w-md text-[var(--q-text-primary)]"
+                            value={pauseReason}
+                            onValueChange={setPauseReason}
+                          />
+                        </StopChoice>
+                      )}
+                      {canHoldPositions ? (
+                        <>
+                          <StopChoice
+                            title="Stop and keep its holdings"
+                            action={
+                              <Button
+                                variant="stop"
+                                loading={actionBusy === "stop_hold"}
+                                onClick={() =>
+                                  setConfirmState({
+                                    kind: "stop_hold",
+                                    title: `Stop ${dep.name} and keep its holdings?`,
+                                    body: "It stops for good and its holdings stay in the account. You cannot undo this.",
+                                    confirmLabel: "Stop and keep holdings",
+                                    destructive: true,
+                                  })
+                                }
+                              >
+                                Stop and keep holdings
+                              </Button>
                             }
                           >
-                            Stop and hold
-                          </Button>
-
-                          <Button
-                            variant="danger"
-                            size="sm"
-                            leftIcon={<OctagonAlert className="h-3.5 w-3.5" />}
-                            loading={actionBusy === "stop_liquidate"}
-                            onClick={() =>
-                              setConfirmState({
-                                kind: "stop_liquidate",
-                                title: `Stop ${dep.name} and liquidate?`,
-                                body: "Stops permanently and sells positions within dollar caps. This cannot be undone.",
-                                confirmLabel: "Stop and liquidate",
-                                destructive: true,
-                              })
+                            <p>Stops for good. What it holds stays in the account.</p>
+                          </StopChoice>
+                          <StopChoice
+                            title="Stop and sell"
+                            action={
+                              <Button
+                                variant="stop"
+                                loading={actionBusy === "stop_liquidate"}
+                                onClick={() =>
+                                  setConfirmState({
+                                    kind: "stop_liquidate",
+                                    title: `Stop ${dep.name} and sell?`,
+                                    body: "It stops for good and sells its holdings within the money limits. You cannot undo this.",
+                                    confirmLabel: "Stop and sell",
+                                    destructive: true,
+                                  })
+                                }
+                              >
+                                Stop and sell
+                              </Button>
                             }
                           >
-                            Stop and liquidate
-                          </Button>
-
-                          <Button
-                            variant="danger"
-                            size="sm"
-                            leftIcon={<AlertTriangle className="h-3.5 w-3.5" />}
-                            loading={actionBusy === "liquidate_now"}
-                            onClick={() =>
-                              setConfirmState({
-                                kind: "liquidate_now",
-                                title: `Liquidate ${dep.name} now?`,
-                                body: "Stops permanently and sells everything immediately outside dollar caps. Requires Step-Up re-authentication and cannot be undone.",
-                                confirmLabel: "Liquidate now",
-                                destructive: true,
-                              })
+                            <p>Stops for good and sells within its money limits, which can take a few days.</p>
+                          </StopChoice>
+                          <StopChoice
+                            title="Sell everything now"
+                            action={
+                              <Button
+                                variant="stop"
+                                loading={actionBusy === "liquidate_now"}
+                                onClick={() =>
+                                  setConfirmState({
+                                    kind: "liquidate_now",
+                                    title: `Sell everything ${dep.name} holds now?`,
+                                    body: "It stops for good and sells everything at once, ignoring the money limits. This asks for your password and authenticator code. You cannot undo it.",
+                                    confirmLabel: "Sell everything now",
+                                    destructive: true,
+                                  })
+                                }
+                              >
+                                Sell everything now
+                              </Button>
                             }
                           >
-                            Liquidate now (Step-Up)
-                          </Button>
-                        </div>
-                      </div>
-                    ) : (
-                      <details className="rounded-[var(--q-radius-sm)] border border-[var(--q-border-subtle)] bg-[var(--q-bg-inset)] p-3 text-xs">
-                        <summary className="cursor-pointer font-medium text-[var(--q-text-secondary)]">
-                          Archive / permanently stop this {dep.stage} deployment
-                        </summary>
-                        <p className="mt-1.5 text-[var(--q-text-muted)]">
-                          This deployment holds no paper positions, so liquidation modes do not apply. Stopping is
-                          permanent and cannot be undone.
-                        </p>
-                        <div className="mt-2.5">
-                          <Button
-                            variant="danger"
-                            size="sm"
-                            leftIcon={<OctagonAlert className="h-3.5 w-3.5" />}
-                            loading={actionBusy === "stop_hold"}
-                            onClick={() =>
-                              setConfirmState({
-                                kind: "stop_hold",
-                                title: `Permanently stop ${dep.name}?`,
-                                body: "Marks this deployment stopped permanently. This cannot be undone.",
-                                confirmLabel: "Stop permanently",
-                                destructive: true,
-                              })
-                            }
-                          >
-                            Stop permanently
-                          </Button>
-                        </div>
-                      </details>
-                    )}
-                  </div>
-                )}
+                            <p>Stops for good and sells at once, ignoring the money limits.</p>
+                          </StopChoice>
+                        </>
+                      ) : (
+                        <StopChoice
+                          title="Drop this strategy"
+                          action={
+                            <Button
+                              variant="stop"
+                              loading={actionBusy === "stop_hold"}
+                              onClick={() =>
+                                setConfirmState({
+                                  kind: "stop_hold",
+                                  title: `Stop ${dep.name} for good?`,
+                                  body: "Its record is kept, but it can never start again. You cannot undo this.",
+                                  confirmLabel: "Stop for good",
+                                  destructive: true,
+                                })
+                              }
+                            >
+                              Stop for good
+                            </Button>
+                          }
+                        >
+                          <p>It holds nothing on paper. Its record is kept, but it can never start again.</p>
+                        </StopChoice>
+                      )}
+                    </ul>
+                  </CardContent>
+                </Card>
+              )}
 
-                {actionError && <InlineAlert tone="negative">{actionError}</InlineAlert>}
-              </CardContent>
-            </Card>
+              {isStopped && (
+                <Card>
+                  <CardContent>
+                    <EmptyState
+                      title="There is nothing left to do here"
+                      description="Read its settings, hypothesis and test in the other steps, or start a new strategy."
+                      action={<Button onClick={() => navigate("/new")}>New strategy</Button>}
+                    />
+                  </CardContent>
+                </Card>
+              )}
+            </>
           )}
         </div>
+
+        {activeStep !== "lifecycle" && !isStopped && (
+          <aside aria-label="What is left to do" className="lg:sticky lg:top-20">
+            <Card>
+              <CardHeader title={isResearchOnly ? "Before it runs in shadow" : "Before it runs on paper"} />
+              <CardContent className="space-y-4 pt-3">
+                {isRunningCurrentPaper || (isResearchOnly && isRunningCurrentShadow) ? (
+                  <SignalChecks
+                    checks={[
+                      {
+                        key: "running",
+                        state: "clear",
+                        label: `Version ${version} is running ${isRunningCurrentPaper ? "on paper" : "in shadow"}.`,
+                      },
+                    ]}
+                  />
+                ) : (
+                  <LockList
+                    id="ws-locks"
+                    codes={isResearchOnly ? dep.readiness.shadow : dep.readiness.activate}
+                    shadow={isResearchOnly}
+                    actionFor={lockAction}
+                  />
+                )}
+                <Button className="w-full" onClick={() => requestStepChange("lifecycle")}>
+                  Go to Start
+                </Button>
+              </CardContent>
+            </Card>
+          </aside>
+        )}
       </div>
 
       {pendingStep && (
@@ -1934,9 +1230,9 @@ export function DeploymentWorkspacePage() {
           onOpenChange={(open) => {
             if (!open) setPendingStep(null);
           }}
-          title="Discard unsaved edits?"
-          body="Switching steps will discard your unsaved changes on this form."
-          confirmLabel="Discard & switch"
+          title="Leave without saving?"
+          body="Your changes on this step are not saved. They are lost if you go to another step."
+          confirmLabel="Leave without saving"
           destructive
           onConfirm={() => {
             const next = pendingStep;

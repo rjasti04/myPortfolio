@@ -1,12 +1,13 @@
-import { useId, useMemo, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ColumnDef } from "@tanstack/react-table";
-import { ArrowRight, FlaskConical, GitCompare, Play, RefreshCw, X } from "lucide-react";
+import { Play, RefreshCw } from "lucide-react";
 import { quantSend } from "@/api/client";
 import { useJobTracker } from "@/api/JobTrackerContext";
 import { quantKeys, quantQueries } from "@/api/queries";
 import type { BacktestSummary, JobsOut } from "@/api/types";
+import { ResultsNav } from "@/components/quant/SectionNav";
 import {
   Badge,
   Button,
@@ -19,33 +20,46 @@ import {
   HindsightBadge,
   InlineAlert,
   LoadingState,
-  PairedViewSwitch,
-  Select,
+  PageHeader,
   StageBadge,
   VerdictBadge,
   useToast,
 } from "@/components/ui";
 import { isFiniteNumber } from "@/lib/analytics";
-import { cn } from "@/lib/cn";
-import { fmtDate, fmtNum, humanize } from "@/lib/format";
+import { fmtDate, fmtDay, fmtNum, humanize } from "@/lib/format";
+import { lineFromSummary, strategyHref } from "@/lib/pipeline";
+import { NEARBY_WORDS, RUN_KIND_LABELS, runKind, STATUS_WORDS, type RunKind } from "@/lib/run-words";
 
-type BacktestMode = "single" | "walk_forward" | "combined";
-
-const MODE_OPTIONS: Array<{ value: BacktestMode; label: string }> = [
-  { value: "single", label: "Single (runs sensitivity grid & verdict)" },
-  { value: "walk_forward", label: "Walk-forward stability check" },
-  { value: "combined", label: "Combined book (2 to 10 deployments)" },
+const MODES: ReadonlyArray<{ value: RunKind; label: string; help: string }> = [
+  {
+    value: "single",
+    label: RUN_KIND_LABELS.single,
+    help: "Runs the strategy over its history, tries nearby settings and gives a verdict. Start with this one.",
+  },
+  {
+    value: "walk_forward",
+    label: RUN_KIND_LABELS.walk_forward,
+    help: "Tests one stretch of history after another, to see if the result holds over time. Gives no verdict.",
+  },
+  {
+    value: "combined",
+    label: RUN_KIND_LABELS.combined,
+    help: "Runs 2 to 10 strategies together as one book. Gives no verdict.",
+  },
 ];
+
+const HIDDEN_COLUMNS = ["sensitivity_status"];
 
 export function BacktestsPage() {
   const idPrefix = useId();
+  const startRef = useRef<HTMLElement>(null);
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { jobs, trackJob } = useJobTracker();
   const { notify } = useToast();
 
   const [selectedDepIds, setSelectedDepIds] = useState<string[]>([]);
-  const [mode, setMode] = useState<BacktestMode>("single");
+  const [mode, setMode] = useState<RunKind>("single");
   const [queueError, setQueueError] = useState<string | null>(null);
   const [missingPreregDepId, setMissingPreregDepId] = useState<string | null>(null);
   const [queuing, setQueuing] = useState(false);
@@ -86,11 +100,11 @@ export function BacktestsPage() {
     setQueueError(null);
     setMissingPreregDepId(null);
     if (selectedDepIds.length === 0) {
-      setQueueError("Choose at least one deployment to backtest.");
+      setQueueError("Choose at least one strategy to test.");
       return;
     }
     if (mode === "combined" && (selectedDepIds.length < 2 || selectedDepIds.length > 10)) {
-      setQueueError("A combined backtest requires 2 to 10 deployments.");
+      setQueueError("A combined test needs 2 to 10 strategies.");
       return;
     }
 
@@ -102,7 +116,7 @@ export function BacktestsPage() {
     setQueuing(false);
 
     if (!res.ok || !res.data) {
-      setQueueError(res.message || "Could not queue backtest.");
+      setQueueError(res.message || "Could not start the test.");
       if (res.code === "preregistration_missing" && selectedDepIds[0]) {
         setMissingPreregDepId(selectedDepIds[0]);
       }
@@ -113,20 +127,20 @@ export function BacktestsPage() {
     for (const job of res.data.jobs) {
       const targetName =
         (job.deployment_id ? depNames.get(job.deployment_id) : null) ||
-        (mode === "combined" ? "Combined book" : `Job ${job.id.slice(0, 8)}`);
+        (mode === "combined" ? "several strategies" : `job ${job.id.slice(0, 8)}`);
       trackJob({
         id: job.id,
         kind: job.kind,
         deploymentId: job.deployment_id,
         status: job.status,
         progress: job.progress,
-        label: `${humanize(mode)} · ${targetName}`,
+        label: `${RUN_KIND_LABELS[mode]} of ${targetName}`,
       });
     }
 
     notify({
-      title: `Queued ${res.data.jobs.length} backtest job${res.data.jobs.length === 1 ? "" : "s"}`,
-      description: "Live progress is tracked in the topbar Jobs monitor across all views.",
+      title: res.data.jobs.length === 1 ? "Test started" : `${res.data.jobs.length} tests started`,
+      description: "You can follow them under Jobs at the top of every page.",
       tone: "positive",
     });
     void queryClient.invalidateQueries({ queryKey: quantKeys.backtests(50) });
@@ -135,64 +149,32 @@ export function BacktestsPage() {
   const columns = useMemo<ColumnDef<BacktestSummary, unknown>[]>(
     () => [
       {
-        id: "compare",
-        header: "Compare",
-        enableSorting: false,
-        enableHiding: false,
-        cell: ({ row }) => {
-          const run = row.original;
-          const checked = compareIds.includes(run.id);
-          const disabled = run.status !== "succeeded" || (!checked && compareIds.length >= 4);
-          return (
-            <input
-              type="checkbox"
-              aria-label={`Select ${run.deployment_name} v${run.version} for comparison`}
-              checked={checked}
-              disabled={disabled}
-              onChange={() => toggleCompareRun(run.id)}
-              className="accent-[var(--q-accent-fill)] cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
-            />
-          );
-        },
-      },
-      {
         accessorKey: "deployment_name",
-        header: "Deployment",
+        header: "Strategy",
+        meta: { wrap: true },
         cell: ({ row }) => {
           const run = row.original;
           return (
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="font-medium text-[var(--q-text-primary)]">{run.deployment_name}</span>
-              <span className="q-num text-xs text-[var(--q-text-muted)]">v{run.version}</span>
-              {(run.mode === "combined" || run.matches_version === false) && <Badge tone="neutral">Combined</Badge>}
-              {run.mode === "walk_forward" && <Badge tone="neutral">Walk-forward</Badge>}
-              {run.hindsight_selected && <HindsightBadge />}
+            <div className="lg:min-w-52">
+              <span className="q-display text-base font-semibold">{run.deployment_name}</span>
+              <span className="q-num block text-xs text-[var(--q-text-secondary)]">
+                Version {run.version}, {RUN_KIND_LABELS[runKind(run)].toLowerCase()}
+              </span>
+              {run.hindsight_selected && (
+                <span className="mt-1 block">
+                  <HindsightBadge />
+                </span>
+              )}
             </div>
           );
         },
-      },
-      {
-        accessorKey: "status",
-        header: "Status",
-        cell: ({ row }) => (
-          <Badge
-            tone={
-              row.original.status === "succeeded"
-                ? "positive"
-                : row.original.status === "failed"
-                  ? "negative"
-                  : "accent"
-            }
-          >
-            {humanize(row.original.status)}
-          </Badge>
-        ),
       },
       {
         accessorKey: "verdict",
         header: "Verdict",
         cell: ({ row }) => {
           const run = row.original;
+          if (run.status === "failed") return <Badge tone="negative">Test failed to run</Badge>;
           const vState =
             run.verdict_state ??
             ((run.sensitivity_status === "none" || run.sensitivity_status === "failed") && !run.verdict
@@ -200,13 +182,6 @@ export function BacktestsPage() {
               : undefined);
           return <VerdictBadge verdict={run.verdict} verdictState={vState} verdictNote={run.verdict_note} />;
         },
-      },
-      {
-        accessorKey: "sensitivity_status",
-        header: "Sensitivity",
-        cell: ({ row }) => (
-          <span className="text-xs text-[var(--q-text-secondary)]">{humanize(row.original.sensitivity_status)}</span>
-        ),
       },
       {
         id: "sharpe",
@@ -223,19 +198,54 @@ export function BacktestsPage() {
       },
       {
         id: "window",
-        header: "Window",
-        accessorFn: (row) => (row.start_date ? `${row.start_date} → ${row.end_date}` : "—"),
+        header: "Period tested",
+        accessorFn: (row) => (row.start_date ? `${row.start_date} to ${row.end_date}` : "—"),
         cell: ({ row }) => (
-          <span className="q-num text-xs text-[var(--q-text-secondary)]">
-            {row.original.start_date ? `${row.original.start_date} → ${row.original.end_date}` : "—"}
+          <span className="q-num">
+            {row.original.start_date
+              ? `${fmtDay(row.original.start_date, { year: true })} to ${fmtDay(row.original.end_date, { year: true })}`
+              : "—"}
           </span>
         ),
       },
       {
         accessorKey: "created_at",
-        header: "Queued",
+        header: "Started",
         meta: { align: "end" },
         cell: ({ row }) => fmtDate(row.original.created_at, { time: false }),
+      },
+      {
+        accessorKey: "status",
+        header: "Status",
+        cell: ({ row }) => STATUS_WORDS[row.original.status] ?? humanize(row.original.status),
+      },
+      {
+        accessorKey: "sensitivity_status",
+        header: "Nearby settings",
+        cell: ({ row }) => NEARBY_WORDS[row.original.sensitivity_status] ?? humanize(row.original.sensitivity_status),
+      },
+      {
+        id: "compare",
+        header: "Compare",
+        enableSorting: false,
+        enableHiding: false,
+        cell: ({ row }) => {
+          const run = row.original;
+          const checked = compareIds.includes(run.id);
+          const disabled = run.status !== "succeeded" || (!checked && compareIds.length >= 4);
+          return (
+            <label className="inline-flex size-10 cursor-pointer items-center justify-center has-disabled:cursor-not-allowed">
+              <input
+                type="checkbox"
+                aria-label={`Compare ${run.deployment_name} version ${run.version}, started ${fmtDate(run.created_at)}`}
+                checked={checked}
+                disabled={disabled}
+                onChange={() => toggleCompareRun(run.id)}
+                className="size-5"
+              />
+            </label>
+          );
+        },
       },
       {
         id: "open",
@@ -245,13 +255,11 @@ export function BacktestsPage() {
         meta: { align: "end" },
         cell: ({ row }) => (
           <Button
-            variant="outline"
             size="sm"
-            aria-label={`Open report for ${row.original.deployment_name} v${row.original.version}`}
+            aria-label={`Read the report for ${row.original.deployment_name} version ${row.original.version}`}
             onClick={() => navigate(`/validation/${encodeURIComponent(row.original.id)}`)}
           >
-            <span>Open</span>
-            <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+            Read
           </Button>
         ),
       },
@@ -260,13 +268,13 @@ export function BacktestsPage() {
   );
 
   if (depsQuery.isLoading || runsQuery.isLoading) {
-    return <LoadingState message="Loading backtests…" />;
+    return <LoadingState message="Loading tests…" />;
   }
   if (depsQuery.isError || runsQuery.isError) {
     const err = depsQuery.error ?? runsQuery.error;
     return (
       <ErrorState
-        message={err instanceof Error ? err.message : "Could not load backtests."}
+        message={err instanceof Error ? err.message : "Could not load the tests."}
         onRetry={() => {
           void depsQuery.refetch();
           void runsQuery.refetch();
@@ -277,176 +285,215 @@ export function BacktestsPage() {
 
   const runs = runsQuery.data?.runs ?? [];
 
+  const startTest = () => {
+    startRef.current?.scrollIntoView({ block: "start" });
+    startRef.current?.focus({ preventScroll: true });
+  };
+
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div className="space-y-2">
-          <PairedViewSwitch
-            ariaLabel="Backtest views"
-            items={[
-              {
-                to: "/backtests",
-                label: "Runs & Queue",
-                icon: <FlaskConical className="h-3.5 w-3.5" />,
-                active: true,
-                badge: runs.length,
-              },
-              {
-                to: "/compare",
-                label: "Compare Runs",
-                icon: <GitCompare className="h-3.5 w-3.5" />,
-                active: false,
-              },
-            ]}
-          />
-          <div>
-            <h1 className="q-display text-2xl font-bold text-[var(--q-text-primary)]">Backtests</h1>
-            <p className="text-xs text-[var(--q-text-secondary)]">
-              Queue Single, Walk-Forward, or Combined runs into the worker and inspect run history.
-            </p>
-          </div>
-        </div>
-        <div className="flex items-center gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
-            loading={runsQuery.isFetching}
-            onClick={() => void runsQuery.refetch()}
-          >
-            Refresh
-          </Button>
-        </div>
-      </div>
+      <ResultsNav />
+      <PageHeader
+        title="Backtests"
+        description="Every test of your strategies on past data, newest first."
+        actions={
+          <>
+            <Button
+              variant="ghost"
+              leftIcon={<RefreshCw className="h-4 w-4" />}
+              loading={runsQuery.isFetching}
+              onClick={() => void runsQuery.refetch()}
+            >
+              Refresh
+            </Button>
+            {eligibleDeps.length > 0 && (
+              <Button variant="primary" onClick={startTest}>
+                Start a test
+              </Button>
+            )}
+          </>
+        }
+      />
 
-      {/* Queue a Backtest */}
       <Card>
-        <CardHeader
-          title="Queue a backtest"
-          description="Each version must be pre-registered first. Queued jobs persist in the global topbar Jobs tracker."
-          icon={<Play className="h-4 w-4" />}
-        />
         <CardContent className="space-y-4">
+          {compareIds.length > 0 && (
+            <div
+              role="status"
+              className="flex flex-wrap items-center justify-between gap-3 bg-[var(--q-accent-soft)] px-4 py-2"
+            >
+              <span className="font-medium">
+                {compareIds.length === 1
+                  ? "1 test chosen. Choose one more to compare them."
+                  : `${compareIds.length} tests chosen. You can compare up to 4.`}
+              </span>
+              <span className="flex flex-wrap items-center gap-2">
+                <Button variant="ghost" size="sm" onClick={() => setCompareIds([])}>
+                  Clear
+                </Button>
+                {compareIds.length >= 2 && (
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    onClick={() => navigate(`/compare?runs=${encodeURIComponent(compareIds.join(","))}`)}
+                  >
+                    Compare {compareIds.length} tests
+                  </Button>
+                )}
+              </span>
+            </div>
+          )}
+
+          <DataTable
+            caption="Backtests"
+            data={runs}
+            columns={columns}
+            hiddenColumns={HIDDEN_COLUMNS}
+            searchPlaceholder="Search tests"
+            csvFilename="quant-backtests"
+            emptyTitle="No tests yet"
+            emptyDescription="Start one below, or from the Test step of a strategy."
+            getRowId={(row) => row.id}
+            onRowClick={(row) => navigate(`/validation/${encodeURIComponent(row.id)}`)}
+          />
+        </CardContent>
+      </Card>
+
+      <Card ref={startRef} tabIndex={-1} aria-label="Start a test" className="scroll-mt-20 outline-none">
+        <CardHeader title="Start a test" description="The worker runs it. You can leave this page while it does." />
+        <CardContent className="space-y-5">
           {eligibleDeps.length === 0 ? (
             <EmptyState
-              title="No eligible deployments"
-              description="Create a strategy deployment first before queuing backtests."
+              title="There is no strategy to test yet"
+              description="Make a strategy first, then write down what you expect from it."
               action={
-                <Button variant="primary" size="sm" onClick={() => navigate("/new")}>
-                  New deployment
+                <Button variant="primary" onClick={() => navigate("/new")}>
+                  New strategy
                 </Button>
               }
             />
           ) : (
             <>
-              <fieldset className="space-y-2">
-                <legend className="text-xs font-semibold uppercase tracking-[0.04em] text-[var(--q-text-muted)]">
-                  Select deployments ({selectedDepIds.length} chosen
-                  {mode === "combined" ? " · 2 to 10 required" : ""})
+              <fieldset>
+                <legend className="font-semibold">Kind of test</legend>
+                <div className="mt-1">
+                  {MODES.map((option) => (
+                    <label key={option.value} className="flex cursor-pointer items-start gap-3 py-2">
+                      <input
+                        type="radio"
+                        name={`${idPrefix}-mode`}
+                        value={option.value}
+                        checked={mode === option.value}
+                        onChange={() => setMode(option.value)}
+                        aria-labelledby={`${idPrefix}-${option.value}`}
+                        aria-describedby={`${idPrefix}-${option.value}-help`}
+                        className="mt-1 size-5 shrink-0"
+                      />
+                      <span>
+                        <span id={`${idPrefix}-${option.value}`} className="block font-medium">
+                          {option.label}
+                        </span>
+                        <span
+                          id={`${idPrefix}-${option.value}-help`}
+                          className="font-sans text-[var(--q-text-secondary)]"
+                        >
+                          {option.help}
+                        </span>
+                      </span>
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+
+              <fieldset>
+                <legend className="font-semibold">
+                  Strategies to test{" "}
+                  <span className="q-num font-normal text-[var(--q-text-secondary)]">
+                    ({selectedDepIds.length} chosen{mode === "combined" ? ", 2 to 10 needed" : ""})
+                  </span>
                 </legend>
-                <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                <ul className="mt-1 grid gap-x-8 lg:grid-cols-2">
                   {eligibleDeps.map((dep) => {
                     const checked = selectedDepIds.includes(dep.id);
                     const capReached = mode === "combined" && !checked && selectedDepIds.length >= 10;
-                    const isDraft = dep.stage === "draft";
+                    const state = lineFromSummary(dep);
                     return (
-                      <div
+                      <li
                         key={dep.id}
-                        className={cn(
-                          "flex items-center justify-between gap-2 rounded-[var(--q-radius-sm)] border px-3 py-2 text-xs transition-colors",
-                          checked
-                            ? "border-[var(--q-accent-border)] bg-[var(--q-accent-soft)]"
-                            : "border-[var(--q-border-subtle)] bg-[var(--q-bg-inset)] hover:border-[var(--q-border-strong)]",
-                        )}
+                        className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-[var(--q-rule)] py-1"
                       >
-                        <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2">
+                        <label className="flex min-h-11 min-w-0 flex-1 cursor-pointer items-center gap-3">
                           <input
                             type="checkbox"
                             checked={checked}
                             disabled={capReached}
                             onChange={() => toggleDep(dep.id)}
-                            className="accent-[var(--q-accent-fill)]"
+                            className="size-5 shrink-0"
                           />
-                          <span className="truncate font-medium text-[var(--q-text-primary)]">{dep.name}</span>
-                          <span className="q-num shrink-0 text-[var(--q-text-muted)]">
-                            {dep.template_label} · v{dep.current_version}
+                          <span className="min-w-0">
+                            <span className="font-medium">{dep.name}</span>{" "}
+                            <span className="q-num whitespace-nowrap text-xs text-[var(--q-text-secondary)]">
+                              version {dep.current_version}
+                            </span>
                           </span>
                         </label>
-                        <div className="flex shrink-0 items-center gap-1.5">
-                          {isDraft && (
-                            <Link
-                              to={`/deployments/${encodeURIComponent(dep.id)}?step=prereg`}
-                              className="text-[11px] font-medium text-[var(--q-accent)] hover:underline"
-                            >
-                              Pre-register →
-                            </Link>
-                          )}
+                        {state.at === "prereg" ? (
+                          <Link to={strategyHref(dep.id, "prereg")} className="text-sm underline underline-offset-4">
+                            Write it down first
+                          </Link>
+                        ) : (
                           <StageBadge stage={dep.stage} />
-                        </div>
-                      </div>
+                        )}
+                      </li>
                     );
                   })}
-                </div>
+                </ul>
               </fieldset>
 
-              <div className="flex flex-wrap items-end gap-3">
-                <Select
-                  id={`${idPrefix}-bt-mode`}
-                  label="Execution mode"
-                  value={mode}
-                  onValueChange={(v) => setMode(v as BacktestMode)}
-                  options={MODE_OPTIONS}
-                  className="min-w-[260px]"
-                />
-                <Button
-                  variant="primary"
-                  leftIcon={<Play className="h-4 w-4" />}
-                  loading={queuing}
-                  onClick={() => void handleQueue()}
-                >
-                  Queue backtest
-                </Button>
-              </div>
+              {queueError && (
+                <InlineAlert tone="negative">
+                  {queueError}
+                  {missingPreregDepId && (
+                    <>
+                      {" "}
+                      <Link
+                        to={strategyHref(missingPreregDepId, "prereg")}
+                        className="font-semibold underline underline-offset-4"
+                      >
+                        Write down what you expect
+                      </Link>
+                    </>
+                  )}
+                </InlineAlert>
+              )}
+
+              <Button
+                variant="primary"
+                leftIcon={<Play className="h-4 w-4" />}
+                loading={queuing}
+                onClick={() => void handleQueue()}
+              >
+                Start the {RUN_KIND_LABELS[mode].toLowerCase()}
+              </Button>
             </>
           )}
 
-          {queueError && (
-            <InlineAlert tone="negative">
-              <span>{queueError}</span>
-              {missingPreregDepId && (
-                <>
-                  {" "}
-                  <Link
-                    to={`/deployments/${encodeURIComponent(missingPreregDepId)}?step=prereg`}
-                    className="font-medium text-[var(--q-accent)] underline"
-                  >
-                    Open Pre-Registration →
-                  </Link>
-                </>
-              )}
-            </InlineAlert>
-          )}
-
           {jobs.length > 0 && (
-            <div className="rounded-[var(--q-radius-sm)] border border-[var(--q-border-subtle)] bg-[var(--q-bg-inset)] p-3 text-xs">
-              <p className="mb-1.5 font-semibold text-[var(--q-text-primary)]">Session jobs ({jobs.length})</p>
-              <ul className="space-y-1.5">
+            <div>
+              <h3 className="text-base">Started in this session</h3>
+              <ul className="divide-y divide-[var(--q-rule)]">
                 {jobs.slice(0, 5).map((job) => {
                   const navHref = job.targetHref ?? (job.runId ? `/validation/${encodeURIComponent(job.runId)}` : null);
                   return (
-                    <li key={job.id} className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="q-num text-[var(--q-text-secondary)]">
-                        {job.label} · {humanize(job.status)}
-                        {typeof job.progress === "number" ? ` (${Math.round(job.progress * 100)}%)` : ""}
+                    <li key={job.id} className="flex min-h-11 flex-wrap items-center justify-between gap-x-6 gap-y-1">
+                      <span className="q-num">
+                        {job.label}: {(STATUS_WORDS[job.status] ?? humanize(job.status)).toLowerCase()}
+                        {typeof job.progress === "number" ? `, ${Math.round(job.progress * 100)}%` : ""}
                       </span>
                       {navHref && (
-                        <button
-                          type="button"
-                          onClick={() => navigate(navHref)}
-                          className="font-medium text-[var(--q-accent)] hover:underline cursor-pointer"
-                        >
-                          {job.targetLabel ?? "Open report →"}
-                        </button>
+                        <Link to={navHref} className="font-medium underline underline-offset-4">
+                          {job.targetLabel ?? "Read the report"}
+                        </Link>
                       )}
                     </li>
                   );
@@ -454,60 +501,6 @@ export function BacktestsPage() {
               </ul>
             </div>
           )}
-        </CardContent>
-      </Card>
-
-      {/* Runs History */}
-      <Card>
-        <CardHeader
-          title="Backtest run history"
-          description="Select 2 to 4 succeeded runs to compare normalized curves and diagnostics side-by-side."
-          meta={runs.length}
-          icon={<FlaskConical className="h-4 w-4" />}
-        />
-        <CardContent className="space-y-3">
-          {/* Contextual Compare Selection Bar right above the table (R14) */}
-          {compareIds.length > 0 && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--q-radius-sm)] border border-[var(--q-accent-border)] bg-[var(--q-accent-soft)] px-3 py-2 text-xs">
-              <span className="font-medium text-[var(--q-text-primary)]">
-                {compareIds.length === 1
-                  ? "1 of 2–4 runs selected — select at least 1 more succeeded run to compare."
-                  : `${compareIds.length} of 4 runs selected for side-by-side comparison.`}
-              </span>
-              <div className="flex items-center gap-2">
-                {compareIds.length >= 2 && (
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    leftIcon={<GitCompare className="h-3.5 w-3.5" />}
-                    onClick={() => navigate(`/compare?runs=${encodeURIComponent(compareIds.join(","))}`)}
-                  >
-                    Compare selected ({compareIds.length})
-                  </Button>
-                )}
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  leftIcon={<X className="h-3 w-3" />}
-                  onClick={() => setCompareIds([])}
-                >
-                  Clear
-                </Button>
-              </div>
-            </div>
-          )}
-
-          <DataTable
-            caption="Backtest runs"
-            data={runs}
-            columns={columns}
-            searchPlaceholder="Search runs by deployment, verdict, or mode…"
-            csvFilename="quant-backtests"
-            emptyTitle="No backtest runs yet"
-            emptyDescription="Queue a backtest above or from any pre-registered Deployment Workspace."
-            getRowId={(row) => row.id}
-            onRowClick={(row) => navigate(`/validation/${encodeURIComponent(row.id)}`)}
-          />
         </CardContent>
       </Card>
     </div>

@@ -53,7 +53,7 @@ function resolveJobTarget(
     return {
       runId: btId,
       targetHref: `/validation/${encodeURIComponent(btId)}`,
-      targetLabel: "Open validation report →",
+      targetLabel: "Read the report",
     };
   }
   if (typeof result.backtest_run_id === "string") {
@@ -61,7 +61,7 @@ function resolveJobTarget(
     return {
       runId: btId,
       targetHref: `/validation/${encodeURIComponent(btId)}`,
-      targetLabel: "Open validation report →",
+      targetLabel: "Read the report",
     };
   }
   if (typeof result.holdout_run_id === "string" || typeof result.holdout_id === "string" || result.mode === "holdout") {
@@ -69,7 +69,7 @@ function resolveJobTarget(
       return {
         runId: null,
         targetHref: `/deployments/${encodeURIComponent(deploymentId)}?step=research`,
-        targetLabel: "Open holdout results →",
+        targetLabel: "See the holdout",
       };
     }
     return { runId: null, targetHref: null, targetLabel: null };
@@ -143,8 +143,8 @@ export function JobTrackerProvider({
           kind: r.kind,
           deploymentId: r.deployment_id ?? null,
           label: r.deployment_name
-            ? `${humanize(r.kind)} · ${r.deployment_name}`
-            : `${humanize(r.kind)} · ${r.id.slice(0, 8)}`,
+            ? `${humanize(r.kind)}: ${r.deployment_name}`
+            : `${humanize(r.kind)} ${r.id.slice(0, 8)}`,
           status: "running",
           progress: null,
           error: null,

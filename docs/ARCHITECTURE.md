@@ -125,17 +125,11 @@ whose one member is `paper-api.alpaca.markets`. The one exception is the
 order call), built whenever both paper keys are set. A PostgreSQL advisory lock
 keeps it to one instance; its only egress is `data.nasdaq.com`, its bulk-export S3 host (`aws-gis-link-pro-us-east-1-datahub.s3.amazonaws.com`), and that paper
 host. It holds no SMTP credential: the API's `quant-alert-watcher` emails the
-alerts it raises. The admin drives it from `/quant.html`, a
-standalone staff page over the `/api/quant` router - the admin's, with research
+alerts it raises. The admin drives it from `/quant/`
+(`apps/quant/`, [ADR-038](ADR.md)), a React app over the `/api/quant` router - the admin's, with research
 access for a superuser granted Quant and every trading control admin-only
 (ADR-037) - which answers
-404 while `QUANT_ENABLED` is off. An independent React + TypeScript + Vite
-replacement lives in `apps/quant/` ([ADR-038](ADR.md)): PRs 1–3 land its
-scaffold, design system, auth, AppShell, Desk Overview, Deployments Workspace,
-4-step Creation Wizard, lazy ECharts suite, Backtests, 5-tab Validation/B2
-Tearsheet, Compare Runs, and CI gates dark/unshipped while
-legacy `frontend/quant.html` stays live until the PR 4 cutover to `dist/quant/`
-at `/quant/`.
+404 while `QUANT_ENABLED` is off.
 
 **Degradation** — every backend call is wrapped so that a failure is logged and
 swallowed. With the API down, the portfolio still renders, the terminal still
@@ -223,7 +217,7 @@ never starts or stops it. Neither is the Quant worker.
 Independent React 19, TypeScript (strict), and Vite 6 frontend with its own
 `package.json`/`package-lock.json`, Tailwind CSS v4 `--q-*` tokens (dark-default
 plus an independent light toggle under `localStorage["quant_theme"]`),
-self-hosted Inter Variable and JetBrains Mono Variable fonts, strict CSP
+self-hosted Barlow and Barlow Semi Condensed fonts, strict CSP
 (`script-src 'self'`, `style-src 'self'`, `object-src 'none'`, `form-action
 'none'`, zero inline scripts), `noindex, nofollow`, and zero cross-product
 imports with `frontend/`. All four PRs (PR 1–PR 4) are complete:
@@ -236,7 +230,7 @@ See [`QUANT_FRONTEND.md`](QUANT_FRONTEND.md) and
 | Path | Role |
 | :--- | :--- |
 | `index.html`, `public/` | Quant HTML entry (strict CSP, `noindex`), `quant-prepaint.js` (first-paint theme sync), and Apache SPA fallback `.htaccess` |
-| `src/` | `api/` (typed client, error mapping, `queries.ts` + lazy `ops-queries.ts`, job tracker), `auth/` (native Password + 2FA login, `localStorage` SSO/Web Locks token refresh, ADR-035/037 AccessGate, admin-only Step-Up modal), `components/ui/` (Radix-backed primitives), `components/quant/` (schema-driven parameter forms, universe picker, limits/risk panels, write-once pre-registration, 78/78 B2 diagnostics view), `components/charts/` (lazy tree-shaken ECharts Canvas suite with PNG export & `<details>` tables), `layout/` (`AppShell`, `CommandPalette`, nav), `lib/` (theme, formatters, `params-schema`, `analytics`, `portfolio-limits`, CSP-safe style-singleton shim), `pages/` (Login, Overview, Deployments, Deployment Workspace, 4-step Creation Wizard, Backtests, 5-tab Validation Tearsheet, Compare Runs, Paper Trading, Risk & Limits, Data & Instruments, Alerts), `styles/` (`tokens.css`, `global.css`), and `test/` (13 Vitest + `vitest-axe` suites) |
+| `src/` | `api/` (typed client, error mapping, `queries.ts` + lazy `ops-queries.ts`, job tracker), `auth/` (native Password + 2FA login, `localStorage` SSO/Web Locks token refresh, ADR-035/037 AccessGate, admin-only Step-Up modal), `components/ui/` (Radix-backed primitives and the signals), `components/quant/` (strategy board, schema-driven settings forms, ticker picker, limits/risk panels, write-once pre-registration, 78/78 B2 diagnostics view), `components/charts/` (lazy tree-shaken ECharts Canvas suite with PNG export & `<details>` tables), `layout/` (`AppShell`, `CommandPalette`, nav), `lib/` (theme, formatters, `pipeline` for the five steps, `params-schema`, `analytics`, `portfolio-limits`, plain words for server keys, CSP-safe style-singleton shim), `pages/` (Login, Overview, Strategies, one strategy, 4-step New strategy, Backtests, 5-tab Report, Compare, Paper book, Limits, Data, Alerts), `styles/` (`tokens.css`, `global.css`), and `test/` (16 Vitest + `vitest-axe` suites) |
 | `e2e/` | 5 Playwright Chromium end-to-end specs against `vite preview` |
 | `scripts/` | `check-budget.mjs` (`<= 120 KiB` gzip initial JS, `<= 25 KiB` gzip CSS, lazy ECharts) and `check-boundaries.mjs` (cross-product import, token, legacy-file, unsafe-sink, CSP, and ADR-016 egress checks) |
 
