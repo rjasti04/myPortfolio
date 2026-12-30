@@ -120,7 +120,7 @@ const inlineSheet = (file) =>
 // With the two sections cut from it, in the order the page links them.
 const STYLES = ["styles.css", "activity.css", "chat.css"].flatMap(sheet);
 const CHROME = sheet("app-chrome.css");
-const APPS = { crypto: sheet("crypto.css"), json: sheet("json.css"), diff: sheet("diff.css"), cron: sheet("cron.css") };
+const APPS = { json: sheet("json.css"), diff: sheet("diff.css") };
 
 /** WCAG 2.2 contrast ratio of two #rrggbb colours. */
 function contrast(a, b) {
@@ -316,12 +316,11 @@ describe("UI/UX review fixes (2026-12-11)", () => {
   describe("App pages", () => {
     const TWO_TIER = "@media (max-width: 1280px)";
 
-    it("R7: /crypto, /json and /diff go two-tier at 1280px, and only there", () => {
+    it("R7: /json and /diff go two-tier at 1280px, and only there", () => {
       assert.equal(valueIn(CHROME, ".header-container", "flex-direction", TWO_TIER), "column");
       assert.equal(valueIn(CHROME, ".brand-text", "min-width", TWO_TIER), "0");
       for (const [name, rules] of Object.entries({
         chrome: CHROME,
-        crypto: APPS.crypto,
         json: APPS.json,
         diff: APPS.diff,
       })) {
@@ -337,61 +336,19 @@ describe("UI/UX review fixes (2026-12-11)", () => {
       }
     });
 
-    it("R7: /crypto drops three labels above 1280px, and Clear keeps its Confirm step", () => {
-      const at = "@media (min-width: 1281px)";
-      for (const selector of [
-        "#share-link-btn .action-label",
-        ".app-switcher-trigger .action-label",
-        "#privacy-clear-all-btn:not(.is-confirming) .action-label",
-      ]) {
-        assert.equal(valueIn(APPS.crypto, selector, "display", at), "none", selector);
-      }
-    });
-
-    it("R12: /cron's zone select has the builder selects' box", () => {
-      assert.equal(valueIn(APPS.cron, ".tz-select", "border"), "1px solid var(--border)");
-      assert.equal(valueIn(APPS.cron, ".tz-select", "border-radius"), "var(--radius-md)");
-      assert.equal(valueIn(APPS.cron, ".tz-select", "background-color"), "var(--bg-subtle)");
-      assert.equal(valueIn(APPS.cron, ".tz-select", "color"), "var(--text)");
-    });
-
     it("R13: the fields that dropped their outline draw a focus ring", () => {
       const ring = (rules, selector) => valueIn(rules, selector, "outline");
-      assert.match(ring(APPS.cron, ".primary-input:focus-visible"), /^2px solid /);
-      assert.match(ring(APPS.cron, ".regex-literal:has(.primary-input:focus-visible)"), /^2px solid /);
-      assert.match(ring(APPS.cron, ".test-text-wrapper:focus-within"), /^2px solid /);
-      assert.match(ring(APPS.crypto, ".code-area:focus-visible"), /^2px solid /);
       assert.match(ring(APPS.json, ".code-area:focus-visible"), /^2px solid /);
       assert.match(ring(APPS.json, ".text-input:focus-visible"), /^2px solid /);
     });
 
     it("R14: the light theme's ink tokens meet 4.5:1", () => {
       const token = (app, name) => valueIn(APPS[app], ":root", name);
-      for (const app of ["cron", "crypto", "json", "diff"]) {
+      for (const app of ["json", "diff"]) {
         const subtle = token(app, "--bg-subtle");
         assert.ok(contrast(token(app, "--text-muted"), subtle) >= 4.5, `${app} --text-muted on --bg-subtle`);
         assert.ok(contrast(token(app, "--color-error"), "#ffffff") >= 4.5, `${app} --color-error on white`);
       }
-      for (const [app, name] of [
-        ["cron", "--accent-cron"],
-        ["cron", "--accent-regex"],
-        ["crypto", "--primary"],
-        ["crypto", "--accent-encoder"],
-      ]) {
-        assert.ok(contrast(token(app, name), "#ffffff") >= 4.5, `${app} ${name} with white`);
-      }
-      assert.ok(contrast(token("cron", "--accent-cron"), token("cron", "--bg-subtle")) >= 4.5);
-    });
-
-    it("R15, R19: /cron's chips take the touch floor and a shipped weight", () => {
-      assert.equal(valueIn(APPS.cron, ".chip-btn", "min-height", "@media (pointer: coarse)"), "44px");
-      assert.equal(valueIn(APPS.cron, ".chip-btn", "font-weight"), "600");
-    });
-
-    it("R17: /cron's pinned rail shows a shadow while more is below", () => {
-      const background = valueIn(APPS.cron, ".rail-card", "background", "@media (min-width: 1080px)");
-      assert.match(background, /no-repeat local/, "the cover scrolls with the content");
-      assert.match(background, /no-repeat scroll/, "the shadow stays at the visible foot");
     });
 
     it("R18: an overflowing tab row fades its scrollable edge", () => {

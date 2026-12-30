@@ -1,5 +1,6 @@
-// Cover for the About tab on /cron, /crypto and /json, and the option grouping
-// and swap/sample controls on /diff.
+// Cover for the About tab on /json and /diff, and the option grouping and
+// swap/sample controls on /diff. (/cron and /crypto are React pages, tested in
+// apps/shelf/.)
 //
 // /diff's About tab was the best writing in the shelf - what the engine is,
 // where it stops, what it is knowingly wrong about - and three apps had
@@ -16,7 +17,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const read = (name) => fs.readFileSync(path.join(__dirname, "..", name), "utf8");
 const doc = (name) => new JSDOM(read(name)).window.document;
 
-const APPS_WITH_ABOUT = ["cron", "crypto", "json", "diff"];
+const APPS_WITH_ABOUT = ["json", "diff"];
 
 for (const app of APPS_WITH_ABOUT) {
   test(`/${app} has an About tab wired to a panel`, () => {
@@ -48,8 +49,6 @@ for (const app of APPS_WITH_ABOUT) {
 
   test(`/${app} registers about as a valid tab`, () => {
     const entry = {
-      cron: "js/cron/cron-main.js",
-      crypto: "js/crypto/crypto-main.js",
       json: "js/json/json-main.js",
       diff: "js/diff/diff-main.js",
     }[app];
@@ -140,25 +139,8 @@ test("the brand names now stand alone below 1280px, where the tag is hidden", ()
   const chrome = read("app-chrome.css");
   assert.match(chrome, /@media \(max-width: 1280px\)[\s\S]*?\.brand-tag \{\s*display: none;/);
 
-  for (const [app, title] of [
-    ["diff", "Diff Checker"],
-    ["cron", "Cron &amp; Regex"],
-  ]) {
-    const brand = doc(`${app}.html`).querySelector(".brand-title").textContent.trim();
-    assert.equal(brand, title.replace("&amp;", "&"));
-    // A title that is a noun phrase missing its noun is what this fixes.
-    assert.ok(brand.split(" ").length >= 2);
-  }
-});
-
-test("the cron brand matches the tile that launches it", () => {
-  // The markup carries the entity; textContent below has already decoded it.
-  const tile = read("index.html")
-    .match(/<h2 class="app-tile-title">(Cron[^<]*)<\/h2>/)[1]
-    .replace(/&amp;/g, "&");
-  const d = doc("cron.html");
-  const brand = `${d.querySelector(".brand-title").textContent.trim()} ${d.querySelector(".brand-tag").textContent.trim()}`;
-  assert.equal(brand, tile, "the tile and the page still disagree about the app's name");
+  // A title that is a noun phrase missing its noun is what this fixes.
+  assert.equal(doc("diff.html").querySelector(".brand-title").textContent.trim(), "Diff Checker");
 });
 
 test("Minify wears no directional glyph", () => {
@@ -168,22 +150,19 @@ test("Minify wears no directional glyph", () => {
 });
 
 test("every icon the apps ask for is one the vendored font actually carries", () => {
-  // The five local-font apps render an unvendored class as blank space with no
+  // The local-font apps render an unvendored class as blank space with no
   // error, which is exactly the kind of thing that ships unnoticed. /ucl and
   // /worldcup load Font Awesome from cdnjs, so they are excluded - that is the
   // standing exception in AGENTS.md, not an oversight here.
   const vendored = new Set([...read("fonts.css").matchAll(/^\.(fa-[a-z0-9-]+)::before/gm)].map((m) => m[1]));
 
   const sources = [
-    "cron.html",
-    "crypto.html",
     "json.html",
     "diff.html",
     "arcade.html",
     "js/app-shared/app-switcher.js",
     "js/app-shared/app-shortcuts.js",
     "js/json/json-ui.js",
-    "js/crypto/crypto-ui.js",
     "js/diff/diff-ui.js",
   ];
 

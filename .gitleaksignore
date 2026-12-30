@@ -1,0 +1,9 @@
+# Reviewed exceptions of the `secret-scan` job (.github/workflows/ci.yml), one
+# fingerprint a line: file, rule, line. An entry stops matching when its line moves.
+
+# The example token of RFC 7515, appendix A.1, and the key printed beside it. The
+# Crypto page's JWT view opens with them, and its tests check signatures by them.
+apps/shelf/src/apps/crypto/Jwt.tsx:jwt:11
+apps/shelf/src/apps/crypto/Jwt.tsx:generic-api-key:12
+apps/shelf/tests/unit/engines/crypto.test.ts:generic-api-key:225
+apps/shelf/tests/unit/engines/crypto.test.ts:generic-api-key:229

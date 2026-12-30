@@ -593,7 +593,10 @@ form's `action`, in `frontend/` and in `dist/`, so the two cannot drift. The
 JavaScript path posts with `fetch` and needs only `connect-src`.
 
 **Server-level** (`.htaccess`) — `Content-Security-Policy: frame-ancestors
-'self'`, which a `<meta>` CSP cannot express.
+'self'`, which a `<meta>` CSP cannot express. The app shelf's web workers
+(`*.worker-<hash>.js`, ADR-041) get `default-src 'none'` instead: a worker goes by
+the policy of its own response, not by its page's, and one of them runs patterns
+that come out of links.
 
 The pinned inline hashes are enforced in CI by `scripts/check_csp_hashes.py`,
 which fails both on a script with no matching hash and on a declared hash that
@@ -612,7 +615,7 @@ From `frontend/.htaccess`:
 | `X-Frame-Options` | `SAMEORIGIN` |
 | `X-XSS-Protection` | `0` - the auditor it enabled is gone, and `mode=block` could itself be abused |
 | `Referrer-Policy` | `strict-origin-when-cross-origin` |
-| `Content-Security-Policy` | `frame-ancestors 'self'` |
+| `Content-Security-Policy` | `frame-ancestors 'self'`; `default-src 'none'` on `*.worker-<hash>.js` |
 | `Permissions-Policy` | `camera=(), geolocation=(), microphone=(self)` - the chat's voice input keeps the mic |
 
 Every one is `Header always set`, so Apache's own error pages carry them too.

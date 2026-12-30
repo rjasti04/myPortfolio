@@ -64,11 +64,44 @@ def test_quant_unbuilt_returns_build_hint(tmp_path, monkeypatch):
     assert "npm --prefix apps/quant run build" in response
 
 
+@pytest.fixture
+def shelf_dist(tmp_path, monkeypatch):
+    (tmp_path / "shelf").mkdir()
+    for name in ("cron.html", "shelf-sw.js", "shelf/cron-abcd1234.js"):
+        (tmp_path / name).write_text("")
+    monkeypatch.setattr(serve, "SHELF_DIST_DIR", tmp_path)
+    return tmp_path
+
+
+@pytest.mark.parametrize(
+    ("path", "file"),
+    [
+        ("/cron", "cron.html"),
+        ("/cron?expr=0+9+*+*+*", "cron.html"),
+        ("/cron.html", "cron.html"),
+        ("/shelf-sw.js", "shelf-sw.js"),
+        ("/shelf/cron-abcd1234.js", "shelf/cron-abcd1234.js"),
+    ],
+)
+def test_the_redesigned_apps_are_served_beside_the_portfolio(shelf_dist, path, file):
+    handler = _handler()
+    assert Path(handler.translate_path(path)) == shelf_dist / file
+    assert handler.directory == str(FRONTEND_DIR)
+
+
+def test_a_redesigned_app_that_is_not_built_returns_the_build_hint(shelf_dist):
+    handler = _handler("/crypto#jwt")
+    assert handler.send_head() is None
+    response = handler.wfile.getvalue().decode()
+    assert response.split(" ", 2)[1] == "404"
+    assert "npm --prefix apps/shelf run build" in response
+
+
 def test_extensionless_handler_maps_app_routes():
     handler = ExtensionlessHandler.__new__(ExtensionlessHandler)
     handler.directory = str(FRONTEND_DIR)
 
-    for app in ["ucl", "worldcup", "arcade", "cron", "crypto", "json", "diff"]:
+    for app in ["ucl", "worldcup", "arcade", "json", "diff"]:
         translated = Path(handler.translate_path(f"/{app}"))
         assert translated.is_file(), f"/{app} did not map to an existing file"
         assert translated.name == f"{app}.html", f"/{app} mapped to {translated.name} instead of {app}.html"

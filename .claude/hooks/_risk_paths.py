@@ -184,6 +184,32 @@ SECURITY_SENSITIVE = (
     "apps/admin/tests/",
     "apps/admin/vite.config.ts",
     "apps/admin/vitest.config.ts",
+    # The redesigned apps (ADR-041): what builds, checks and prerenders them, the offline
+    # worker, the code that reads and writes the address and storage, the time limit on a linked
+    # pattern and the verdict on a token. Their pages show what a visitor pasted; React escapes
+    # it, and the lint rules refuse raw HTML and `eval`. Jwt.tsx holds the public example that
+    # .gitleaksignore exempts by line.
+    "apps/shelf/e2e/support.ts",
+    "apps/shelf/eslint.config.js",
+    "apps/shelf/playwright.config.ts",
+    "apps/shelf/public/",
+    "apps/shelf/scripts/",
+    "apps/shelf/src/apps/cron/cron-search.worker.ts",
+    "apps/shelf/src/apps/cron/state.ts",
+    "apps/shelf/src/apps/cron/useSearch.ts",
+    "apps/shelf/src/apps/crypto/Jwt.tsx",
+    "apps/shelf/src/apps/crypto/state.ts",
+    "apps/shelf/src/apps/crypto/typed.ts",
+    "apps/shelf/src/engines/crypto/jwt.ts",
+    "apps/shelf/src/engines/crypto/share.ts",
+    "apps/shelf/src/prerender.tsx",
+    "apps/shelf/src/shell/address.ts",
+    "apps/shelf/src/shell/offline.ts",
+    "apps/shelf/src/shell/storage.ts",
+    "apps/shelf/src/worker/",
+    "apps/shelf/tests/",
+    "apps/shelf/vite.config.ts",
+    "apps/shelf/vitest.config.ts",
     # The SPA's session code, response headers and cross-origin allowlist
     "frontend/.htaccess",
     "frontend/js/auth.js",
@@ -206,6 +232,7 @@ SECURITY_SENSITIVE = (
     ".github/pr-autopilot.json",
     "scripts/pr_autopilot/",
     ".gitleaks.toml",
+    ".gitleaksignore",
     "scripts/check_agent_config.py",
     ".claude/agents/",
     ".claude/hooks/",
@@ -221,7 +248,7 @@ CODE_SUFFIXES = {".py", ".js", ".mjs", ".cjs", ".sh", ".ts", ".tsx", ".jsx"}
 VENDORED = ("frontend/vendor/",)
 TEST_DIRS = ("tests/", "frontend/tests/", "scripts/tests/", "apps/quant/src/test/", "apps/quant/e2e/", "shared/tests/",
              "apps/portfolio/tests/", "apps/portfolio/e2e/", "apps/hunter/tests/", "apps/hunter/e2e/",
-             "apps/admin/tests/", "apps/admin/e2e/")
+             "apps/admin/tests/", "apps/admin/e2e/", "apps/shelf/tests/", "apps/shelf/e2e/")
 TEST_SUFFIXES = (".test.js", ".test.ts", ".test.tsx", ".spec.ts", ".spec.tsx")
 
 # A page's own policy. The page counts as sensitive only as far as this tag: most
@@ -278,7 +305,7 @@ def may_carry_policy(path: str) -> bool:
     """A page that can declare its own Content Security Policy."""
     return (path in ("apps/quant/index.html", "apps/portfolio/index.html", "apps/hunter/index.html",
                      "apps/admin/index.html")
-            or (path.startswith("frontend/") and path.endswith(".html")))
+            or (path.startswith(("frontend/", "apps/shelf/")) and path.endswith(".html")))
 
 
 def csp_policy(text: str) -> str:

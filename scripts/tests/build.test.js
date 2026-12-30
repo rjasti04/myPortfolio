@@ -21,6 +21,8 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
 const DIST = join(ROOT, "dist");
+/** The apps rebuilt in React, which the release stages beside dist/ (ADR-041). */
+const SHELF = join(ROOT, "apps/shelf");
 
 /** Extensions .htaccess is willing to mark immutable, and that the build hashes. */
 const HASHED_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".webp", ".ico", ".svg", ".pdf"]);
@@ -204,7 +206,35 @@ describe("build: caching contract", () => {
       for (const url of pages) {
         const path = new URL(url).pathname.slice(1);
         const rel = path === "" ? "index.html" : `${path}.html`;
-        assert.ok(existsSync(join(DIST, rel)), `sitemap page ${url} has no ${rel} in dist/`);
+        const isShipped = existsSync(join(DIST, rel)) || existsSync(join(SHELF, rel));
+        assert.ok(isShipped, `sitemap page ${url} has no ${rel} in dist/, and apps/shelf/ does not build it`);
+      }
+    });
+  });
+
+  // R19 (.claude/specs/2026-12-30-apps-shelf-react.md): a redesigned app is built
+  // from apps/shelf/ (ADR-041), and the release refuses a file both builds hold.
+  describe("the redesigned apps", () => {
+    it("are not built here, and what they link to is", () => {
+      const pages = readdirSync(SHELF).filter((name) => name.endsWith(".html"));
+      assert.ok(pages.includes("cron.html") && pages.includes("crypto.html"), "apps/shelf/ was not read");
+      for (const page of pages) {
+        const name = page.replace(/\.html$/, "");
+        const left = files.filter((rel) => rel === page || new RegExp(`(^|/)${name}-[\\w-]{8}\\.(js|css)$`).test(rel));
+        assert.deepEqual(left, [], `${name} is still built from frontend/`);
+        // The tab icon and the social card, at the addresses the page names.
+        const html = readFileSync(join(SHELF, page), "utf8");
+        for (const rel of ["favicon.ico", `${name}-preview.png`]) {
+          assert.ok(html.includes(`/${rel}"`), `${page} does not name ${rel}`);
+          assert.ok(existsSync(join(DIST, rel)), `${page} names ${rel}, which is not in dist/`);
+        }
+      }
+    });
+
+    it("are linked from the Apps page", () => {
+      const html = readFileSync(join(DIST, "index.html"), "utf8");
+      for (const page of readdirSync(SHELF).filter((name) => name.endsWith(".html"))) {
+        assert.ok(html.includes(`href="/${page.replace(/\.html$/, "")}"`), `no tile opens ${page}`);
       }
     });
   });
@@ -439,12 +469,12 @@ describe("build: caching contract", () => {
     });
   });
 
-  // Codebase review U12: the four Dev Tools pages painted dark, then switched
+  // Codebase review U12: the Dev Tools pages painted dark, then switched
   // to a saved light theme at DOMContentLoaded. The pre-paint script has to
   // ship hashed, and run before the first stylesheet.
   describe("Dev Tools theme pre-paint", () => {
     it("each Dev Tools page loads a hashed pre-paint script ahead of its CSS", () => {
-      for (const page of ["cron.html", "crypto.html", "json.html", "diff.html"]) {
+      for (const page of ["json.html", "diff.html"]) {
         const text = readFileSync(join(DIST, page), "utf8");
         const script = text.match(/<script src="(assets\/theme-prepaint-[A-Za-z0-9_-]{8}\.js)"><\/script>/);
         assert.ok(script, `${page} does not load the hashed pre-paint script`);

@@ -21,6 +21,9 @@ overlay, at the two widths the shelf's `<picture>` asks for.
 Needs a Chromium or Chrome binary, found the same way as the social-preview
 script: CHROME_BIN, then the usual install paths, then --chrome.
 
+/cron and /crypto are React pages (ADR-041), served from apps/shelf/dist/. Build
+them first with `npm --prefix apps/shelf run build`.
+
 The pages are served over HTTP from a throwaway local server rather than
 loaded over file://, because six of the seven are ES-module pages and a module
 script is blocked by CORS on a file:// origin - a file:// screenshot would
@@ -45,6 +48,7 @@ from PIL import Image
 
 ROOT = Path(__file__).resolve().parent.parent
 WEB_ROOT = ROOT / "frontend"
+SHELF_DIST = ROOT / "apps" / "shelf" / "dist"
 
 # The tile's aspect ratio, kept identical to the OG cards' 1200x630 so the
 # grid's `aspect-ratio` rule holds whichever image a browser picks.
@@ -150,10 +154,17 @@ LOCAL_FONT_PAGES = {"/ucl.html", "/worldcup.html"}
 
 
 class ShelfHandler(http.server.SimpleHTTPRequestHandler):
-    """Serves frontend/, with the two predictors' CDN links localised."""
+    """Serves frontend/ and the redesigned apps, with the two predictors' CDN links localised."""
 
     def log_message(self, *args):
         pass
+
+    def translate_path(self, path):
+        translated = super().translate_path(path)
+        if Path(translated).exists():
+            return translated
+        in_shelf = SHELF_DIST / Path(translated).relative_to(self.directory)
+        return str(in_shelf) if in_shelf.is_file() else translated
 
     def send_head(self):
         if self.path not in LOCAL_FONT_PAGES:
@@ -247,6 +258,10 @@ def main() -> int:
 
     chrome = find_chrome(args.chrome)
     targets = args.apps or list(APPS)
+    for name in targets:
+        page = APPS[name].lstrip("/")
+        if not (WEB_ROOT / page).is_file() and not (SHELF_DIST / page).is_file():
+            sys.exit(f"[ERROR] {page} is not built: run `npm --prefix apps/shelf run build`")
 
     server, port = serve(WEB_ROOT)
     print(f"Serving {WEB_ROOT.relative_to(ROOT)} on 127.0.0.1:{port}")

@@ -130,6 +130,12 @@ REFUSED = [
     ("a browser from a loop", "for CHROMIUM_PATH in /tmp/x; do npm --prefix apps/admin run test:e2e; done"),
     ("a browser that is read", "read CHROMIUM_PATH < /dev/null; npm --prefix apps/admin run test:e2e"),
     ("an exported browser from /tmp", "export CHROMIUM_PATH=/tmp/chromium; npm --prefix apps/admin run test:visual"),
+    # The redesigned apps (ADR-041).
+    ("shelf install", "npm --prefix apps/shelf install"),
+    ("shelf dev server", "npm --prefix apps/shelf run dev"),
+    ("shelf preview server", "npm --prefix apps/shelf run preview"),
+    ("a script only admin has, in shelf", "npm --prefix apps/shelf run test:visual"),
+    ("shelf built tests, snapshot update", "npm --prefix apps/shelf run test:dist -- -u"),
     ("another prefix", "npm --prefix extension run lint"),
     ("an absolute prefix", "npm --prefix /tmp/elsewhere test"),
     ("a prefix after the script", "npm run lint --prefix /tmp/elsewhere"),
@@ -409,6 +415,10 @@ ALLOWED = [
     ("admin boundaries", "npm --prefix ./apps/admin/ run check:boundaries"),
     ("admin e2e", "CHROMIUM_PATH=/opt/pw-browsers/chromium npm --prefix apps/admin run test:e2e -- --trace off"),
     ("admin screenshots", "CHROMIUM_PATH=/opt/pw-browsers/chromium npm --prefix apps/admin run test:visual"),
+    ("shelf typecheck", "npm --prefix apps/shelf run typecheck"),
+    ("one shelf test", "npm --prefix apps/shelf test -- tests/unit/pages/cron.test.tsx"),
+    ("shelf built tests", "npm --prefix apps/shelf run test:dist"),
+    ("shelf e2e", "CHROMIUM_PATH=/opt/pw-browsers/chromium npm --prefix apps/shelf run test:e2e -- --trace off"),
     # The rule that a tool runs the repository's own code leaves these alone.
     ("npm test from an explicit root", f"cd {ROOT} && npm test"),
     ("npm test from the project directory", "cd \"$CLAUDE_PROJECT_DIR\" && npm test"),
@@ -547,6 +557,13 @@ def test_every_admin_script_is_classified() -> None:
     scripts = set(json.loads((ROOT / "apps/admin/package.json").read_text(encoding="utf-8"))["scripts"])
     assert guard.ADMIN_READ_SCRIPTS | guard.ADMIN_OTHER_SCRIPTS == scripts
     assert not guard.ADMIN_READ_SCRIPTS & guard.ADMIN_OTHER_SCRIPTS
+
+
+def test_every_shelf_script_is_classified() -> None:
+    guard = load_guard()
+    scripts = set(json.loads((ROOT / "apps/shelf/package.json").read_text(encoding="utf-8"))["scripts"])
+    assert guard.SHELF_READ_SCRIPTS | guard.SHELF_OTHER_SCRIPTS == scripts
+    assert not guard.SHELF_READ_SCRIPTS & guard.SHELF_OTHER_SCRIPTS
 
 
 def test_an_error_after_identification_refuses(monkeypatch: pytest.MonkeyPatch,

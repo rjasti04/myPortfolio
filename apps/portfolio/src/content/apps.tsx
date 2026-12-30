@@ -50,7 +50,7 @@ export const APPS: AppTile[] = [
     eyebrow: "Dev tools",
     icon: "code",
     title: "Cron & Regex Visualizer",
-    text: "Translate 5-part cron schedules into plain English, inspect the next 10 triggers on a live timeline, and match regex patterns in real time with syntax color-coding and capture group breakdowns.",
+    text: "Set a cron schedule on a 24-hour dial, read it back in plain English with its next ten runs, and match regex patterns as you type, with every part explained.",
     traits: ["No sign-in", "Stays in your browser", "Share link"],
   },
   {
@@ -60,7 +60,7 @@ export const APPS: AppTile[] = [
     eyebrow: "Security",
     icon: "shield-halved",
     title: "Crypto & Encoders",
-    text: "Hash text, encode and decode Base64, hex, URL and binary, generate UUIDs, and read Unix timestamps.",
+    text: "Type once and see every encoding and digest, check a digest or a JWT signature, generate UUIDs, and read Unix timestamps.",
     traits: ["No sign-in", "Stays in your browser", "Web Crypto API"],
   },
   {

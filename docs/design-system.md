@@ -18,8 +18,9 @@ places where the implementation is duplicated, inconsistent or broken. It is a
 | How the styles are loaded and built | [`FRONTEND.md`](FRONTEND.md#styling) | for plumbing |
 
 **Scope.** The SPA (`index.html`, `styles.css`, `activity.css`, `chat.css`,
-`auth-modal.css`, and `admin.css`, which only its App activity tab loads), `/privacy` (`privacy.css`) and the app shelf (`crypto`, `json`,
-`diff`, `cron`, `arcade`, plus `app-chrome.css` and `app-shared.css`). The two
+`auth-modal.css`, and `admin.css`, which only its App activity tab loads), `/privacy` (`privacy.css`) and the app shelf (`json`,
+`diff`, `arcade`, plus `app-chrome.css` and `app-shared.css`). `/cron` and `/crypto`
+are React pages in `apps/shelf/` with their own styles (ADR-041) and are out of scope. The two
 predictors, `ucl.html` and `worldcup.html`, are out of scope by ADR-016 and
 appear only where the apps share code with them.
 
@@ -94,7 +95,7 @@ is declared again there, or it keeps the light value.
 | Pages | Dark when | Set by | No-JS default |
 | :--- | :--- | :--- | :--- |
 | SPA, `/privacy` | `body.dark-theme` | the CSP-pinned inline bootstrap and `js/theme.js` | light (`color-scheme: light` on `:root`) |
-| crypto, json, diff, cron | `[data-theme="dark"]` on `<html>` | `js/app-shared/theme-prepaint.js` | dark (the HTML ships `data-theme="dark"`) |
+| json, diff | `[data-theme="dark"]` on `<html>` | `js/app-shared/theme-prepaint.js` | dark (the HTML ships `data-theme="dark"`) |
 | arcade | always | - (`color-scheme: dark` in `arcade.css`) | dark |
 
 All pages share the `localStorage` key `theme`. With no saved choice, both the
@@ -268,8 +269,8 @@ Names mix kebab-case and camelCase (`actBeat`, `actArrive`, `slideInUp`,
 ACCESSIBILITY & PRINT PREFERENCES region zeroes the motion rungs and caps every
 animation and transition at `0.001ms`; `--motion-shimmer` is not zeroed, which
 the cap makes harmless. `auth-modal.css` and `admin.css` add targeted rules;
-for the apps, `app-shared.css` carries one blanket rule and `arcade.css` and
-`cron.css` targeted ones. In JS, 15 modules import `prefersReducedMotion` from
+for the apps, `app-shared.css` carries one blanket rule and `arcade.css` a
+targeted one. In JS, 15 modules import `prefersReducedMotion` from
 `js/config.js`; six query it themselves (`initActivity` in `js/activity.js`
 among them).
 
@@ -464,8 +465,7 @@ widen to a 4px `currentColor` outline.
 
 **Screen-reader utilities.** `.sr-only` is the full recipe (`clip`,
 `clip-path`, `white-space`, `border`). The apps define their own:
-`.visually-hidden` in `arcade.css`, `.sr-only, .visually-hidden` in
-`crypto.css`, `.sr-only` in `diff.css`, `.sr-only` in `json.css` - all with the
+`.visually-hidden` in `arcade.css`, `.sr-only` in `diff.css`, `.sr-only` in `json.css` - all with the
 shorter `clip-path` body. Live regions: `#route-announcer` and
 `#toast-container` in `index.html`, the terminal log, and the chat and AI
 message lists.
@@ -498,27 +498,27 @@ the SPA stylesheets; the app stylesheets do not have the token and write 44px.
 
 ## App vocabularies
 
-The four tool apps (crypto, json, diff, cron) share one Tailwind-slate
+The two tool apps (json, diff) share one Tailwind-slate
 vocabulary, declared separately in each file, that reuses SPA token names
 with different values. arcade has a third, dark-only one.
 
-| Token | SPA | crypto, json, diff, cron | Effect of copying CSS across |
+| Token | SPA | json, diff | Effect of copying CSS across |
 | :--- | :--- | :--- | :--- |
 | `--radius-sm` | 6px | 6px | None |
 | `--radius-md` | 6px | 10px | Corners shrink |
 | `--radius-full` | 999px | 9999px | None visible |
-| `--shadow-sm`, `--shadow-md` | `var(--elev-2)` | Tailwind literals; only cron has dark values (`[data-theme="dark"]` in `cron.css`) | Different shadow, no dark adaptation |
+| `--shadow-sm`, `--shadow-md` | `var(--elev-2)` | Tailwind literals, with no dark values | Different shadow, no dark adaptation |
 | `--bg` | `#dfe1e4` / `#141517` | `#f8fafc` / `#090d16` (diff `#0b0f1a`) | Another ground |
 | `--surface` | `#f2f3f4` / `#1f2124` | `#fff` | A lighter card |
 | `--border` | `#c0c4c9` | `#e2e8f0` | Different edge |
 | `--color-success` | `#03664a` / `#34d399` | `#10b981` / `#34d399` | White ink fails on it (APP-1) |
 | `--color-warning` / `--color-error` | `#974307` / `#be123c` | `#f59e0b` or `#d97706` / `#b91c1c` | Different reds and ambers |
-| `--primary` | not defined | one per app: blue (cron), sky (crypto), amber (diff), violet (json) | - |
+| `--primary` | not defined | one per app: amber (diff), violet (json) | - |
 | `--font-sans` / `--font-mono` | not tokens | tokens, Plus Jakarta Sans without a metric-matched fallback | Another face; layout shift on font swap |
 | `--header-h` | not defined (`--header-height`) | 57px, 121px when the header goes two-tier | - |
 
 **Chrome contract.** `app-chrome.css` paints the shared header and footer for
-crypto, json and diff from seven `--chrome-*` tokens each app aliases on its
+json and diff from seven `--chrome-*` tokens each app aliases on its
 `:root`, and also reads 15 other app tokens (`--primary-soft`, `--radius-md`,
 `--shadow-sm`, ...). `--chrome-max-width` in `app-chrome.css` is never set by
 an app.
@@ -526,15 +526,13 @@ an app.
 **Copies.** The `@media (max-width: 1280px)` blocks of `json.css` and
 `diff.css` repeat the one in `app-chrome.css` almost whole, and are needed:
 each app re-declares `.header-container` after `app-chrome.css` loads, so the
-media rule has to be restated to win. The `.btn`, `.btn-sm` and `.card` recipes
-repeat across crypto, json and cron; `.dir-btn` and `.btn-sm` share names but
-differ in design between crypto, json and diff.
+media rule has to be restated to win. `.dir-btn` and `.btn-sm` share names but
+differ in design between json and diff.
 
 **Motion.** No keyframes. Transitions are literal (`0.15s`, `0.16s`, `0.18s`,
-`0.2s`) with `ease`, and 16 are `transition: all`. `cron.css` already carried a
-reduced-motion rule, and `app-shared.css` now carries the single consolidated
-blanket `@media (prefers-reduced-motion: reduce)` guard shared across `/cron`,
-`/crypto`, `/json`, `/diff`, and `/arcade` (`APP-2`, **fixed 2026-11-12**).
+`0.2s`) with `ease`, and some are `transition: all`. `app-shared.css` carries the single consolidated
+blanket `@media (prefers-reduced-motion: reduce)` guard shared across `/json`,
+`/diff` and `/arcade` (`APP-2`, **fixed 2026-11-12**).
 
 ---
 
@@ -553,7 +551,7 @@ where someone has acted on it since, it says **done** and when.
 | Z-2 | Med | V | Layering | "Session revoked." toast renders under the auth overlay | `showToast` in `js/auth-ui.js`; `.toast-container` z 3000 | The success message is blurred behind the scrim | Raise the toast layer above modals - **done 2026-11-19** (verified): `.toast-container` z 12000, above the confirm and auth layers |
 | BTN-1 | High | V | Buttons | Two auth buttons carry a second `class` attribute, which the HTML parser drops | `#revoke-others-btn` and `#delete-account-submit-btn` in `index.html` | "Delete account" and "Log out all other devices" render as primary accent buttons instead of danger/warning | Merge the class lists - **done 2026-11-19** (verified): one merged `class` on each |
 | COL-1 | High | V | Colour | White ink on the theme-flipping status text tokens fails in dark | `.theme-chip-remove:hover` (2.69:1); `.toast.toast-success .toast-icon` (1.92:1) and `.toast.toast-error .toast-icon` (2.69:1); `.btn-revoke-session:hover:not(:disabled)` in `auth-modal.css` (2.69:1); `.update-refresh-btn` (`--accent-text` on white, 2.03:1) | Text and icons below AA in the dark theme | Backgrounds use the `-fill` tokens with `--on-*` ink - **done 2026-10-28**: all four plus `.update-refresh-btn` (`--on-accent` ground with `--accent-fill` ink) and `.code-copy-btn` use `-fill` + `--on-*` tokens |
-| APP-1 | High | V | Apps | White text on the apps' `--color-success` (#10b981) is 2.54:1 (1.92:1 dark) | `.action-btn.copied` in `app-chrome.css`, `.btn-sm.copied` in `crypto.css`, `.btn-sm.copied` in `json.css`, `.path-chip.copied` in `json.css`, `.action-btn.copied` in `cron.css` | Every "Copied" confirmation fails AA | Dark ink, or a darker success fill as the SPA uses - **done 2026-10-21**: `var(--on-success, #0f172a)` ink |
+| APP-1 | High | V | Apps | White text on the apps' `--color-success` (#10b981) is 2.54:1 (1.92:1 dark) | `.action-btn.copied` in `app-chrome.css`, `.btn-sm.copied` in `json.css`, `.path-chip.copied` in `json.css` | Every "Copied" confirmation fails AA | Dark ink, or a darker success fill as the SPA uses - **done 2026-10-21**: `var(--on-success, #0f172a)` ink |
 | TOK-1 | Med | V | Tokens | Six `:root` aliases keep their light value in the dark theme | `--accent`, `--shadow-sm`, `--shadow-md`, `--shadow-xl`, `--glass-light-shadow` and `--glass-dark-shadow` on `:root` | `.contact-section`, `.keyboard-overlay-content`, `.terminal-panel`, `.cmd-palette-box` and `.custom-color-popover` lose their dark elevation; `--accent` ignores the dark accent and the customiser | Redeclare on `body.dark-theme`, or move to `body` - **done 2026-10-28**: moved onto `body` in `styles.css` and `tokens.css` |
 | BTN-2 | Med | V | Buttons | `.btn` overrides the variants declared before it | `.btn` comes after `.contact-submit-btn` at equal specificity; `.btn:hover` (0,2,0) beats `.contact-submit-btn:disabled` and `.auth-btn-danger` in `auth-modal.css` | The contact button never shows its gradient; while "Sending..." it still lifts on hover; the 2FA-disable danger button (`#2fa-disable-submit-btn` in `index.html`) turns amber on hover | Order variants after the base, or scope `.btn:hover` to `:not(:disabled)` - **done 2026-10-21** for the contact button: its rules carry `.btn.contact-submit-btn`, and it drops `data-spring-hover`, whose inline transform outlived `:disabled` |
 | BTN-3 | Med | V | Buttons | The outline button's edge is `--accent-fill`, 2.45:1 on the light ground | `.btn.btn-outline`; the measurement is the comment above `--control-accent-border` | Customiser Reset, confirm Cancel and chat retry fall below the 3:1 boundary contrast SC 1.4.11 asks for | Use `--control-accent-border`, as `.hero-buttons .btn.btn-outline` does - **done 2026-10-21** |
@@ -564,8 +562,8 @@ where someone has acted on it since, it says **done** and when.
 | A11Y-2 | Med | V | A11y | Two inputs remove the outline and draw nothing instead | `.terminal-input` (`outline: none`, `box-shadow: none !important`); `.cmd-palette-input` | No visible focus indicator beyond the caret (SC 2.4.7) | Use the shared ring - **done 2026-11-19** (verified): both draw the shared `--focus-ring` outline on `:focus-visible` |
 | A11Y-3 | Med | V | A11y | Three focus indicators are `box-shadow` only, and forced-colors mode removes box shadows | `.act-search input:focus-visible`; `.ai-input-form:focus-within` with `outline: none` on `.ai-textarea`; `.auth-form .floating-label-group input:focus` in `auth-modal.css` | No focus indicator in Windows High Contrast | Add a transparent outline that forced colors can paint - **done 2026-10-28**: `outline: 2px solid transparent` on all three |
 | MOD-1 | Med | V | Modals | The keyboard-shortcuts overlay is not a dialog | `.keyboard-overlay` in `index.html` has no `role="dialog"`; `js/navigation.js` toggles a class; its `isModalOpen()` checks only the PDF and auth modals | Focus stays behind an overlay that covers the page | Route it through `js/modal.js` - **done 2026-11-19** (verified): `role="dialog" aria-modal="true"` on `#keyboard-overlay`, opened through `js/modal.js` layers (`pushLayer`/`removeLayer`, focus trap) in `js/navigation.js` |
-| APP-2 | Med | V | Apps | crypto, json, diff and app-chrome ignore reduced motion | no `prefers-reduced-motion` query in `crypto.css`, `json.css`, `diff.css`, `app-chrome.css`; 16 `transition: all` across the app stylesheets (`.action-btn` in `app-chrome.css`) | Hover lifts and slides run regardless | One blanket rule per app, as `styles.css` does - **done 2026-11-12**: consolidated blanket `@media (prefers-reduced-motion: reduce)` rule added in `app-shared.css` (loaded by every app alongside `cron.css`'s targeted override) |
-| APP-3 | Med | V | Apps | Same token names, different values | the table under [App vocabularies](#app-vocabularies); `--radius-md: 10px` in `cron.css` | Copying a rule between the SPA and an app silently changes its look | Prefix app tokens, or move both onto one scale |
+| APP-2 | Med | V | Apps | json, diff and app-chrome ignore reduced motion | no `prefers-reduced-motion` query in `json.css`, `diff.css`, `app-chrome.css`; 16 `transition: all` across the app stylesheets (`.action-btn` in `app-chrome.css`) | Hover lifts and slides run regardless | One blanket rule per app, as `styles.css` does - **done 2026-11-12**: consolidated blanket `@media (prefers-reduced-motion: reduce)` rule added in `app-shared.css` (loaded by every app) |
+| APP-3 | Med | V | Apps | Same token names, different values | the table under [App vocabularies](#app-vocabularies); `--radius-md: 10px` in `json.css` and `diff.css` | Copying a rule between the SPA and an app silently changes its look | Prefix app tokens, or move both onto one scale |
 | TOK-2 | Low | V | Tokens | The light `--backdrop-tint` ignores a custom palette | `--backdrop-tint` resolves `--accent-text` on `:root` | The backdrop keeps the default amber cast in the light theme | Declare it on `body` - **done 2026-10-28** |
 | TOK-3 | Low | V | Tokens | `--header-height: 52px` never applies | `@media (width <=640px)` came before `@media (width <=1150px)`, whose `--header-height: 56px` won | Dead declaration; phones get 56px | Delete one, decide which height phones get - **done 2026-10-28**: moved into `@media (width <=640px)` after the `<=1150px` block |
 | TOK-4 | Low | V | Tokens | 11 tokens have no consumer | `--accent-hue`, `--accent-sat`, four `--fam-*-soft`, `--text-5xl`, `--text-h2`, `--color-accent`, `--text-primary`, `--border-color` | Noise; `--accent-sat` is described in DESIGN.md as load-bearing | Delete, or use - **partly done**: only `--accent-hue` and `--accent-sat` are left |
@@ -585,7 +583,7 @@ where someone has acted on it since, it says **done** and when.
 | BP-2 | Low | V | Breakpoints | JS restates tiers, once off by one | `SPLIT_MIN_WIDTH = 640` in `js/diff/diff-ui.js`, tested with `<` in `effectiveView`, against `@media (max-width: 640px)` in `diff.css` | At exactly 640px diff keeps the split view while CSS styles the narrow one | Read tiers from one place |
 | NAV-1 | Low | V | Navigation | Three dropdown implementations | `.header-dropdown-container`, `.nav-user-dropdown`, `.session-dropdown-menu` | Different radius, blur, shadow and motion for the same job | One menu surface - **partly done 2026-10-02**: the first two share the dense Liquid Glass fill, filter, rim and `--elev-4`; radius, motion and `.session-dropdown-menu` remain |
 | MOD-2 | Low | V | Modals | Seven scrim alphas | see [Scrims](#scrims) | Overlays feel unrelated | Adopt `--scrim` |
-| ALR-1 | Low | V | Alerts | Two toast systems in scope, and toast details off-token | `showToast` in `js/utils.js` and `showToast` in `js/cron/cron-main.js`; `.toast.toast-error::before` gradient to literal `#dc2626`; icon ink `#fff` on `.toast.toast-success .toast-icon` | Toasts look and behave differently per page | One helper; tokens |
+| ALR-1 | Low | V | Alerts | Two toast systems in scope, and toast details off-token | `showToast` in `js/utils.js` and `showToast` in `js/cron/cron-main.js`; `.toast.toast-error::before` gradient to literal `#dc2626`; icon ink `#fff` on `.toast.toast-success .toast-icon` | Toasts look and behave differently per page | One helper; tokens - **partly done 2026-12-30**: the second helper left with `js/cron/` (ADR-041); the toast details remain |
 | LDG-2 | Low | V | Loading | Busy and pending states are styled ad hoc | `aria-busy` styled only on `.act-stats[aria-busy="true"] .act-stat-value`; `.skeleton` restyled by `.act-ev-skeleton .skeleton-text` | Inconsistent waiting states | A shared pending style |
 | A11Y-4 | Low | V | A11y | 18 focus recipes across the stylesheets | the table under [Accessibility patterns](#accessibility-patterns); apps use `2px solid var(--primary)` (`.action-btn:focus-visible` in `app-chrome.css`) | Rings differ between neighbouring controls | `--focus-outline` |
 | A11Y-5 | Low | V | A11y | Five visually-hidden definitions, two bodies, two class names | `.sr-only` in `styles.css` vs `.sr-only` in `diff.css` | Maintenance | One utility |
@@ -596,10 +594,10 @@ where someone has acted on it since, it says **done** and when.
 | CRD-2 | Low | V | Cards | `.terminal-panel` repeats `.glass-dark` on the same element | `.terminal-panel` and `.glass-dark`, both on the terminal `<aside>` in `index.html` | Duplicate | Drop one - **done 2026-10-02**: `.terminal-panel` keeps its layout and takes its surface from `.glass-dark` |
 | FRM-2 | Low | V | Forms | Floating labels implemented twice; contact rules split across regions | `.floating-label-group .form-label` vs `.auth-form .floating-label-group .form-label` in `auth-modal.css`; `.form-label` in SECTION ROUTER | Maintenance | One pattern |
 | APP-4 | Low | V | Apps | Chrome rules copied almost whole | the `@media (max-width: 1280px)` blocks of `json.css`, `diff.css` and `app-chrome.css` | Three copies to keep in step | Stop re-declaring `.header-container` in the apps |
-| APP-5 | Low | V | Apps | Tokens referenced but never defined | `var(--accent-soft-border, var(--border))` in `cron.css`; `var(--diff-insert-bg, ...)` and `var(--diff-delete-bg, ...)` in `json.css` (diff names them `--diff-ins-bg`, `--diff-del-bg`) | The light-only fallback always paints | Define, or use the existing names - **done 2026-11-12**: `--accent-soft-border` defined in `cron.css` (and scoped on `#panel-regex`), `--diff-insert-bg` and `--diff-delete-bg` defined for light/dark in `json.css`, and `--on-success` defined across `cron.css`, `crypto.css`, `diff.css`, and `json.css` |
-| APP-6 | Low | V | Apps | Dead chrome overrides | `--header-h: 121px` in `app-chrome.css` is restated by each app after its own `--header-h: 57px` (`crypto.css`); `--chrome-max-width` in `app-chrome.css` is never set by an app | None (each app restates it) | Delete |
+| APP-5 | Low | V | Apps | Tokens referenced but never defined | `var(--accent-soft-border, var(--border))` in the old `cron.css`; `var(--diff-insert-bg, ...)` and `var(--diff-delete-bg, ...)` in `json.css` (diff names them `--diff-ins-bg`, `--diff-del-bg`) | The light-only fallback always paints | Define, or use the existing names - **done 2026-11-12**: `--accent-soft-border` defined in `cron.css`, since removed with `/cron` (ADR-041), `--diff-insert-bg` and `--diff-delete-bg` defined for light/dark in `json.css`, and `--on-success` defined in `diff.css` and `json.css` |
+| APP-6 | Low | V | Apps | Dead chrome overrides | `--header-h: 121px` in `app-chrome.css` is restated by each app after its own `--header-h: 57px` (`json.css`); `--chrome-max-width` in `app-chrome.css` is never set by an app | None (each app restates it) | Delete |
 | APP-7 | Low | V | Apps | Different no-preference defaults | `prefers-color-scheme: light` in `js/app-shared/theme-prepaint.js` vs the SPA's dark query (`prefersDarkScheme` in `js/config.js`) | Light SPA, dark apps for the same visitor | Pick one - **done 2026-11-12**: `theme-prepaint.js` now queries `(prefers-color-scheme: dark)` so no-preference resolves to `"light"` matching the SPA |
-| APP-8 | Low | V | Apps | Light-palette colours in the dark theme | `.badge-sha256` in `crypto.css`; `.jwt-notice` in `crypto.css` | Pale washes on a dark ground | Tokenise with dark values |
+| APP-8 | Low | V | Apps | Light-palette colours in the dark theme | `.badge-sha256` in `crypto.css`; `.jwt-notice` in `crypto.css` | Pale washes on a dark ground | Tokenise with dark values - **done 2026-12-30**: `crypto.css` was removed with `/crypto` (ADR-041) |
 
 ---
 
@@ -662,7 +660,7 @@ body-level layers).
 
 **Files.** SPA counts cover `styles.css`, `activity.css`, `chat.css`,
 `auth-modal.css`, `admin.css` and `privacy.css`; app counts cover `app-chrome.css`, `app-shared.css`,
-`arcade.css`, `cron.css`, `crypto.css`, `diff.css` and `json.css`. `fonts.css`
+`arcade.css`, `diff.css` and `json.css`. `fonts.css`
 is generated and excluded. JS counts cover `frontend/js/**` except `vendor/`
 and `tests/`, with comments stripped.
 

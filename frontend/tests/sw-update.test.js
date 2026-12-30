@@ -369,4 +369,66 @@ describe("Service worker navigation cache", () => {
       assert.ok(stored.has(href), `sw.js must still cache ${href}`);
     }
   });
+
+  it("leaves the apps of apps/shelf/ to their own workers, and still caches those that are here (ADR-041)", async () => {
+    const fs = await import("node:fs");
+    const vm = await import("node:vm");
+    const source = fs.readFileSync(new URL("../sw.js", import.meta.url), "utf8");
+    const listeners = {};
+    const stored = new Map();
+    const cache = {
+      put: async (key, response) => {
+        stored.set(typeof key === "string" ? key : key.url, response);
+      },
+      match: async (key) => stored.get(typeof key === "string" ? key : key.url),
+    };
+    const context = vm.createContext({
+      self: {
+        addEventListener: (type, fn) => {
+          listeners[type] = fn;
+        },
+      },
+      caches: { open: async () => cache, match: async (key) => cache.match(key) },
+      fetch: async () => new Response("body", { status: 200 }),
+      location: { origin: "https://rjasti.com" },
+      URL,
+      Response,
+      Headers,
+      Promise,
+      Date,
+      console,
+    });
+    vm.runInContext(source, context);
+    const send = (href, mode) => {
+      let responded = null;
+      listeners.fetch({
+        request: { url: href, method: "GET", mode, headers: new Headers() },
+        respondWith: (promise) => {
+          responded = promise;
+        },
+      });
+      return responded;
+    };
+
+    for (const app of fs
+      .readdirSync(new URL("../../apps/shelf", import.meta.url))
+      .filter((name) => name.endsWith(".html"))) {
+      const href = `https://rjasti.com/${app.replace(".html", "")}`;
+      assert.equal(send(href, "navigate"), null, `sw.js must not intercept ${href}`);
+    }
+    for (const href of [
+      "https://rjasti.com/shelf/theme.js",
+      "https://rjasti.com/shelf/cron-abc12345.js",
+      "https://rjasti.com/shelf-sw.js",
+      "https://rjasti.com/cron-search.worker-abc12345.js",
+    ]) {
+      assert.equal(send(href, "no-cors"), null, `sw.js must not intercept ${href}`);
+    }
+    assert.equal(stored.size, 0, "sw.js must not cache what another worker keeps");
+    assert.ok(send("https://rjasti.com/arcade", "navigate"), "sw.js must still serve /arcade");
+    assert.ok(
+      send("https://rjasti.com/cron-tile-640-abc12345.webp", "no-cors"),
+      "the Apps page's pictures are the SPA's",
+    );
+  });
 });

@@ -58,6 +58,7 @@ superseded` section, and cut the body back to a summary.
 | 038 | Quant uses an independent React, TypeScript, and Vite frontend isolated in `quant/` | Accepted |
 | 039 | Four React applications on one backend, migrated page by page | Amended (the Portfolio stays in `frontend/`) |
 | 040 | One look for the portfolio, Instrument: solid grey panels, one loud colour, neutral grounds | Accepted |
+| 041 | The app shelf in React: one package, a prerendered page for each app, no network | Accepted |
 
 ---
 
@@ -1960,3 +1961,57 @@ fill. The owner chose this look from three mock-ups.
   (`apps/admin/`, `.claude/specs/2026-12-29-admin-instrument.md`). It has tokens of its
   own, since the apps share no UI (ADR-039). Hunter and Quant keep theirs.
 - `site-backdrop.*` and the two scripts for it are unused and still in the tree.
+
+---
+
+## ADR-041: The app shelf in React: one package, a prerendered page for each app, no network
+
+**Status**: Accepted (amends ADR-001 for the pages of the Apps section; extends ADR-039)
+
+### Context
+The Apps section leads to seven pages: Cron & Regex, Crypto, JSON, Diff, Arcade,
+Champions League and World Cup. Each was its own vanilla page with its own colours,
+header and copies of the same helpers. The owner asked for all seven to be redesigned
+from scratch in React, chose a design for each from mock-ups, and left it open whether a
+page should be all React or a mix.
+
+### Decision
+- **One package, `apps/shelf/`, and one HTML page for each app** at the address it always
+  had (`/cron`, `/crypto`, …). A page loads its own app and the frame, never another app.
+- **A mix.** React draws the page and holds its state. What computes (cron, regular
+  expressions, digests, tokens, time) is plain TypeScript in `src/engines/`, which knows
+  nothing of React or the page and is tested without either.
+- **Every page is written out at build time and then taken over by React**, so it can be
+  read before its script runs and without it.
+- **No network.** The policy says `connect-src 'none'`. There is no `style` attribute, no
+  inline script, no raw HTML and no `eval`. `react` and `react-dom` are the only packages
+  a visitor downloads.
+- **Each page has a worker of its own** (`/shelf-sw.js`, scope `/cron`, `/crypto`, …), so
+  it opens offline. The portfolio's worker leaves these addresses alone.
+- **What a visitor writes to be run is run off the page.** A regular expression can take
+  years and cannot be interrupted, and a link can carry one, so it runs in a web worker that
+  is ended after a second.
+- **Pages move in three releases**: Cron and Crypto; JSON and Diff; the two predictors and
+  the Arcade. A page's old files leave `frontend/` in the release that replaces it. The
+  deploy copies `apps/shelf/dist/` over the portfolio's build and refuses a file name both
+  hold.
+
+### Rationale
+| Decision | Alternative rejected | Why |
+| :--- | :--- | :--- |
+| One package with a page each | A package for each app | Seven lockfiles and CI jobs for pages that share a frame, a build and a policy |
+| One page for each app | One single-page app with a router | An app would carry the others' code, and the addresses are already separate pages |
+| Engines without React | Hooks and components that compute | The old page's tests could be carried over and prove the results are the same |
+| Prerender and hydrate | A client-only shell | First paint, search metadata and reading without scripts are what the old pages had |
+| CSS Modules and custom properties | Tailwind, as in Admin and Quant | Each page has a look of its own, so shared utility classes would share little |
+| A worker for each page | The portfolio's own worker | Its list is written by the portfolio's build, which no longer holds these pages |
+
+### Consequences
+- A page's script grows from 10-13 KiB to 86-90 KiB gzipped, most of it React. The
+  budget is 110 KiB a page, and the page is readable before any of it arrives.
+- Links, storage keys and addresses of the old pages keep working; tests hold a list of
+  them taken from the old code.
+- Until the last release the shelf is served from two places, `frontend/` and
+  `apps/shelf/`. A test checks that every app is in exactly one.
+- `app-chrome.css`, `app-shared.css` and `js/app-shared/` stay in `frontend/` until JSON,
+  Diff and the Arcade have moved.

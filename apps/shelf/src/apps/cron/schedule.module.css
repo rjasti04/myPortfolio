@@ -1,0 +1,476 @@
+.schedule {
+  display: grid;
+  gap: 18px clamp(28px, 4vw, 56px);
+}
+
+/* The sentence */
+
+.sentence h2 {
+  font-size: clamp(32px, 4.5vw, 60px);
+  font-weight: 800;
+  font-stretch: 80%;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+
+.sentence[data-size="medium"] h2 {
+  font-size: clamp(27px, 3.6vw, 48px);
+}
+
+.sentence[data-size="long"] h2 {
+  font-size: clamp(21px, 2.3vw, 30px);
+  line-height: 1.12;
+  letter-spacing: -0.01em;
+}
+
+/* The expression */
+
+.entry {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.exprRow {
+  composes: row from "./controls.module.css";
+}
+
+.expr {
+  composes: big from "./controls.module.css";
+  padding: 0 12px;
+}
+
+.expr[aria-invalid="true"] {
+  border-style: dashed;
+}
+
+.copy {
+  composes: copy from "./controls.module.css";
+}
+
+.error {
+  composes: error from "./controls.module.css";
+}
+
+.chips {
+  composes: chips from "./controls.module.css";
+}
+
+.presets {
+  composes: chips strip from "./controls.module.css";
+}
+
+.chip {
+  composes: chip from "./controls.module.css";
+}
+
+.textButton {
+  composes: textButton from "./controls.module.css";
+}
+
+/* The dial */
+
+.clock {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: center;
+  align-self: center;
+  width: 100%;
+}
+
+.clock figcaption {
+  color: var(--muted);
+  font-size: 15px;
+  text-align: center;
+}
+
+.dial {
+  display: block;
+  width: 100%;
+  max-width: 560px;
+  height: auto;
+  font-family: var(--font);
+  user-select: none;
+}
+
+.rim {
+  fill: var(--rim);
+}
+
+.face {
+  fill: var(--surface);
+}
+
+.track {
+  fill: var(--surface-ink);
+  fill-opacity: 0.07;
+}
+
+.ring {
+  fill: var(--red);
+}
+
+.tick,
+.tickFirst {
+  fill: none;
+  stroke: var(--surface);
+  stroke-width: 2;
+}
+
+.tickFirst {
+  stroke-width: 4;
+}
+
+.hourMark,
+.quarterMark {
+  stroke: var(--rim);
+  stroke-width: 3;
+}
+
+.quarterMark {
+  stroke-width: 7;
+}
+
+.numeral,
+.word {
+  fill: var(--surface-ink);
+  font-size: 19px;
+  font-weight: 700;
+}
+
+.word {
+  stroke: var(--surface);
+  stroke-width: 14;
+  stroke-linejoin: round;
+  font-size: 18px;
+  font-weight: 600;
+  paint-order: stroke;
+}
+
+.hand {
+  stroke: var(--surface-ink);
+  stroke-width: 9;
+  stroke-linecap: round;
+}
+
+.hub {
+  fill: var(--surface-ink);
+}
+
+.hubDot {
+  fill: var(--bg);
+}
+
+.grip {
+  fill: transparent;
+  cursor: grab;
+  touch-action: none;
+}
+
+.grip:active {
+  cursor: grabbing;
+}
+
+@media (hover: hover) {
+  .grip:hover {
+    fill: var(--surface-ink);
+    fill-opacity: 0.05;
+  }
+}
+
+/* Days and fields */
+
+.controls {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+}
+
+.controls h3 {
+  margin-bottom: 8px;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 8px;
+}
+
+.day {
+  min-height: 52px;
+  padding: 0;
+  border: 3px solid var(--line);
+  border-radius: var(--radius);
+  background: transparent;
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.day:hover:not(:disabled) {
+  background: var(--hover);
+}
+
+.day[aria-pressed="true"] {
+  background: var(--red);
+  color: var(--on-red);
+}
+
+.day:disabled {
+  opacity: 0.5;
+}
+
+.dayNote {
+  margin-top: 8px;
+  font-size: 15px;
+}
+
+.fields {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.fieldRow {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 12px 16px;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  font-size: 15px;
+}
+
+.fieldActive {
+  composes: field;
+}
+
+.field input {
+  width: 100%;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  border-bottom: 3px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+  font: 600 20px/1.2 var(--mono);
+  text-overflow: ellipsis;
+}
+
+.fieldActive > span:first-child {
+  font-weight: 700;
+}
+
+.fieldActive input {
+  border-bottom-color: var(--red);
+}
+
+.meaning {
+  min-height: 2.6em;
+  margin-top: 5px;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+/* The runs */
+
+.runs {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+  padding-top: 16px;
+  border-top: 3px solid var(--line);
+}
+
+.runsHead {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 40px;
+  align-items: flex-end;
+  justify-content: space-between;
+}
+
+.next {
+  display: grid;
+  grid-template-columns: auto auto;
+  column-gap: 14px;
+  align-items: center;
+  justify-content: start;
+}
+
+.next h3 {
+  grid-column: 1 / -1;
+  font-size: 16px;
+  font-weight: 400;
+}
+
+.next p {
+  min-height: 1.15em;
+  font-size: 30px;
+  font-weight: 800;
+  line-height: 1.15;
+}
+
+.zone {
+  display: flex;
+  flex-direction: column;
+  font-size: 15px;
+}
+
+.zone select {
+  width: 340px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  border-bottom: 3px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.zone option {
+  background: var(--surface);
+  color: var(--surface-ink);
+  font-weight: 400;
+}
+
+.days {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px 40px;
+}
+
+.days h4 {
+  margin-bottom: 4px;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.times {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 24px;
+}
+
+.times li {
+  display: flex;
+  flex-direction: column;
+  min-width: 72px;
+}
+
+.times time {
+  font-size: 19px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.times span {
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.runs .change {
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+  padding: 2px 8px 2px 6px;
+  border-radius: var(--radius);
+  background: var(--red);
+  color: var(--on-red);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.changeNote {
+  display: flex;
+  gap: 8px;
+  max-width: 78ch;
+}
+
+.changeNote svg {
+  flex: none;
+  margin-top: 3px;
+}
+
+.iso summary {
+  width: fit-content;
+  min-height: 44px;
+  align-content: center;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.iso pre {
+  overflow-x: auto;
+  font-size: 15px;
+  line-height: 1.7;
+}
+
+@media (width < 760px) {
+  .zone,
+  .zone select {
+    width: 100%;
+  }
+
+  .weekdays {
+    gap: 5px;
+  }
+
+  .day {
+    min-height: 48px;
+    border-width: 2px;
+    font-size: 15px;
+  }
+
+  .fieldRow {
+    grid-template-columns: repeat(6, 1fr);
+  }
+
+  .field {
+    grid-column: span 2;
+  }
+
+  .field:nth-child(n + 4) {
+    grid-column: span 3;
+  }
+
+  .meaning {
+    min-height: 1.3em;
+  }
+}
+
+@media (width >= 960px) {
+  .schedule {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
+    grid-template-rows: auto auto 1fr auto;
+    align-items: start;
+  }
+
+  .sentence,
+  .entry,
+  .controls {
+    grid-column: 2;
+  }
+
+  /* The clock stands beside all three. */
+  .clock {
+    grid-row: 1 / 4;
+    grid-column: 1;
+  }
+
+  .runs {
+    grid-column: 1 / -1;
+  }
+}

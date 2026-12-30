@@ -4,254 +4,142 @@
 <head>
   <meta charset="UTF-8">
   <title>Open Graph card — Cron &amp; Regex Visualizer</title>
-  <link rel="stylesheet" href="card.css">
+  <!-- The look of apps/shelf/src/apps/cron/theme.css, with the page's own fonts and dial. -->
   <style>
+    @font-face {
+      font-family: Archivo;
+      font-weight: 400 800;
+      font-stretch: 80% 100%;
+      src: url(../../apps/shelf/src/assets/fonts/archivo-latin.woff2) format("woff2");
+    }
+
+    @font-face {
+      font-family: "Geist Mono";
+      font-weight: 400 600;
+      src: url(../../apps/shelf/src/assets/fonts/geist-mono-latin.woff2) format("woff2");
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+    }
+
+    body {
+      width: 1200px;
+      height: 630px;
+      background: #ffcf24;
+      color: #171407;
+      font-family: Archivo, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+
     .card {
-      background: linear-gradient(160deg, #090d16 0%, #131d31 100%);
-      color: #f8fafc;
-    }
-
-    .glow-cron {
-      width: 700px;
-      height: 700px;
-      top: -300px;
-      left: -180px;
-      background: radial-gradient(circle, rgba(16, 185, 129, 0.26), transparent 66%);
-    }
-
-    .glow-regex {
-      width: 650px;
-      height: 650px;
-      bottom: -280px;
-      right: -120px;
-      background: radial-gradient(circle, rgba(139, 92, 246, 0.24), transparent 66%);
-    }
-
-    .rule {
-      background: linear-gradient(90deg, #10b981, #3b82f6 50%, #8b5cf6);
-    }
-
-    .eyebrow {
-      color: #34d399;
-    }
-
-    .left {
-      width: 580px;
-    }
-
-    .title {
-      font-size: 64px;
-      font-weight: 800;
-      letter-spacing: -0.03em;
-      line-height: 1.05;
-      margin-bottom: 8px;
-      background: linear-gradient(135deg, #ffffff 40%, #cbd5e1);
-      -webkit-background-clip: text;
-      -webkit-text-fill-color: transparent;
-    }
-
-    .subtitle {
-      font-size: 26px;
-      font-weight: 700;
-      color: #a78bfa;
-      letter-spacing: -0.01em;
-      margin-bottom: 16px;
-    }
-
-    .lead {
-      font-size: 19px;
-      line-height: 1.5;
-      color: #94a3b8;
-      margin-bottom: 24px;
-    }
-
-    .chips {
       display: flex;
-      flex-wrap: wrap;
-      gap: 10px;
-    }
-
-    .chip {
-      display: inline-flex;
+      gap: 52px;
       align-items: center;
-      padding: 6px 14px;
-      border-radius: 999px;
-      font-size: 14px;
-      font-weight: 600;
-      background: rgba(255, 255, 255, 0.07);
-      border: 1px solid rgba(255, 255, 255, 0.12);
-      color: #e2e8f0;
+      width: 1200px;
+      height: 630px;
+      padding: 0 56px;
+      overflow: hidden;
     }
 
-    .chip.green {
-      background: rgba(16, 185, 129, 0.15);
-      border-color: rgba(16, 185, 129, 0.35);
-      color: #34d399;
-    }
-
-    .chip.purple {
-      background: rgba(139, 92, 246, 0.15);
-      border-color: rgba(139, 92, 246, 0.35);
-      color: #c084fc;
-    }
-
-    /* Right Preview Mockup */
-    .art {
+    .text {
       flex: 1;
-      display: flex;
-      flex-direction: column;
-      gap: 18px;
-      justify-content: center;
     }
 
-    .mockup-card {
-      background: rgba(19, 29, 49, 0.75);
-      border: 1px solid rgba(255, 255, 255, 0.12);
-      border-radius: 14px;
-      padding: 20px 24px;
-      box-shadow: 0 16px 36px rgba(0, 0, 0, 0.45);
-      backdrop-filter: blur(12px);
+    h1 {
+      font-size: 92px;
+      font-weight: 800;
+      font-stretch: 80%;
+      line-height: 0.95;
+      letter-spacing: -0.02em;
     }
 
-    .mockup-header {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      margin-bottom: 12px;
-    }
-
-    .mockup-badge {
-      font-size: 12px;
-      font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: 0.05em;
-      padding: 3px 10px;
-      border-radius: 6px;
-    }
-
-    .badge-cron {
-      background: rgba(16, 185, 129, 0.2);
-      color: #34d399;
-      border: 1px solid rgba(16, 185, 129, 0.3);
-    }
-
-    .badge-regex {
-      background: rgba(139, 92, 246, 0.2);
-      color: #c084fc;
-      border: 1px solid rgba(139, 92, 246, 0.3);
-    }
-
-    .code-box {
-      font-family: ui-monospace, "SF Mono", monospace;
-      font-size: 20px;
-      font-weight: 700;
-      color: #38bdf8;
-      background: rgba(0, 0, 0, 0.35);
-      border: 1px solid rgba(255, 255, 255, 0.08);
-      border-radius: 8px;
-      padding: 10px 14px;
-      margin-bottom: 10px;
-    }
-
-    .mockup-desc {
-      font-size: 15px;
+    .sentence {
+      margin-top: 22px;
+      font-size: 31px;
       font-weight: 600;
-      color: #cbd5e1;
+      line-height: 1.25;
     }
 
-    .regex-tokens-preview {
-      display: flex;
-      gap: 6px;
-      margin-top: 8px;
+    .field {
+      display: inline-block;
+      margin-top: 26px;
+      padding: 14px 22px;
+      border: 4px solid #171407;
+      border-radius: 6px;
+      background: #fffdf4;
+      font: 600 33px "Geist Mono", monospace;
+      white-space: pre;
     }
 
-    .tok-p {
-      padding: 3px 8px;
-      border-radius: 4px;
-      font-family: ui-monospace, monospace;
-      font-size: 13px;
+    .pattern {
+      border-color: #e8482b;
+      font-size: 25px;
+    }
+
+    mark {
+      background: #ffb3a1;
+      color: inherit;
+    }
+
+    .url {
+      margin-top: 34px;
+      font-size: 27px;
       font-weight: 700;
     }
 
-    .tp-group { background: rgba(192, 132, 252, 0.25); color: #c084fc; }
-    .tp-class { background: rgba(56, 189, 248, 0.25); color: #38bdf8; }
-    .tp-quant { background: rgba(251, 146, 60, 0.25); color: #fb923c; }
-
-    .footer {
-      border-top: 1px solid rgba(255, 255, 255, 0.1);
-      padding-top: 18px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
+    svg {
+      flex: none;
+      width: 520px;
+      height: 520px;
+      font-family: Archivo, sans-serif;
     }
 
-    .footer .url {
-      font-size: 17px;
-      font-weight: 700;
-      color: #f8fafc;
-    }
-
-    .footer .meta {
-      font-size: 15px;
-      color: #94a3b8;
-    }
+    .rim, .hub { fill: #171407; }
+    .face, .hubDot { fill: #fffdf4; }
+    .track { fill: #171407; fill-opacity: 0.07; }
+    .ring { fill: #e8482b; }
+    .tick, .tickFirst { stroke: #fffdf4; stroke-width: 2.4; }
+    .tickFirst { stroke-width: 4; }
+    .hourMark { stroke: #171407; stroke-width: 4; }
+    .quarterMark { stroke: #171407; stroke-width: 9; }
+    .hand { stroke: #171407; stroke-width: 9; stroke-linecap: round; }
+    .word, .numeral { font-size: 20px; font-weight: 700; }
+    .word { stroke: #fffdf4; stroke-width: 12; paint-order: stroke; }
   </style>
 </head>
 
 <body>
   <div class="card">
-    <div class="glow glow-cron"></div>
-    <div class="glow glow-regex"></div>
-
-    <div class="body">
-      <div class="left">
-        <div class="rule"></div>
-        <div class="eyebrow">Logic Inspector &bull; Developer Utility</div>
-        <h1 class="title">Logic Inspector</h1>
-        <div class="subtitle">Cron &amp; Regex Visualizer</div>
-        <p class="lead">Human-language cron translation, interactive trigger timeline, and real-time regex pattern matcher with syntax color-coding &amp; capture group breakdowns.</p>
-        <div class="chips">
-          <span class="chip green">5-Part POSIX Cron</span>
-          <span class="chip purple">ECMAScript RegExp</span>
-          <span class="chip">Trigger Timeline</span>
-          <span class="chip">Zero Dependencies</span>
-        </div>
-      </div>
-
-      <div class="art">
-        <div class="mockup-card">
-          <div class="mockup-header">
-            <span class="mockup-badge badge-cron">Cron Schedule</span>
-            <span style="font-size: 13px; color: #34d399; font-weight: 600;">Next in 12m</span>
-          </div>
-          <div class="code-box">*/15 9-17 * * 1-5</div>
-          <div class="mockup-desc">&ldquo;Every 15 minutes, between 09:00 AM and 05:59 PM, Monday through Friday&rdquo;</div>
-        </div>
-
-        <div class="mockup-card">
-          <div class="mockup-header">
-            <span class="mockup-badge badge-regex">Regex Matcher</span>
-            <span style="font-size: 13px; color: #c084fc; font-weight: 600;">2 matches (0.4ms)</span>
-          </div>
-          <div class="code-box" style="color: #c084fc;">/(?&lt;year&gt;\d{4})-(?&lt;month&gt;\d{2})/g</div>
-          <div class="regex-tokens-preview">
-            <span class="tok-p tp-group">(?&lt;year&gt;</span>
-            <span class="tok-p tp-class">\d</span>
-            <span class="tok-p tp-quant">{4}</span>
-            <span class="tok-p tp-group">)</span>
-            <span class="tok-p tp-group">(?&lt;month&gt;</span>
-            <span class="tok-p tp-class">\d</span>
-            <span class="tok-p tp-quant">{2}</span>
-            <span class="tok-p tp-group">)</span>
-          </div>
-        </div>
-      </div>
+    <div class="text">
+      <h1>Cron &amp; Regex Visualizer</h1>
+      <p class="sentence">Every 15 minutes, from 9:00 AM to 5:45 PM, Monday through Friday</p>
+      <p class="field">*/15 9-17 * * 1-5</p>
+      <p class="field pattern">/\d+/g  Room <mark>204</mark>, floor <mark>3</mark></p>
+      <p class="url">rjasti.com/cron</p>
     </div>
-
-    <div class="footer">
-      <span class="url">rjasti.com/cron</span>
-      <span class="meta">POSIX 5-Part Cron &bull; Timeline &bull; ECMAScript RegExp &bull; Capture Groups</span>
-    </div>
+    <svg class="dial" viewBox="-250 -250 500 500" aria-hidden="true">
+        <circle class="rim" r="246" />
+        <circle class="face" r="234" />
+        <path class="track" d="M0 -196 A196 196 0 0 1 0 196 L0 134 A134 134 0 0 0 0 -134 Z M0 196 A196 196 0 0 1 0 -196 L0 -134 A134 134 0 0 0 0 134 Z" />
+        <path class="ring" d="M138.6 138.6 A196 196 0 0 1 -196 0 L-134 0 A134 134 0 0 0 94.8 94.8 Z" />
+        <path class="tickFirst" d="M97.4 100.5L132.2 136.4M68.1 122.3L92.4 166M34.1 135.8L46.3 184.3M-2.2 140L-3 190M-38.4 134.6L-52.1 182.7M-71.9 120.1L-97.6 163M-100.5 97.4L-136.4 132.2M-122.3 68.1L-166 92.4M-135.8 34.1L-184.3 46.3" />
+        <path class="tick" d="M90.6 106.7L114 134.1M83.5 112.4L104.9 141.3M75.9 117.6L95.5 147.9M59.9 126.5L75.4 159.1M51.5 130.2L64.8 163.6M42.9 133.3L53.9 167.5M25.2 137.7L31.6 173.1M16.1 139.1L20.2 174.8M7 139.8L8.8 175.8M-11.3 139.5L-14.3 175.4M-20.5 138.5L-25.7 174.1M-29.5 136.9L-37 172.1M-47.1 131.8L-59.2 165.8M-55.6 128.5L-69.9 161.5M-63.9 124.6L-80.3 156.6M-79.6 115.2L-100.1 144.8M-87 109.7L-109.3 137.9M-94 103.8L-118.1 130.5M-106.7 90.6L-134.1 114M-112.4 83.5L-141.3 104.9M-117.6 75.9L-147.9 95.5M-126.5 59.9L-159.1 75.4M-130.2 51.5L-163.6 64.8M-133.3 42.9L-167.5 53.9M-137.7 25.2L-173.1 31.6M-139.1 16.1L-174.8 20.2M-139.8 7L-175.8 8.8" />
+        <path class="quarterMark" d="M0 -214L0 -234M214 0L234 0M0 214L0 234M-214 0L-234 0" />
+        <path class="hourMark" d="M58 -216.4L60.6 -226M112 -194L117 -202.6M158.4 -158.4L165.5 -165.5M194 -112L202.6 -117M216.4 -58L226 -60.6M216.4 58L226 60.6M194 112L202.6 117M158.4 158.4L165.5 165.5M112 194L117 202.6M58 216.4L60.6 226M-58 216.4L-60.6 226M-112 194L-117 202.6M-158.4 158.4L-165.5 165.5M-194 112L-202.6 117M-216.4 58L-226 60.6M-216.4 -58L-226 -60.6M-194 -112L-202.6 -117M-158.4 -158.4L-165.5 -165.5M-112 -194L-117 -202.6M-58 -216.4L-60.6 -226" />
+        <path class="hand" d="M0 0V-150" transform="rotate(117)" />
+        <text class="word" x="0" y="-94" text-anchor="middle">Midnight</text>
+        <text class="numeral" x="147.8" y="-141.8" text-anchor="middle">3</text>
+        <text class="word" x="92" y="6" text-anchor="middle">6 AM</text>
+        <text class="numeral" x="147.8" y="153.8" text-anchor="middle">9</text>
+        <text class="word" x="0" y="106" text-anchor="middle">Noon</text>
+        <text class="numeral" x="-147.8" y="153.8" text-anchor="middle">3</text>
+        <text class="word" x="-92" y="6" text-anchor="middle">6 PM</text>
+        <text class="numeral" x="-147.8" y="-141.8" text-anchor="middle">9</text>
+        <circle class="hub" r="13" />
+        <circle class="hubDot" r="5" />
+      </svg>
   </div>
 </body>
 

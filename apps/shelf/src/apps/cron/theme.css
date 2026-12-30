@@ -1,0 +1,62 @@
+/* The Dial: a station clock on yellow, and the same clock at night. */
+
+@font-face {
+  font-family: Archivo;
+  font-weight: 400 800;
+  font-stretch: 80% 100%;
+  font-display: swap;
+  src: url("../../assets/fonts/archivo-latin.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Geist Mono";
+  font-weight: 400 600;
+  font-display: swap;
+  src: url("../../assets/fonts/geist-mono-latin.woff2") format("woff2");
+}
+
+:root {
+  --font: Archivo, "Helvetica Neue", Arial, sans-serif;
+  --mono: "Geist Mono", ui-monospace, Menlo, Consolas, monospace;
+
+  --bg: #ffcf24;
+  --ink: #171407;
+  --muted: #443c10;
+  --line: #171407;
+  --surface: #fffdf4;
+  --surface-ink: #171407;
+  --red: #e8482b;
+  --on-red: #171407;
+  --hover: rgb(23 20 7 / 9%);
+  --focus: #171407;
+  --rim: #171407;
+  --mark: #ffb3a1;
+
+  --radius: 4px;
+  --target: 44px;
+  --control-border: 2px solid var(--line);
+  --panel-border: 3px solid var(--line);
+  --tab-on-bg: var(--ink);
+  --tab-on-ink: var(--bg);
+
+  --header-padding: 12px clamp(16px, 3vw, 44px);
+  --main-padding: 8px clamp(16px, 3vw, 44px) 32px;
+  --footer-padding: 8px clamp(16px, 3vw, 44px) 20px;
+}
+
+:root[data-theme="dark"] {
+  --bg: #17150c;
+  --ink: #fff3c4;
+  --muted: #cfc395;
+  --line: #ffcf24;
+  --surface: #242013;
+  --surface-ink: #fff3c4;
+  --red: #ff6a4d;
+  --on-red: #17150c;
+  --hover: rgb(255 207 36 / 14%);
+  --focus: #ffcf24;
+  --rim: #ffcf24;
+  --mark: #7a2a18;
+  --tab-on-bg: #ffcf24;
+  --tab-on-ink: #17150c;
+}

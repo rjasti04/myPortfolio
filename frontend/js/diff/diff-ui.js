@@ -20,7 +20,7 @@ import { refineChanges } from "./diff-refine.js";
 import { writePatch, parsePatch, patchToView } from "./diff-patch.js";
 import { renderDiff } from "./diff-render.js";
 
-/** Matches /crypto and /json — larger inputs are refused, never truncated. */
+/** Matches /json — larger inputs are refused, never truncated. */
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 
 /** Below this width a side-by-side diff stops being readable. */

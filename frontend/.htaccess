@@ -140,10 +140,16 @@
     Header set Cache-Control "public, max-age=31536000, immutable"
   </FilesMatch>
 
+  # The web workers of apps/shelf/ (ADR-041). A worker goes by the policy of its own
+  # response, not by its page's, and these need nothing: they compute and answer.
+  <FilesMatch "\.worker-[A-Za-z0-9_-]+\.js$">
+    Header always set Content-Security-Policy "default-src 'none'"
+  </FilesMatch>
+
   # Service workers must update promptly to refresh the PWA cache manifest
-  <Files "sw.js">
+  <FilesMatch "^(shelf-)?sw\.js$">
     Header set Cache-Control "no-cache, no-store, must-revalidate"
-  </Files>
+  </FilesMatch>
   
   # No cache for HTML
   <FilesMatch "\.(html|htm)$">
