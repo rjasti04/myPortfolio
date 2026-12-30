@@ -7868,6 +7868,15 @@ header.scrolled .logo-text:hover {
   background: radial-gradient(circle, var(--bg-dot) 1px, transparent 1.2px) 0 0 / 22px 22px;
 }
 
+/* Plain ground on phones and upright screens. The width half keeps it plain when
+   a phone's keyboard makes the viewport wider than it is tall. The layer stays and
+   paints --bg: without it the browser smooths the text above differently. */
+@media (width <= 768px), (orientation: portrait) {
+  .site-backdrop {
+    background: var(--bg);
+  }
+}
+
 @media print {
   .site-backdrop {
     display: none;

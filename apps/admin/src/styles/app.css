@@ -105,6 +105,10 @@
     @media (width >= 64rem) {
       scroll-padding-block: 5.5rem 1.5rem;
     }
+    /* Plain ground on phones and upright screens. The width keeps it so with a phone's keyboard open. */
+    @media (width <= 48rem), (orientation: portrait) {
+      background-image: none;
+    }
   }
   body {
     font-size: var(--text-base);
