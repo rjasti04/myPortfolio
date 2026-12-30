@@ -16,8 +16,8 @@ Enforces rules documented in .claude/rules/design-system.md:
 
 Exemptions:
 - Standalone tournament predictors (`ucl.html`, `worldcup.html`) are exempt per ADR-016.
-- Legacy dev tool pages (`diff.html`, `json.html`) declare
-  their own vocabulary per design-system.md#app-pages-speak-another-vocabulary.
+- `arcade.html` declares its own vocabulary, per
+  design-system.md#app-pages-speak-another-vocabulary.
 
 Usage:
     python scripts/check_ui_standards.py

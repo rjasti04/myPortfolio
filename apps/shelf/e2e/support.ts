@@ -5,6 +5,8 @@ import { test as base, expect, type Page } from "@playwright/test";
 export const VIEWS = {
   "/cron": ["cron", "regex"],
   "/crypto": ["encoders", "generators", "jwt", "time"],
+  "/json": ["recipe"],
+  "/diff": ["compare", "patch"],
 } as const;
 
 export const everyView = Object.entries(VIEWS).flatMap(([path, tabs]) => tabs.map((tab) => `${path}#${tab}`));

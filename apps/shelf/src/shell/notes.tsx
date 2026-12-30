@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { copyText } from "./clipboard.ts";
 import { Icon } from "./Icon.tsx";
 import styles from "./shell.module.css";
@@ -27,7 +27,8 @@ function set(next: Partial<Notices>): void {
 
 /** Says something at the foot of the page, with a way back when there is one. */
 export const notify = (text: string, undo?: () => void) => set({ note: { id: (lastId += 1), text, undo } });
-const announce = (text: string) => set({ said: { id: (lastId += 1), text } });
+/** Says something to a screen reader alone, where everybody else sees it happen. */
+export const announce = (text: string) => set({ said: { id: (lastId += 1), text } });
 
 const subscribe = (listener: () => void) => {
   listeners.add(listener);
@@ -41,6 +42,8 @@ export function Notes() {
     () => NONE,
   );
   const [isHeld, setIsHeld] = useState(false);
+  /** Where the keyboard was before it came here. */
+  const from = useRef<EventTarget | null>(null);
 
   useEffect(() => {
     if (!note || isHeld) return;
@@ -61,6 +64,11 @@ export function Notes() {
   const close = () => {
     setIsHeld(false);
     set({ note: null });
+    // The buttons go with the message, and the keyboard would start again at the top of the page.
+    const back = from.current;
+    window.setTimeout(() => {
+      if (back instanceof HTMLElement && back.isConnected) back.focus({ preventScroll: true });
+    });
   };
   return (
     <>
@@ -71,7 +79,10 @@ export function Notes() {
         className={note ? styles.note : "visually-hidden"}
         onPointerEnter={() => setIsHeld(true)}
         onPointerLeave={() => setIsHeld(false)}
-        onFocus={() => setIsHeld(true)}
+        onFocus={(event) => {
+          setIsHeld(true);
+          if (!event.currentTarget.contains(event.relatedTarget)) from.current = event.relatedTarget;
+        }}
         onBlur={() => setIsHeld(false)}
       >
         <p role="status">{note && <span key={note.id}>{note.text}</span>}</p>

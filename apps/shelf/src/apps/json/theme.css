@@ -1,0 +1,114 @@
+/* The Recipe: cards on a deep green table, joined by a line. */
+
+@font-face {
+  font-family: Outfit;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("../../assets/fonts/outfit-latin.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Geist Mono";
+  font-weight: 400 600;
+  font-display: swap;
+  src: url("../../assets/fonts/geist-mono-latin.woff2") format("woff2");
+}
+
+:root {
+  --font: Outfit, "Segoe UI", Arial, sans-serif;
+  --mono: "Geist Mono", ui-monospace, Menlo, Consolas, monospace;
+
+  --bg: #0f3d3a;
+  --ink: #fff;
+  --muted: #cfe3e0;
+  --line: #38706b;
+  --thread: #6fa39d;
+  --yellow: #ffd35c;
+  --on-yellow: #0f3d3a;
+  --button: #1f5753;
+  --hover: rgb(255 255 255 / 11%);
+  --focus: #ffd35c;
+
+  --card: #fff;
+  --card-ink: #10201f;
+  --card-muted: #4b5e5c;
+  --card-line: #7d9491;
+  --card-soft: #d3e5e2;
+  --card-hover: #e6efed;
+  --card-focus: #0b6157;
+  --bad: #a3221a;
+  --bad-soft: #fbe3df;
+
+  --code-line: 22px;
+  --code-bg: #eef3f2;
+  --code-ink: #10201f;
+  --code-muted: #586966;
+  --code-string: #8a4200;
+  --code-value: #0a5f8f;
+  --code-note: #ffe9a8;
+  --code-fault: #ffd3cc;
+  --code-selection: rgb(111 163 157 / 55%);
+  --added: #d5efdc;
+  --removed: #fbdcd6;
+
+  --surface: #fff;
+  --surface-ink: #10201f;
+  --radius: 10px;
+  --target: 44px;
+  --control-border: 1px solid var(--thread);
+  --control-weight: 500;
+  --panel-border: 1px solid var(--line);
+  --tab-on-bg: #d3e5e2;
+  --tab-on-ink: #10201f;
+
+  --header-padding: 14px clamp(16px, 3vw, 44px) 8px;
+  --main-padding: 8px clamp(16px, 3vw, 44px) 24px;
+  --footer-padding: 4px clamp(16px, 3vw, 44px) 16px;
+}
+
+:root[data-theme="dark"] {
+  --bg: #0a1615;
+  --ink: #eef4f3;
+  --muted: #a9bebb;
+  --line: #294542;
+  --thread: #4f7772;
+  --button: #17302e;
+
+  --card: #132624;
+  --card-ink: #eef4f3;
+  --card-muted: #a9bebb;
+  --card-line: #5f827d;
+  --card-soft: #234541;
+  --card-hover: #1c3532;
+  --card-focus: #ffd35c;
+  --bad: #ff9d8f;
+  --bad-soft: #43211d;
+
+  --code-bg: #0c1a19;
+  --code-ink: #eef4f3;
+  --code-muted: #8fa6a3;
+  --code-string: #ffc58a;
+  --code-value: #8fd2ff;
+  --code-note: #4a3c10;
+  --code-fault: #5a231c;
+  --code-selection: rgb(111 163 157 / 45%);
+  --added: #17402a;
+  --removed: #4d231e;
+
+  --surface: #132624;
+  --surface-ink: #eef4f3;
+  --tab-on-bg: #234541;
+  --tab-on-ink: #eef4f3;
+}
+
+/* The sheet and the menu lie on a card's colours, where yellow would not be seen. */
+:root:not([data-theme="dark"]) :is(dialog, #app-menu) {
+  --focus: #0b6157;
+}
+
+@media (width < 760px) {
+  :root {
+    --header-padding: 8px 12px 4px;
+    --main-padding: 4px 12px 20px;
+  }
+}

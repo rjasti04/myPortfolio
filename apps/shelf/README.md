@@ -1,8 +1,8 @@
 # The app shelf (React)
 
 The pages of the portfolio's Apps section, redesigned one release at a time (ADR-041). Each
-app is a page of its own at the address it always had; `/cron` and `/crypto` are here, and
-the rest are still in `frontend/`. What each page does, keeps and drops is in
+app is a page of its own at the address it always had; `/cron`, `/crypto`, `/diff` and `/json`
+are here, and the rest are still in `frontend/`. What each page does, keeps and drops is in
 [the spec](../../.claude/specs/2026-12-30-apps-shelf-react.md), whose R-numbers the code uses.
 
 ```bash
@@ -21,11 +21,13 @@ deploy copies `dist/` over the portfolio's build and refuses a file name both ho
 
 ## How it fits together
 
-- **`src/engines/`** is what computes: cron, regular expressions, digests, tokens, time.
+- **`src/engines/`** is what computes: cron, regular expressions, digests, tokens, time,
+  JSON and its neighbours, and comparing texts.
   Plain TypeScript that knows nothing of React or the page (`tsconfig.engines.json` compiles
   it without the DOM's element types).
 - **`src/apps/<app>/`** is one page: its parts, its state and its `theme.css`. An app never
   imports another.
+- **`src/code/`** is the field code is typed into and the view it is shown in, for JSON and Diff.
 - **`src/shell/`** is the frame they share: header, views, help sheet, the menu of apps,
   notes, copying, theme, links and storage.
 - **`src/prerender.tsx`** writes each page out as a first visit. In the browser React takes
@@ -41,8 +43,9 @@ deploy copies `dist/` over the portfolio's build and refuses a file name both ho
 
 ## Rules
 
-- The policy is `connect-src 'none'`. No request leaves a page, and what is typed into
-  Crypto is never stored or put into a link.
+- The policy is `connect-src 'none'`. No request leaves a page. What is typed into
+  Crypto is never stored or put into a link; a JSON document or the sides of a comparison are
+  stored only when the visitor asks, and never put into a link.
 - No `style` attribute, inline script, raw HTML or `eval`. A drawing is SVG attributes.
 - Only `react` and `react-dom` reach a visitor. A page's budget: 110 KiB of script, 14 of
   CSS, 60 of fonts and 16 of HTML, gzipped (fonts as they are).

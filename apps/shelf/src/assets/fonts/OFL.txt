@@ -1,11 +1,14 @@
-The fonts in this folder, each cut down to the letters, weights and widths these pages use.
+The fonts in this folder. Archivo and Geist Mono are cut down to the letters, weights and widths these pages use.
 
   archivo-latin.woff2     Archivo, weights 400-800, widths 80-100, ASCII and punctuation
   geist-latin.woff2       Geist, the file the portfolio serves
   geist-mono-latin.woff2  Geist Mono, weights 400-600, Latin-1 and punctuation
+  outfit-latin.woff2      Outfit, all weights, the package's Latin file
+  sora-latin.woff2        Sora, all weights, the package's Latin file
 
 Archivo and Geist Mono come from the npm packages @fontsource-variable/archivo and
-@fontsource-variable/geist-mono 6.0.1, cut with subset-font.
+@fontsource-variable/geist-mono 6.0.1, cut with subset-font. Outfit and Sora come from
+@fontsource-variable/outfit 6.0.0 and @fontsource-variable/sora 6.0.1.
 
 == Archivo ==
 
@@ -198,3 +201,21 @@ INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
 DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
+
+== Outfit ==
+
+Copyright 2021 The Outfit Project Authors (https://github.com/Outfitio/Outfit-Fonts)
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+This license is copied below, and is also available with a FAQ at:
+https://scripts.sil.org/OFL
+The licence's text is the one under Archivo above.
+
+== Sora ==
+
+Copyright 2019 The Sora Project Authors (https://github.com/sora-xor/sora-font)
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+
+This license is copied below, and is also available with a FAQ at: https://scripts.sil.org/OFL
+The licence's text is the one under Archivo above.

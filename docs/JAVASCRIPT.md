@@ -11,7 +11,7 @@ syntax; `frontend/` runs directly in a browser.
 - [The command prompt](#the-command-prompt)
 - [UI and interaction](#ui-and-interaction)
 - [Visual effects](#visual-effects)
-- [Cron and Crypto (`/cron` and `/crypto`, moved to `apps/shelf/`)](#cron-and-crypto-cron-and-crypto-moved-to-appsshelf)
+- [Cron, Crypto, JSON and Diff (moved to `apps/shelf/`)](#cron-crypto-json-and-diff-moved-to-appsshelf)
 - [The Hunter browser extension (`extension/hunter/`)](#the-hunter-browser-extension-extensionhunter)
 - [Quant (`/quant/`, moved to `apps/quant/`)](#quant-quant-moved-to-appsquant)
 - [Browser storage keys](#browser-storage-keys)
@@ -1478,26 +1478,24 @@ without drawing when `prefersReducedMotion` (`config.js`) matches.
 
 ## Shared app chrome (`js/app-shared/`)
 
-Two modules every standalone app in `frontend/` runs, and the one entry point that carries
-them into the two football predictors. They live outside the per-app folders
-because they are genuinely shared - `docs/review/apps-uiux.md` H2 and H3 found
-seven apps that were dead ends and one app (`/diff`) whose keyboard shortcuts
-nothing documented, and the fix for both is one implementation rather than
-seven.
+Two modules every standalone app in `frontend/` (`/arcade`, `/ucl`, `/worldcup`) runs,
+and the one entry point that carries them into the two football predictors. They live
+outside the per-app folders because they are genuinely shared - `docs/review/apps-uiux.md`
+H2 and H3 found apps that were dead ends and shortcuts nothing documented, and the fix
+for both is one implementation.
 
 They are drawn with `frontend/app-shared.css`, which names only the
 seven-token chrome contract (`--chrome-bg`, `--chrome-border`, `--chrome-text`,
 `--chrome-muted`, `--chrome-accent`, `--chrome-action-bg`,
 `--chrome-action-hover`) that each of those apps publishes. That is what lets
-one stylesheet sit on five different palettes, the arcade's included, without
-naming a single app-specific token. `app-chrome.css` could not carry them:
-the arcade does not link it.
+one stylesheet sit on three different palettes, the arcade's included, without
+naming a single app-specific token.
 
-The build treats the four standalone-app entries as one esbuild `splitting`
-group, so `app-switcher.js` and `app-shortcuts.js` are emitted once and shared
+The build treats the two standalone-app entries (`arcade` and `predictor-chrome`)
+as one esbuild `splitting` group, so `app-switcher.js` and `app-shortcuts.js` are emitted once and shared
 rather than inlined into each app's bundle.
 
-### `app-switcher.js` (145 lines)
+### `app-switcher.js` (143 lines)
 
 `bindSkipLink(doc)`, which `initAppSwitcher` calls first, makes each app's
 "Skip to main content" link move focus to `<main id="main-content">` without
@@ -1515,14 +1513,13 @@ clicking outside dismisses. The `APPS` array is the single list of what the
 shelf holds, and `app-shared.test.js` asserts it against `index.html` so the
 two cannot drift.
 
-### `app-shortcuts.js` (237 lines)
+### `app-shortcuts.js` (208 lines)
 
-Binds `?` (the sheet), `/` (focus the primary input) and `1`-`9` (switch tab),
+Binds `?` (the sheet) and `1`-`9` (switch tab),
 deduplicated per `document` via `WeakMap`, and builds the sheet **from the
 same table that does the binding** - a hand-written sheet is a second source of
 truth that starts lying the first time a shortcut is renamed. Per-app extras
-register through the same table, which is how `/diff`'s `j`/`k` appear in its
-sheet and nowhere else. An entry with no `run` is documentation only, for a key
+register through the same table. An entry with no `run` is documentation only, for a key
 the app itself owns. `suppress` hands the keyboard back entirely: `/arcade`
 passes one for the time a game is on screen, because `Escape` belongs to the
 shell then. The "not while you are typing" guard (text fields,
@@ -1539,25 +1536,17 @@ entry of their own to hang the two above on. This is it, and the only external
 script either page loads. Which app it is comes from the URL rather than a
 per-page parameter, so both pages load byte-identical script.
 
-### `theme-prepaint.js` (39 lines)
+### `theme-prepaint.js` (33 lines)
 
-A **classic script**, not a module, loaded blocking in the `<head>` of `/json`
-and `/diff` ahead of their stylesheets. It sets
-`data-theme` on `<html>` from the shared `theme` key - `"light"` or `"dark"`,
-anything else queries `(prefers-color-scheme: dark)` so no-preference resolves
-to `"light"` matching the SPA (`APP-7`) - with the storage read guarded.
-The Dev Tools pages use the root attribute; when `/privacy`
-loads it after the body opens, it also applies `body.dark-theme`, the
-root `color-scheme` and the `js-enabled` class index.html's inline pre-boot
-script sets, so the copied header's `.js-only` controls paint with the page.
-The Dev Tools pages hard-code `data-theme="dark"` as the no-JS default and used
-to apply a saved light theme at `DOMContentLoaded`, a visible dark flash. It is
-a file rather than an inline script because their CSP is `script-src 'self'`;
-`scripts/build.mjs` builds it as its own IIFE entry, the same way as
-`theme-bootstrap.js`. Each app's module still runs its own theme code afterwards,
-which syncs the toggle's icon and label and the `theme-color` meta; both
-Dev Tools entry modules (`diff-main.js` and `json-main.js`) query `(prefers-color-scheme: dark)` so System mode matches
-`theme-prepaint.js` (`"dark"` vs `"light"`).
+A **classic script**, not a module, loaded by `/privacy` after the body opens. It
+sets `data-theme` on `<html>` from the shared `theme` key - `"light"` or `"dark"`;
+anything else queries `(prefers-color-scheme: dark)` so no-preference resolves to
+`"light"` matching the SPA (`APP-7`) - with the storage read guarded. It also applies
+`body.dark-theme`, the root `color-scheme` and the `js-enabled` class index.html's
+inline pre-boot script sets, so the copied header's `.js-only` controls paint with the
+page. It is a file rather than an inline script because the page's CSP is
+`script-src 'self'`; `scripts/build.mjs` builds it as its own IIFE entry, the same way
+as `theme-bootstrap.js`.
 
 ---
 
@@ -1739,169 +1728,13 @@ resolved in as many slices as that takes.
 
 ---
 
-## Cron and Crypto (`/cron` and `/crypto`, moved to `apps/shelf/`)
+## Cron, Crypto, JSON and Diff (moved to `apps/shelf/`)
 
-The Cron & Regex Visualizer and the Crypto & Encoders workbench are React pages
-in `apps/shelf/` now (ADR-041), served at the same addresses. No module of
+The Cron & Regex Visualizer, the Crypto & Encoders workbench, the JSON Workbench
+and the Diff Checker are React pages in `apps/shelf/` now (ADR-041), served at the
+same addresses. No module of
 theirs is left in `frontend/js/`; [`apps/shelf/README.md`](../apps/shelf/README.md)
 describes how they are built.
-
----
-
-## JSON Workbench (`/json`, `/yaml` and `/jsonpath`)
-
-A standalone client-side JSON toolkit: format, validate and repair; query with JSONPath or dot-notation; explore as a collapsible tree; convert to YAML, CSV and TypeScript. Like the Arcade it lives on its own page (`frontend/json.html`) with its own entry point (`js/json/json-main.js`), zero third-party assets (ADR-016) and pure vanilla ES modules (ADR-001).
-
-Its tabs are **not** independent tools. One source document is parsed once per edit, debounced, and all four panels read that single result — which is why parsing lives in its own module rather than inside the UI controller.
-
-Two invariants hold across the whole directory. **No `eval` or `new Function`**: query filters are tokenised, parsed into an AST and walked by a `switch`, because the page ships `script-src 'self'` with no `'unsafe-eval'` and almost every JSONPath library implements filters with an evaluator. **No `innerHTML`**: every document-derived string reaches the DOM through `textContent`, so no sanitiser is needed — no HTML string is ever built.
-
-### `json-main.js` (216 lines)
-
-The application controller. Resolves the theme from the shared `theme` key before the panels render, manages the four deep-linkable tabs (`#format`, `#query`, `#tree`, `#convert`) with arrow-key roving tabindex and `hashchange` sync, persists preferences, and wraps startup in an error boundary. Document text is persisted **only** while the "Remember my document" switch is on, and that switch defaults to off.
-
-### `json-ui.js` (882 lines)
-
-DOM controller for the workbench. Owns the source pane, the debounced parse, drag-and-drop with the 5 MB cap, the repair log, copy-and-download on every output, and the four panel renderers. Holds no parsing logic of its own. Its `writeJson()` colouriser appends `<span>` elements it creates itself, so JSON containing markup is coloured without ever becoming nodes.
-
-### `json-compare.js` (135 lines)
-
-Structural JSON comparison, which closes the limitation `/diff`'s own About tab
-states about itself: "two JSON documents that differ just in key order are
-reported as different." Canonicalises both sides - keys sorted at every depth,
-one fixed indent, array order untouched because in JSON it means something -
-and runs `js/diff/diff-engine.js` over the two rendered strings.
-
-That import across app folders is the one structural decision this workbench
-takes deliberately: `diffLines` is a pure function over two strings with no DOM
-and no diff-page state, so the alternative was a second copy of Myers in this
-folder. `compareRows` flattens the hunks for painting and caps the row count
-**per line**, not per change - a single `replace` can carry hundreds of lines.
-
-### `json-parser.js` (599 lines)
-
-Strict parsing, error location and repair. `JSON.parse` decides validity so the module never disagrees with the platform about what JSON is; when it throws, a hand-written scanner re-reads the text to produce a stable `{ line, column, offset, message, excerpt }` that engine-specific `SyntaxError` messages cannot. A tolerant mode of the same scanner accepts trailing commas, unquoted and single-quoted keys, comments, smart quotes, Python literals, hex and leading-zero numbers, missing commas and trailing garbage — logging every accommodation. Repairs that change a value rather than syntax (`NaN`, `Infinity` and `undefined`, which JSON cannot represent, become `null`) are flagged `lossy` so the UI can mark them differently.
-
-### `json-query.js` (679 lines)
-
-The query engine, in three stages: a path parser, a precedence-climbing expression parser for filters, and an evaluator. Supports `$`, `.name`, `['name']`, `[n]`, `[-n]`, `[start:end:step]`, `[*]`, `..name`, `..*` and `[?(expr)]`, plus bare dot-notation and `filter(...)` sugar that also chains (`items.filter(price > 50)`). Filter operators are `||`, `&&`, `!`, `==`, `!=`, `<`, `<=`, `>`, `>=`, `contains`, `startsWith` and `endsWith`. Member access goes through a helper that reads own enumerable properties only, so `@.constructor` and `@.__proto__` resolve to Nothing rather than JavaScript internals. `formatPath()` renders a path as JSONPath, dot or bracket notation and is the single source of truth for path syntax on the page.
-
-### `json-tree.js` (248 lines)
-
-The collapsible tree. Children are built on first expand and cached, collapsing hides rather than destroys, and a node renders at most `CHILD_PAGE_SIZE` (200) children before offering a "show more" control — without which a 5 MB document expanded whole would lock the tab. `expandAll()` refuses past 5,000 nodes and returns an explanation instead of hanging.
-
-### `json-yaml.js` (531 lines)
-
-`toYaml()` and `fromYaml()`. The emitter's real work is quoting: YAML 1.1 re-reads `no`, `off`, `~`, `0755` and `1:30` as non-strings, so any scalar that would change type is quoted — the "Norway problem". The parser covers block mappings and sequences, flow collections, the three scalar styles, `|` and `>` block scalars with chomping, comments and a leading `---`. Anchors, aliases, merge keys, tags, multi-document streams and complex `? ` keys are **refused by name with a line number** rather than guessed at.
-
-### `json-csv.js` (286 lines)
-
-`toCsv()` and `fromCsv()`, to RFC 4180. The header is the union of every row's keys in first-seen order, so a ragged array does not shift columns; nested objects flatten to dotted paths and are rebuilt on the way back. An API envelope — `{ "data": [ ... ] }`, the shape most responses arrive in — is tabulated from its one array-of-objects property when there is exactly one, and the returned `sourceKey` names it so the panel can say so rather than unwrapping silently; two such properties is ambiguous and is refused. Type inference is opt-in and only converts a value that round-trips exactly, leaving `00123` and `+15551234567` as strings. CSV cannot distinguish `null` from `""` — both are an empty cell — and that asymmetry is stated in the panel rather than hidden.
-
-### `json-typescript.js` (173 lines)
-
-`toTypeScript()`. Two passes: the first unifies every value reaching a position into one schema node, which is what turns a key missing from some array elements into `name?: string` rather than a second interface; the second emits, de-duplicating structurally identical shapes so repeated objects share one named interface. Array element types unify into unions, invalid identifiers are quoted, and recursion is depth-bounded. One-way by design.
-
----
-
-## Code Difference Checker (`/diff` and `/patch`)
-
-A standalone client-side diff: compare two documents with character-level
-highlighting, or paste a unified patch and read it back as a side-by-side view.
-Like the JSON workbench it lives
-on its own page (`frontend/diff.html`) with its own entry point
-(`js/diff/diff-main.js`), zero third-party assets (ADR-016) and pure vanilla ES
-modules (ADR-001). The page ships `connect-src 'none'`: people compare
-production configs and proprietary source here, and nothing they paste can
-leave the tab.
-
-The structural decision is that **a computed diff and a parsed patch converge on
-one hunk structure**. `diff-engine.js` produces it from two documents;
-`diff-patch.js` produces the same thing from `git diff` text; `diff-render.js`
-draws either without knowing which it has. Reading a patch therefore costs a
-parser and no view code, and because the writer and the parser speak the same
-structure, `applyPatch(a, writePatch(diff(a, b))) === b` is a property test that
-holds all three honest.
-
-Two invariants hold across the whole directory. **No `eval` or `new Function`**:
-the syntax lexer is a character-stream scanner, and the page carries no
-`'unsafe-eval'`. **No `innerHTML`**: both panes are attacker-controlled text
-that the visitor has asked to see rendered, which is the exact shape of a
-stored-XSS bug, so every segment is a `createElement` plus `textContent` and no
-sanitiser is needed — no HTML string is ever built.
-
-### `diff-main.js` (171 lines)
-
-The application controller. Resolves the theme from the shared `theme` key,
-manages the three deep-linkable tabs (`#compare`, `#patch`, `#about`) with
-arrow-key roving tabindex and `hashchange` sync, and wraps startup in an error
-boundary.
-
-### `diff-ui.js` (623 lines)
-
-DOM controller. Owns both panes, the debounced recompute, drag-and-drop with the
-5 MB cap, the normalisation toggles, the split/unified switch, change navigation
-(`j`/`k` and the Prev/Next buttons), patch parsing and the copy/download of the
-emitted patch. Pane contents are persisted **only** while "Remember my panes" is
-on, that switch defaults to off, and switching it off deletes what was already
-stored rather than merely stopping future writes.
-
-### `diff-engine.js` (597 lines)
-
-Myers' O(ND) algorithm in its linear-space divide-and-conquer form, plus hunk
-assembly. Three layers keep a large paste from freezing the tab: the shared
-prefix and suffix are stripped before the algorithm runs, the k-loop is metered,
-and when the meter trips a histogram diff takes over — anchoring on the rarest
-line the two sides share — and the result reports which algorithm produced it, so
-a diff that stopped being minimal says so. Comparison runs on a derived key per
-line rather than the line itself, which is what lets `ignoreWhitespace` change
-what counts as equal while changing nothing about what is drawn. A final line
-with no newline after it carries a marker in its key, so it never compares equal
-to a terminated one — git agrees, and without it the emitted patch cannot
-round-trip.
-
-### `diff-patch.js` (412 lines)
-
-The unified patch writer and parser. The writer matches `git diff` byte for byte
-on hunk headers, single-line ranges written bare, zero-count ranges anchored on
-the preceding line, and `\ No newline at end of file`. The parser accepts a full
-multi-file `git diff` with `diff --git` preambles, a bare paste of hunks with no
-file headers, and context lines whose leading space a mail client has stripped;
-a malformed header or a hunk whose declared counts disagree with its body is
-refused with a `line`, `column` and an excerpt rather than half-rendered.
-`applyPatch()` exists for the round-trip property test and is dropped from the
-bundle by tree-shaking.
-
-### `diff-refine.js` (160 lines)
-
-Intra-line refinement. Each paired line is tokenised and run through
-`diffSequences` — the same engine, one scale down — so `timeout = 30` against
-`timeout = 300` highlights `30` and `300` rather than both whole lines. Two
-guards stop it making things worse: lines past `MAX_REFINE_LENGTH` are left
-whole, and a pair sharing less than `MIN_SIMILARITY` of its **non-whitespace**
-tokens is left as a plain red/green pair, because a confetti of alternating
-spans reads worse than a clean one.
-
-### `diff-tokenize.js` (299 lines)
-
-One generic syntax lexer, not a grammar per language. It handles the shapes
-rather than the languages — four comment dialects, three quote styles plus
-template literals, numeric literals including hex and exponents, and a keyword
-set pooled across the C family, JavaScript, Python, Go, Java and SQL — which
-reads well everywhere and is knowingly wrong about `#` where that is not a
-comment. Block-comment state is threaded between lines; an unterminated string
-stops at its own line end rather than repainting the rest of the document.
-
-### `diff-render.js` (368 lines)
-
-Hunks to DOM, in split or unified layout. Syntax spans and refinement spans both
-want to wrap parts of the same line, so the two lists are merged into one set of
-boundaries with a linear sweep and each segment carries whichever classes apply
-— the DOM stays flat and "diff colour wins over token colour" becomes a question
-of CSS rather than nesting order. Only hunks are drawn; the unchanged stretches
-between them collapse to an expander that renders on demand, so a one-line change
-in a ten-thousand-line file costs a handful of rows. `MAX_RENDER_ROWS` caps a
-pathological pair and says what was left out.
 
 ---
 
@@ -1971,9 +1804,9 @@ Vite 6 application under `apps/quant/` (`base: '/quant/'`, deployed to
 | `rj-inspector:state` | localStorage | `apps/shelf/src/apps/cron/state.ts` (React `/cron`) | Active tab, last expressions and test text |
 | `rj-shelf:shortcuts` | localStorage | `apps/shelf/src/shell/shortcuts.ts` (every page of `apps/shelf/`) | Whether the keys pressed alone are turned off |
 | `rj-crypto:preferences` | localStorage | `apps/shelf/src/apps/crypto/state.ts` (React `/crypto`) | Last active tab and workbench preferences |
-| `rj-json:preferences` | localStorage | `json/json-main.js` | Active tab, indent, path dialect, convert format. The **document itself** is written here only while "Remember my document" is on, which defaults to off — people paste tokens into JSON tools |
-| `rj-diff:preferences` | localStorage | `diff/diff-ui.js`, `diff/diff-main.js` | Active tab, split/unified view, the four normalisation toggles, wrap and context |
-| `rj-diff:left`, `rj-diff:right` | localStorage | `diff/diff-ui.js` | The two panes, written **only** while "Remember my panes" is on. It defaults to off, and switching it off deletes both keys rather than just stopping the writes |
+| `rj-json:preferences` | localStorage | `apps/shelf/src/apps/json/state.ts` (React `/json`) | The current recipe, up to 50 saved recipes and the path dialect; the old page's tab and settings are read once as a recipe. The **document itself** is written here only while "Remember my document" is on, which defaults to off — people paste tokens into JSON tools |
+| `rj-diff:preferences` | localStorage | `apps/shelf/src/apps/diff/state.ts` (React `/diff`) | Active tab, list or side-by-side view, the four ignore options and wrap, under the old page's names |
+| `rj-diff:left`, `rj-diff:right` | localStorage | `apps/shelf/src/apps/diff/state.ts` | The two texts, written **only** while "Remember both texts" is on. It defaults to off, and switching it off deletes both keys rather than just stopping the writes |
 | `hunter.notes.dismissed` | localStorage | `apps/hunter/src/lib/notes.ts` (React Hunter) | JSON array of dismissed Hunter explanatory note keys (never job or secret data) |
 | `rj_session_token_<session_id>` | **cookie** | the API | Same token, `HttpOnly; SameSite=Strict` — what `EventSource` sends. One per session, so tabs do not overwrite each other's |
 

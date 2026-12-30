@@ -1,0 +1,176 @@
+{
+  "json": {
+    "format": {
+      "storage": {
+        "rj-json:preferences": "{\"tab\":\"format\"}"
+      },
+      "hash": "#format"
+    },
+    "query": {
+      "storage": {
+        "rj-json:preferences": "{\"tab\":\"query\"}"
+      },
+      "hash": "#query"
+    },
+    "tree": {
+      "storage": {
+        "rj-json:preferences": "{\"tab\":\"tree\"}"
+      },
+      "hash": "#tree"
+    },
+    "convert": {
+      "storage": {
+        "rj-json:preferences": "{\"tab\":\"convert\"}"
+      },
+      "hash": "#convert"
+    },
+    "compare": {
+      "storage": {
+        "rj-json:preferences": "{\"tab\":\"compare\"}"
+      },
+      "hash": "#compare"
+    },
+    "about": {
+      "storage": {
+        "rj-json:preferences": "{\"tab\":\"about\"}"
+      },
+      "hash": "#about"
+    },
+    "format, four spaces and sorted keys": {
+      "storage": {
+        "rj-json:preferences": "{\"tab\":\"format\",\"indent\":\"4\",\"sortKeys\":true}"
+      },
+      "hash": "#format"
+    },
+    "format, tab": {
+      "storage": {
+        "rj-json:preferences": "{\"tab\":\"format\",\"indent\":\"tab\"}"
+      },
+      "hash": "#format"
+    },
+    "convert to yaml": {
+      "storage": {
+        "rj-json:preferences": "{\"tab\":\"convert\",\"convertFormat\":\"yaml\"}"
+      },
+      "hash": "#convert"
+    },
+    "convert to csv": {
+      "storage": {
+        "rj-json:preferences": "{\"tab\":\"convert\",\"convertFormat\":\"csv\"}"
+      },
+      "hash": "#convert"
+    },
+    "convert to typescript": {
+      "storage": {
+        "rj-json:preferences": "{\"tab\":\"convert\",\"convertFormat\":\"typescript\"}"
+      },
+      "hash": "#convert"
+    },
+    "query, dot paths": {
+      "storage": {
+        "rj-json:preferences": "{\"tab\":\"query\",\"dialect\":\"dot\"}"
+      },
+      "hash": "#query"
+    },
+    "query, bracket paths": {
+      "storage": {
+        "rj-json:preferences": "{\"tab\":\"query\",\"dialect\":\"bracket\"}"
+      },
+      "hash": "#query"
+    },
+    "remembered": {
+      "storage": {
+        "rj-json:preferences": "{\"tab\":\"tree\",\"remember\":true,\"document\":\"\"}"
+      },
+      "hash": "#tree"
+    },
+    "remembered, then changed": {
+      "storage": {
+        "rj-json:preferences": "{\"tab\":\"format\",\"remember\":true,\"document\":\"\"}"
+      },
+      "hash": ""
+    },
+    "remembered, on the next visit": {
+      "storage": {
+        "rj-json:preferences": "{\"tab\":\"format\",\"remember\":true,\"document\":\"{ \\\"team\\\": \\\"Platform\\\", \\\"members\\\": [{ \\\"id\\\": 1, \\\"price\\\": 120 }] }\"}"
+      },
+      "hash": ""
+    },
+    "no longer remembered": {
+      "storage": {
+        "rj-json:preferences": "{\"tab\":\"format\",\"remember\":false,\"document\":\"\"}"
+      },
+      "hash": ""
+    }
+  },
+  "diff": {
+    "compare": {
+      "storage": {
+        "rj-diff:preferences": "{\"tab\":\"compare\"}"
+      },
+      "hash": "#compare"
+    },
+    "patch": {
+      "storage": {
+        "rj-diff:preferences": "{\"tab\":\"patch\"}"
+      },
+      "hash": "#patch"
+    },
+    "about": {
+      "storage": {
+        "rj-diff:preferences": "{\"tab\":\"about\"}"
+      },
+      "hash": "#about"
+    },
+    "ignoring whitespace": {
+      "storage": {
+        "rj-diff:preferences": "{\"tab\":\"compare\",\"opt-ignore-whitespace\":true}"
+      },
+      "hash": ""
+    },
+    "ignoring trailing": {
+      "storage": {
+        "rj-diff:preferences": "{\"tab\":\"compare\",\"opt-trim-trailing\":true}"
+      },
+      "hash": ""
+    },
+    "ignoring case": {
+      "storage": {
+        "rj-diff:preferences": "{\"tab\":\"compare\",\"opt-ignore-case\":true}"
+      },
+      "hash": ""
+    },
+    "ignoring blank": {
+      "storage": {
+        "rj-diff:preferences": "{\"tab\":\"compare\",\"opt-ignore-blank\":true}"
+      },
+      "hash": ""
+    },
+    "unwrapped": {
+      "storage": {
+        "rj-diff:preferences": "{\"tab\":\"compare\",\"wrap\":false}"
+      },
+      "hash": ""
+    },
+    "unified, all context": {
+      "storage": {
+        "rj-diff:preferences": "{\"tab\":\"compare\",\"view\":\"unified\",\"context\":\"-1\"}"
+      },
+      "hash": ""
+    },
+    "remembered": {
+      "storage": {
+        "rj-diff:preferences": "{\"tab\":\"compare\",\"remember\":true}",
+        "rj-diff:right": "one\n2\n",
+        "rj-diff:left": "one\ntwo\n"
+      },
+      "hash": ""
+    },
+    "no longer remembered": {
+      "storage": {
+        "rj-diff:preferences": "{\"tab\":\"compare\",\"remember\":false}"
+      },
+      "hash": ""
+    }
+  }
+}

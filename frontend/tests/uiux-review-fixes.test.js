@@ -119,20 +119,6 @@ const inlineSheet = (file) =>
 
 // With the two sections cut from it, in the order the page links them.
 const STYLES = ["styles.css", "activity.css", "chat.css"].flatMap(sheet);
-const CHROME = sheet("app-chrome.css");
-const APPS = { json: sheet("json.css"), diff: sheet("diff.css") };
-
-/** WCAG 2.2 contrast ratio of two #rrggbb colours. */
-function contrast(a, b) {
-  const lum = (hex) => {
-    const [r, g, bl] = [1, 3, 5]
-      .map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
-      .map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
-    return 0.2126 * r + 0.7152 * g + 0.0722 * bl;
-  };
-  const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
-  return (hi + 0.05) / (lo + 0.05);
-}
 
 describe("UI/UX review fixes (2026-12-11)", () => {
   let dom;
@@ -310,52 +296,6 @@ describe("UI/UX review fixes (2026-12-11)", () => {
       assert.equal(valueIn(STYLES, ".chat-input-area", "padding"), "var(--space-lg)");
       assert.equal(valueIn(STYLES, ".chat-input-area", "gap"), "var(--space-sm)");
       assert.equal(valueIn(STYLES, ".contact-form-privacy", "margin"), "var(--space-md) 0 0");
-    });
-  });
-
-  describe("App pages", () => {
-    const TWO_TIER = "@media (max-width: 1280px)";
-
-    it("R7: /json and /diff go two-tier at 1280px, and only there", () => {
-      assert.equal(valueIn(CHROME, ".header-container", "flex-direction", TWO_TIER), "column");
-      assert.equal(valueIn(CHROME, ".brand-text", "min-width", TWO_TIER), "0");
-      for (const [name, rules] of Object.entries({
-        chrome: CHROME,
-        json: APPS.json,
-        diff: APPS.diff,
-      })) {
-        assert.equal(
-          valueIn(rules, ".header-container", "flex-direction", "@media (max-width: 960px)"),
-          undefined,
-          `${name} still restates the header at 960px`,
-        );
-        assert.equal(valueIn(rules, ":root", "--header-h", TWO_TIER), "121px", `${name}: the two-tier header is 121px`);
-        if (name !== "chrome") {
-          assert.equal(valueIn(rules, ".header-container", "flex-direction", TWO_TIER), "column", name);
-        }
-      }
-    });
-
-    it("R13: the fields that dropped their outline draw a focus ring", () => {
-      const ring = (rules, selector) => valueIn(rules, selector, "outline");
-      assert.match(ring(APPS.json, ".code-area:focus-visible"), /^2px solid /);
-      assert.match(ring(APPS.json, ".text-input:focus-visible"), /^2px solid /);
-    });
-
-    it("R14: the light theme's ink tokens meet 4.5:1", () => {
-      const token = (app, name) => valueIn(APPS[app], ":root", name);
-      for (const app of ["json", "diff"]) {
-        const subtle = token(app, "--bg-subtle");
-        assert.ok(contrast(token(app, "--text-muted"), subtle) >= 4.5, `${app} --text-muted on --bg-subtle`);
-        assert.ok(contrast(token(app, "--color-error"), "#ffffff") >= 4.5, `${app} --color-error on white`);
-      }
-    });
-
-    it("R18: an overflowing tab row fades its scrollable edge", () => {
-      // Inside the two-tier tier: the only widths where the row scrolls.
-      const at = "@media (max-width: 1280px) | @supports (animation-timeline: scroll())";
-      assert.equal(valueIn(CHROME, ".mode-tabs", "animation-timeline", at), "scroll(self inline)");
-      assert.match(valueIn(CHROME, ".mode-tabs", "mask-image", at), /var\(--tabs-fade-start\)/);
     });
   });
 

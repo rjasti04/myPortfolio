@@ -27,7 +27,7 @@ REL_PATH="${FILE_PATH#$PROJECT_DIR/}"
 # new page is covered the moment it exists.
 #
 # Note `*` in a case pattern also matches `/`, so frontend/*.js covers
-# frontend/js/diff/diff.js. Kept identical to SPA_GUARDED/SPA_EXEMPT in
+# frontend/js/arcade/game-snake.js. Kept identical to SPA_GUARDED/SPA_EXEMPT in
 # protect-bash-writes.py.
 case "$REL_PATH" in
     # ucl.html and worldcup.html are the deliberate ADR-016 exception: standalone

@@ -4,8 +4,8 @@
  * /ucl and /worldcup are single self-contained files with everything else
  * inline, so they have no module entry point of their own to hang the switcher
  * and the shortcuts sheet on. This is that entry point, and the only external
- * script either page loads. The four Dev Tools apps call the same two modules
- * from inside their own bundles.
+ * script either page loads. /arcade calls the same two modules from inside its
+ * own bundle.
  *
  * Which app this is comes from the URL rather than from a per-page parameter,
  * so the two pages load byte-identical script and the build has one more entry

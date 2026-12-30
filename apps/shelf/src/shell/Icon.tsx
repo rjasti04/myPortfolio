@@ -12,6 +12,16 @@ const PATHS = {
   plus: "M12 5v14M5 12h14",
   refresh: "M20 11a8 8 0 0 0-14.3-4L4 9m0-5v5h5M4 13a8 8 0 0 0 14.3 4l1.7-2m0 5v-5h-5",
   alert: "M12 4 2.5 20h19zM12 10v4m0 3h.01",
+  minus: "M5 12h14",
+  up: "m6 15 6-6 6 6",
+  down: "m6 9 6 6 6-6",
+  swap: "M4 8h15m-4-4 4 4-4 4M20 16H5m4-4-4 4 4 4",
+  download: "M12 4v11m-5-5 5 5 5-5M5 20h14",
+  edit: "m4 20 1-4L16 5l3 3L8 19zM14 7l3 3",
+  options: "M4 7h9m4 0h3M4 17h3m4 0h9M13 7a2 2 0 1 0 4 0 2 2 0 0 0-4 0ZM7 17a2 2 0 1 0 4 0 2 2 0 0 0-4 0Z",
+  grip: "M9 6h.01M9 12h.01M9 18h.01M15 6h.01M15 12h.01M15 18h.01",
+  tree: "M5 4v13h6M5 9h6M11 6.5h8v5h-8zM11 14.5h8v5h-8zM3 4h4",
+  save: "M6 4h12v16l-6-4-6 4z",
   reuse: "M4 5v6a4 4 0 0 0 4 4h12m-5-5 5 5-5 5",
 } as const;
 

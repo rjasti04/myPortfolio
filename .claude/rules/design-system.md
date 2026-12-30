@@ -119,12 +119,11 @@ Every panel is opaque. `frontend/tests/liquid-glass.test.js` holds the material 
 
 ## App pages speak another vocabulary
 
-json and diff declare tokens with the SPA's names and other
-values, theme through `[data-theme="dark"]` on `<html>`, and arcade is
+arcade declares tokens with the SPA's names and other values, and is
 dark-only. Never move a rule or value between the SPA and an app without
 translating it (`docs/design-system.md#app-vocabularies`). `ucl.html` and
-`worldcup.html` are exempt (ADR-016). Cron and Crypto are in `apps/shelf/`, where each
-app's colours are in its `theme.css` and share nothing with these.
+`worldcup.html` are exempt (ADR-016). Cron, Crypto, Diff and JSON are in
+`apps/shelf/`, where each app's colours are in its `theme.css` and share nothing with these.
 
 ## Dead tokens - do not build on them
 

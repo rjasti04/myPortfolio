@@ -12,7 +12,7 @@ beforeEach(() => {
     addEventListener() {},
     removeEventListener() {},
   })) as unknown as typeof window.matchMedia;
-  window.scrollTo = () => {};
+  window.scrollTo = window.scrollBy = () => {};
   // jsdom has none of these.
   Object.defineProperty(globalThis, "crypto", { value: webcrypto, configurable: true });
   Blob.prototype.arrayBuffer ??= function () {
@@ -21,6 +21,9 @@ beforeEach(() => {
       reader.onload = () => resolve(reader.result as ArrayBuffer);
       reader.readAsArrayBuffer(this);
     });
+  };
+  Blob.prototype.text ??= async function () {
+    return new TextDecoder().decode(await this.arrayBuffer());
   };
   HTMLDialogElement.prototype.showModal = function () {
     this.open = true;

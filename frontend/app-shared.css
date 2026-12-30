@@ -1,15 +1,13 @@
 /* Shared App Extras — the header app switcher and the `?` shortcuts sheet.
  *
- * Separate from app-chrome.css because only two of the five apps here link that
- * sheet: /arcade has its own vocabulary entirely, and /ucl and /worldcup are
- * single self-contained files. All five do link this one, because all five run
- * js/app-shared/. (/cron and /crypto are React pages: ADR-041.)
+ * /arcade, /ucl and /worldcup link it, because all three run js/app-shared/.
+ * (/cron, /crypto, /diff and /json are React pages: ADR-041.)
  *
  * Every colour here comes from the seven-token chrome contract each app
  * already publishes — --chrome-bg, --chrome-border, --chrome-text,
  * --chrome-muted, --chrome-accent, --chrome-action-bg, --chrome-action-hover —
  * which is the same contract the header and footer run on. That is what lets
- * one stylesheet sit on five different palettes, including the arcade's,
+ * one stylesheet sit on three different palettes, including the arcade's,
  * without naming a single app-specific token.
  */
 
@@ -33,8 +31,8 @@
 
   /* Anchored to the trigger's RIGHT edge, not its left. `.header-actions` is
      right-aligned in every app, so a left-anchored 15rem panel runs off the
-     viewport as soon as the controls after the switcher are narrower than it -
-     which on /json they are. Opening leftwards there is always room for. */
+     viewport as soon as the controls after the switcher are narrower than it.
+     Opening leftwards there is always room for. */
   right: 0;
   z-index: 60;
   min-width: 15rem;
@@ -94,8 +92,8 @@
 
 /* Shortcuts sheet, opened with `?`.
  *
- * /diff bound j/k and nothing said so. The rows are generated from the same
- * table that does the binding, so what this lists is what is actually bound. */
+ * The rows are generated from the same table that does the binding, so what
+ * this lists is what is actually bound. */
 .shortcuts-sheet {
   position: fixed;
   inset: 0;
@@ -174,44 +172,6 @@
 
 .shortcuts-close:hover {
   background: var(--chrome-action-hover);
-}
-
-/* Native selects. Each app drew its own: the OS chevron, heights from 26px
- * (/diff) to 40px, and /json removed the outline on focus with only a border
- * tint left. One shape here, in chrome tokens only: a chevron drawn in the text
- * colour, room for it, a hover edge and a real focus ring. */
-:is(.select-input, .opt select) {
-  appearance: none;
-  min-height: 2.25rem;
-  padding-right: 2rem;
-  background-image:
-    linear-gradient(45deg, transparent 50%, currentColor 50%),
-    linear-gradient(135deg, currentColor 50%, transparent 50%);
-  background-position:
-    right 15px center,
-    right 10px center;
-  background-size: 5px 5px;
-  background-repeat: no-repeat;
-}
-
-:is(.select-input, .opt select):hover:not(:focus) {
-  border-color: var(--chrome-accent);
-}
-
-:is(.select-input, .opt select):disabled {
-  opacity: 0.55;
-  cursor: not-allowed;
-}
-
-.select-input:focus-visible {
-  outline: 2px solid var(--chrome-accent);
-  outline-offset: 2px;
-}
-
-@media (pointer: coarse) {
-  :is(.select-input, .opt select) {
-    min-height: 44px;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {

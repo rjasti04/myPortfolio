@@ -1,7 +1,7 @@
 # Intent: The seven shelf apps, redesigned in React
 
 **Date**: 2026-12-30
-**Status**: Approved (owner, 2026-12-30: "Proceed with the redesign plan"); release 1 in progress
+**Status**: Approved (owner, 2026-12-30: "Proceed with the redesign plan"); release 1 live (#453); release 2 built, being reviewed
 **Companion spec**: `.claude/specs/2026-12-30-apps-shelf-react.md`
 
 ## 1. Problem & Persona Context

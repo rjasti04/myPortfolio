@@ -1,44 +1,16 @@
 /**
  * Keyboard shortcuts and the sheet that documents them, shared by the apps.
  *
- * /diff bound `j`/`k` to step through changes and guarded correctly against
- * text fields and modifier keys - and nothing told anyone it existed. No other
- * app had a document-level shortcut at all, and none of the seven had a `?`
- * sheet, so /diff's own bindings were undiscoverable too. For a shelf whose
- * audience is developers that was the cheapest credibility left on the table.
- *
  * The sheet is GENERATED from the table that does the binding, not written by
  * hand beside it. A hand-written sheet is a second source of truth that starts
  * drifting the first time a shortcut is renamed, and a shortcuts sheet that
  * lies is worse than none.
- *
- * Per-app extras register through the same table, so /diff's `j`/`k` appear in
- * its sheet and nowhere else.
+ * Per-app extras register through the same table.
  */
 
 /** Shortcuts every app gets. `?` is last so it reads as the way out of itself. */
-function baseShortcuts({ focusPrimary, tabs }) {
+function baseShortcuts({ tabs }) {
   const list = [];
-
-  if (focusPrimary) {
-    list.push({
-      keys: ["/"],
-      label: "Focus the main input",
-      run: (event) => {
-        const target = document.querySelector(focusPrimary);
-        // Only when the input can actually take focus: on another tab it sits
-        // in a hidden panel, and claiming the key there swallowed the "/"
-        // and moved focus nowhere.
-        if (!target || target.disabled || target.closest("[hidden]")) return false;
-        // preventDefault, or the "/" lands in the field it just focused -
-        // which is how Firefox's quick-find used to eat this shortcut.
-        event.preventDefault();
-        target.focus();
-        if (typeof target.select === "function") target.select();
-        return true;
-      },
-    });
-  }
 
   if (tabs) {
     list.push({
@@ -61,7 +33,7 @@ function baseShortcuts({ focusPrimary, tabs }) {
 
 /**
  * True when a keystroke belongs to whatever the visitor is typing in, or
- * carries a modifier. The same guard /diff already applied, in one place.
+ * carries a modifier.
  */
 function isTypingContext(event) {
   if (event.metaKey || event.ctrlKey || event.altKey) return true;
@@ -76,7 +48,6 @@ const instancesByDoc = new WeakMap();
  * Bind the shortcuts and build the sheet.
  *
  * @param {object} options
- * @param {string} [options.focusPrimary] - selector for the app's main input
  * @param {string} [options.tabs] - selector for the tab buttons, in order
  * @param {Array<{keys: string[], label: string, match?: Function, run?: Function}>}
  *   [options.extra] - per-app bindings, listed in the sheet alongside the rest.
@@ -90,13 +61,13 @@ const instancesByDoc = new WeakMap();
  * @param {Document} [options.doc]
  * @returns {{ open: () => void, close: () => void, shortcuts: Array }}
  */
-export function initAppShortcuts({ focusPrimary, tabs, extra = [], suppress, doc = document } = {}) {
+export function initAppShortcuts({ tabs, extra = [], suppress, doc = document } = {}) {
   const cached = instancesByDoc.get(doc);
   if (cached && doc.getElementById("shortcuts-sheet")?.isConnected) {
     return cached.api;
   }
 
-  const shortcuts = [...baseShortcuts({ focusPrimary, tabs }), ...extra];
+  const shortcuts = [...baseShortcuts({ tabs }), ...extra];
 
   const sheet = buildSheet(doc, shortcuts);
   doc.body.appendChild(sheet.root);

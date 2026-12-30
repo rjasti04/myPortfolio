@@ -24,8 +24,8 @@ export const APPS: AppTile[] = [
     eyebrow: "Dev tools",
     icon: "diagram-project",
     title: "JSON Workbench",
-    text: "Format, validate and repair malformed JSON with line-accurate errors, query it live with JSONPath or dot-notation filters, explore it as a collapsible tree, and convert between JSON, YAML, CSV and TypeScript interfaces.",
-    traits: ["No sign-in", "Stays in your browser", "Nothing stored"],
+    text: "Paste JSON, YAML or CSV and build a recipe: repair what is broken, query it with JSONPath, sort and compare it, and convert it to YAML, CSV or TypeScript. A link shares the recipe, never the document.",
+    traits: ["No sign-in", "Stays in your browser", "Share link"],
   },
   {
     slug: "diff",
@@ -36,12 +36,11 @@ export const APPS: AppTile[] = [
     title: "Diff Checker",
     text: (
       <>
-        Compare two files with Myers diff and character-level highlighting, switch between split and unified views,
-        paste a <code>git diff</code> and read it back as a side-by-side, and copy the result out as a standard unified
-        patch.
+        Compare two texts with every change joined across the middle, down to the letter or the word, and step through
+        them one by one. Read a <code>git diff</code> side by side, or apply it to the original.
       </>
     ),
-    traits: ["No sign-in", "Stays in your browser", "Nothing stored"],
+    traits: ["No sign-in", "Stays in your browser", "Works offline"],
   },
   {
     slug: "cron",

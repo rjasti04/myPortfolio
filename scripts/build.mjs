@@ -379,7 +379,10 @@ const SKIP_DIRS = new Set(["tests"]);
    budgeted in apps/shelf/ now (ADR-041), so what the raises above say of them is
    history. The slack the old Admin and Hunter pages left goes with them. Measured
    396.4 KiB JS and 302.8 KiB CSS; same rule (round up to the next 2 KiB, plus 4). */
-const BUDGETS_KIB = { js: 402, css: 308 };
+/* Lowered 402 -> 318 and 308 -> 274 (2026-12-30, same spec): /json and /diff
+   moved to apps/shelf/ too, and app-chrome.css went with them. Measured 313.8 KiB
+   JS and 269.6 KiB CSS; same rule. */
+const BUDGETS_KIB = { js: 318, css: 274 };
 /* The old Admin page's entry and modules left this build (2026-12-24,
    .claude/specs/2026-12-24-integration.md R8): the React Admin is built and
    budgeted in apps/admin/. The raises above that name its tabs are history;
@@ -640,8 +643,8 @@ async function main() {
     }
   }
 
-  // The Dev Tools apps' equivalent, for the same reason: it runs before first
-  // paint as a plain script, and their CSP allows no inline one.
+  // /privacy's equivalent, for the same reason: it runs before first paint as a
+  // plain script, and the page's CSP allows no inline one.
   const prepaint = await esbuild.build({
     entryPoints: [join(SRC, "js/app-shared/theme-prepaint.js")],
     bundle: true,
@@ -658,15 +661,14 @@ async function main() {
     }
   }
 
-  // The standalone-app entries, built as ONE splitting group. (/cron and /crypto
-  // are React pages now, built from apps/shelf/: ADR-041.)
+  // The standalone-app entries, built as ONE splitting group. (/cron, /crypto,
+  // /diff and /json are React pages now, built from apps/shelf/: ADR-041.)
   //
   // They used to be separate esbuild calls, and the note that justified
   // that said a shared chunk "could only produce a chunk each page half-uses".
   // That was true while the apps shared no module. It stopped being true when
-  // js/app-shared/ arrived: app-switcher.js and app-shortcuts.js are now run by
-  // all six pages, and six separate builds meant six copies of them - about
-  // 16 KiB of the same code, inlined once per app. `splitting` emits it once
+  // js/app-shared/ arrived: app-switcher.js and app-shortcuts.js are run by every
+  // page here, and separate builds meant a copy of them inlined once per app. `splitting` emits it once
   // and each entry imports it, which is what "shared" was supposed to mean.
   //
   // They are still kept out of the SPA's group above: they share nothing with
@@ -675,8 +677,6 @@ async function main() {
   const appsResult = await esbuild.build({
     entryPoints: {
       arcade: join(SRC, "js/arcade/shell.js"),
-      json: join(SRC, "js/json/json-main.js"),
-      diff: join(SRC, "js/diff/diff-main.js"),
       // /ucl and /worldcup keep everything else inline, so this one entry is
       // the only script either of them loads.
       "predictor-chrome": join(SRC, "js/app-shared/predictor-chrome.js"),
@@ -712,11 +712,8 @@ async function main() {
     "fonts.css",
     "admin.css",
     "privacy.css",
-    "app-chrome.css",
     "app-shared.css",
     "arcade.css",
-    "json.css",
-    "diff.css",
   ]) {
     const result = await esbuild.build({
       entryPoints: [join(SRC, css)],

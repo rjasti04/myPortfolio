@@ -137,7 +137,7 @@ html:not([data-theme="dark"]) .dark-only {
 @media (forced-colors: active) {
   [aria-pressed="true"],
   [aria-selected="true"],
-  a[aria-current] {
+  :is(a, button)[aria-current] {
     forced-color-adjust: none;
     border-color: Highlight !important;
     background: Highlight !important;

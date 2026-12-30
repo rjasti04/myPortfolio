@@ -9,7 +9,7 @@ for (const path of Object.keys(VIEWS)) {
     await page.evaluate(() => navigator.serviceWorker.ready.then(() => {}));
     await context.setOffline(true);
     await page.goto(`${path}?offline=1`);
-    await expect(page.getByRole("tabpanel")).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
     await expect(page).toHaveURL(/#\w+$/);
     expect(
       await page.evaluate(() => document.fonts.ready.then((fonts) => [...fonts].map(({ status }) => status))),

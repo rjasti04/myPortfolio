@@ -1,4 +1,4 @@
-import { useEffect, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
+import { Fragment, useEffect, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { AppMenu } from "./AppMenu.tsx";
 import { APPS, type AppId } from "./apps.ts";
 import { Icon } from "./Icon.tsx";
@@ -13,17 +13,29 @@ export interface Tab<Id extends string> {
   label: string;
 }
 
+/** A key that does something on this app alone, listed with the others. */
+export interface Shortcut {
+  keys: readonly string[];
+  label: string;
+  /** False when there was nothing to do, and the key does what it does anywhere. */
+  run: () => boolean | void;
+}
+
 interface ShellProps<Id extends string> {
   app: AppId;
   title: string;
-  tabs: readonly Tab<Id>[];
-  tab: Id;
-  onTab: (tab: Id) => void;
-  /** The link the share button copies. */
-  shareLink: () => string;
-  shareNote: string;
+  /** The app's views. An app with one has no tabs. */
+  tabs?: readonly Tab<Id>[];
+  tab?: Id;
+  onTab?: (tab: Id) => void;
+  /** The link the share button copies. Without it there is no such button. */
+  shareLink?: () => string;
+  shareNote?: string;
   /** What the link does not carry, said when it is copied. */
   shareGap?: string;
+  shortcuts?: readonly Shortcut[];
+  /** Where the `/` key goes when no main field is on show. */
+  onMainField?: () => void;
   /** Whether the “How it works” sheet is open. `#about` in an old link opens it. */
   isAboutOpen: boolean;
   onAbout: (isOpen: boolean) => void;
@@ -31,6 +43,8 @@ interface ShellProps<Id extends string> {
   footerNote: string;
   children: ReactNode;
 }
+
+const KEY_NAMES: Record<string, string> = { ArrowDown: "↓", ArrowUp: "↑" };
 
 const isTyping = (event: KeyboardEvent) =>
   event.metaKey ||
@@ -40,7 +54,8 @@ const isTyping = (event: KeyboardEvent) =>
 
 /** The part every app shares: the header, the view it holds, the footer and the sheets. */
 export function Shell<Id extends string>(props: ShellProps<Id>) {
-  const { app, title, tabs, tab, onTab, shareLink, shareNote, shareGap, footerNote, children } = props;
+  const { app, title, tabs = [], tab, onTab, shareLink, shareNote, shareGap, footerNote, children } = props;
+  const { shortcuts = [], onMainField } = props;
   const { isAboutOpen, onAbout, about } = props;
   const [areKeysOpen, setAreKeysOpen] = useState(false);
   const areKeysOn = useShortcuts();
@@ -53,19 +68,23 @@ export function Shell<Id extends string>(props: ShellProps<Id>) {
         setAreKeysOpen(true);
       } else if (event.key === "/") {
         const input = document.querySelector<HTMLInputElement>("[data-main-input]");
-        if (!input) return;
+        if (!input && !onMainField) return;
         // Or the "/" would be typed into the field it goes to.
         event.preventDefault();
+        if (!input) return onMainField?.();
         input.focus();
         input.select();
       } else if (/^[1-9]$/.test(event.key)) {
         const target = tabs[Number(event.key) - 1];
-        if (target) onTab(target.id);
+        if (target) onTab?.(target.id);
+      } else {
+        const shortcut = shortcuts.find(({ keys }) => keys.includes(event.key));
+        if (shortcut && shortcut.run() !== false) event.preventDefault();
       }
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [tabs, onTab]);
+  }, [tabs, onTab, shortcuts, onMainField]);
 
   const moveTab = (event: ReactKeyboardEvent<HTMLElement>) => {
     const index = tabs.findIndex(({ id }) => id === tab);
@@ -78,7 +97,7 @@ export function Shell<Id extends string>(props: ShellProps<Id>) {
     const target = tabs[targets[event.key] ?? -1];
     if (!target) return;
     event.preventDefault();
-    onTab(target.id);
+    onTab?.(target.id);
     event.currentTarget.querySelector<HTMLElement>(`#tab-${target.id}`)?.focus();
   };
 
@@ -102,43 +121,47 @@ export function Shell<Id extends string>(props: ShellProps<Id>) {
           <span className={styles.actionText}>rjasti.com</span>
         </a>
         <h1 className={styles.title}>{title}</h1>
-        <div className={styles.views}>
-          <div role="tablist" aria-label="Views" className={styles.tabs} onKeyDown={moveTab}>
-            {tabs.map(({ id, label }) => (
-              <button
-                key={id}
-                type="button"
-                role="tab"
-                id={`tab-${id}`}
-                className={styles.tab}
-                aria-selected={id === tab}
-                aria-controls={id === tab ? `panel-${id}` : undefined}
-                tabIndex={id === tab ? 0 : -1}
-                onClick={() => onTab(id)}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
+        <div className={styles.views} data-tabs={tabs.length > 0 || undefined}>
+          {tabs.length > 0 && (
+            <div role="tablist" aria-label="Views" className={styles.tabs} onKeyDown={moveTab}>
+              {tabs.map(({ id, label }) => (
+                <button
+                  key={id}
+                  type="button"
+                  role="tab"
+                  id={`tab-${id}`}
+                  className={styles.tab}
+                  aria-selected={id === tab}
+                  aria-controls={id === tab ? `panel-${id}` : undefined}
+                  tabIndex={id === tab ? 0 : -1}
+                  onClick={() => onTab?.(id)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
           <button type="button" className={styles.help} aria-label="How it works" onClick={() => onAbout(true)}>
             <Icon name="help" />
             <span className={styles.actionText}>How it works</span>
           </button>
         </div>
         <div className={styles.actions}>
-          <button
-            type="button"
-            className={styles.action}
-            aria-label="Copy link"
-            title={shareNote}
-            onClick={async () => {
-              const isCopied = await copyAndSay(shareLink(), "Link");
-              if (isCopied && shareGap) notify(shareGap);
-            }}
-          >
-            <Icon name="link" />
-            <span className={styles.actionText}>Copy link</span>
-          </button>
+          {shareLink && (
+            <button
+              type="button"
+              className={styles.action}
+              aria-label="Copy link"
+              title={shareNote}
+              onClick={async () => {
+                const isCopied = await copyAndSay(shareLink(), "Link");
+                if (isCopied && shareGap) notify(shareGap);
+              }}
+            >
+              <Icon name="link" />
+              <span className={styles.actionText}>Copy link</span>
+            </button>
+          )}
           <AppMenu current={app} />
           <button
             type="button"
@@ -153,9 +176,13 @@ export function Shell<Id extends string>(props: ShellProps<Id>) {
       </header>
 
       <main id="main" className={styles.main} tabIndex={-1}>
-        <section role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`} className={styles.panel}>
-          {children}
-        </section>
+        {tabs.length > 0 ? (
+          <section role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`} className={styles.panel}>
+            {children}
+          </section>
+        ) : (
+          <div className={styles.panel}>{children}</div>
+        )}
       </main>
 
       <footer className={styles.footer}>
@@ -184,10 +211,27 @@ export function Shell<Id extends string>(props: ShellProps<Id>) {
             <kbd>/</kbd>
           </dt>
           <dd>Go to the main field</dd>
-          <dt>
-            <kbd>1</kbd> to <kbd>{tabs.length}</kbd>
-          </dt>
-          <dd>Switch view</dd>
+          {tabs.length > 0 && (
+            <>
+              <dt>
+                <kbd>1</kbd> to <kbd>{tabs.length}</kbd>
+              </dt>
+              <dd>Switch view</dd>
+            </>
+          )}
+          {shortcuts.map(({ keys, label }) => (
+            <Fragment key={label}>
+              <dt>
+                {keys.map((key, index) => (
+                  <Fragment key={key}>
+                    {index > 0 && " or "}
+                    <kbd>{KEY_NAMES[key] ?? key}</kbd>
+                  </Fragment>
+                ))}
+              </dt>
+              <dd>{label}</dd>
+            </Fragment>
+          ))}
           <dt>
             <kbd>Esc</kbd>
           </dt>
