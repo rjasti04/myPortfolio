@@ -401,19 +401,3 @@ test("every tile says what it costs to try, in the place the choice is made", ()
     assert.ok(kids.indexOf(tile.querySelector(".app-tile-traits")) < kids.indexOf(tile.querySelector(".app-tile-cta")));
   }
 });
-
-test("a tile that says nothing is stored is one that stores nothing by default", () => {
-  const dom = mount();
-  for (const tile of dom.window.document.querySelectorAll(".app-grid .app-tile")) {
-    const traits = [...tile.querySelectorAll(".app-tile-trait")].map((t) => t.textContent.trim());
-    if (!traits.includes("Nothing stored")) continue;
-
-    const page = `${tile.getAttribute("href").replace(/^\//, "")}.html`;
-    const markup = fs.readFileSync(path.join(__dirname, "..", page), "utf8");
-    assert.match(
-      markup,
-      /Remember my (document|panes)/,
-      `${page} claims nothing is stored but has no opt-in to be the exception`,
-    );
-  }
-});

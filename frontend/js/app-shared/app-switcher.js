@@ -1,10 +1,8 @@
 /**
- * The header app switcher, shared by all seven standalone apps.
+ * The header app switcher, shared by the standalone apps built here.
  *
  * Every app used to be a dead end: the only way from one to the next was the
- * footer, and each footer named a different arbitrary pair - /cron pointed at
- * crypto and arcade, /json at crypto and cron, /diff at json and crypto. A
- * visitor who liked one tool had to scroll to the bottom or go back to the
+ * footer, and each footer named a different arbitrary pair. A visitor who liked one tool had to scroll to the bottom or go back to the
  * shelf to find another. The header already holds the Back link and has the
  * room, so the shelf becomes navigable from inside the apps.
  *

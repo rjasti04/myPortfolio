@@ -1,0 +1,753 @@
+.page {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+  max-width: 1600px;
+  margin: 0 auto;
+}
+
+/* The headline and the buttons beside it. */
+
+.top {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 28px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.headline {
+  font-size: clamp(23px, 2.9vw, 42px);
+  font-weight: 600;
+  line-height: 1.12;
+  letter-spacing: -0.03em;
+  text-wrap: balance;
+}
+
+.tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.tool,
+.mainTool,
+.fieldHead button,
+.example,
+.more {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid var(--edge);
+  border-radius: 22px;
+  background: transparent;
+  color: inherit;
+  font-size: 15px;
+  white-space: nowrap;
+}
+
+.mainTool {
+  border-color: var(--solid);
+  background: var(--solid);
+  color: var(--on-solid);
+  font-weight: 600;
+}
+
+.icon {
+  width: 44px;
+  padding: 0;
+}
+
+.icon span {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.tool:hover:enabled,
+.fieldHead button:hover:enabled,
+.example:hover,
+.more:hover {
+  background: var(--hover);
+}
+
+.tool[aria-expanded="true"]:is(:enabled, :hover) {
+  background: var(--tab-on-bg);
+  color: var(--tab-on-ink);
+}
+
+.page button:disabled {
+  opacity: 0.55;
+}
+
+.options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 40px;
+  padding: 12px 20px;
+  border-radius: 12px;
+  background: var(--pane);
+  font-size: 15px;
+}
+
+.options fieldset {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 20px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.options legend {
+  padding: 0;
+  font-weight: 600;
+}
+
+.options p {
+  flex-basis: 100%;
+  max-width: 44ch;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.choice {
+  display: inline-flex;
+  gap: 9px;
+  align-items: center;
+  min-height: 44px;
+}
+
+.choice input {
+  width: 20px;
+  height: 20px;
+  accent-color: var(--solid);
+}
+
+.notes {
+  color: var(--muted);
+  font-size: 15px;
+}
+
+/* Two texts to type or paste. */
+
+.fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 20px;
+}
+
+.fieldHead {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  align-items: center;
+  min-height: 44px;
+  margin-bottom: 6px;
+}
+
+.fieldHead h3,
+.head h3 {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.fieldHead p {
+  margin-right: auto;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.fieldHead button svg {
+  display: none;
+}
+
+.name {
+  margin-left: 10px;
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+
+.field {
+  height: clamp(260px, 58vh, 720px);
+}
+
+.patchField {
+  height: 186px;
+}
+
+.example {
+  grid-column: 1 / -1;
+  justify-self: start;
+}
+
+.choose {
+  display: inline-flex;
+  gap: 10px;
+  align-items: center;
+  min-width: 0;
+}
+
+.choose select {
+  min-width: 0;
+  max-width: 360px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--edge);
+  border-radius: 22px;
+  background: var(--pane);
+}
+
+.fault {
+  margin-top: 8px;
+  color: var(--bad);
+}
+
+.fault pre {
+  margin-top: 6px;
+  overflow-x: auto;
+  font-size: 14px;
+}
+
+/* The comparison. */
+
+.comparison {
+  --digits: 3ch;
+
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.comparison[data-digits="4"] {
+  --digits: 4ch;
+}
+
+.comparison[data-digits="5"] {
+  --digits: 5ch;
+}
+
+.comparison:is([data-digits="6"], [data-digits="7"]) {
+  --digits: 7ch;
+}
+
+.threads,
+.list {
+  overflow: hidden;
+  border-radius: 12px;
+}
+
+.heads,
+.sides {
+  display: grid;
+  position: relative;
+  grid-template-columns: minmax(0, 1fr) clamp(72px, 9vw, 130px) minmax(0, 1fr);
+}
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 20px;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 42px;
+  padding: 8px 16px 6px;
+  background: var(--pane);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.heads .head:last-child {
+  grid-column: 3;
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 16px;
+  font-size: 14px;
+  font-weight: 400;
+}
+
+.legend li {
+  display: inline-flex;
+  gap: 7px;
+  align-items: center;
+}
+
+.swatch {
+  flex: none;
+  width: 14px;
+  height: 12px;
+  border-radius: 3px;
+}
+
+[data-kind="same"] {
+  --band: var(--same);
+}
+
+[data-kind="reworked"] {
+  --band: var(--reworked);
+}
+
+[data-kind="new"] {
+  --band: var(--new);
+}
+
+[data-kind="gone"] {
+  --band: var(--gone);
+}
+
+.swatch {
+  background: var(--band);
+}
+
+.side {
+  min-width: 0;
+  background: var(--pane);
+}
+
+.side:last-child {
+  grid-column: 3;
+}
+
+.sheet {
+  position: relative;
+}
+
+/* Laid over the gap, so that it takes the sides' height and never gives them its own. */
+.ribbons {
+  position: absolute;
+  inset: 0;
+  grid-column: 2 / 3;
+  width: 100%;
+  height: 100%;
+}
+
+.ribbons path {
+  fill: var(--band);
+}
+
+.band {
+  scroll-margin: 80px 0;
+}
+
+.band:not([data-kind="same"]) {
+  background: var(--band);
+  color: var(--on-band);
+}
+
+.was {
+  background: var(--reworked-was);
+}
+
+.band[data-kind="gone"] .was {
+  background: none;
+}
+
+/* A place between two lines, where the other side has some and this one has none. */
+.seam {
+  position: relative;
+  z-index: 1;
+  height: 0;
+}
+
+.seam::before {
+  position: absolute;
+  inset: -1px 0 auto;
+  height: 2px;
+  background: var(--band);
+  content: "";
+}
+
+/* Two lines, for the band is light and the pane around it may be dark. */
+.band[data-current] {
+  position: relative;
+  z-index: 1;
+  box-shadow:
+    0 -2px 0 var(--current),
+    0 2px 0 var(--current),
+    inset 0 2px 0 var(--on-band),
+    inset 0 -2px 0 var(--on-band);
+}
+
+.line {
+  display: flex;
+  min-height: 26px;
+  padding: 0 14px 0 10px;
+  font-family: var(--mono);
+  font-size: 14px;
+  line-height: 26px;
+  tab-size: 2;
+}
+
+.line code {
+  flex: 1;
+  min-width: 0;
+  font-size: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.number,
+.sign {
+  flex: none;
+  user-select: none;
+}
+
+.number {
+  width: var(--digits);
+  text-align: right;
+}
+
+.band[data-kind="same"] .number {
+  color: var(--code-muted);
+}
+
+.sign {
+  width: 2ch;
+  margin-right: 6px;
+  text-align: right;
+}
+
+/* What differs is the signal, so on a band the colours of the code give way. */
+.band:not([data-kind="same"]) code span {
+  color: inherit;
+}
+
+.line mark {
+  background: var(--reworked-mark);
+  color: inherit;
+}
+
+.fold {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 0;
+  background: var(--same);
+  color: var(--ink);
+  font-size: 14px;
+  text-align: center;
+}
+
+.fold:hover {
+  text-decoration: underline;
+}
+
+.place {
+  padding: 10px 16px;
+  background: var(--same);
+  font-size: 14px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.part :is(.fold, .place) + .sides {
+  margin-top: 0;
+}
+
+.fold:focus-visible,
+.side:focus-visible,
+.list:focus-visible {
+  outline-offset: -3px;
+}
+
+.more {
+  align-self: center;
+}
+
+/* Lines that are not wrapped: each side scrolls, and the list as a whole. */
+.comparison[data-wraps="false"] {
+  .line {
+    width: max-content;
+    min-width: 100%;
+  }
+
+  .line code {
+    white-space: pre;
+  }
+
+  .sheet {
+    width: max-content;
+    min-width: 100%;
+  }
+
+  .side,
+  .list {
+    overflow-x: auto;
+    scrollbar-width: thin;
+  }
+
+  .list .part {
+    width: max-content;
+    min-width: 100%;
+  }
+}
+
+.list {
+  background: var(--pane);
+}
+
+.list .number + .number {
+  margin-left: 1ch;
+}
+
+/* A card for each change, always at hand. */
+
+.cards {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  display: flex;
+  gap: 10px;
+  padding: 2px 0 8px;
+  background: var(--bg);
+}
+
+.steps {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.steps button {
+  display: inline-flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  min-height: 32px;
+  padding: 0;
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  background: transparent;
+}
+
+.steps button:hover {
+  background: var(--hover);
+}
+
+.cards ol {
+  display: flex;
+  flex: 1;
+  gap: 10px;
+  position: relative;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.cards li {
+  flex: 1 0 auto;
+  min-width: 210px;
+}
+
+.cards li button {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  min-height: 70px;
+  padding: 8px 16px;
+  border: 2px solid var(--line);
+  border-radius: 12px;
+  background: var(--pane);
+  color: var(--ink);
+  text-align: left;
+}
+
+.cards li button:hover {
+  border-color: var(--edge);
+}
+
+.cards li button:focus-visible {
+  outline-offset: -5px;
+}
+
+.cards li button[aria-current] {
+  border-color: var(--current);
+}
+
+.cardTitle {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  font-size: 16px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.cardSays {
+  color: var(--muted);
+  font-size: 14px;
+}
+
+/* useIsWide.ts has the same number. Before it is known, both are drawn and one is shown. */
+@media (width >= 900px) {
+  .list:not([data-always]) {
+    display: none;
+  }
+}
+
+@media (width < 900px) {
+  .threads,
+  .wideOnly {
+    display: none;
+  }
+
+  .fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .field {
+    height: clamp(180px, 30vh, 420px);
+  }
+
+  .patchField {
+    height: 146px;
+  }
+
+  .line {
+    min-height: 24px;
+    line-height: 24px;
+  }
+
+  .cards {
+    top: 0;
+    bottom: auto;
+    order: -1;
+    padding: 4px 0;
+  }
+
+  .steps {
+    flex-direction: row;
+  }
+
+  .steps button {
+    height: 52px;
+  }
+
+  .cards li {
+    flex: 0 0 auto;
+    min-width: 0;
+  }
+
+  .cards li button {
+    min-height: 52px;
+    padding: 4px 12px;
+  }
+
+  .cardTitle {
+    font-size: 15px;
+  }
+
+  /* One number is enough: the line as it is now, or as it was when it is gone. */
+  .list .number:empty,
+  .list .band[data-kind="same"] .number:first-child {
+    display: none;
+  }
+
+  .list .number + .number {
+    margin-left: 0;
+  }
+}
+
+@media (width < 760px) {
+  .top {
+    gap: 8px;
+  }
+
+  .tools {
+    gap: 6px;
+    width: 100%;
+  }
+
+  /* Icons alone keep the buttons on one row. */
+  .tool {
+    width: 44px;
+    padding: 0;
+  }
+
+  .tool span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .mainTool {
+    flex: 1;
+    padding: 0 10px;
+  }
+
+  .mainTool svg {
+    display: none;
+  }
+
+  .choose,
+  .choose select {
+    flex: 1;
+    max-width: none;
+  }
+
+  .options {
+    padding: 12px 14px;
+  }
+
+  .line {
+    padding: 0 8px 0 4px;
+  }
+
+  .sign {
+    margin-right: 4px;
+  }
+}
+
+@media (pointer: coarse) {
+  .steps {
+    flex-direction: row;
+  }
+
+  .steps button {
+    min-height: 44px;
+  }
+}
+
+/* The bands' colours are taken away, and the signs beside the lines stay. */
+@media (forced-colors: active) {
+  .band[data-current] {
+    outline: 3px solid Highlight;
+    outline-offset: -3px;
+  }
+
+  .line mark {
+    text-decoration: underline;
+  }
+
+  .ribbons path {
+    fill: none;
+    stroke: CanvasText;
+  }
+
+  .ribbons path[data-kind="same"] {
+    stroke: none;
+  }
+}

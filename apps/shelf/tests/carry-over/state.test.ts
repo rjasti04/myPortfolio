@@ -3,11 +3,18 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import * as cron from "@/apps/cron/state.ts";
 import * as crypto from "@/apps/crypto/state.ts";
+import * as diff from "@/apps/diff/state.ts";
+import * as json from "@/apps/json/state.ts";
+import type { StepKind } from "@/engines/json/recipe.ts";
 
 type Recorded = Record<string, { storage: Record<string, string>; link: string }>;
 const recorded = JSON.parse(readFileSync("tests/carry-over/cron-crypto.json", "utf8")) as Record<
   "cron" | "crypto",
   Recorded
+>;
+const recordedLater = JSON.parse(readFileSync("tests/carry-over/json-diff.json", "utf8")) as Record<
+  "json" | "diff",
+  Record<string, { storage: Record<string, string>; hash: string }>
 >;
 
 const store = (storage: Record<string, string>) => {
@@ -112,5 +119,103 @@ describe("Crypto & Encoders", () => {
     expect(opened).toEqual(crypto.FIRST_VISIT);
     localStorage.setItem("rj-crypto:preferences", '{"lastTab":"toString","isUppercase":"yes"}');
     expect(crypto.readSaved()).toEqual(crypto.FIRST_VISIT);
+  });
+});
+
+describe("JSON", () => {
+  const tabs: Record<string, { does: StepKind[]; keeps?: object }> = {
+    format: { does: ["repair", "format"] },
+    query: { does: ["repair", "query", "format"] },
+    tree: { does: ["repair", "query", "format"] },
+    convert: { does: ["repair", "yaml"] },
+    compare: { does: ["repair", "compare"] },
+    // Not a way to work on a document, so it opens on a first visit's steps, with the sheet over them.
+    about: { does: ["repair", "query", "typescript"] },
+    "format, four spaces and sorted keys": { does: ["repair", "sort", "format"], keeps: { indent: "4" } },
+    "format, tab": { does: ["repair", "format"], keeps: { indent: "tab" } },
+    "convert to yaml": { does: ["repair", "yaml"] },
+    "convert to csv": { does: ["repair", "csv"] },
+    "convert to typescript": { does: ["repair", "typescript"] },
+    "query, dot paths": { does: ["repair", "query", "format"] },
+    "query, bracket paths": { does: ["repair", "query", "format"] },
+    remembered: { does: ["repair", "query", "format"] },
+    "remembered, then changed": { does: ["repair", "format"] },
+    "remembered, on the next visit": { does: ["repair", "format"] },
+    "no longer remembered": { does: ["repair", "format"] },
+  };
+
+  it.each(Object.entries(recordedLater.json))("does what the page did with %s", (name, { storage, hash }) => {
+    store(storage);
+    const { does, keeps = {} } = tabs[name]!;
+    const live = JSON.parse(storage["rj-json:preferences"]!) as Record<string, unknown>;
+    const saved = json.readSaved();
+    expect(saved.recipe.steps.map(({ kind }) => kind)).toEqual(does);
+    expect(saved.recipe.steps.at(-1)).toMatchObject(keeps);
+    expect(saved.dialect).toBe(live.dialect === "dot" ? "dot" : "jsonpath");
+    expect(saved.remembers).toBe(live.remember === true);
+    expect(json.readDocument()).toBe(live.document ?? "");
+    // The same #tab in an address leads to the same steps, whatever was open last.
+    expect(json.readLink("", hash.slice(1), json.FIRST_VISIT).recipe.steps.map(({ kind }) => kind)).toEqual(
+      hash ? does : json.FIRST_VISIT.recipe.steps.map(({ kind }) => kind),
+    );
+  });
+
+  it("starts afresh from storage that is not its own, and from a link that says nothing", () => {
+    for (const value of ["", "null", "[1]", '"text"', '{"tab":7,"recipe":{},"recipes":"x","dialect":[]}']) {
+      localStorage.setItem("rj-json:preferences", value);
+      expect(json.readSaved(), value).toEqual(json.FIRST_VISIT);
+      expect(json.readDocument()).toBe("");
+    }
+    expect(json.readLink("?do=dance&x=1", "nowhere", json.FIRST_VISIT)).toEqual(json.FIRST_VISIT);
+  });
+
+  it("leaves out what it cannot read among the saved recipes", () => {
+    const recipes = [{ name: "a", recipe: "do=sort" }, { name: "", recipe: "do=sort" }, { name: "b" }, null, "c"];
+    localStorage.setItem("rj-json:preferences", JSON.stringify({ recipe: "", recipes }));
+    const { recipe, saved } = json.readSaved();
+    expect(recipe.steps).toEqual([]);
+    expect(saved.map(({ name }) => name)).toEqual(["a"]);
+  });
+});
+
+describe("Diff", () => {
+  const keeps: Record<string, Partial<diff.Kept>> = {
+    compare: {},
+    patch: { tab: "patch" },
+    about: {},
+    "ignoring whitespace": { ignoreWhitespace: true },
+    "ignoring trailing": { trimTrailing: true },
+    "ignoring case": { ignoreCase: true },
+    "ignoring blank": { ignoreBlankLines: true },
+    unwrapped: { wraps: false },
+    "unified, all context": { isList: true },
+    remembered: { remembers: true },
+    "no longer remembered": {},
+  };
+
+  it.each(Object.entries(recordedLater.diff))("reads what the page saved with %s", (name, { storage }) => {
+    store(storage);
+    expect(diff.readSaved()).toEqual({ ...diff.FIRST_VISIT, ...keeps[name] });
+    const texts = diff.readTexts();
+    expect(texts && [texts.left.text, texts.right.text]).toEqual(
+      name === "remembered" ? ["one\ntwo\n", "one\n2\n"] : null,
+    );
+  });
+
+  it("reads the older names of the settings", () => {
+    const older = { ignoreWhitespace: true, trimTrailing: true, ignoreCase: false, ignoreBlankLines: true, wrap: true };
+    localStorage.setItem("rj-diff:preferences", JSON.stringify(older));
+    const { ignoreWhitespace, trimTrailing, ignoreCase, ignoreBlankLines } = diff.readSaved();
+    expect({ ignoreWhitespace, trimTrailing, ignoreCase, ignoreBlankLines, wrap: true }).toEqual(older);
+  });
+
+  it("starts afresh from storage that is not its own, and leaves no text in it", () => {
+    for (const value of ["", "null", "[1]", '"text"', '{"tab":7,"wrap":"no","view":[],"remember":"yes"}']) {
+      localStorage.setItem("rj-diff:preferences", value);
+      localStorage.setItem("rj-diff:left", "secret");
+      expect(diff.readSaved(), value).toEqual(diff.FIRST_VISIT);
+      expect(diff.readTexts()).toBeNull();
+      expect(localStorage.getItem("rj-diff:left")).toBeNull();
+    }
   });
 });

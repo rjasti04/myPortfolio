@@ -1,7 +1,7 @@
 # Technical Specification: The seven shelf apps in React
 
 **Date**: 2026-12-30
-**Status**: Approved (owner, 2026-12-30); release 1 in progress
+**Status**: Approved (owner, 2026-12-30); release 1 live (#453); release 2 built, being reviewed
 **Related Intent**: `.claude/intents/2026-12-30-apps-shelf-react.md`
 **Target Audience**: Visitor / Recruiter, Work Sample
 
@@ -122,6 +122,37 @@ Found while the engines were ported (2026-12-30). Everything else gives the old 
 | Crypto, files | Turned into a data address | Also digested, from their bytes |
 | Crypto, "How it works" | Said that JWT signatures are not checked | Says which are |
 
+### Release 2: what differs from the old pages, and why
+Found while the engines were ported and the pages built (2026-12-30). Everything else gives
+the old result.
+
+| Where | The old page | Now |
+| :--- | :--- | :--- |
+| JSON, a member named `__proto__` | Lost on repair, key sort, YAML and CSV | Kept |
+| JSON, repair of a large file | Counted the lines again for each repair, and froze | One pass |
+| JSON, repair | Offered beside the error | A step of the recipe |
+| JSON, a query such as `$..*..*..*`, or `$..*[?(@ == $)]` | Could fill the memory, or hold the tab for minutes | Stopped, and said so. A query holds 2,000 characters |
+| JSON, a document nested too deeply | Failed without a word | Says so |
+| JSON, YAML it cannot read | Lines were dropped in silence | Each is named with its line, and tabs are refused. Flow documents, `- -` and quoted keys in a list are read |
+| JSON, the old tabs | `#format`, `#query`, `#tree`, `#convert`, `#compare`, `#about` | Open the recipe with that step, or the sheet. The query's path style is read from the query itself |
+| JSON, TypeScript | Named the type `Root` unless told | Takes the name from the query, unless told |
+| JSON, compare | Both sides JSON | Either side may be YAML or CSV |
+| JSON and Diff, "Remember" | Kept nothing, or the text from before, on the visit it was switched on | Kept as it is typed, and says when the browser has no room |
+| JSON and Diff, samples | Longer | Shortened, so that the result is in the first screen |
+| Diff, a removed line `-- x` or an added one `++ x` in a patch | Read as a file header | A line like any other |
+| Diff, the signature `git format-patch` writes | Refused | Accepted |
+| Diff, a large comparison | Past its limit it lined up on the first 40 shared lines only, and called the rest changed | Lines up on every line both sides hold once |
+| Diff, a long result | Stopped at 5,000 rows | Drawn in parts, with "Show more" |
+| Diff, a patch of several files | One list | One file at a time, chosen by name |
+| Diff, thousands of long changed paragraphs | Froze while the words in each were marked | Marked up to a limit they share. The rest are shown as whole changed lines |
+| Diff, a patch to a text of very many lines | Failed without a word | Applied |
+| Diff, prose | Compared by character | By word, noticed by itself, and a switch in Options |
+| Diff, files | Opened one at a time, unnamed in the patch | One or two at once, the older one as the original, and named in the patch |
+| Diff, first visit | Two empty boxes, and an empty Patch tab | The example, compared, and an example patch |
+| Diff, "Clear all" | Asked for a second press, and dropped the settings too | "Clear" on each side, with Undo. What was kept of the texts goes with it, the settings stay |
+| JSON, "Clear" | Emptied every field and dropped all that was kept | "Clear" empties the document, and "Forget everything" drops what is kept. Both with Undo |
+| Diff, line ends | Nothing | Says when the sides end their lines differently, or one lacks the last line break |
+
 ### Behaviour that needs stating
 - **Cron dial**: it draws the hours and minutes the engine returns, so any schedule can be
   shown. Dragging writes a plain range or a list to the hour field. Day of month and month
@@ -181,7 +212,7 @@ and a pull request whose merge is the cutover of its pages.
 | 2.2 As 1.4 for the two | as 1.4 | orchestrator | R1, R18, R19 |
 | 3.1 **Release 3**: the bracket engine, then Champions League and World Cup | `src/engines/bracket`, `src/apps/{ucl,worldcup}` | `frontend-implementer` | R12, R13 |
 | 3.2 Arcade | `src/games`, `src/apps/arcade` | `frontend-implementer` | R14 |
-| 3.3 As 1.4 for the three; remove `app-shared`, `app-chrome.css` and the predictors' exceptions in the hooks and `AGENTS.md` | as 1.4, `.claude/`, `.agents/`, `AGENTS.md` | orchestrator | R1, R18, R19 |
+| 3.3 As 1.4 for the three; remove `app-shared` and the predictors' exceptions (`app-chrome.css` went with release 2) in the hooks and `AGENTS.md` | as 1.4, `.claude/`, `.agents/`, `AGENTS.md` | orchestrator | R1, R18, R19 |
 | Every release | Changed files | `security-reviewer`, `impact-reviewer`, `performance-reviewer`, `frontend-reviewer` | — |
 | Every release | `docs/`, `README.md` | `docs-implementer`, `readme-implementer` | — |
 

@@ -1,0 +1,150 @@
+/* Code to type in and code to read. Each app's theme gives the colours. */
+
+.field,
+.view {
+  overflow: auto;
+  border-radius: var(--code-radius, 8px);
+  background: var(--code-bg);
+  color: var(--code-ink);
+  font-size: 14px;
+  line-height: var(--code-line, 24px);
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+.field:focus-within:has(:focus-visible) {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.sheet {
+  display: flex;
+  width: max-content;
+  min-width: 100%;
+  min-height: 100%;
+}
+
+.field pre,
+.field textarea,
+.view pre {
+  padding: 8px 14px;
+  font-family: var(--mono);
+  font-size: inherit;
+  line-height: inherit;
+  tab-size: 2;
+  white-space: pre;
+}
+
+.field .numbers {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  flex: none;
+  min-width: 48px;
+  padding-right: 6px;
+  background: var(--code-bg);
+  color: var(--code-muted);
+  text-align: right;
+  user-select: none;
+}
+
+.stack {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+
+.field textarea {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 100%;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  resize: none;
+}
+
+.field[data-painted] textarea {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  color: transparent;
+  caret-color: var(--code-ink);
+}
+
+.field textarea::placeholder {
+  color: var(--code-muted);
+  opacity: 1;
+}
+
+.field[data-painted] textarea::selection {
+  background: var(--code-selection);
+  color: transparent;
+}
+
+.line {
+  display: block;
+  margin: 0 -14px;
+  padding: 0 14px;
+}
+
+.numbers .line {
+  margin-right: -6px;
+  padding-right: 6px;
+}
+
+.numbers .line[data-marked] {
+  color: var(--code-ink);
+}
+
+.line[data-marked="note"] {
+  background: var(--code-note);
+}
+
+.line[data-marked="fault"] {
+  background: var(--code-fault);
+}
+
+.comment {
+  color: var(--code-muted);
+}
+
+.string {
+  color: var(--code-string);
+}
+
+.number,
+.keyword {
+  color: var(--code-value);
+}
+
+.punct {
+  color: inherit;
+}
+
+.more {
+  position: sticky;
+  left: 14px;
+  min-height: 44px;
+  margin: 0 0 10px 14px;
+  padding: 0 14px;
+  border: 1px solid currentcolor;
+  border-radius: var(--code-radius, 8px);
+  background: transparent;
+}
+
+/* A field with smaller letters makes a phone zoom in on it. */
+@media (pointer: coarse) {
+  .field {
+    font-size: 16px;
+    line-height: 26px;
+  }
+}
+
+/* These colours are taken away, and the field's own text comes back. */
+@media (forced-colors: active) {
+  .field .paint {
+    visibility: hidden;
+  }
+}

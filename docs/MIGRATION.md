@@ -84,7 +84,7 @@ that brings the new one.
 | Release | Pages | State |
 | :--- | :--- | :--- |
 | 1 | Cron & Regex, Crypto | Built; `frontend/{cron,crypto}.{html,css}`, `js/cron/`, `js/crypto/` and their tests are gone |
-| 2 | JSON, Diff | Not started |
+| 2 | JSON, Diff | Built; `frontend/{json,diff}.{html,css}`, `app-chrome.css`, `js/json/`, `js/diff/` and their tests are gone. What changed for a visitor: the spec's Release 2 table |
 | 3 | Champions League, World Cup, Arcade | Not started |
 
 ### Portfolio progress
@@ -134,8 +134,8 @@ flowchart TB
   A -->|/quant/| Q["dist/quant/ (Vite build of apps/quant/)"]
   A -->|/api/*, prefix stripped| F[FastAPI, one Uvicorn process]
   D --- P[index.html: Portfolio SPA]
-  D --- DT["arcade, json, diff"]
-  D --- SH["cron, crypto (Vite build of apps/shelf/)"]
+  D --- DT["arcade"]
+  D --- SH["cron, crypto, json, diff (Vite build of apps/shelf/)"]
   D --- PR["ucl, worldcup, privacy"]
   F --> PG[(PostgreSQL: public, hunter, quant)]
   F --> BR[Amazon Bedrock]
@@ -169,7 +169,7 @@ the document and toggled by `.active`.
 | Contact | First-party `POST /contact`, FormSubmit fallback, honeypot, prompts, counter | `form.js` |
 | Account | Register, verify, log in, 2FA with QR and recovery codes, magic link, reset, sessions, username, delete account | `auth.js`, `auth-ui.js` |
 | Platform | Session analytics and event queue, client-error reports, installable manifest, service worker with an update banner | `analytics.js`, `error-handler.js`, `sw.js` |
-| Dev Tools | Arcade (6 games), Cron and Regex, Crypto and Encode, JSON/YAML/JSONPath, Diff and Patch | `arcade/`, `json/`, `diff/`; Cron and Crypto are in `apps/shelf/` |
+| Dev Tools | Arcade (6 games), Cron and Regex, Crypto and Encode, JSON/YAML/JSONPath, Diff and Patch | `arcade/`; Cron, Crypto, JSON and Diff are in `apps/shelf/` |
 | Static | `/privacy`; `/ucl` and `/worldcup`, which are single-file exceptions by decision and are carried over byte for byte | — |
 
 ### Quant
@@ -248,7 +248,7 @@ apps/
 ├── portfolio/   React + TS + Vite, base "/"         (built, not used)
 ├── hunter/      base "/hunter/"                      (Phase 4)
 ├── admin/       base "/admin/"                       (Phase 5)
-├── shelf/       /cron, /crypto, … one page an app      (ADR-041)
+├── shelf/       /cron, /crypto, /json, /diff, … one page an app (ADR-041)
 └── quant/       base "/quant/"                       (moved here in Phase 6, step 5)
 shared/          framework-free TypeScript, no React, no CSS
 ├── api-client/  API address, JSON requests, error messages

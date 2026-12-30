@@ -67,7 +67,7 @@ SEARCHERS = {"grep", "egrep", "fgrep", "rgrep", "find", "du"}
 # ADR-016. Deny by default: the guarded set was a hand-listed set of page names,
 # so every page added after it was written - diff.html and json.html among them -
 # matched nothing and shipped unguarded. fnmatch's `*` matches `/` as well, so
-# "frontend/*.js" covers frontend/js/diff/diff.js. Kept identical to the case
+# "frontend/*.js" covers frontend/js/arcade/game-snake.js. Kept identical to the case
 # patterns in protect-spa-egress.sh.
 SPA_GUARDED = [
     "frontend/*.html",

@@ -39,7 +39,6 @@ export default defineConfig(({ isSsrBuild }) => ({
     // Every other file is under /shelf/, so none can meet one of the portfolio's. The release step checks.
     assetsDir: "shelf",
     copyPublicDir: !isSsrBuild,
-    sourcemap: !isSsrBuild,
     target: "es2022",
     modulePreload: { polyfill: false },
     // Every asset stays a file: `font-src 'self'` refuses a data: address.

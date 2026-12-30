@@ -57,8 +57,8 @@ describe.each(pages)("%s", (name) => {
 
   it("shows its content before any script runs", () => {
     expect(page.querySelector("h1")?.textContent).toBeTruthy();
-    expect(page.querySelectorAll('[role="tab"]').length).toBeGreaterThan(1);
-    expect(page.querySelector("[data-main-input]")).not.toBeNull();
+    expect(page.querySelector("main h2, main h3")?.textContent).toBeTruthy();
+    expect(page.querySelector("[data-main-input], [data-result]")).not.toBeNull();
     expect(html).not.toContain("<!--app-->");
   });
 

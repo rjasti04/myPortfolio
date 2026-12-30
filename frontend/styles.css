@@ -4149,8 +4149,8 @@ body.dark-theme .home-portrait picture {
 
    Shared rather than copied. `.act-fam` and `.app-filter-chip` were
    declaration-for-declaration identical apart from one transition duration,
-   which is the same hand-synced duplication the app-chrome extraction was
-   done to remove (see the BUDGETS_KIB note in scripts/build.mjs) - and this
+   which is hand-synced duplication (see the BUDGETS_KIB note in
+   scripts/build.mjs) - and this
    stylesheet is close enough to its ceiling that a second copy of twenty
    declarations is a real cost rather than a tidiness argument.
 

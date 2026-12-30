@@ -2013,5 +2013,5 @@ page should be all React or a mix.
   them taken from the old code.
 - Until the last release the shelf is served from two places, `frontend/` and
   `apps/shelf/`. A test checks that every app is in exactly one.
-- `app-chrome.css`, `app-shared.css` and `js/app-shared/` stay in `frontend/` until JSON,
-  Diff and the Arcade have moved.
+- `app-shared.css` and `js/app-shared/` stay in `frontend/` until the Arcade and the two
+  predictors have moved.

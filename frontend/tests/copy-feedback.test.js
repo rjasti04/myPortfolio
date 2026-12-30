@@ -1,14 +1,4 @@
-// Cover for the copy buttons across the developer apps.
-//
-// json-ui.js's flash() saved and restored `textContent`. Every one of these
-// buttons ships an icon - `<i class="fas fa-copy"></i>Copy` - and assigning
-// textContent removes the element's child nodes, so the FIRST click deleted
-// the <i> and the revert put back only the string. The icon never returned for
-// the rest of the session. diff-ui.js had the sibling problem: its copy
-// acknowledged with a CSS class alone, so colour was the only signal and a
-// screen reader got no confirmation at all.
-//
-// Both now save and restore innerHTML.
+// Every icon the page asks for is one the committed font carries.
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -17,56 +7,6 @@ import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const read = (rel) => fs.readFileSync(path.join(__dirname, rel), "utf8");
-
-test("json flash() restores markup, not just text", () => {
-  const source = read("../js/json/json-ui.js");
-  const flash = source.match(/function flash\([\s\S]*?\n\}/);
-  assert.ok(flash, "flash() not found in json-ui.js");
-
-  assert.match(
-    flash[0],
-    /dataset\.originalMarkup\s*\?\?\s*button\.innerHTML/,
-    "flash() must snapshot innerHTML, or the button's icon is lost on first click",
-  );
-  assert.match(
-    flash[0],
-    /button\.innerHTML = button\.dataset\.originalMarkup/,
-    "flash() must restore innerHTML, or the icon never comes back",
-  );
-  assert.doesNotMatch(
-    flash[0],
-    /dataset\.originalLabel/,
-    "the textContent-based snapshot is what destroyed the icon; it should be gone",
-  );
-});
-
-test("json copy buttons actually carry an icon worth preserving", () => {
-  const html = read("../json.html");
-  const withIcon = [...html.matchAll(/<button[^>]*class="btn-sm"[^>]*>([\s\S]*?)<\/button>/g)].filter((m) =>
-    /<i\s+class="fa/.test(m[1]),
-  );
-  assert.ok(
-    withIcon.length > 0,
-    "no icon-bearing .btn-sm found; if the markup changed, the flash() guarantee above needs rechecking",
-  );
-});
-
-test("diff copy announces with a label, not colour alone", () => {
-  const source = read("../js/diff/diff-ui.js");
-  const copy = source.match(/async function copyText\([\s\S]*?\n  \}/);
-  assert.ok(copy, "copyText() not found in diff-ui.js");
-
-  assert.match(
-    copy[0],
-    /textContent = "Copied!"/,
-    "the copy needs a visible, announced label; .copied only recolours the border",
-  );
-  assert.match(
-    copy[0],
-    /innerHTML = button\.dataset\.originalMarkup/,
-    "restore innerHTML so this does not reintroduce the json icon bug",
-  );
-});
 
 test("every Font Awesome glyph referenced in the SPA is in the vendored subset", () => {
   // scripts/vendor_fonts.py subsets the faces to the icons actually used, and

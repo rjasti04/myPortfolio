@@ -462,7 +462,7 @@ test("every club's flag code resolves to its own country, with a text fallback",
 
 /* --- Accessibility and chrome ---------------------------------------------
  *
- * Neither predictor had ever had the pass the four Dev Tools apps got: the
+ * Neither predictor had ever had the pass the other apps got: the
  * stage switcher was three bare <button>s in a <nav>, so the active stage was
  * a CSS class and nothing else - WCAG 2.2 4.1.2 Name, Role, Value.
  */

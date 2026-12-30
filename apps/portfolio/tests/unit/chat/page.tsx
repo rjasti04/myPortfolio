@@ -69,6 +69,9 @@ export const silence = ({ signal }: RequestInit) =>
 const ids = ["a", "b", "c", "d", "e", "f"].map((digit) => `${digit.repeat(8)}-aaaa-4aaa-8aaa-${digit.repeat(12)}`);
 export const uuid = (index: number) => ids[index] as string;
 
+/** One time for every stored chat, so that their order never hangs on the millisecond each was made in. */
+const OPENED = Date.now();
+
 /** A stored chat that holds one question and its reply. */
 export const chat = (title: string, own: Partial<Conversation> = {}): Conversation => ({
   id: title,
@@ -78,8 +81,8 @@ export const chat = (title: string, own: Partial<Conversation> = {}): Conversati
     { text: `${title}?`, sender: "user" },
     { text: `${title}!`, sender: "bot" },
   ],
-  createdAt: Date.now() - 60_000,
-  updatedAt: Date.now() - 60_000,
+  createdAt: OPENED - 60_000,
+  updatedAt: OPENED - 60_000,
   ...own,
 });
 

@@ -21,7 +21,7 @@ overlay, at the two widths the shelf's `<picture>` asks for.
 Needs a Chromium or Chrome binary, found the same way as the social-preview
 script: CHROME_BIN, then the usual install paths, then --chrome.
 
-/cron and /crypto are React pages (ADR-041), served from apps/shelf/dist/. Build
+/cron, /crypto, /diff and /json are React pages (ADR-041), served from apps/shelf/dist/. Build
 them first with `npm --prefix apps/shelf run build`.
 
 The pages are served over HTTP from a throwaway local server rather than

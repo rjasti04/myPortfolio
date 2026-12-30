@@ -9,6 +9,8 @@ for (const [path, tabs] of Object.entries(VIEWS)) {
     await expect(page).toHaveURL(`${path}#${tabs[0]}`);
     for (const tab of tabs) {
       await open(page, `${path}?x=${tab}#${tab}`);
+      await expect(page).toHaveURL(new RegExp(`#${tab}$`));
+      if (tabs.length === 1) continue;
       await expect(page.locator(`#tab-${tab}`)).toHaveAttribute("aria-selected", "true");
       await expect(page.getByRole("tabpanel")).toBeVisible();
     }
@@ -23,6 +25,15 @@ test("the short and the old addresses open the part that does the job (R1)", asy
   await expect(page).toHaveURL("/crypto#encoders");
   await page.goto("/crypto#hasher");
   await expect(page.getByRole("region", { name: "Digests" })).toBeVisible();
+  await page.goto("/yaml");
+  await expect(page).toHaveURL("/json#recipe");
+  await expect(page.getByRole("region", { name: "Result, YAML" })).toBeVisible();
+  await page.goto("/jsonpath");
+  await expect(page).toHaveURL("/json#recipe");
+  await expect(page.getByRole("textbox", { name: "Query" })).toBeVisible();
+  await page.goto("/patch");
+  await expect(page).toHaveURL("/diff#patch");
+  await expect(page.getByRole("textbox", { name: "Patch" })).toBeVisible();
   for (const path of Object.keys(VIEWS)) {
     await page.goto(`${path}#about`);
     await expect(page.getByRole("dialog", { name: "How it works" })).toBeVisible();
@@ -56,7 +67,7 @@ for (const address of everyView) {
         const target = element.closest("label") ?? element;
         const { width, height } = target.getBoundingClientRect();
         const isHidden = !element.checkVisibility() || element.matches(".skip-link, [type=file]");
-        if (isHidden || (width >= 24 && height >= 43.5)) return [];
+        if (isHidden || (width >= 43.5 && height >= 43.5)) return [];
         return [`${element.getAttribute("aria-label") ?? element.textContent} ${width}x${height}`];
       }),
     );
@@ -75,7 +86,8 @@ for (const path of Object.keys(VIEWS)) {
         const element = document.activeElement!;
         if (element === document.body) return "";
         // A field in a frame shows it on the frame.
-        const isSeen = [element, element.parentElement!].some((shown) => {
+        const frame = element.closest("[data-frame]") ?? element.parentElement!;
+        const isSeen = [element, frame].some((shown) => {
           const { outlineStyle, outlineWidth } = getComputedStyle(shown);
           return outlineStyle !== "none" && parseFloat(outlineWidth) >= 2;
         });
@@ -114,9 +126,10 @@ for (const path of Object.keys(VIEWS)) {
     const before = await html.getAttribute("data-theme");
     await page.getByRole("button", { name: "Switch between light and dark" }).click();
     await expect(html).not.toHaveAttribute("data-theme", before!);
-    const second = page.getByRole("tab").nth(1);
+    // Something the page would have kept.
+    const second = path === "/json" ? page.getByRole("button", { name: /^CSV to tidy/ }) : page.getByRole("tab").nth(1);
     await second.click();
-    await expect(second).toHaveAttribute("aria-selected", "true");
+    await expect(second).toHaveAttribute(path === "/json" ? "aria-current" : "aria-selected", "true");
   });
 
   test(`${path} takes the site's theme before it is painted`, async ({ page }) => {
@@ -142,9 +155,10 @@ test("a saved or linked page is not preceded by the default one", async ({ page 
   await expect(page.getByRole("heading", { level: 2, name: /midnight/i })).toBeVisible();
 });
 
-for (const [path, text] of [
-  ["/cron", "0 9 * * 1"],
-  ["/crypto", "typed early"],
+for (const [path, text, outcome] of [
+  ["/cron", "0 9 * * 1", /^At 9:00 AM/],
+  ["/crypto", "typed early", "dHlwZWQgZWFybHk="],
+  ["/json", '[{ "price": 99, "early": true }]', "JSON, 32 B"],
 ] as const) {
   test(`${path} keeps what is typed before its script runs`, async ({ page }) => {
     const release = await holdScript(page, path);
@@ -154,7 +168,6 @@ for (const [path, text] of [
     release();
     await expect(page).toHaveURL(/#\w+$/);
     await expect(field).toHaveValue(text);
-    const outcome = path === "/cron" ? /^At 9:00 AM/ : "dHlwZWQgZWFybHk=";
     await expect(page.getByText(outcome).first()).toBeVisible();
   });
 }
@@ -166,7 +179,7 @@ for (const address of everyView) {
     await open(page, address);
     const grounds = (selector: string) =>
       page.locator(selector).evaluateAll((all) => all.map((one) => getComputedStyle(one).backgroundColor));
-    const on = await grounds('main [aria-pressed="true"], [aria-selected="true"]');
+    const on = await grounds('main [aria-pressed="true"], [aria-selected="true"], main [aria-current="true"]');
     const off = await grounds('main [aria-pressed="false"], [aria-selected="false"]');
     expect(new Set(on).size).toBe(1);
     expect(off).not.toContain(on[0]);
@@ -179,7 +192,7 @@ test("the page can be read before its script runs", async ({ browser, baseURL })
   for (const path of Object.keys(VIEWS)) {
     await page.goto(path);
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
-    await expect(page.locator("[data-main-input]")).toBeVisible();
+    await expect(page.locator("[data-main-input], [data-result]").first()).toBeVisible();
   }
   await context.close();
 });

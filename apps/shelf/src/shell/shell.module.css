@@ -185,7 +185,7 @@
 .note {
   position: fixed;
   right: 16px;
-  bottom: max(16px, env(safe-area-inset-bottom));
+  bottom: max(var(--note-bottom, 16px), env(safe-area-inset-bottom));
   left: 16px;
   z-index: 20;
   display: flex;
@@ -335,11 +335,14 @@
   }
 
   .views {
+    margin: 0;
+  }
+
+  .views[data-tabs] {
     flex: 1 0 100%;
     gap: 2px;
     justify-content: space-between;
     order: 1;
-    margin: 0;
   }
 
   .tabs:has(:nth-child(4)) {
@@ -352,6 +355,13 @@
 
   .actions {
     gap: 4px;
+  }
+
+  /* A finger's width, without moving the arrow or the name. */
+  .back {
+    justify-content: center;
+    width: 44px;
+    margin: 0 -10px;
   }
 
   /* Icons alone, and the header still fits beside the page's name. */

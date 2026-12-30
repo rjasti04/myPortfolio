@@ -1,0 +1,113 @@
+/* Threads: two navy panes, and bands of colour that run from one to the other. */
+
+@font-face {
+  font-family: Sora;
+  font-weight: 100 800;
+  font-display: swap;
+  src: url("../../assets/fonts/sora-latin.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Geist Mono";
+  font-weight: 400 600;
+  font-display: swap;
+  src: url("../../assets/fonts/geist-mono-latin.woff2") format("woff2");
+}
+
+:root {
+  --font: Sora, "Segoe UI", Arial, sans-serif;
+  --mono: "Geist Mono", ui-monospace, Menlo, Consolas, monospace;
+
+  --bg: #dfe8f1;
+  --ink: #10243a;
+  --muted: #405870;
+  --line: #a9bccd;
+  --edge: #6b8299;
+  --hover: rgb(16 36 58 / 8%);
+  --focus: #0b5c94;
+  --solid: #0f4c7a;
+  --on-solid: #fff;
+
+  --pane: #fff;
+  --same: #bccbda;
+  --reworked: #ffc095;
+  --reworked-was: #ffd9bf;
+  --reworked-mark: #ff9a5c;
+  --new: #a5d8ff;
+  --gone: #ffb9d3;
+  --on-band: #10243a;
+  --current: #10243a;
+  --bad: #a3221a;
+
+  --code-line: 26px;
+  --code-bg: var(--pane);
+  --code-ink: var(--ink);
+  --code-muted: #526980;
+  --code-string: #7a4400;
+  --code-value: #0a5b91;
+  --code-fault: #ffd3cc;
+  --code-selection: rgb(77 142 194 / 40%);
+  --code-radius: 12px;
+
+  --surface: #fff;
+  --surface-ink: #10243a;
+  --radius: 22px;
+  --target: 44px;
+  --control-border: 1px solid var(--edge);
+  --control-weight: 500;
+  --panel-border: 1px solid var(--line);
+  --tab-on-bg: #10243a;
+  --tab-on-ink: #fff;
+
+  --header-padding: 10px clamp(16px, 2.2vw, 32px) 6px;
+  --main-padding: 6px clamp(16px, 2.2vw, 32px) 12px;
+  --footer-padding: 4px clamp(16px, 2.2vw, 32px) 14px;
+}
+
+:root[data-theme="dark"] {
+  --bg: #12273a;
+  --ink: #e8eff6;
+  --muted: #a9bccf;
+  --line: #2f4b65;
+  --edge: #5f7d99;
+  --hover: rgb(255 255 255 / 9%);
+  --focus: #fff;
+  --solid: #8fd0ff;
+  --on-solid: #0c1a28;
+
+  --pane: #1b3247;
+  --same: #3a5269;
+  --reworked: #ffab73;
+  --reworked-was: #e09a6b;
+  --reworked-mark: #ffe0c9;
+  --new: #8fd0ff;
+  --gone: #f59fc4;
+  --on-band: #0c1a28;
+  --current: #fff;
+  --bad: #ffa79a;
+
+  --code-muted: #9db2c7;
+  --code-string: #ffd0a6;
+  --code-value: #9bd6ff;
+  --code-fault: #6b2d29;
+  --code-selection: rgb(143 208 255 / 35%);
+
+  --surface: #1b3247;
+  --surface-ink: #e8eff6;
+  --tab-on-bg: #e8eff6;
+  --tab-on-ink: #10243a;
+}
+
+/* A message stays clear of the row of changes. */
+@media (width >= 900px) {
+  :root {
+    --note-bottom: 100px;
+  }
+}
+
+@media (width < 760px) {
+  :root {
+    --header-padding: 6px 12px 2px;
+    --main-padding: 4px 12px 12px;
+  }
+}

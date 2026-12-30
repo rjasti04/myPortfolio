@@ -413,8 +413,9 @@ describe("Service worker navigation cache", () => {
     for (const app of fs
       .readdirSync(new URL("../../apps/shelf", import.meta.url))
       .filter((name) => name.endsWith(".html"))) {
-      const href = `https://rjasti.com/${app.replace(".html", "")}`;
-      assert.equal(send(href, "navigate"), null, `sw.js must not intercept ${href}`);
+      for (const name of [app, app.replace(".html", "")]) {
+        assert.equal(send(`https://rjasti.com/${name}`, "navigate"), null, `sw.js must not intercept /${name}`);
+      }
     }
     for (const href of [
       "https://rjasti.com/shelf/theme.js",

@@ -142,7 +142,7 @@ self.addEventListener("fetch", (event) => {
 
   // The apps of apps/shelf/ keep themselves, each with a worker of its own (ADR-041).
   // /cron-tile-*.webp and the like are the SPA's.
-  if (/^\/(cron|crypto)(-[\w-]+\.worker-[\w-]+\.js)?$|^\/shelf[-/]/.test(url.pathname)) return;
+  if (/^\/(cron|crypto|diff|json)(\.html|-[\w-]+\.worker-[\w-]+\.js)?$|^\/shelf[-/]/.test(url.pathname)) return;
 
   if (event.request.method !== "GET") return;
 

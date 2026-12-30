@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en" data-theme="light" data-view="recipe" data-store="rj-json:preferences">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; base-uri 'self'; object-src 'none'; form-action 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'none';"
+    />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta
+      name="description"
+      content="Paste broken or valid JSON, YAML or CSV and pass it through steps you choose: repair, query, sort, format, convert, compare. Runs in your browser."
+    />
+    <meta name="theme-color" content="#0f3d3a" data-light="#0f3d3a" data-dark="#0a1615" />
+    <meta name="color-scheme" content="light dark" />
+    <title>JSON Workbench | Rajeev Jasti</title>
+    <link rel="canonical" href="https://rjasti.com/json" />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:site_name" content="Rajeev Jasti" />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://rjasti.com/json" />
+    <meta property="og:title" content="JSON Workbench — From Broken JSON to What You Need" />
+    <meta
+      property="og:description"
+      content="Repair, query, sort, format, convert and compare JSON, one step after another. Nothing you paste leaves the tab."
+    />
+    <meta property="og:image" content="https://rjasti.com/json-preview.png" />
+    <meta property="og:image:secure_url" content="https://rjasti.com/json-preview.png" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="JSON Workbench preview card" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="JSON Workbench — From Broken JSON to What You Need" />
+    <meta name="twitter:description" content="Repair, query, convert and compare JSON in steps, in your browser." />
+    <meta name="twitter:image" content="https://rjasti.com/json-preview.png" />
+    <meta name="twitter:image:alt" content="JSON Workbench preview card" />
+    <link rel="icon" href="/favicon.ico" />
+    <link rel="preload" href="/src/assets/fonts/outfit-latin.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/src/assets/fonts/geist-mono-latin.woff2" as="font" type="font/woff2" crossorigin />
+    <!-- What the first paint has to know. A file, because the policy above refuses inline scripts. -->
+    <script src="/shelf/theme.js"></script>
+    <script type="module" src="/src/entries/json.tsx"></script>
+  </head>
+  <body>
+    <div id="root"><!--app--></div>
+  </body>
+</html>

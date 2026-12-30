@@ -108,8 +108,8 @@
       --font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
 
       /* Shared app-chrome contract. The header and footer rules below name
-         only these seven, so /json, /diff, /arcade, /ucl and this page all
-         run the same chrome markup and each still wears its own palette. */
+         only these seven, so /arcade, /ucl and this page all run the
+         same chrome markup and each still wears its own palette. */
       --chrome-bg: var(--surface);
       --chrome-border: var(--border);
       --chrome-text: var(--text);
@@ -170,7 +170,7 @@
     }
 
     /* APP CHROME - HEADER
-       Same structure and class names as /json, /diff, /arcade and /ucl: a
+       Same structure and class names as /arcade and /ucl: a
        sticky bar carrying the brand on the left and the actions on the right,
        with the page's own hero underneath it. */
     .app-header {
@@ -381,9 +381,7 @@
       border-color: var(--chrome-muted);
     }
 
-    /* Armed state for the two-press Reset. The Dev Tools apps carry the same
-       rule in app-chrome.css; this page does not link that sheet, so it keeps
-       its own copy against its own palette. */
+    /* Armed state for the two-press Reset. */
     .action-btn.is-confirming {
       background-color: var(--badge-danger-bg);
       border-color: var(--accent-danger);
@@ -3448,7 +3446,7 @@
     }
 
     /**
-     * Arrow-key navigation across a tablist, ported from the Dev Tools apps' cron controller.
+     * Arrow-key navigation across a tablist.
      *
      * The markup now declares role="tablist"/role="tab", which promises this
      * behaviour to assistive tech; without it the widget announces itself as a
@@ -3523,8 +3521,7 @@
     }
 
     /**
-     * Two-press confirmation for a destructive control, matching the pattern
-     * the Dev Tools apps already use (js/diff/diff-ui.js).
+     * Two-press confirmation for a destructive control.
      *
      * Reset used to raise window.confirm(), which prefixes the question with
      * "rjasti.com says" and breaks out of a page that otherwise controls every
@@ -3618,9 +3615,9 @@
   </script>
 
   <!-- Shared chrome, the only external script either predictor loads. Same two
-       modules the four Dev Tools apps run, so the shelf is reachable from
-       inside every app and `?` opens the same sheet everywhere. The rest of
-       this page stays inline and self-contained. -->
+       modules /arcade runs, so the shelf is reachable from inside the app and
+       `?` opens the same sheet. The rest of this page stays inline and
+       self-contained. -->
   <script type="module" src="js/app-shared/predictor-chrome.js"></script>
 </body>
 
