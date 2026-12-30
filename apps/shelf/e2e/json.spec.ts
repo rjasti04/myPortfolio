@@ -128,17 +128,19 @@ test("the painted text lies exactly under the typed one", async ({ page }) => {
 
 test("a long document stays quick to type in", async ({ page }) => {
   await open(page, "/json");
-  const rows = Array.from(
-    { length: 40_000 },
-    (_, id) => `  { "id": ${id}, "name": "Member ${id}", "price": ${id % 100} }`,
-  );
+  // Four to a line: Chrome 161, which Playwright installs in CI, takes 12 seconds to fill any text
+  // field with 40,000 lines. Chrome 159 and 162 do not, so go back to one a line once CI is past 161.
+  const rows = Array.from({ length: 40_000 }, (_, id) => {
+    const isLineStart = id % 4 === 0;
+    return `${isLineStart ? "\n" : ""}  { "id": ${id}, "name": "Member ${id}", "price": ${id % 100} }`;
+  });
   await page
     .locator("input[type=file]")
     .first()
     .setInputFiles({
       name: "members.json",
       mimeType: "application/json",
-      buffer: Buffer.from(`{ "members": [\n${rows.join(",\n")}\n] }`),
+      buffer: Buffer.from(`{ "members": [${rows.join(",")}\n] }`),
     });
   await expect(card(page, "Query")).toContainText("19,600 of 40,000 kept", { timeout: 15_000 });
   const slowest = await field(page).evaluate(async (element: HTMLTextAreaElement) => {
