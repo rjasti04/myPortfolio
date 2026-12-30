@@ -586,6 +586,41 @@ body:not(.dark-theme)
   padding: 18px var(--space-lg) var(--space-lg);
 }
 
+/* A screen, dark in both themes, like App activity's traffic card
+   (.admin-card--traffic): the card tokens are redeclared and everything inside
+   follows. Not on paper, which drops the ground but would keep the pale ink. */
+@media screen {
+  .act-visit {
+    --card-bg: var(--glass-dark-bg);
+    --border: var(--glass-dark-border);
+    --text: var(--terminal-text);
+    --muted: var(--terminal-muted);
+    --accent-text: var(--accent-on-dark);
+    --control-accent-border: var(--accent-on-dark);
+    --focus-ring: var(--accent-on-dark);
+    --glass-rim: var(--glass-rim-dark);
+    --fam-nav: var(--accent-on-dark);
+
+    color: var(--text);
+  }
+
+  /* The dark theme's family colours already read here; the light theme's are
+     lifted to the same lightness. */
+  body:not(.dark-theme) .act-visit {
+    --fam-tap: var(--terminal-text);
+    --fam-pref: var(--terminal-muted);
+    --fam-reach: oklch(0.8 0.12 var(--fam-reach-hue, 230));
+    --fam-sys: #b0b4ba;
+  }
+
+  @supports (color: oklch(from red l c h)) {
+    body:not(.dark-theme) .act-visit {
+      --fam-tap: oklch(from var(--secondary-text) max(l, 0.92) c h);
+      --fam-pref: oklch(from var(--data-text) max(l, 0.8) c h);
+    }
+  }
+}
+
 .act-stats {
   display: flex;
   flex-wrap: wrap;
