@@ -5,7 +5,7 @@ import { address, heading, later, open, screen, settle, status, waitFor } from "
 
 const LOG_IN = "POST /auth/login";
 const CHECK = "POST /auth/2fa/verify";
-const PASSWORD = "a-long-Secret9";
+const PASSWORD = "not a real password";
 const pair = { requires_2fa: false, access_token: tokenFor(user().id), refresh_token: "refresh" };
 const asksForCode = { requires_2fa: true, pre_auth_token: "pre-1", access_token: null };
 
