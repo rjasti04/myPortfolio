@@ -1,7 +1,7 @@
 # Technical Specification: Sign-In Pages for Hunter and Admin, Password Link, Quant Logo
 
 **Date**: 2026-12-31
-**Status**: Implemented (steps 1-8); step 9 (Quant's page) waits for the owner's pick
+**Status**: Implemented
 **Related Intent**: `.claude/intents/2026-12-31-app-sign-in-pages.md`
 **Target Audience**: Owner / Work Sample
 
@@ -24,6 +24,10 @@
 | R11 | Quant's mark is in its masthead, on its sign-in page and in the browser tab, drawn in tokens, with its marks at 3:1 or more on every ground | Quant's `shell.test.tsx`, `design-system.test.ts`, `shell.spec.ts` |
 | R12 | Both new pages work at 320 to 1440 px without scrolling sideways, by keyboard, in both themes, with no serious axe finding and no console message | `e2e/sign-in.spec.ts` of each app |
 | R13 | No CSP, budget ceiling, API route or permission changes | `test:dist`, `check:budget` with unchanged ceilings, `git diff` |
+| R14 | Quant's page is the departure board: "From an idea to paper trading, calling at", then Sign in and the five steps in their order and names, each step with one sentence | `access-gate.test.tsx` reads the rows |
+| R15 | The Sign in row says where the reader stands, with a signal and words that agree: waiting at the password and at the code, not reached while checked, stopped when the account cannot open Quant, waiting when nobody answered. The words and controls of each state stay, and the board stays on the page between two states | `access-gate.test.tsx` |
+| R16 | The board stands left of the form from 1100 px and under it below that. At 320 to 1440 px, in both themes, nothing scrolls sideways, the paper plate shows and the console stays empty | `e2e/auth.spec.ts` |
+| R17 | The page has one `h1`, before the board in reading order, no axe finding in either theme, and no colour outside `tokens.css` | `a11y.test.tsx`, `access-gate.test.tsx`, `design-system.test.ts` |
 
 ---
 
@@ -96,6 +100,8 @@ None.
 | R8 | `frontend/tests/auth-loader.test.js`, `auth-reset-password.test.js` | `npm test` |
 | R9, R11 | `src/test/{access-gate,shell}.test.tsx`, `design-system.test.ts`, `e2e/shell.spec.ts` | `npm --prefix apps/quant test`, `run test:e2e` |
 | R12 | `e2e/sign-in.spec.ts` | `npm --prefix apps/<app> run test:e2e` |
+| R14, R15, R17 | `src/test/{access-gate,a11y}.test.tsx`, `design-system.test.ts` | `npm --prefix apps/quant test` |
+| R16 | `e2e/auth.spec.ts` | `npm --prefix apps/quant run test:e2e` |
 | R13 | `test:dist`, `check:budget`, contract tests | per app; `PYTHONPATH=. pytest` |
 
 Layer gates (run once, after the last edit): `npm run format:check`, `npm run lint`, `npm test`;
@@ -118,4 +124,4 @@ and `apps/portfolio`'s `typecheck` and `lint`, which cover `shared/`; `PYTHONPAT
 | 6 | `docs/{ARCHITECTURE,JAVASCRIPT,QUANT_DESIGN,QUANT_FRONTEND,TESTING}.md`, `README.md` | `docs-implementer`, `readme-implementer` | - |
 | 7 | read-only | `security-reviewer`, `performance-reviewer` | R13 |
 | 8 | read-only | `verifier` | all |
-| 9 | Quant's page, once picked: `LoginScreenView.tsx`, tests, `docs/QUANT_DESIGN.md` | orchestrator | added then |
+| 9 | Quant's page: `LoginScreenView.tsx`, `LoginPage.tsx`, a `board` breakpoint in `global.css`, `access-gate.test.tsx`, `a11y.test.tsx`, `auth.spec.ts`, `docs/{QUANT_DESIGN,QUANT_FRONTEND,TESTING}.md`; then steps 7 and 8 again for it | orchestrator | R14-R17 |

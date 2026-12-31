@@ -335,7 +335,7 @@ tests (24 `vitest-axe` cases) running in jsdom with `@testing-library/react`:
 | File | Covers |
 | :--- | :--- |
 | `a11y.test.tsx` | Zero `vitest-axe` WCAG 2.2 AA violations on `LoginPage`, `AppShell` + `OverviewPage` + `LifecycleStepper`, the masthead + `StepTrack` + open `CommandPalette`, `DeploymentsPage`, `DeploymentWorkspacePage`, `NewDeploymentPage`, `BacktestsPage`, `ValidationPage`, `ComparePage`, `PaperPage`, `RiskPage`, `DataPage`, `AlertsPage`, all inline primitives + active `Toast`, and open `Dialog`/`ConfirmDialog`/`Drawer` in both dark and light themes |
-| `access-gate.test.tsx` | Native Password → 2FA login, spent `pre_auth_token` recovery on HTTP refusal vs network retry, neutral unavailable gate on `404` (`QUANT_ENABLED=false`), non-disruptive resource-404 `/overview` probing, ADR-037 Research access banner, cross-tab storage logout, and "Forgot your password?" to `/#forgot-password` on the password step only |
+| `access-gate.test.tsx` | Native Password → 2FA login with the focus moved to the code, the departure board (its six stops, what the first says in each gate state, on the page from the check to the form, the form before it in reading order), spent `pre_auth_token` recovery on HTTP refusal vs network retry, neutral unavailable gate on `404` (`QUANT_ENABLED=false`), non-disruptive resource-404 `/overview` probing, ADR-037 Research access banner, cross-tab storage logout, and "Forgot your password?" to `/#forgot-password` on the password step only |
 | `api-client.test.ts` | Human-readable mapping for readiness and coded refusals (never raw JSON), structured `ticker_validation_failed` issues, and `step_up_required` vs access denial |
 | `auth.test.ts` | 6-digit TOTP and 10-char Crockford base32 recovery code validation, single-flight token rotation on `401`, token preservation on transient `503`, clear on rejected refresh `401`, never repeating a request as another account, and never wiping a sign-in that lands right after a refusal |
 | `deployment-workspace.test.tsx` | Stage-filtered Strategies page, one strategy's five steps, in-place `PATCH` rename/versioning, Step-Up limits/activate, write-once Pre-registration, backtest & holdout queuing (incl. unwrapped worker `holdout.metrics.summary`), what locks a start and the way back from the page that clears it (A11), and ADR-037 research-only boundaries (including paused deployments) |
@@ -367,7 +367,8 @@ tests (24 `vitest-axe` cases) running in jsdom with `@testing-library/react`:
 **Playwright E2E (`apps/quant/e2e/*.spec.ts`)** — launches headless Chromium
 (`Desktop Chrome`) against the production `vite preview` server
 (`http://127.0.0.1:4173/quant/`):
-- `auth.spec.ts`: Password + 2FA login with zero CSP/console errors and zero
+- `auth.spec.ts`: the sign-in page at 320 to 1440px in both themes, nothing cut
+  off, the board beside the form from 1100px and under it below; Password + 2FA login with zero CSP/console errors and zero
   third-party requests, neutral `404` gate when `QUANT_ENABLED=false`, and
   ADR-037 Research access banner for Quant superusers.
 - `shell.spec.ts`: dark/light theme persistence across reloads without

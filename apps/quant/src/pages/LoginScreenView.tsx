@@ -1,75 +1,112 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 import { Moon, RefreshCw, Sun } from "lucide-react";
 import { AuthRequestError, isTwoFactorCode, loginWithPassword, verifyTwoFactor } from "@/api/auth";
-import { useAuth } from "@/auth/AuthContext";
+import { useAuth, type GateState } from "@/auth/AuthContext";
 import { Button } from "@/components/ui/Button";
 import { Field } from "@/components/ui/Field";
 import { Logo } from "@/components/ui/Logo";
-import { Semaphore, TRACK_AHEAD, TRACK_LAID } from "@/components/ui/Signals";
+import { Semaphore } from "@/components/ui/Signals";
 import { InlineAlert, LoadingState } from "@/components/ui/States";
 import { cn } from "@/lib/cn";
-import { STEP_LABELS, type SignalState } from "@/lib/pipeline";
+import { STEP_IDS, STEP_LABELS, type SignalState, type StepId } from "@/lib/pipeline";
 import { usePreferences } from "@/lib/theme";
 
+/** What each step asks of you, in the words of the board. */
+const STEP_NOTES: Record<StepId, string> = {
+  config: "Pick the markets and the rules.",
+  prereg: "Say what you expect before you test.",
+  research: "See how it would have done on past data.",
+  limits: "Cap what it may put at risk.",
+  lifecycle: "Watch it in shadow, then run it on paper.",
+};
+
+const NOTE_COLOUR: Record<SignalState, string> = {
+  clear: "text-[var(--q-positive)]",
+  wait: "text-[var(--q-warning)]",
+  stop: "text-[var(--q-negative)]",
+  idle: "text-[var(--q-text-secondary)]",
+};
+
+/** One stop on the board. Where the reader stands is lit; what lies ahead is not. */
+function Stop({ name, note, signal, isHere }: { name: string; note: string; signal: SignalState; isHere?: boolean }) {
+  return (
+    <li
+      className={cn(
+        "grid grid-cols-[auto_minmax(0,1fr)] content-center items-center gap-x-3 px-3 py-2.5",
+        "board:grid-cols-[auto_minmax(0,1fr)_minmax(0,1.15fr)] board:gap-x-5 board:px-7",
+        isHere ? "bg-[var(--q-bg-plate)]" : "bg-[var(--q-bg-surface)]",
+      )}
+    >
+      {/* The drawing leaves room above for a raised arm, which none has here: up, to the middle. */}
+      <Semaphore
+        state={signal}
+        className="row-span-2 -translate-y-[17%] board:row-span-1 board:h-[4.5rem] board:w-[2.95rem]"
+      />
+      <span className="q-display text-xl font-semibold board:text-2xl">{name}</span>
+      <span className={cn("text-sm board:text-lg", isHere && "font-medium", NOTE_COLOUR[isHere ? signal : "idle"])}>
+        {note}
+      </span>
+    </li>
+  );
+}
+
+const BackLink = ({ className }: { className: string }) => (
+  <a
+    href="/"
+    className={cn(
+      "min-h-11 items-center text-sm font-medium underline underline-offset-4 hover:no-underline",
+      className,
+    )}
+  >
+    Back to rjasti.com
+  </a>
+);
+
 /**
- * The page in front of Quant: one large signal beside the form. It stands at stop until you
- * sign in, waits while a second code is needed, and is all that shows when the app is out of
- * reach (ADR-035, ADR-038).
+ * The page in front of Quant: a departure board of the line, beside the form. Its first stop is
+ * signing in, and says where the reader stands; the five steps lie ahead. It is all that shows
+ * when the app is out of reach (ADR-035, ADR-038).
  */
-export function SplitGateFrame({ signal, children }: { signal: SignalState; children: ReactNode }) {
+function DepartureBoard({ signal, note, children }: { signal: SignalState; note: string; children: ReactNode }) {
   const { theme, toggleTheme } = usePreferences();
   const switchTheme = `Theme: ${theme}. Switch to ${theme === "dark" ? "light" : "dark"}.`;
 
   return (
-    <div className="grid min-h-screen grid-rows-[auto_1fr] lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:grid-rows-1">
-      <section
-        aria-label="About Quant"
-        data-quant-theme="dark"
-        className="flex flex-col bg-[var(--q-bg-masthead)] text-[var(--q-text-primary)] lg:min-h-screen"
-      >
-        <div className="flex items-start justify-between gap-4 px-6 pt-6 lg:px-12 lg:pt-10">
-          <div>
-            <p className="text-xl leading-none lg:text-[4rem]">
-              <Logo />
-            </p>
-            <p className="mt-3 max-w-[22rem] text-[var(--q-text-secondary)] max-lg:hidden">
-              Test an idea, prove it, then run it on paper.
-            </p>
-          </div>
-          <p className="q-display bg-[var(--q-plate-paper)] px-2 py-1 text-xs font-semibold whitespace-nowrap text-[var(--q-on-plate-paper)]">
-            Paper trading only
-          </p>
+    <div className="mx-auto flex min-h-screen max-w-[90rem] flex-col gap-5 px-4 pt-3 pb-5 board:px-10 board:pt-5 board:pb-10">
+      <div className="flex items-center gap-2 sm:gap-4">
+        <p className="mr-auto text-xl leading-none board:text-2xl">
+          <Logo />
+        </p>
+        <p className="q-display bg-[var(--q-plate-paper)] px-2 py-1 text-xs font-semibold whitespace-nowrap text-[var(--q-on-plate-paper)]">
+          Paper trading only
+        </p>
+        <BackLink className="hidden board:inline-flex" />
+        <Button variant="ghost" size="icon" onClick={toggleTheme} title={switchTheme} aria-label={switchTheme}>
+          {theme === "dark" ? <Sun className="h-5 w-5" /> : <Moon className="h-5 w-5" />}
+        </Button>
+      </div>
+
+      <div className="grid flex-1 content-start gap-5 board:content-stretch board:grid-cols-[minmax(0,1.75fr)_minmax(0,1fr)] board:gap-14">
+        <div className="flex w-full max-w-md flex-col justify-center justify-self-center">
+          <main>{children}</main>
+          <BackLink className="mt-1 inline-flex self-start board:hidden" />
         </div>
 
-        <div className="mt-auto max-lg:hidden">
-          <Semaphore state={signal} className="ml-[34%] h-[46vh] max-h-[30rem] w-auto" />
-          <div aria-hidden="true" className={TRACK_LAID} />
-        </div>
-        <ol className="grid grid-cols-5 px-2 pt-5 pb-5 lg:px-8 lg:pb-12">
-          {Object.values(STEP_LABELS).map((label) => (
-            <li key={label} className="q-display px-1 text-center text-sm font-medium lg:text-base">
-              {label}
-            </li>
-          ))}
-        </ol>
-        <div aria-hidden="true" className={cn("lg:hidden", TRACK_AHEAD)} />
-      </section>
-
-      <div className="flex flex-col bg-[var(--q-bg-canvas)] px-6 py-6 lg:min-h-screen lg:px-16 lg:py-10">
-        <div className="flex justify-end">
-          <Button variant="ghost" size="icon" onClick={toggleTheme} title={switchTheme} aria-label={switchTheme}>
-            {theme === "dark" ? <Sun className="h-5 w-5" /> : <Moon className="h-5 w-5" />}
-          </Button>
-        </div>
-        <main className="flex w-full max-w-md flex-1 flex-col justify-center py-6">{children}</main>
-        <nav aria-label="Leave Quant" className="flex flex-wrap gap-x-6 gap-y-2 text-sm">
-          <a href="/" className="inline-flex min-h-6 items-center font-medium underline underline-offset-4">
-            Back to rjasti.com
-          </a>
-          <a href="/#contact" className="inline-flex min-h-6 items-center font-medium underline underline-offset-4">
-            Account and 2FA
-          </a>
-        </nav>
+        <section
+          aria-labelledby="quant-board"
+          data-quant-theme="dark"
+          className="flex flex-col bg-[var(--q-bg-masthead)] p-1.5 text-[var(--q-text-primary)] board:order-first"
+        >
+          <h2 id="quant-board" className="px-3 pt-3 pb-3.5 text-lg board:px-5 board:text-xl">
+            From an idea to paper trading, calling at
+          </h2>
+          <ol className="grid flex-1 gap-1 board:auto-rows-[minmax(auto,1fr)]">
+            <Stop name="Sign in" note={note} signal={signal} isHere />
+            {STEP_IDS.map((id) => (
+              <Stop key={id} name={STEP_LABELS[id]} note={STEP_NOTES[id]} signal="idle" />
+            ))}
+          </ol>
+        </section>
       </div>
     </div>
   );
@@ -84,7 +121,7 @@ function GateTitle({ title, children }: { title: string; children: ReactNode }) 
   );
 }
 
-export function LoginScreen() {
+function LoginScreen() {
   const { recheckGate } = useAuth();
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
@@ -148,11 +185,13 @@ export function LoginScreen() {
 
   if (preAuthToken) {
     return (
-      <SplitGateFrame signal="wait">
+      <DepartureBoard signal="wait" note="Waiting for your code">
         <GateTitle title="One more check">
-          Enter the 6-digit code from your authenticator app, or a 10-character recovery code.
+          Enter the 6-digit code from your authenticator app, or a{" "}
+          <span className="whitespace-nowrap">10-character</span> recovery code.
         </GateTitle>
-        <form onSubmit={submitTwoFactor} noValidate className="space-y-5">
+        {/* A form of its own, so that its box takes the focus. */}
+        <form key="code" onSubmit={submitTwoFactor} noValidate className="space-y-5">
           <Field
             id="quant-login-2fa"
             label="Authenticator or recovery code"
@@ -182,14 +221,14 @@ export function LoginScreen() {
             </Button>
           </div>
         </form>
-      </SplitGateFrame>
+      </DepartureBoard>
     );
   }
 
   return (
-    <SplitGateFrame signal="stop">
+    <DepartureBoard signal="wait" note="Waiting for you">
       <GateTitle title="Sign in to Quant">Use your rjasti.com account. Quant is not open to everyone.</GateTitle>
-      <form onSubmit={submitCredentials} noValidate className="space-y-5">
+      <form key="password" onSubmit={submitCredentials} noValidate className="space-y-5">
         <Field
           id="quant-login-id"
           label="Email or username"
@@ -216,49 +255,55 @@ export function LoginScreen() {
         </Button>
         <a
           href="/#forgot-password"
-          className="inline-flex min-h-6 items-center text-sm font-medium underline underline-offset-4"
+          className="-mt-2 inline-flex min-h-11 items-center text-sm font-medium underline underline-offset-4 hover:no-underline"
         >
           Forgot your password?
         </a>
       </form>
-    </SplitGateFrame>
+    </DepartureBoard>
   );
 }
 
-export function GateStatusScreen({
+/** Every state in which Quant is not open yet. */
+export function ClosedGate({
   gate,
   onRecheck,
   onSignOut,
 }: {
-  gate: "loading" | "unavailable" | "error";
+  gate: Exclude<GateState, "admitted">;
   onRecheck: () => void;
   onSignOut: () => void;
 }) {
+  if (gate === "signin") return <LoginScreen />;
+
   if (gate === "loading") {
     return (
-      <SplitGateFrame signal="idle">
-        <LoadingState message="Checking Quant access…" />
-      </SplitGateFrame>
+      <DepartureBoard signal="idle" note="Checking your access">
+        {/* About as tall as the form it stands in for, so that the board under it stays where it is. */}
+        <div className="min-h-[25rem] sm:min-h-[23.5rem] board:min-h-0">
+          <LoadingState message="Checking Quant access…" />
+        </div>
+      </DepartureBoard>
     );
   }
 
   if (gate === "unavailable") {
     return (
-      <SplitGateFrame signal="stop">
+      <DepartureBoard signal="stop" note="Not open to this account">
         <GateTitle title="Quant is not available">This account cannot open it.</GateTitle>
         <Button className="self-start" onClick={onSignOut}>
           Sign out
         </Button>
-      </SplitGateFrame>
+      </DepartureBoard>
     );
   }
 
   return (
-    <SplitGateFrame signal="wait">
+    <DepartureBoard signal="wait" note="No answer from the server">
       <GateTitle title="Could not check access">The server did not answer. Try again in a moment.</GateTitle>
       <Button variant="primary" className="self-start" leftIcon={<RefreshCw className="h-4 w-4" />} onClick={onRecheck}>
         Try again
       </Button>
-    </SplitGateFrame>
+    </DepartureBoard>
   );
 }

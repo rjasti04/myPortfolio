@@ -54,7 +54,7 @@ import { ComparePage } from "@/pages/ComparePage";
 import { DataPage } from "@/pages/DataPage";
 import { DeploymentsPage } from "@/pages/DeploymentsPage";
 import { DeploymentWorkspacePage } from "@/pages/DeploymentWorkspacePage";
-import { AccessGate, LoginScreen } from "@/pages/LoginPage";
+import { AccessGate } from "@/pages/LoginPage";
 import { NewDeploymentPage } from "@/pages/NewDeploymentPage";
 import { OverviewPage } from "@/pages/OverviewPage";
 import { PaperPage } from "@/pages/PaperPage";
@@ -116,14 +116,14 @@ describe("Quant WCAG 2.2 AA accessibility (vitest-axe, R8)", () => {
   });
 
   for (const theme of ["dark", "light"] as const) {
-    it(`LoginScreen has zero axe violations in ${theme} mode`, async () => {
+    it(`The sign-in page has zero axe violations in ${theme} mode`, async () => {
       window.localStorage.setItem(QUANT_THEME_KEY, theme);
       const qc = createQuantQueryClient();
       const { container } = render(
         <PreferencesProvider>
           <QueryClientProvider client={qc}>
             <AuthProvider>
-              <LoginScreen />
+              <AccessGate>{null}</AccessGate>
             </AuthProvider>
           </QueryClientProvider>
         </PreferencesProvider>,

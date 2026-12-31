@@ -94,17 +94,19 @@ apps/quant/
   `window.location.hostname` in `apps/quant/src/api/auth.ts` (`https://rjasti.com/api`
   in production, `https://staging-api.rjasti.com` on staging, `/api` via Vite
   proxy in local dev) — zero build-time API URL configuration.
-- **Same-Origin SSO & Split-Screen Access Gate (`LoginPage.tsx` + `LoginScreenView.tsx`)**:
+- **Same-Origin SSO & Departure-Board Access Gate (`LoginPage.tsx` + `LoginScreenView.tsx`)**:
   Rotates `rj_access_token` / `rj_refresh_token` in `localStorage` with
   `navigator.locks` single-flight refresh and cross-tab `storage` logout sync.
-  Unauthenticated and gate states render a page with no `<header>`: one large
-  signal, the five steps and the `Paper trading only` plate on the left (on top
-  below 1024px), and on the right the theme toggle and Password + 2FA (TOTP or
-  10-char Crockford recovery code) sign-in, with "Forgot your password?" on the
-  password step leading to the main site's `/#forgot-password`. The signal stands
-  at stop until sign-in and waits for the second code. `LoginScreenView` is
-  lazy-loaded via `React.lazy`; burned `pre_auth_token`s clear on HTTP refusal and persist across transient
-  network errors.
+  Unauthenticated and gate states render a page with no `<header>`: a top row with
+  the logo, the `Paper trading only` plate and the theme toggle; a departure board
+  of the line; and Password + 2FA (TOTP or 10-char Crockford recovery code)
+  sign-in, with "Forgot your password?" on the password step leading to the main
+  site's `/#forgot-password`. The board stands left of the form from 1100px (the
+  `board` breakpoint) and under it below that. Its first row, Sign in, says where
+  the reader stands: waiting for them or for their code, being checked, stopped for
+  an account that cannot open Quant, or no answer from the server.
+  `LoginScreenView` is lazy-loaded via `React.lazy`; burned `pre_auth_token`s clear
+  on HTTP refusal and persist across transient network errors.
 - **404-When-Off & ADR-037 RBAC**: `AccessGate` probes `/auth/me` and
   `/quant/overview`; `403` or `404` (`QUANT_ENABLED=false`) renders a neutral
   `"Quant is not available"` screen. Admin gets full desk access; superusers

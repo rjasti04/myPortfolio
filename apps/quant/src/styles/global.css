@@ -27,6 +27,8 @@
 
 /* Six text sizes. The smallest is 14px. */
 @theme {
+  /* Where the sign-in page has room for its board beside the form. */
+  --breakpoint-board: 68.75rem;
   --font-display: var(--q-font-display);
   --font-sans: var(--q-font-sans);
   --text-xs: 0.875rem;
