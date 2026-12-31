@@ -7,7 +7,7 @@ app or from `frontend/`.
 | Folder | Holds |
 | :--- | :--- |
 | `api-client/` | The API address (ADR-008), readable errors |
-| `auth/` | Token storage, refresh rotation under the shared lock, the account endpoints, permissions |
+| `auth/` | Token storage, refresh rotation under the shared lock, the account endpoints, what follows each sign-in answer, permissions |
 | `types/` | Wire types, matching `server/schemas/` |
 | `utils/` | Clipboard, timing |
 

@@ -345,6 +345,9 @@ test("adapts cleanly across desktop (1440px), laptop (1280px), tablet (1024px & 
   await page.goto("/quant/");
   const headerBrand = page.locator("header").getByRole("link", { name: "Quant home" });
   await expect(headerBrand).toBeVisible();
+  const icon = await page.locator('link[rel="icon"]').getAttribute("href");
+  expect(icon).toBe("/quant/icon.png");
+  expect((await page.request.get(icon ?? "")).headers()["content-type"]).toBe("image/png");
   await expect(page.locator("aside[data-sidebar-mode]")).toHaveCount(0);
   await expect(page.getByRole("navigation", { name: "Quant navigation" })).toBeVisible();
   await expect(page.locator("header").getByRole("button", { name: "New strategy" })).toBeVisible();

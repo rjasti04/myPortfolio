@@ -219,7 +219,7 @@ describe("a reveal", () => {
     await user.click(screen.getByRole("button", { name: "Reveal the password for Acme Analytics" }));
     localStorage.removeItem("rj_access_token");
     fromAnotherTab("rj_access_token");
-    await heading("Log in to use Hunter");
+    await heading("Log in to Hunter");
     late.give(revealed());
     await settle();
     isGone(SECRET);
@@ -480,7 +480,7 @@ describe("the export", () => {
     await user.click(question("Export your portal passwords?").getByRole("button", { name: "Export passwords" }));
     localStorage.removeItem("rj_access_token");
     fromAnotherTab("rj_access_token");
-    await heading("Log in to use Hunter");
+    await heading("Log in to Hunter");
     late.give(csv());
     await settle();
     expect(names).toEqual([]);

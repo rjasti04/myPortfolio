@@ -28,6 +28,12 @@ The R-numbers here and in the code are the original spec's.
 - **`src/app/session.tsx`** asks `/auth/me` before anything else (R6). All that the page
   shows, the window and the notices included, is one part with its own store of answers.
   When the session ends or changes, that part is thrown away whole (R7).
+- **`src/app/Gate.tsx`** is what shows before that: a line of text while a stored session is
+  checked, and the front door (`src/ui/FrontDoor.tsx`, three bars) for everybody else.
+  `SignIn.tsx` on it asks for the password and the code, and leaves the page's address alone,
+  so a sign-in ends on the tab that was asked for. What each answer leads to is
+  `shared/auth/sign-in.ts`'s. "Forgot your password?" opens the main site's own form at
+  `/#forgot-password`.
 - **`src/app/App.tsx`** gives each tab its path (`/admin/visitors`) and leads the old
   page's addresses (`admin.html#visitors`, `#logs?…`) to it. A tab the account may not open
   goes to the first it may, and is never requested (R11, R12).

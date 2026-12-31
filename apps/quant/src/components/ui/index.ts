@@ -4,6 +4,7 @@ export { Card, CardContent, CardHeader, Figures, MetricCard } from "./Card";
 export { DataTable } from "./DataTable";
 export { ConfirmDialog, Dialog, Drawer } from "./Dialog";
 export { LifecycleStepper, type LifecycleStep, type StepStatus } from "./LifecycleStepper";
+export { Logo } from "./Logo";
 export { PageHeader } from "./PageHeader";
 export { PairedViewSwitch, type PairedViewItem } from "./PairedViewSwitch";
 export { buildReturnHref, parseSafeReturnTo, ReturnToBanner } from "./ReturnToBanner";

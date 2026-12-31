@@ -17,10 +17,11 @@ describe("who gets in", () => {
     expect(await heading("Nothing needs you right now")).toBeVisible();
   });
 
-  it("sends somebody who is not logged in to the main site, and asks the server nothing", async () => {
+  it("offers somebody who is not logged in the log-in and the way back, and asks the server nothing", async () => {
     const { sent } = await open("/", {}, { isLoggedIn: false });
-    expect(await heading("Log in to use Hunter")).toBeVisible();
-    expect(screen.getByRole("link", { name: "Go to the main site" })).toHaveAttribute("href", "/");
+    expect(await heading("Log in to Hunter")).toBeVisible();
+    expect(screen.getByLabelText("Email or username")).toBeVisible();
+    expect(screen.getByRole("link", { name: "Back to rjasti.com" })).toHaveAttribute("href", "/");
     expect(sent).toEqual([]);
   });
 
@@ -61,7 +62,7 @@ describe("a session that ends", () => {
     expect(await screen.findByText(/Secret Role/)).toBeVisible();
     localStorage.clear();
     fromAnotherTab(null);
-    expect(await heading("Log in to use Hunter")).toBeVisible();
+    expect(await heading("Log in to Hunter")).toBeVisible();
     isGone();
   });
 
@@ -91,7 +92,7 @@ describe("a session that ends", () => {
     expect(await heading("Jobs")).toBeVisible();
     localStorage.clear();
     fromAnotherTab("rj_access_token");
-    expect(await heading("Log in to use Hunter")).toBeVisible();
+    expect(await heading("Log in to Hunter")).toBeVisible();
     list.give(someJobs["GET /hunter/applications"]);
     await settle();
     isGone();
@@ -132,7 +133,7 @@ describe("a session that ends", () => {
     expect(await screen.findByRole("alertdialog")).toBeVisible();
     localStorage.clear();
     fromAnotherTab("rj_access_token");
-    expect(await heading("Log in to use Hunter")).toBeVisible();
+    expect(await heading("Log in to Hunter")).toBeVisible();
     expect(screen.queryByRole("alertdialog")).toBeNull();
     isGone();
   });
@@ -186,7 +187,7 @@ describe("a refusal by Hunter", () => {
     renewal = () => status(401);
     const failure = screen.getByText("Your jobs could not be loaded.").closest("[role=alert]") as HTMLElement;
     await person.click(within(failure).getByRole("button", { name: "Try again" }));
-    expect(await heading("Log in to use Hunter")).toBeVisible();
+    expect(await heading("Log in to Hunter")).toBeVisible();
     await act(settle);
   });
 });

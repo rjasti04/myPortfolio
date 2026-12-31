@@ -20,8 +20,8 @@ Set `CHROMIUM_PATH` for the last one where Playwright's own browser is not insta
 Change dependencies with npm 11: Node 22's own npm crashes on Vitest's optional peers.
 `npm ci` works with both.
 
-A dev or preview page signs in with the session that is in its own origin's storage. With
-no API on this machine it asks production, which refuses other origins.
+A dev or preview page logs in to the API on this machine, or uses the session that is in its
+own origin's storage. With no such API it asks production, which refuses other origins.
 
 ## How it fits together
 
@@ -29,6 +29,12 @@ no API on this machine it asks production, which refuses other origins.
   one part of the page with its own store of answers. When the session ends or changes,
   that part is thrown away whole: no list, filter, notice or late answer of one account
   can reach the next.
+- **`src/app/Gate.tsx`** is what shows before that: a line of text while a stored session is
+  checked, and the park sign (`src/ui/Trailhead.tsx`) for everybody else. `LogIn.tsx` on it
+  asks for the password and the code, and leaves the page's address alone, so a log-in ends
+  where the reader was going. What each answer leads to is `shared/auth/sign-in.ts`'s.
+  "Forgot your password?" opens the main site's own form at `/#forgot-password`. The scene
+  is two SVG files, which only somebody at the gate loads.
 - **`src/api/`** has every request. `client.ts` turns a failure into a sentence, and tells
   a refusal (the gate asks again who this is) from a lost connection (the page stays).
 - **`src/domain/`** has the rules without React: labels, filters, sorting, what is believed

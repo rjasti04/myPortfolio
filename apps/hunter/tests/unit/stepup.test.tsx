@@ -273,7 +273,7 @@ describe("a sensitive action", () => {
     await person.type(inDialog().getByLabelText("Password"), PASSWORD);
     localStorage.clear();
     fromAnotherTab(null);
-    expect(await heading("Log in to use Hunter")).toBeVisible();
+    expect(await heading("Log in to Hunter")).toBeVisible();
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(to(STEP_UP)).toEqual([]);
     expect(to(RESUME)).toHaveLength(1);

@@ -372,7 +372,7 @@ it("keeps the app password, portal passwords and the export out of storage, the 
   // The session ends: the generated password goes with the page.
   localStorage.removeItem("rj_access_token");
   fromAnotherTab("rj_access_token");
-  await heading("Log in to use Hunter");
+  await heading("Log in to Hunter");
   expect(document.body.textContent).not.toContain(GENERATED);
   for (const box of document.querySelectorAll("input")) expect([GENERATED, REVEALED]).not.toContain(box.value);
 });

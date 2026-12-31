@@ -173,4 +173,12 @@ describe("Reset password form", () => {
     });
     assert.match($("reset-pw-success").textContent, /successfully/i);
   });
+
+  // What auth-loader.js sends for `/#forgot-password`.
+  it("opens the request for a reset link when an app leads here for one", () => {
+    window.dispatchEvent(new window.Event("request-forgot-password-modal"));
+    assert.equal($("auth-tab-forgot").classList.contains("active"), true);
+    assert.equal($("auth-tab-reset-password").classList.contains("active"), false);
+    assert.equal($("auth-modal").classList.contains("hidden"), false);
+  });
 });

@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { clsx } from "clsx";
-import { ChevronsUpDown, Ellipsis, LogOut, Moon, Plus, RefreshCw, Sun } from "lucide-react";
+import { ChevronsUpDown, Ellipsis, LogOut, Plus, RefreshCw } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { Link, NavLink, useLocation } from "react-router-dom";
 import { ADMIN_PAGE_PERMISSIONS, holds, holdsAny } from "@shared/auth/permissions.ts";
@@ -15,7 +15,7 @@ import type { Inbox, Shared } from "./inbox";
 import { useNotify } from "./notices";
 import { MAIN_PAGES, type PageInfo, SETUP_PAGES } from "./pages";
 import { useSession } from "./session";
-import { useTheme } from "./theme";
+import { ThemeButton } from "./ThemeButton";
 import { useWaiting } from "./waiting";
 
 export function Shell({ inbox, children }: { inbox: Inbox; children: ReactNode }) {
@@ -206,20 +206,6 @@ function RefreshButton() {
   };
   return (
     <Button isIcon look="onRail" icon={RefreshCw} aria-label="Refresh" isBusy={isBusy} onClick={() => void refresh()} />
-  );
-}
-
-function ThemeButton() {
-  const { theme, toggle } = useTheme();
-  const isDark = theme === "dark";
-  return (
-    <Button
-      isIcon
-      look="onRail"
-      icon={isDark ? Sun : Moon}
-      aria-label={isDark ? "Use light colours" : "Use dark colours"}
-      onClick={toggle}
-    />
   );
 }
 

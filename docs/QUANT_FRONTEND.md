@@ -42,6 +42,7 @@ apps/quant/
 ├── index.html                   # Strict CSP, noindex/nofollow, no inline scripts
 ├── public/
 │   ├── quant-prepaint.js        # External first-paint dark/light theme script
+│   ├── icon.png                 # Tab icon: the logo's mark (PNG, not SVG, for the egress check)
 │   └── .htaccess                # Apache SPA fallback + no-cache HTML / immutable assets
 ├── scripts/
 │   ├── check-budget.mjs         # Enforces <= 120 KiB JS / <= 25 KiB CSS gzip & lazy ECharts
@@ -99,9 +100,10 @@ apps/quant/
   Unauthenticated and gate states render a page with no `<header>`: one large
   signal, the five steps and the `Paper trading only` plate on the left (on top
   below 1024px), and on the right the theme toggle and Password + 2FA (TOTP or
-  10-char Crockford recovery code) sign-in. The signal stands at stop until sign-in
-  and waits for the second code. `LoginScreenView` is lazy-loaded via `React.lazy`;
-  burned `pre_auth_token`s clear on HTTP refusal and persist across transient
+  10-char Crockford recovery code) sign-in, with "Forgot your password?" on the
+  password step leading to the main site's `/#forgot-password`. The signal stands
+  at stop until sign-in and waits for the second code. `LoginScreenView` is
+  lazy-loaded via `React.lazy`; burned `pre_auth_token`s clear on HTTP refusal and persist across transient
   network errors.
 - **404-When-Off & ADR-037 RBAC**: `AccessGate` probes `/auth/me` and
   `/quant/overview`; `403` or `404` (`QUANT_ENABLED=false`) renders a neutral

@@ -8,6 +8,7 @@
  *  - at once, when a session is stored or a mailed link opened the page, or
  *    was opened in a tab that already had it;
  *  - on a click on Sign in, or when the chat asks for a sign-in;
+ *  - when an app's "Forgot your password?" leads here (#forgot-password);
  *  - hovering or focusing Sign in only downloads them, as a head start.
  *
  * It must never import auth.js or auth-ui.js statically: that alone would put
@@ -20,6 +21,12 @@ import { MAILED_LINK_HASH, recordableHash, showToast } from "./utils.js";
 /* auth.js's AUTH_TOKEN_KEY and REFRESH_TOKEN_KEY, repeated because of the rule
    above. auth-loader.test.js holds the two files to the same names. */
 export const SESSION_KEYS = ["rj_access_token", "rj_refresh_token"];
+
+/* Where the apps' sign-in pages lead for a new password. It names no account and
+   carries no secret (shared/auth/sign-in.ts has the same address). */
+const FORGOT_HASH = "#forgot-password";
+const OPEN_LOGIN = "request-login-modal";
+const OPEN_FORGOT = "request-forgot-password-modal";
 
 const LINK_KINDS = ["reset_token", "verify_token", "magic_token"];
 
@@ -83,19 +90,33 @@ function takeLinkTokenFromHash() {
   return true;
 }
 
+/* A request, not a place: gone from the address once read, so that a reload or
+   Back does not open the dialog again. `back` is the section it came from. */
+function takeForgotHash(back = "") {
+  if (window.location.hash !== FORGOT_HASH) return false;
+  window.history.replaceState(null, "", window.location.pathname + window.location.search + back);
+  return true;
+}
+
 /* Browsers announce a new fragment twice, `popstate` and then `hashchange`. The
    token goes at the first. Neither event reaches the router, analytics or
    anyone else: the visitor stays where they were, and the address says so. */
 function onAddressChange(event) {
   const taken = takeLinkTokenFromHash();
   if (event.type === "popstate") {
-    if (taken) event.stopImmediatePropagation();
+    if (taken || window.location.hash === FORGOT_HASH) event.stopImmediatePropagation();
+    return;
+  }
+  const back = recordableHash(new URL(event.oldURL).hash);
+  if (takeForgotHash(back)) {
+    event.stopImmediatePropagation();
+    window.dispatchEvent(new Event(OPEN_FORGOT));
     return;
   }
   if (!MAILED_LINK_HASH.test(new URL(event.newURL).hash)) return;
   event.stopImmediatePropagation();
   const { pathname, search } = window.location;
-  window.history.replaceState(null, "", pathname + search + recordableHash(new URL(event.oldURL).hash));
+  window.history.replaceState(null, "", pathname + search + back);
   window.dispatchEvent(new Event("request-mailed-link"));
 }
 
@@ -111,8 +132,8 @@ export function initAuthLoader({ loadLazyModule, importModule = importAccountCod
   window.addEventListener("hashchange", onAddressChange, true);
 
   let starting = null;
-  // Somebody asked for the sign-in form and is waiting for it.
-  let wanted = false;
+  // The event that opens what somebody asked for and is waiting for.
+  let wanted = null;
   let styled = false;
 
   /* One download, shared by everyone who asks, until it fails. */
@@ -166,7 +187,7 @@ export function initAuthLoader({ loadLazyModule, importModule = importAccountCod
       starting = null;
       console.warn("Account code failed to load:", error);
       if (wanted || window.__rjAuthLink) sayFailed();
-      wanted = false;
+      wanted = null;
       setBusy(false);
       return;
     }
@@ -179,15 +200,15 @@ export function initAuthLoader({ loadLazyModule, importModule = importAccountCod
     // initAuthUI takes the token, so this is read first.
     const linkWaiting = Boolean(window.__rjAuthLink);
     module.initAuthUI({ whenStyled });
-    if (wanted && !linkWaiting) window.dispatchEvent(new Event("request-login-modal"));
+    if (wanted && !linkWaiting) window.dispatchEvent(new Event(wanted));
   };
 
   const startOnce = () => {
     starting ??= start();
   };
 
-  const requestSignIn = () => {
-    wanted = true;
+  const request = (name) => {
+    wanted = name;
     setBusy(true);
     startOnce();
   };
@@ -197,11 +218,11 @@ export function initAuthLoader({ loadLazyModule, importModule = importAccountCod
   document.addEventListener(
     "click",
     (event) => {
-      if (event.target instanceof Element && event.target.closest("#nav-login-btn")) requestSignIn();
+      if (event.target instanceof Element && event.target.closest("#nav-login-btn")) request(OPEN_LOGIN);
     },
     { signal },
   );
-  window.addEventListener("request-login-modal", requestSignIn, { signal });
+  for (const name of [OPEN_LOGIN, OPEN_FORGOT]) window.addEventListener(name, () => request(name), { signal });
   window.addEventListener("request-mailed-link", startOnce, { signal });
 
   // Only a download: starting would run code nobody has asked for yet. The
@@ -213,5 +234,6 @@ export function initAuthLoader({ loadLazyModule, importModule = importAccountCod
   loginButton?.addEventListener("pointerenter", headStart, { once: true, signal });
   loginButton?.addEventListener("focus", headStart, { once: true, signal });
 
-  if (hasStoredSession() || window.__rjAuthLink) startOnce();
+  if (takeForgotHash()) request(OPEN_FORGOT);
+  else if (hasStoredSession() || window.__rjAuthLink) startOnce();
 }

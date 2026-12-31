@@ -102,7 +102,8 @@ describe("Signal Box design system", () => {
     for (const ink of ["text-primary", "text-secondary", "accent"]) {
       expect(contrast(tokens, ink, "bg-masthead"), ink).toBeGreaterThanOrEqual(4.5);
     }
-    for (const mark of ["signal-wait", "signal-clear", "signal-stop", "focus-ring"]) {
+    // "track" is the logo's ring; its tail is the accent, which passes as text above.
+    for (const mark of ["signal-wait", "signal-clear", "signal-stop", "focus-ring", "track"]) {
       expect(contrast(tokens, mark, "bg-masthead"), mark).toBeGreaterThanOrEqual(3);
     }
   });
