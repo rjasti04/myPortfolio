@@ -41,6 +41,10 @@
   --on-rail: #eaf2ec;
   --rail-soft: #b4cbbc;
 
+  /* The sign at the gate, painted the same green day and night. */
+  --board: #1d3b2a;
+  --post: #122519;
+
   --shade: 0 12px 32px rgb(16 32 24 / 0.22);
 }
 
@@ -76,6 +80,8 @@
   --rail-lit: #26392e;
   --rail-soft: #a3baab;
 
+  --post: #3a4d42;
+
   --shade: 0 12px 32px rgb(0 0 0 / 0.5);
 }
 
@@ -108,6 +114,8 @@
   --color-rail-lit: var(--rail-lit);
   --color-on-rail: var(--on-rail);
   --color-rail-soft: var(--rail-soft);
+  --color-board: var(--board);
+  --color-post: var(--post);
   --color-transparent: transparent;
   --color-current: currentColor;
 
@@ -146,6 +154,10 @@
   /* A modal dialog leaves the page behind it where it is. */
   html:has(dialog:modal) {
     overflow: hidden;
+  }
+  /* The scene at the gate reaches both edges. */
+  html:has(.trailhead) {
+    scrollbar-gutter: auto;
   }
   h1,
   h2,
@@ -192,5 +204,13 @@
   &:focus-visible,
   & :focus-visible {
     outline-color: var(--on-rail);
+  }
+}
+
+/* The country behind the sign: files, so that only who waits at the gate loads them. */
+@utility trailhead {
+  background: url("../assets/trail-light.svg") bottom / cover no-repeat;
+  [data-theme="dark"] & {
+    background-image: url("../assets/trail-dark.svg");
   }
 }

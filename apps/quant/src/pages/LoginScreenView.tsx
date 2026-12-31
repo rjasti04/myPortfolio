@@ -4,6 +4,7 @@ import { AuthRequestError, isTwoFactorCode, loginWithPassword, verifyTwoFactor }
 import { useAuth } from "@/auth/AuthContext";
 import { Button } from "@/components/ui/Button";
 import { Field } from "@/components/ui/Field";
+import { Logo } from "@/components/ui/Logo";
 import { Semaphore, TRACK_AHEAD, TRACK_LAID } from "@/components/ui/Signals";
 import { InlineAlert, LoadingState } from "@/components/ui/States";
 import { cn } from "@/lib/cn";
@@ -28,7 +29,9 @@ export function SplitGateFrame({ signal, children }: { signal: SignalState; chil
       >
         <div className="flex items-start justify-between gap-4 px-6 pt-6 lg:px-12 lg:pt-10">
           <div>
-            <p className="q-display text-xl leading-none font-semibold lg:text-[5rem]">Quant</p>
+            <p className="text-xl leading-none lg:text-[4rem]">
+              <Logo />
+            </p>
             <p className="mt-3 max-w-[22rem] text-[var(--q-text-secondary)] max-lg:hidden">
               Test an idea, prove it, then run it on paper.
             </p>
@@ -211,6 +214,12 @@ export function LoginScreen() {
         <Button type="submit" variant="primary" className="w-full" loading={submitting}>
           Sign in
         </Button>
+        <a
+          href="/#forgot-password"
+          className="inline-flex min-h-6 items-center text-sm font-medium underline underline-offset-4"
+        >
+          Forgot your password?
+        </a>
       </form>
     </SplitGateFrame>
   );

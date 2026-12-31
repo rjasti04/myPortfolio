@@ -79,12 +79,16 @@ describe("Quant AccessGate, native Login + 2FA, and ADR-035/037 RBAC (R10)", () 
     expect(screen.getByRole("region", { name: "About Quant" })).toBeInTheDocument();
     expect(screen.getByText("Paper trading only")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Theme:/i })).toBeInTheDocument();
+    // The main site has the one form that mails a reset link, and an address that opens it.
+    const forgot = () => screen.queryByRole("link", { name: "Forgot your password?" });
+    expect(forgot()).toHaveAttribute("href", "/#forgot-password");
 
     await user.type(screen.getByLabelText("Email or username"), "owner@rjasti.com");
     await user.type(screen.getByLabelText("Password"), "secret-pass");
     await user.click(screen.getByRole("button", { name: "Sign in" }));
 
     expect(await screen.findByRole("heading", { name: "One more check" })).toBeInTheDocument();
+    expect(forgot()).toBeNull();
     await user.type(screen.getByLabelText("Authenticator or recovery code"), "123456");
     await user.click(screen.getByRole("button", { name: "Check the code" }));
 

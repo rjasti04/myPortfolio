@@ -19,7 +19,7 @@ test("signing out in one tab clears the other", async ({ page, context }) => {
   const other = await context.newPage();
   await other.goto("users");
   await other.evaluate(() => localStorage.removeItem("rj_access_token"));
-  await expect(heading(page, "Sign in required")).toBeVisible();
+  await expect(heading(page, "Sign in to Admin")).toBeVisible();
   await expect(page.getByText("203.0.113.8")).toHaveCount(0);
 });
 

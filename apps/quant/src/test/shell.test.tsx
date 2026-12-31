@@ -48,6 +48,10 @@ describe("Quant AppShell, Command Palette & XSS inertness (R5, R12)", () => {
 
     expect(await screen.findByText(XSS)).toBeInTheDocument();
     expect(screen.getByText("Paper trading only")).toBeInTheDocument();
+    // The logo is a drawing beside the word, and the link keeps its own name.
+    const home = screen.getByRole("link", { name: "Quant home" });
+    expect(home).toHaveTextContent(/^Quant$/);
+    expect(home.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
     expect(container.querySelector("img")).toBeNull();
     expect(container.querySelector("script")).toBeNull();
   });

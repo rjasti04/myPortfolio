@@ -18,7 +18,7 @@ test("signing out in one tab clears the other", async ({ page, context }) => {
   const other = await context.newPage();
   await other.goto("nowhere");
   await other.evaluate(() => localStorage.removeItem("rj_access_token"));
-  await expect(page.getByRole("heading", { level: 1, name: "Log in to use Hunter" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Log in to Hunter" })).toBeVisible();
   await expect(page.getByText("Data Platform Engineer")).toHaveCount(0);
 });
 

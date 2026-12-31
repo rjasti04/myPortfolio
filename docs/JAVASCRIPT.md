@@ -83,8 +83,9 @@ Wires everything on `DOMContentLoaded` and owns the lazy-loading policy.
   only once each has loaded or failed, so no reply is ever drawn before the
   sanitizer has had its chance.
 - `initAuthLoader({ loadLazyModule })` runs as the module is evaluated, before
-  `DOMContentLoaded`: it takes a mailed link's token out of the address bar, and a
-  signed-in visitor's header should not wait.
+  `DOMContentLoaded`: it takes a mailed link's token, or an app's
+  `#forgot-password`, out of the address bar, and a signed-in visitor's header
+  should not wait.
 - `wireLazyChatToggle(toggle, loadChat, isReady)` (exported) binds the chat
   button's one-shot loader. The button's own handler is attached by
   `initChat()`, so the click that triggers the import used to land before
@@ -120,7 +121,7 @@ Wires everything on `DOMContentLoaded` and owns the lazy-loading policy.
   before `register()` resolves, and a handler holding that `null` reloaded
   under the old worker while the new one stayed waiting.
 
-### `auth-ui.js` (2,220 lines)
+### `auth-ui.js` (2,226 lines)
 
 `export const REGISTER_SENT_MESSAGE` — the register panel's success copy, the
 same for a new address and one that already has an account.
@@ -133,7 +134,8 @@ opened in a tab that already has the page (`request-mailed-link`).
 
 `export function initAuthUI({ whenStyled })` — called once, by `auth-loader.js`;
 nothing starts at import. Every `request-*-modal` event opens its dialog through
-`whenStyled`, which waits for `auth-modal.css`. One large function owning the entire
+`whenStyled`, which waits for `auth-modal.css`; `request-forgot-password-modal` opens
+the forgot panel. One large function owning the entire
 account surface: modal tabs (login / register / forgot), password strength
 meter and requirement checklist, confirm-password matching, visibility toggles,
 2FA enrolment with the QR code and the manage panel that turns it back off,
@@ -194,7 +196,7 @@ form; Escape and the close button are deliberate and still close.
 
 `auth-loader.js` fetches and starts it.
 
-### `auth-loader.js` (217 lines)
+### `auth-loader.js` (239 lines)
 
 `initAuthLoader({ loadLazyModule })` decides when the account code (`auth-ui.js`,
 the `auth.js` behind it, and `auth-modal.css`) is fetched, and starts it. It is in
@@ -207,6 +209,7 @@ every first load, so it must never import either module statically; it repeats
 | A mailed link, on load or in a tab that already has the page | Fetched at once, and started when the stylesheet is here too |
 | Hover or focus on Sign in | Fetched only. Starting on focus would run code nobody has asked for |
 | A click on Sign in, or `request-login-modal` from the chat | Fetched and started, then the dialog opens. The button gets `aria-busy` and a spinner in the same task |
+| `#forgot-password` from an app's sign-in page, on load or in a tab that already has the page | Fetched and started, then `request-forgot-password-modal` opens "Reset your password". The fragment leaves the address first |
 
 No dialog opens before the stylesheet applies. `auth.js` and `confirm-dialog.js` are
 requested beside `auth-ui.js`, which saves the round trip of finding them inside it;
@@ -223,6 +226,13 @@ the loader or by `auth-ui.js` if it is already running. Over unsaved recovery co
 asks first, and the server's answer to a link never closes or covers what came up while
 it was checked. `recordableHash()` in `utils.js`, which analytics and the error reporter
 read, lets through only a plain section name.
+
+`#forgot-password` is a request, not a place. On load it is replaced out of the
+address; in an open tab the same capturing listeners stop both events, put the
+previous fragment back and dispatch `request-forgot-password-modal`, which the
+loader answers like a click on Sign in. A reload or Back does not open it again.
+`auth-ui.js` ignores it while recovery codes nobody has saved are on screen: any
+page that holds this tab's window can send it.
 
 `takeLinkTokenFromQuery()` takes the token out of the query string of an older
 link. It is here because the token is a credential and `auth-ui.js` may arrive

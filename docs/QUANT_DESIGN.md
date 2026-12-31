@@ -35,6 +35,11 @@ and what to do about it.
 - **A locked button says why.** It has a dashed border and a lock, and the list beside
   it names each thing in the way with a button that goes there.
 - **Paper only.** The yellow "Paper trading only" plate is on every page at every width.
+- **The logo** (`Logo.tsx`) is a Q made of the line: the ring is track (`--q-track`), and
+  the train leaves it as the letter's tail (`--q-accent`), with the name beside it. It is in
+  the masthead and on the sign-in page. In the masthead the name is hidden below 640px and
+  from 1024 to 1279px, where there is no room, and the link keeps the name "Quant home".
+  `apps/quant/public/icon.png` is the same drawing, for the browser's tab.
 
 ---
 
@@ -57,7 +62,7 @@ and what to do about it.
 Every token is `--q-*`. No other file holds a colour, except `theme.tsx`, which copies the
 masthead's two backgrounds into the browser's `theme-color`.
 `apps/quant/src/test/design-system.test.ts` reads this file and computes the contrast of
-every pair in both themes: 4.5:1 for text, 3:1 for marks.
+every pair in both themes: 4.5:1 for text, 3:1 for marks (the logo's track included).
 
 | Group | Tokens | Dark (default) | Light |
 | :--- | :--- | :--- | :--- |
@@ -115,6 +120,7 @@ every pair in both themes: 4.5:1 for text, 3:1 for marks.
 | `States.tsx`, `Toast.tsx` | Loading, empty and error states, inline notices, toasts at the bottom centre |
 | `Tooltip.tsx` | `GlossaryHint`, a button that explains a term |
 | `LifecycleStepper` | The four steps of the New strategy page; steps not reached are disabled |
+| `Logo` | The mark and the name, as tall as the text around it; `nameClass` hides the name |
 
 `apps/quant/src/components/quant/` holds the parts made of these, such as
 `StrategyBoard` (Overview and Strategies) and `ConfigEditor`.

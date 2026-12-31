@@ -118,7 +118,7 @@ describe("a link in the address", () => {
 
   it("waits in the address for the log-in", async () => {
     const { to } = await open(shared, { "POST /hunter/links": added }, { isLoggedIn: false });
-    await heading("Log in to use Hunter");
+    await heading("Log in to Hunter");
     expect(address()).toContain("jobs.example");
     logIn();
     fromAnotherTab("rj_access_token");
@@ -166,7 +166,7 @@ describe("a link from the bookmarklet", () => {
   it("is forgotten when nobody is let in", async () => {
     withOpener();
     const { to } = await open("/", { "POST /hunter/links": added }, { isLoggedIn: false });
-    await heading("Log in to use Hunter");
+    await heading("Log in to Hunter");
     // It comes and waits. The next account that is refused ends that.
     send(posting);
     localStorage.clear();

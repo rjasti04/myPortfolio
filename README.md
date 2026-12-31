@@ -144,7 +144,7 @@ with legacy `frontend/quant.*` retired.
 │   ├── src/                     # `engines/` (cron, regex, crypto, json, diff, bracket), `apps/<app>/` (one page each), `games/` (six canvas games and their cabinet), `bracket/` (what /ucl and /worldcup share), `code/`, `shell/`, `assets/` (fonts; flags from flag-icons, MIT), `prerender.tsx`, `worker/shelf-sw.js`
 │   ├── tests/ / e2e/            # Vitest (unit, carry-over links and stored values, built pages) and Playwright
 │   └── scripts/                 # `check-budget.mjs`, `check-boundaries.mjs`, `finish-build.mjs`, `serve.mjs`
-├── shared/                      # Framework-free TypeScript for the four-app migration (ADR-039): API address, session contract, wire types; not used in production yet
+├── shared/                      # Framework-free TypeScript for the four-app migration (ADR-039): API address, session contract, sign-in steps, wire types; used by Hunter, Admin and the React portfolio
 ├── server/                      # FastAPI service — see docs/BACKEND.md
 │   ├── main.py                  # App factory, middleware stack, dual-prefix router mounting
 │   ├── config/                  # env readers, settings, Bedrock clients + concurrency slots

@@ -1,18 +1,18 @@
 import { clsx } from "clsx";
-import { House, LogOut, Moon, Sun } from "lucide-react";
+import { House, LogOut } from "lucide-react";
 import type { ReactNode } from "react";
 import { NavLink } from "react-router-dom";
 import { tabPath } from "@/domain/addresses";
 import { ROLE_BADGES, TAB_LABELS } from "@/domain/labels/shell";
 import { allowedTabs, otherPages, type Tab } from "@/domain/permissions";
 import { Brand } from "@/ui/Brand";
-import { Button, control } from "@/ui/Button";
+import { control } from "@/ui/Button";
 import { LazyMenu } from "@/ui/LazyMenu";
 import { Tag } from "@/ui/Tag";
 import { useIsDesktop } from "./desktop";
 import { useSession } from "./session";
 import { TAB_ICONS } from "./tabs";
-import { useTheme } from "./theme";
+import { ThemeButton } from "./ThemeButton";
 
 const frame = "mx-auto w-full max-w-[82.5rem] px-3 sm:px-5 lg:px-6";
 
@@ -138,20 +138,6 @@ function BottomTabs({ tabs }: { tabs: Tab[] }) {
         );
       })}
     </nav>
-  );
-}
-
-function ThemeButton() {
-  const { theme, toggle } = useTheme();
-  const isDark = theme === "dark";
-  return (
-    <Button
-      isIcon
-      look="quiet"
-      icon={isDark ? Sun : Moon}
-      aria-label={isDark ? "Use the light theme" : "Use the dark theme"}
-      onClick={toggle}
-    />
   );
 }
 

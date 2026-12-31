@@ -79,7 +79,7 @@ describe("the files", () => {
   it("have a hash in their name, so that .htaccess may let browsers keep them", () => {
     const assets = files.filter((name) => name.startsWith("assets/") && !name.endsWith(".map"));
     expect(assets.length).toBeGreaterThan(6);
-    for (const name of assets) expect(name).toMatch(/-[\w-]{8}\.(css|js|woff2)$/);
+    for (const name of assets) expect(name).toMatch(/-[\w-]{8}\.(css|js|woff2|svg)$/);
   });
 
   it("load nothing from another site", () => {

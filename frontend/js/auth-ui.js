@@ -297,6 +297,12 @@ export function initAuthUI({ whenStyled = (open) => open() } = {}) {
     openAuthModal("login");
   });
 
+  // An app's "Forgot your password?" (auth-loader.js). An address asks, not a
+  // click here, so it must not wipe recovery codes nobody has saved.
+  onRequest("request-forgot-password-modal", () => {
+    if (!recoveryCodes) openAuthModal("forgot");
+  });
+
   onRequest("request-change-password-modal", () => {
     openAuthModal("change-password");
   });

@@ -41,14 +41,14 @@ const isGone = () => {
 describe("the gate", () => {
   it("shows the sign-in state, and asks for nothing, when signed out", async () => {
     const { sent } = await open("/", {}, { isLoggedIn: false });
-    expect(await heading("Sign in required")).toBeVisible();
-    expect(screen.getByRole("link", { name: "Go to the portfolio" })).toHaveAttribute("href", "/");
+    expect(await heading("Sign in to Admin")).toBeVisible();
+    expect(screen.getByRole("link", { name: "Back to portfolio" })).toHaveAttribute("href", "/");
     expect(sent).toEqual([]);
   });
 
   it("treats a session the server refuses as signed out", async () => {
     const { to, sent } = await open("/", { "GET /auth/me": status(401), "POST /auth/refresh": status(401) });
-    expect(await heading("Sign in required")).toBeVisible();
+    expect(await heading("Sign in to Admin")).toBeVisible();
     expect(to("POST /auth/refresh")).toHaveLength(1);
     expect(localStorage.getItem("rj_access_token")).toBeNull();
     expect(adminAsked(sent)).toEqual([]);
@@ -150,7 +150,7 @@ describe("the end of a session", () => {
     await screen.findByText(ADMIN_FIGURE);
     localStorage.clear();
     act(() => void window.dispatchEvent(new Event(AUTH_CHANGED)));
-    expect(await heading("Sign in required")).toBeVisible();
+    expect(await heading("Sign in to Admin")).toBeVisible();
     isGone();
   });
 
@@ -194,7 +194,7 @@ describe("the end of a session", () => {
 
     localStorage.removeItem("rj_access_token");
     fromAnotherTab("rj_access_token");
-    expect(await heading("Sign in required")).toBeVisible();
+    expect(await heading("Sign in to Admin")).toBeVisible();
     isGone();
   });
 

@@ -301,7 +301,7 @@ describe("Overview", () => {
   it("splits sessions by device, the leader in large", async () => {
     await overview();
     const devices = await findPanel("Devices");
-    expect(devices).toHaveTextContent("67%of sessions on desktop");
+    await waitFor(() => expect(devices).toHaveTextContent("67%of sessions on desktop"));
     const legend = within(devices)
       .getAllByRole("listitem")
       .map((item) => item.textContent);

@@ -442,6 +442,18 @@ describe("2FA recovery codes UI", () => {
       pressEscape();
     });
 
+    it("keeps unsaved codes when the address asks for a new password", async () => {
+      await askForNewCodes();
+      await settle(async () => answerCodes(NEW_CODES));
+
+      await settle(async () => window.dispatchEvent(new window.Event("request-forgot-password-modal")));
+
+      assert.deepEqual(shownCodes(), NEW_CODES);
+      assert.equal(confirmDialog(), null, "nobody clicked anything, so nothing is asked");
+      pressEscape();
+      await settle(async () => confirmButton(".confirm-modal-confirm").click());
+    });
+
     const openLink = async (kind, token) => {
       window.__rjAuthLink = { kind, token };
       await settle(async () => window.dispatchEvent(new window.Event("request-mailed-link")));

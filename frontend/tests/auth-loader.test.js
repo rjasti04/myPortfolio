@@ -53,6 +53,7 @@ async function boot({
     imports: 0,
     inits: 0,
     opened: 0,
+    forgot: 0,
     linkAtInit: undefined,
     // Links handed over after the account code had started.
     links: [],
@@ -82,6 +83,7 @@ async function boot({
       page.linkAtInit = window.__rjAuthLink;
       delete window.__rjAuthLink;
       window.addEventListener("request-login-modal", () => whenStyled(() => (page.opened += 1)));
+      window.addEventListener("request-forgot-password-modal", () => whenStyled(() => (page.forgot += 1)));
       window.addEventListener("request-mailed-link", () => whenStyled(() => page.links.push(window.__rjAuthLink)));
     },
   };
@@ -391,5 +393,68 @@ describe("Mailed links opened in a tab that already has the page", () => {
     assert.ok(page.seen.length > 0);
     assert.equal(page.seen.at(-1), "https://rjasti.com/#contact");
     assert.equal(page.imports, 0);
+  });
+});
+
+// Where "Forgot your password?" on the apps' sign-in pages leads.
+describe("Account code: #forgot-password", () => {
+  const ADDRESS = "https://rjasti.com/?ref=app#forgot-password";
+  const followed = async () => {
+    window.location.hash = "#forgot-password";
+    // jsdom announces a new fragment from a timer.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  };
+
+  it("opens the form for a new password, and not the login form", async () => {
+    const page = await boot({ url: ADDRESS });
+    assert.equal(window.location.href, "https://rjasti.com/?ref=app", "a reload does not ask again");
+    assert.equal(page.button().getAttribute("aria-busy"), "true", "the page shows it is working");
+    assert.equal(page.inits, 0, "the dialog waits for its stylesheet");
+    await page.styles();
+    assert.deepEqual([page.imports, page.inits, page.opened, page.forgot], [1, 1, 0, 1]);
+  });
+
+  it("opens it for somebody whose session is still stored", async () => {
+    const page = await boot({ url: ADDRESS, stored: { rj_access_token: "token" } });
+    await page.styles();
+    assert.deepEqual([page.imports, page.inits, page.forgot], [1, 1, 1]);
+  });
+
+  it("works in a tab that already has the page, and leaves the visitor where they were", async () => {
+    const page = await boot({ url: "https://rjasti.com/#contact" });
+    await followed();
+    assert.equal(window.location.href, "https://rjasti.com/#contact");
+    assert.deepEqual(page.seen, [], "nothing else on the page is told");
+    await page.styles();
+    assert.deepEqual([page.inits, page.forgot], [1, 1]);
+
+    await followed();
+    assert.deepEqual([page.inits, page.forgot], [1, 2], "again, once the account code is running");
+  });
+
+  it("gives way to a mailed link", async () => {
+    const link = { kind: "reset_token", token: "abc" };
+    const page = await boot({ url: ADDRESS, link });
+    await page.styles();
+    assert.deepEqual(page.linkAtInit, link);
+    assert.equal(page.forgot, 0);
+  });
+
+  it("says so when the form cannot load, and Sign in still tries again", async () => {
+    const page = await boot({ url: ADDRESS, failImport: true });
+    await page.styles();
+    assert.match(page.toast(), /Couldn't open sign-in/);
+    page.failImport = false;
+    page.click();
+    await settle();
+    assert.deepEqual([page.inits, page.opened, page.forgot], [1, 1, 0]);
+  });
+
+  it("is that address alone", async () => {
+    for (const hash of ["#forgot-password-help", "#Forgot-Password", "#forgot-password=1"]) {
+      const page = await boot({ url: `https://rjasti.com/${hash}` });
+      assert.deepEqual([window.location.hash, page.imports], [hash, 0]);
+      dom.window.close();
+    }
   });
 });

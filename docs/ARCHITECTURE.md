@@ -223,7 +223,7 @@ See [`QUANT_FRONTEND.md`](QUANT_FRONTEND.md) and
 
 | Path | Role |
 | :--- | :--- |
-| `index.html`, `public/` | Quant HTML entry (strict CSP, `noindex`), `quant-prepaint.js` (first-paint theme sync), and Apache SPA fallback `.htaccess` |
+| `index.html`, `public/` | Quant HTML entry (strict CSP, `noindex`), `quant-prepaint.js` (first-paint theme sync), `icon.png` (tab icon), and Apache SPA fallback `.htaccess` |
 | `src/` | `api/` (typed client, error mapping, `queries.ts` + lazy `ops-queries.ts`, job tracker), `auth/` (native Password + 2FA login, `localStorage` SSO/Web Locks token refresh, ADR-035/037 AccessGate, admin-only Step-Up modal), `components/ui/` (Radix-backed primitives and the signals), `components/quant/` (strategy board, schema-driven settings forms, ticker picker, limits/risk panels, write-once pre-registration, 78/78 B2 diagnostics view), `components/charts/` (lazy tree-shaken ECharts Canvas suite with PNG export & `<details>` tables), `layout/` (`AppShell`, `CommandPalette`, nav), `lib/` (theme, formatters, `pipeline` for the five steps, `params-schema`, `analytics`, `portfolio-limits`, plain words for server keys, CSP-safe style-singleton shim), `pages/` (Login, Overview, Strategies, one strategy, 4-step New strategy, Backtests, 5-tab Report, Compare, Paper book, Limits, Data, Alerts), `styles/` (`tokens.css`, `global.css`), and `test/` (16 Vitest + `vitest-axe` suites) |
 | `e2e/` | 5 Playwright Chromium end-to-end specs against `vite preview` |
 | `scripts/` | `check-budget.mjs` (`<= 120 KiB` gzip initial JS, `<= 25 KiB` gzip CSS, lazy ECharts) and `check-boundaries.mjs` (cross-product import, token, legacy-file, unsafe-sink, CSP, and ADR-016 egress checks) |
@@ -420,8 +420,9 @@ or `require_session_access` (analytics capability token) — before the handler.
 3. **Deferred classic script** — `js/app-logic.js` (assigns `window.AppLogic`).
 4. **Module entry** — `js/main.js`, `type="module"`, the only esbuild entry point.
    As it runs, `js/auth-loader.js` fetches the account code (`auth-ui.js`,
-   `auth.js`, `auth-modal.css`) if a session is stored or a mailed link opened the
-   page. Otherwise that waits for a click on Sign in.
+   `auth.js`, `auth-modal.css`) if a session is stored, a mailed link opened the
+   page, or an app's `#forgot-password` led here. Otherwise that waits for a click
+   on Sign in.
 5. **`DOMContentLoaded`** — `main.js` initialises theme, navigation, contact
    form, hero title, animations, tilt, terminal, analytics, skills carousel,
    ripple, scroll-to-top and the theme customizer.

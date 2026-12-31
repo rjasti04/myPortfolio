@@ -9,7 +9,7 @@ import { useJobTracker } from "@/api/JobTrackerContext";
 import { quantKeys, quantQueries } from "@/api/queries";
 import type { HeartbeatOut } from "@/api/types";
 import { useAuth } from "@/auth/AuthContext";
-import { Button, Drawer, InlineAlert, Semaphore, Tooltip, TooltipProvider } from "@/components/ui";
+import { Button, Drawer, InlineAlert, Logo, Semaphore, Tooltip, TooltipProvider } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { fmtAge, humanize } from "@/lib/format";
 import { usePreferences } from "@/lib/theme";
@@ -267,9 +267,9 @@ export function AppShell({ children }: { children: ReactNode }) {
             <Link
               to="/"
               aria-label="Quant home"
-              className="q-display mr-2 text-lg font-semibold lg:text-[1.5rem] xl:mr-4"
+              className="mr-2 flex text-[1.5rem] sm:text-lg lg:text-[1.5rem] xl:mr-4"
             >
-              Quant
+              <Logo nameClass="max-sm:hidden lg:max-xl:hidden" />
             </Link>
 
             <nav aria-label="Quant navigation" className="hidden h-full flex-1 lg:flex">

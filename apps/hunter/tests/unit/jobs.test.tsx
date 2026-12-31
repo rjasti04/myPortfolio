@@ -451,7 +451,7 @@ describe("downloads", () => {
     );
     localStorage.clear();
     window.dispatchEvent(new StorageEvent("storage", { key: null }));
-    await heading("Log in to use Hunter");
+    await heading("Log in to Hunter");
     give(file({}));
     await settle();
     expect(saved).toEqual([]);

@@ -7,11 +7,11 @@ import { superuser } from "../stand-in";
 import { address, heading, open, screen, status } from "./page";
 
 describe("the frame", () => {
-  it("asks for nothing when signed out, and says where to sign in", async () => {
+  it("asks for nothing when signed out, and offers the sign-in", async () => {
     const { sent } = await open("/", {}, { isLoggedIn: false });
-    await heading("Sign in required");
+    await heading("Sign in to Admin");
     expect(sent).toEqual([]);
-    expect(screen.getByRole("link", { name: "Go to the portfolio" })).toHaveAttribute("href", "/");
+    expect(screen.getByRole("link", { name: "Back to portfolio" })).toHaveAttribute("href", "/");
   });
 
   it("opens the admin's first tab, with every tab listed", async () => {
