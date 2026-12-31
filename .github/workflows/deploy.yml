@@ -151,7 +151,7 @@ jobs:
       - name: Build Admin
         run: npm --prefix apps/admin run build
 
-      # The apps rebuilt in React (ADR-041), served beside the portfolio (/cron, /crypto, /diff, /json).
+      # The apps rebuilt in React (ADR-041), served beside the portfolio.
       - name: Install Redesigned Apps Dependencies
         run: npm --prefix apps/shelf ci --no-audit --no-fund
 
@@ -407,7 +407,7 @@ jobs:
           test -f release/dist/hunter/.htaccess || { echo "::error::release/dist/hunter/.htaccess is missing - Hunter's deep links would break"; exit 1; }
           test -f release/dist/admin/index.html || { echo "::error::release/dist/admin/index.html is missing - the Admin build did not stage into dist/admin/"; exit 1; }
           test -f release/dist/admin/.htaccess || { echo "::error::release/dist/admin/.htaccess is missing - Admin's deep links would break"; exit 1; }
-          for file in cron.html crypto.html diff.html json.html shelf-sw.js shelf/theme.js; do
+          for file in arcade.html cron.html crypto.html diff.html json.html ucl.html worldcup.html shelf-sw.js shelf/theme.js; do
             test -f "release/dist/$file" || { echo "::error::release/dist/$file is missing - the redesigned apps did not stage into dist/"; exit 1; }
           done
 

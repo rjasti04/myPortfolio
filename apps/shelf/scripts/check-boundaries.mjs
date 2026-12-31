@@ -2,8 +2,8 @@
 /**
  * Keeps the shelf apart from the other apps (ADR-039, ADR-041), and its engines
  * apart from its screens. What ships may import its own files, React and nothing
- * else. `src/engines/` may import only engines: no React and no package.
- * `tsconfig.engines.json` is what keeps the DOM out of them.
+ * else. `src/engines/` may import only engines, and `src/games/` only games: no
+ * React and no package. `tsconfig.engines.json` is what keeps the DOM out of the engines.
  *
  * Exits 1 and lists every import that breaks a rule.
  */
@@ -20,7 +20,8 @@ const SKIP = new Set(
 );
 const CODE = /\.[cm]?[jt]sx?$/;
 const ALIASES = { "@/": `${APP}/src/` };
-const ENGINES = `${APP}/src/engines/`;
+/** Folders that import nothing but their own files. */
+const ALONE = [`${APP}/src/engines/`, `${APP}/src/games/`];
 /** The packages a visitor downloads. */
 const SHIPPED = /^react(-dom)?(\/|$)/;
 const PACKAGE = /^(node:|@[\w-]+\/)?[\w-][\w.-]*(\/[\w.-]+)*$/;
@@ -106,9 +107,8 @@ function problem(from, specifier) {
   if (to === null && (!PACKAGE.test(specifier) || specifier.split("/").includes(".."))) {
     return "this is neither a package nor a file of the app";
   }
-  if (from.startsWith(ENGINES)) {
-    return to?.startsWith(ENGINES) ? null : "an engine may only import engines";
-  }
+  const alone = ALONE.find((folder) => from.startsWith(folder));
+  if (alone) return to?.startsWith(alone) ? null : `${alone} may only import its own files`;
   if (to === null) {
     const isAllowed = !from.startsWith(`${APP}/src/`) || SHIPPED.test(specifier);
     return isAllowed ? null : "only React ships with these pages";

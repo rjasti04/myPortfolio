@@ -68,7 +68,7 @@ server/.venv/bin/uvicorn server.main:app --reload --env-file .env --port 8000
 ---
 
 ### Step 4: Launch Frontend Local Server (Port 8080)
-Serves the `frontend/` directory with automatic resolution for extensionless routes (`/ucl`, `/worldcup`, `/arcade`). `/cron`, `/crypto`, `/json` and `/diff` are React pages served from `apps/shelf/dist/`, so build them first:
+Serves the `frontend/` directory with automatic resolution for extensionless routes (`/privacy`). The seven apps (`/arcade`, `/cron`, `/crypto`, `/diff`, `/json`, `/ucl`, `/worldcup`) are React pages served from `apps/shelf/dist/`, so build them first:
 ```bash
 npm --prefix apps/shelf ci && npm --prefix apps/shelf run build
 python scripts/serve.py 8080

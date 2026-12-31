@@ -11,7 +11,7 @@ syntax; `frontend/` runs directly in a browser.
 - [The command prompt](#the-command-prompt)
 - [UI and interaction](#ui-and-interaction)
 - [Visual effects](#visual-effects)
-- [Cron, Crypto, JSON and Diff (moved to `apps/shelf/`)](#cron-crypto-json-and-diff-moved-to-appsshelf)
+- [The seven apps (moved to `apps/shelf/`)](#the-seven-apps-moved-to-appsshelf)
 - [The Hunter browser extension (`extension/hunter/`)](#the-hunter-browser-extension-extensionhunter)
 - [Quant (`/quant/`, moved to `apps/quant/`)](#quant-quant-moved-to-appsquant)
 - [Browser storage keys](#browser-storage-keys)
@@ -284,6 +284,18 @@ any CSS property or meta tag is written — raw colours must match `^#[0-9a-fA-F
 every key must belong to `PALETTE_KEYS`, and every value/accent must pass
 `safeValue()` (rejecting `:`, `/`, newlines, and unescaped functions). A first visit has no cache and shows the built-in
 theme.
+
+### `theme-prepaint.js` (33 lines)
+
+A **classic script**, not a module, loaded by `/privacy` as the first thing in
+`<body>`. It sets `data-theme` on `<html>` from the shared `theme` key - `"light"` or
+`"dark"`; anything else queries `(prefers-color-scheme: dark)` so no-preference
+resolves to `"light"` (`APP-7`) - with the storage read guarded. It also applies
+`body.dark-theme`, the root `color-scheme` and the `js-enabled` class index.html's
+inline pre-boot script sets, so the copied header's `.js-only` controls paint with the
+page. It is a file rather than an inline script because the page's CSP is
+`script-src 'self'`; `scripts/build.mjs` builds it as its own IIFE entry, the same way
+as `theme-bootstrap.js`, and `build.test.js` checks nothing in the page comes before it.
 
 ---
 
@@ -1476,265 +1488,14 @@ without drawing when `prefersReducedMotion` (`config.js`) matches.
 
 ---
 
-## Shared app chrome (`js/app-shared/`)
+## The seven apps (moved to `apps/shelf/`)
 
-Two modules every standalone app in `frontend/` (`/arcade`, `/ucl`, `/worldcup`) runs,
-and the one entry point that carries them into the two football predictors. They live
-outside the per-app folders because they are genuinely shared - `docs/review/apps-uiux.md`
-H2 and H3 found apps that were dead ends and shortcuts nothing documented, and the fix
-for both is one implementation.
-
-They are drawn with `frontend/app-shared.css`, which names only the
-seven-token chrome contract (`--chrome-bg`, `--chrome-border`, `--chrome-text`,
-`--chrome-muted`, `--chrome-accent`, `--chrome-action-bg`,
-`--chrome-action-hover`) that each of those apps publishes. That is what lets
-one stylesheet sit on three different palettes, the arcade's included, without
-naming a single app-specific token.
-
-The build treats the two standalone-app entries (`arcade` and `predictor-chrome`)
-as one esbuild `splitting` group, so `app-switcher.js` and `app-shortcuts.js` are emitted once and shared
-rather than inlined into each app's bundle.
-
-### `app-switcher.js` (143 lines)
-
-`bindSkipLink(doc)`, which `initAppSwitcher` calls first, makes each app's
-"Skip to main content" link move focus to `<main id="main-content">` without
-following the fragment: every app routes on `location.hash`, so following it
-would switch the tab or close the arcade game (weekly audit 20261122-U4).
-Turns each app's Back control into a popover listing all seven apps plus
-Portfolio home and the shelf, with the current one marked `aria-current="page"`
-rather than removed - a list whose contents change per page has to be re-read
-on every page. Back keeps its place and its press, so nothing that was one
-press away becomes two. It is a disclosure, not an ARIA menu: the panel is a
-`<nav>` of plain links, the trigger carries `aria-expanded`/`aria-controls`
-and no `aria-haspopup`, opening focuses the first link, and Tab walks the
-links while it is open. `Esc` closes and returns focus to the trigger;
-clicking outside dismisses. The `APPS` array is the single list of what the
-shelf holds, and `app-shared.test.js` asserts it against `index.html` so the
-two cannot drift.
-
-### `app-shortcuts.js` (208 lines)
-
-Binds `?` (the sheet) and `1`-`9` (switch tab),
-deduplicated per `document` via `WeakMap`, and builds the sheet **from the
-same table that does the binding** - a hand-written sheet is a second source of
-truth that starts lying the first time a shortcut is renamed. Per-app extras
-register through the same table. An entry with no `run` is documentation only, for a key
-the app itself owns. `suppress` hands the keyboard back entirely: `/arcade`
-passes one for the time a game is on screen, because `Escape` belongs to the
-shell then. The "not while you are typing" guard (text fields,
-`contenteditable`, any modifier) lives here once rather than in each app. While
-the sheet is open, Tab and Shift+Tab stay inside it, which is what its
-`aria-modal="true"` promises (closing restores focus to whatever held it when
-`?` was pressed); the trap is local rather than `modal.js`'s,
-because that module belongs to the SPA's build group.
-
-### `predictor-chrome.js` (29 lines)
-
-`/ucl` and `/worldcup` keep everything else inline, so they have no module
-entry of their own to hang the two above on. This is it, and the only external
-script either page loads. Which app it is comes from the URL rather than a
-per-page parameter, so both pages load byte-identical script.
-
-### `theme-prepaint.js` (33 lines)
-
-A **classic script**, not a module, loaded by `/privacy` after the body opens. It
-sets `data-theme` on `<html>` from the shared `theme` key - `"light"` or `"dark"`;
-anything else queries `(prefers-color-scheme: dark)` so no-preference resolves to
-`"light"` matching the SPA (`APP-7`) - with the storage read guarded. It also applies
-`body.dark-theme`, the root `color-scheme` and the `js-enabled` class index.html's
-inline pre-boot script sets, so the copied header's `.js-only` controls paint with the
-page. It is a file rather than an inline script because the page's CSP is
-`script-src 'self'`; `scripts/build.mjs` builds it as its own IIFE entry, the same way
-as `theme-bootstrap.js`.
-
----
-
-## Arcade (`/arcade`)
-
-Its own page, its own entry point, its own esbuild pass. Nothing here is
-imported by the SPA and nothing here imports from it, which is deliberate:
-`scripts/build.mjs` derives the service worker's precache list from the SPA's
-dependency graph, so a shared module would drag game code into the app shell.
-
-The six games are interchangeable. Each exports a `meta` describing itself and
-a `create({ mount, api })` that returns `{ destroy() }`; the shell supplies the
-mount point and an `api` of `{ audio, setScore, gameOver }`, and owns
-everything the games have in common — the launcher, the HUD, best scores,
-restart, pause and exit. Restarting is `destroy()` then `create()`, never a
-per-game reset path, because a reset that misses one field produces a second
-run that behaves like a continuation of the first.
-
-Pause is deliberately not part of that contract. `engine.js` keeps the set of
-running loops and `input.js` holds one blocked flag, so the shell pauses the
-page rather than the game — a game added tomorrow is pausable without knowing
-pause exists, which is the property that matters for the pause nobody presses:
-leaving the tab.
-
-The rules of each game are pure exported functions, tested directly in
-`arcade.test.js` without a canvas. Everything else in a game module is drawing.
-
-### `shell.js` (494 lines)
-
-The page's entry point. Builds the launcher from each game module's own `meta`,
-so adding a game is an import and one array entry. Owns the game lifecycle, the
-sound toggle, pause, and the game-over panel. Banks the running score on exit
-and restart as well as on game over — recording only on game over threw away
-every run a player walked away from.
-
-Which game is on screen is the URL fragment rather than a variable: `route()`
-is the only thing that mounts or tears down a game, and a typed
-`/arcade#tetris`, the browser's back button and a click on a card all reach it.
-That is what makes the back button leave a game instead of the site, and a game
-a link somebody can send.
-
-`Escape` steps back out of wherever the player is rather than doing one fixed
-thing — a live game pauses, a paused game resumes, and only a finished one
-leaves — so it is never the key that throws a run away. The same pause runs on
-`visibilitychange`, because a backgrounded tab throttles its animation frames
-and a run left for a minute used to be a run spent. It does not resume by
-itself: arriving back mid-fall is the same lost run by another route.
-
-It also owns the switch between the page's two layouts: starting a game puts
-`is-playing` on `<body>` (the stylesheet collapses the page to one viewport with
-the board taking everything that is not the play bar), stamps the game's id on
-the stage so the chrome takes that game's accent colour, and moves the one sound
-button into the play bar — the masthead it normally lives in is not on screen
-during a run, and two buttons kept in step is the version of this that goes
-wrong.
-
-### `engine.js` (121 lines)
-
-The fixed-timestep loop and a display-density-aware canvas fit.
-
-- `createLoop` calls `update` a whole number of times per frame at a constant
-  step. Variable-timestep physics would make Flapper's jump height and Tetris's
-  gravity depend on the visitor's refresh rate, and let collision tunnel
-  through a column on a long frame. The accumulator is clamped, so returning to
-  a backgrounded tab slows the simulation rather than fast-forwarding it
-  through its own game over.
-- `fitCanvas` sets the backing store to the CSS box times DPR (capped at 2) and
-  scales the context, so one context unit stays one CSS pixel. Returns the
-  CSS-pixel box; game logic reasons in that.
-- `suspendLoops` stops every running loop and hands back the function that
-  starts those same ones again. A module-level set is defensible because the
-  page runs one game at a time, and it is what keeps pause out of the games: a
-  pause each game has to remember to implement is a pause that will eventually
-  be missing from one of them.
-
-### `input.js` (135 lines)
-
-`bindKeys`, `bindSwipe` and `bindPointerTrack`, each returning its own teardown. That is the point:
-the shell destroys and recreates a game on every restart, and a listener left
-on `window` keeps driving a dead game. Handled keys have their default
-suppressed so arrows and space do not scroll the board off a phone screen.
-
-`bindPointerTrack` is the one that is not a gesture: `bindSwipe` resolves a
-whole drag into a direction once it is over, which is right for a board that
-moves in steps and wrong for Breaker's paddle, which has to follow the pointer
-while it is still moving and, on a mouse, before any button is pressed.
-
-`setInputBlocked` closes all three paths for a pause. Checking a paused flag inside
-each game instead is the check one game forgets, and the symptom is a piece
-that hard drops behind a pause panel.
-
-### `storage.js` (107 lines)
-
-Best scores and the sound preference, every access wrapped. `localStorage` does
-not merely read empty in a private window — the accessor itself throws — and an
-arcade that refused to boot over a high score would be a poor trade.
-
-### `audio.js` (128 lines)
-
-A Web Audio synth; the page ships no audio files. The context is created lazily
-on the first sound, because one built at import time is born outside a user
-gesture and stays suspended — present, accepting `start()`, silent. Perfect
-Stack drops walk up a pentatonic scale, which is what turns a streak into an
-audible chord progression.
-
-### `game-2048.js` (323 lines)
-
-`collapse` and `move` are the rules: a merged tile cannot merge again within
-the same move, and a move that changes nothing must not spawn. `move` also
-returns each tile's journey, which is what lets the renderer animate a slide
-rather than teleport tiles.
-
-### `game-tetris.js` (577 lines)
-
-Ten by twenty, seven-bag randomiser, SRS rotation with wall kicks. The kick
-tables are stored in the standard's own coordinates, where `+y` is up, and
-`kickedRotation` flips the sign once at the point of use — easier to check
-against a reference than a pre-negated table. Without kicks a piece simply
-refuses to turn against a wall, which reads as an unresponsive game rather than
-a rule. Seven-bag rather than uniform random because uniform produces droughts
-long enough that players reasonably believe the game is cheating.
-
-### `game-flapper.js` (259 lines)
-
-A flappy-style game with its own name and its own canvas-drawn art. Simulated
-in a fixed 400x600 space and scaled to the canvas, so it is not harder on a
-tall phone than a short laptop window. The ceiling clamps rather than kills —
-every column reaches down from it, so hugging the roof is still paid for at the
-next gap.
-
-### `game-snake.js` (364 lines)
-
-The hazard is the trail the player left, which is the one shape the other four
-do not have. `step` is where the game lives: the tail vacates its cell on the
-same tick the head enters it, so chasing your own tail is legal — resolving the
-collision before the tail moves ends runs on a move that was never fatal.
-`spawnFood` picks from the list of free cells rather than guessing at cells
-until one is free, because rejection sampling is fine at the start and
-pathological at the end, where the last free cell of 289 takes hundreds of
-guesses. Turns are queued two deep and a reversal is refused, so rounding a
-corner with two fast presses cannot resolve as right-then-left.
-
-Alone among the games it paints nothing past its own world. The other three
-bleed their sky to the canvas corners so a tall phone does not letterbox them;
-here the edge of the board *is* the hazard, and a field carried on past the
-last row would be painting open ground over a wall that kills.
-
-### `game-stack.js` (298 lines)
-
-Flat 2D side view: blocks slide, a drop trims the overhang, and the trimmed
-width is what the next block inherits. `place()` holds that geometry. A drop
-within a few units of flush snaps perfect, because without the tolerance
-"perfect" is unreachable on a touchscreen and the width reward that keeps long
-runs alive would be dead code.
-
-### `game-breaker.js` (491 lines)
-
-The only one of the six the player *aims*: `paddleBounce` takes the outgoing
-angle from where on the paddle the ball struck, not from the angle it arrived
-at. Reflecting the ball's own `vy` — the obvious implementation — leaves the
-paddle a wall and the game with no decision in it. The deflection is capped
-short of horizontal, because the tip of an uncapped paddle returns the ball
-flat, and a flat ball inside a gap in the wall bounces side to side without
-ever coming back down: a run that can be neither won nor lost.
-
-`contactAxis` picks the axis a hit reflects on by which axis the ball is less
-deep on, which is the one it came in through. Deciding from position instead
-reads a ball that clipped a brick's underside from the left exactly backwards,
-and reflecting both axes sends it back the way it came off a corner. An exact
-corner resolves vertically: the bricks are three times wider than they are
-tall, so the horizontal reading is the one that fires the ball off along the
-row it just hit.
-
-`sliceCount` is why the ball cannot leave through the wall. Collision here is a
-test at a position rather than a swept volume, so a ball that travels further
-than its own radius between two tests can cross a brick without ever being
-inside it — and at the speed cap a whole 1/60 frame already does. The frame is
-resolved in as many slices as that takes.
-
----
-
-## Cron, Crypto, JSON and Diff (moved to `apps/shelf/`)
-
-The Cron & Regex Visualizer, the Crypto & Encoders workbench, the JSON Workbench
-and the Diff Checker are React pages in `apps/shelf/` now (ADR-041), served at the
-same addresses. No module of
-theirs is left in `frontend/js/`; [`apps/shelf/README.md`](../apps/shelf/README.md)
-describes how they are built.
+The Champions League and World Cup predictors, the Arcade, the Cron & Regex
+Visualizer, the Crypto & Encoders workbench, the JSON Workbench and the Diff Checker
+are React pages in `apps/shelf/` now (ADR-041), served at the same addresses. No
+module of theirs is left in `frontend/js/`;
+[`apps/shelf/README.md`](../apps/shelf/README.md) describes how they are built, and
+[the spec](../.claude/specs/2026-12-30-apps-shelf-react.md) what each keeps and changes.
 
 ---
 
@@ -1799,8 +1560,9 @@ Vite 6 application under `apps/quant/` (`base: '/quant/'`, deployed to
 | `rj_session_id` | **sessionStorage** | `analytics.js` | Analytics session id (per tab) |
 | `rj_session_started_at` | **sessionStorage** | `analytics.js` | Session start timestamp, so a reloaded tab keeps one session rather than starting another |
 | `rj_session_token` | **sessionStorage** | `analytics.js` | Capability token (per tab) |
-| `rj-arcade:best:<game>` | localStorage | `arcade/storage.js` | Best score per arcade game |
-| `rj-arcade:muted` | localStorage | `arcade/storage.js` | Arcade sound preference |
+| `rj-arcade:best:<game>` | localStorage | `apps/shelf/src/games/scores.ts` (React `/arcade`) | Best score per arcade game, under the old page's names |
+| `rj-arcade:muted` | localStorage | `apps/shelf/src/games/scores.ts` | Arcade sound preference |
+| `ucl-predictor-state`, `predictor-state` | localStorage | `apps/shelf/src/bracket/useBracket.ts` (React `/ucl`, `/worldcup`) | Each predictor's bracket, under the old pages' names; `<key>:own` keeps the visitor's own while a shared `?s=` link is open |
 | `rj-inspector:state` | localStorage | `apps/shelf/src/apps/cron/state.ts` (React `/cron`) | Active tab, last expressions and test text |
 | `rj-shelf:shortcuts` | localStorage | `apps/shelf/src/shell/shortcuts.ts` (every page of `apps/shelf/`) | Whether the keys pressed alone are turned off |
 | `rj-crypto:preferences` | localStorage | `apps/shelf/src/apps/crypto/state.ts` (React `/crypto`) | Last active tab and workbench preferences |

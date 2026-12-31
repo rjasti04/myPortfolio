@@ -34,6 +34,8 @@ interface ShellProps<Id extends string> {
   /** What the link does not carry, said when it is copied. */
   shareGap?: string;
   shortcuts?: readonly Shortcut[];
+  /** The app's own buttons, beside "How it works". */
+  tools?: ReactNode;
   /** Where the `/` key goes when no main field is on show. */
   onMainField?: () => void;
   /** Whether the “How it works” sheet is open. `#about` in an old link opens it. */
@@ -55,7 +57,7 @@ const isTyping = (event: KeyboardEvent) =>
 /** The part every app shares: the header, the view it holds, the footer and the sheets. */
 export function Shell<Id extends string>(props: ShellProps<Id>) {
   const { app, title, tabs = [], tab, onTab, shareLink, shareNote, shareGap, footerNote, children } = props;
-  const { shortcuts = [], onMainField } = props;
+  const { shortcuts = [], tools, onMainField } = props;
   const { isAboutOpen, onAbout, about } = props;
   const [areKeysOpen, setAreKeysOpen] = useState(false);
   const areKeysOn = useShortcuts();
@@ -121,7 +123,7 @@ export function Shell<Id extends string>(props: ShellProps<Id>) {
           <span className={styles.actionText}>rjasti.com</span>
         </a>
         <h1 className={styles.title}>{title}</h1>
-        <div className={styles.views} data-tabs={tabs.length > 0 || undefined}>
+        <div className={styles.views} data-tabs={tabs.length > 0 || undefined} data-tools={tools ? "" : undefined}>
           {tabs.length > 0 && (
             <div role="tablist" aria-label="Views" className={styles.tabs} onKeyDown={moveTab}>
               {tabs.map(({ id, label }) => (
@@ -145,6 +147,7 @@ export function Shell<Id extends string>(props: ShellProps<Id>) {
             <Icon name="help" />
             <span className={styles.actionText}>How it works</span>
           </button>
+          {tools}
         </div>
         <div className={styles.actions}>
           {shareLink && (

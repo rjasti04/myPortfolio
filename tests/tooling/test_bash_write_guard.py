@@ -77,7 +77,7 @@ ALLOWED = [
     ("install deps", "npm ci --no-audit --no-fund"),
     ("run the suite", "PYTHONPATH=. pytest"),
     ("allowlisted origin", "sed -i 's|a|https://formsubmit.co/y|' frontend/js/form.js"),
-    ("exempt predictor page", "sed -i 's|a|https://flagcdn.com/x.png|' frontend/ucl.html"),
+    ("exempt test fixture", "sed -i 's|a|https://flagcdn.com/x.png|' frontend/tests/utils.test.js"),
     ("scratch file", "echo hi > /tmp/scratch.txt"),
     ("plain status", "git status --short"),
     # The forms the tokenizer now looks into, used the way agents use them.

@@ -44,7 +44,7 @@ When tasked with verifying or updating `README.md`, perform the following audits
      ```bash
      wc -l frontend/styles.css && grep -c '#region' frontend/styles.css
      ```
-   - Verify that new standalone pages (e.g., `arcade.html`, `privacy.html`) and modules under `frontend/js/` (e.g., `app-shared/`, `arcade/`, `terminal/`) are documented in the layout tree.
+   - Verify that new standalone pages (e.g., `privacy.html`) and modules under `frontend/js/` (e.g., `terminal/`) are documented in the layout tree.
    - Check that the layout tree names the pages of `apps/shelf/` (its `*.html`).
    - Check the layout tree and commands for `apps/quant/` against `apps/quant/package.json` and `docs/QUANT_FRONTEND.md`, and the root files the tree lists, `REVIEW.md` among them.
    - Ensure the tech stack frontend summary accurately reflects styling, backdrops, and self-hosted fonts without claiming retired technologies (such as animated 2D canvas backdrops).

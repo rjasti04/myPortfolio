@@ -2,12 +2,12 @@
 """Local development server for rjWebApp frontend.
 
 Serves the frontend/ directory and transparently resolves extensionless routes
-(/ucl, /worldcup, /arcade) to their respective .html files,
+(/privacy) to their respective .html files,
 mirroring Apache rewrite rule 3 in frontend/.htaccess.
 
-The apps rebuilt in React (ADR-041: /cron, /crypto, /diff, /json) sit beside them in
-production, so they are served here from apps/shelf/dist/. Build them first with
-`npm --prefix apps/shelf run build`.
+The seven apps (ADR-041: /arcade, /cron, /crypto, /diff, /json, /ucl, /worldcup) sit
+beside them in production, so they are served here from apps/shelf/dist/. Build them
+first with `npm --prefix apps/shelf run build`.
 
 Quant (ADR-038) is mirrored too: /quant.html and /quant 301 to /quant/
 (frontend/.htaccess rule 1), and /quant/* is served from apps/quant/dist/ with
@@ -101,8 +101,8 @@ def run(port: int = 8080, host: str = "127.0.0.1") -> None:
     server_address = (host, port)
     httpd = http.server.HTTPServer(server_address, ExtensionlessHandler)
     print(f"Serving frontend/ at http://{host}:{port}/")
-    print("Extensionless routes (/ucl, /arcade, etc.) automatically mapped to .html")
-    print("The React apps (/cron, /crypto, /diff, /json) are served from apps/shelf/dist/")
+    print("Extensionless routes (/privacy, etc.) automatically mapped to .html")
+    print("The seven apps (/arcade, /cron, /ucl, etc.) are served from apps/shelf/dist/")
     print("Quant: /quant.html -> /quant/, served from apps/quant/dist/")
     print("Press Ctrl+C to stop.")
     try:

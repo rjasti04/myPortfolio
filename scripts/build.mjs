@@ -184,7 +184,7 @@ const SKIP_DIRS = new Set(["tests"]);
    The JS budget did NOT move for the same pass, though the same work added
    roughly 48 KiB of JavaScript. Building the six standalone-app entries as one
    `splitting` group instead of six separate esbuild calls reclaimed ~29 KiB of
-   duplicated shared code - see the note on `appsResult` below. That is what
+   duplicated shared code (those entries have since moved to apps/shelf/). That is what
    trimming before raising looks like when there is something real to trim.
 
    Trimmed before raising, as this file asks. The reclaim was real but small:
@@ -382,7 +382,12 @@ const SKIP_DIRS = new Set(["tests"]);
 /* Lowered 402 -> 318 and 308 -> 274 (2026-12-30, same spec): /json and /diff
    moved to apps/shelf/ too, and app-chrome.css went with them. Measured 313.8 KiB
    JS and 269.6 KiB CSS; same rule. */
-const BUDGETS_KIB = { js: 318, css: 274 };
+/* Lowered 318 -> 276 and 274 -> 256 (2026-12-30, same spec): the last three app
+   pages, /arcade, /ucl and /worldcup, moved to apps/shelf/ with the header and
+   shortcuts code only they still shared, and fonts.css lost the two typefaces only
+   they used. Nothing here builds an app page any more, so every note above about one
+   is history. Measured 271.2 KiB JS and 250.5 KiB CSS; same rule. */
+const BUDGETS_KIB = { js: 276, css: 256 };
 /* The old Admin page's entry and modules left this build (2026-12-24,
    .claude/specs/2026-12-24-integration.md R8): the React Admin is built and
    budgeted in apps/admin/. The raises above that name its tabs are history;
@@ -417,7 +422,10 @@ const BUDGETS_KIB = { js: 318, css: 274 };
 /* Activity's, the AI page's and the chat window's rules moved into activity.css and
    chat.css, fetched when first wanted (same spec, R18): 215.1 -> 154.3 KiB of CSS.
    What fetches them is 0.9 KiB of JS on 111.9. Measured plus under 2%: 114 and 157. */
-const CRITICAL_BUDGETS_KIB = { js: 114, css: 157 };
+/* fonts.css no longer names Plus Jakarta Sans and Sniglet (2026-12-30,
+   .claude/specs/2026-12-30-apps-shelf-react.md): 154.3 -> 143.9 KiB of CSS, plus
+   under 2%: 146. JS did not move. */
+const CRITICAL_BUDGETS_KIB = { js: 114, css: 146 };
 /* Quant moved out of frontend/ into its own React/TS/Vite app under apps/quant/
    (ADR-038), built into dist/quant/ at deploy time and budgeted independently
    in apps/quant/scripts/check-budget.mjs. */
@@ -646,7 +654,7 @@ async function main() {
   // /privacy's equivalent, for the same reason: it runs before first paint as a
   // plain script, and the page's CSP allows no inline one.
   const prepaint = await esbuild.build({
-    entryPoints: [join(SRC, "js/app-shared/theme-prepaint.js")],
+    entryPoints: [join(SRC, "js/theme-prepaint.js")],
     bundle: true,
     minify: true,
     format: "iife",
@@ -657,50 +665,12 @@ async function main() {
   });
   for (const [outPath, meta] of Object.entries(prepaint.metafile.outputs)) {
     if (meta.entryPoint) {
-      rewrites.set("js/app-shared/theme-prepaint.js", relative(OUT, join(ROOT, outPath)).replace(/\\/g, "/"));
+      rewrites.set("js/theme-prepaint.js", relative(OUT, join(ROOT, outPath)).replace(/\\/g, "/"));
     }
   }
 
-  // The standalone-app entries, built as ONE splitting group. (/cron, /crypto,
-  // /diff and /json are React pages now, built from apps/shelf/: ADR-041.)
-  //
-  // They used to be separate esbuild calls, and the note that justified
-  // that said a shared chunk "could only produce a chunk each page half-uses".
-  // That was true while the apps shared no module. It stopped being true when
-  // js/app-shared/ arrived: app-switcher.js and app-shortcuts.js are run by every
-  // page here, and separate builds meant a copy of them inlined once per app. `splitting` emits it once
-  // and each entry imports it, which is what "shared" was supposed to mean.
-  //
-  // They are still kept out of the SPA's group above: they share nothing with
-  // it, and folding them in would put game and workbench code inside the
-  // dependency graph the service worker derives its shell list from.
-  const appsResult = await esbuild.build({
-    entryPoints: {
-      arcade: join(SRC, "js/arcade/shell.js"),
-      // /ucl and /worldcup keep everything else inline, so this one entry is
-      // the only script either of them loads.
-      "predictor-chrome": join(SRC, "js/app-shared/predictor-chrome.js"),
-    },
-    bundle: true,
-    splitting: true,
-    format: "esm",
-    minify: true,
-    sourcemap: true,
-    target: ["es2022"],
-    outdir: join(OUT, "assets"),
-    entryNames: "[name]-[hash]",
-    chunkNames: "app-chunk-[hash]",
-    metafile: true,
-    logLevel: "warning",
-  });
-  for (const [outPath, meta] of Object.entries(appsResult.metafile.outputs)) {
-    if (outPath.endsWith(".map")) continue;
-    if (!meta.entryPoint) continue;
-    rewrites.set(
-      relative(SRC, join(ROOT, meta.entryPoint)).replace(/\\/g, "/"),
-      relative(OUT, join(ROOT, outPath)).replace(/\\/g, "/"),
-    );
-  }
+  // The seven app pages are not built here: they are React pages, built from
+  // apps/shelf/ and copied beside these at release (ADR-041).
 
   // --- CSS -----------------------------------------------------------------
   const cssAssets = new Set();
@@ -712,8 +682,6 @@ async function main() {
     "fonts.css",
     "admin.css",
     "privacy.css",
-    "app-shared.css",
-    "arcade.css",
   ]) {
     const result = await esbuild.build({
       entryPoints: [join(SRC, css)],

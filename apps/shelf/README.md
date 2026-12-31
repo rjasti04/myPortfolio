@@ -1,8 +1,8 @@
 # The app shelf (React)
 
-The pages of the portfolio's Apps section, redesigned one release at a time (ADR-041). Each
-app is a page of its own at the address it always had; `/cron`, `/crypto`, `/diff` and `/json`
-are here, and the rest are still in `frontend/`. What each page does, keeps and drops is in
+The seven pages of the portfolio's Apps section (ADR-041): `/arcade`, `/cron`, `/crypto`,
+`/diff`, `/json`, `/ucl` and `/worldcup`. Each app is a page of its own at the address it
+always had. What each page does, and what it kept and dropped of the page before it, is in
 [the spec](../../.claude/specs/2026-12-30-apps-shelf-react.md), whose R-numbers the code uses.
 
 ```bash
@@ -22,12 +22,16 @@ deploy copies `dist/` over the portfolio's build and refuses a file name both ho
 ## How it fits together
 
 - **`src/engines/`** is what computes: cron, regular expressions, digests, tokens, time,
-  JSON and its neighbours, and comparing texts.
+  JSON and its neighbours, comparing texts, and the rules of both bracket predictors.
   Plain TypeScript that knows nothing of React or the page (`tsconfig.engines.json` compiles
   it without the DOM's element types).
+- **`src/games/`** is the Arcade: six games that draw on a canvas, and the cabinet that runs
+  one of them. It imports nothing outside itself, React included.
 - **`src/apps/<app>/`** is one page: its parts, its state and its `theme.css`. An app never
   imports another.
 - **`src/code/`** is the field code is typed into and the view it is shown in, for JSON and Diff.
+- **`src/bracket/`** is what the two predictors share on the page: the picks and their history,
+  the list that can be reordered, one tie as a card, and the picture that can be saved.
 - **`src/shell/`** is the frame they share: header, views, help sheet, the menu of apps,
   notes, copying, theme, links and storage.
 - **`src/prerender.tsx`** writes each page out as a first visit. In the browser React takes
@@ -48,7 +52,7 @@ deploy copies `dist/` over the portfolio's build and refuses a file name both ho
   stored only when the visitor asks, and never put into a link.
 - No `style` attribute, inline script, raw HTML or `eval`. A drawing is SVG attributes.
 - Only `react` and `react-dom` reach a visitor. A page's budget: 110 KiB of script, 14 of
-  CSS, 60 of fonts and 16 of HTML, gzipped (fonts as they are).
+  CSS, 60 of fonts, 16 of HTML and 110 of pictures, gzipped (fonts as they are).
 - A link or a stored value of the old page keeps its meaning: `tests/carry-over/` holds
   those taken from the old code.
 - Text is 4.5:1 and a control's edge 3:1 in both themes, a target is 24 px and 44 px on a
@@ -57,6 +61,8 @@ deploy copies `dist/` over the portfolio's build and refuses a file name both ho
 ## Adding an app
 
 1. `<app>.html` at the top, with its metadata, policy and an entry in `src/entries/`.
-2. `src/apps/<app>/` with its `theme.css`, and its engines with the old page's tests.
+2. `src/apps/<app>/` with its `theme.css`, and its engine with its tests.
 3. Its view in `src/prerender.tsx`, and in `e2e/support.ts` for the checks every page passes.
-4. The old page's files, links, tile and preview, as section 7 of the spec lists them.
+4. Its line in `src/shell/apps.ts`, its tile on the Apps page (`frontend/index.html` and
+   `apps/portfolio/src/content/apps.tsx`), its card in `scripts/social-previews/`, and its
+   name in the deploy's list of required pages and in `frontend/sw.js`.

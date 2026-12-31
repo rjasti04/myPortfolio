@@ -9,7 +9,7 @@ one appears to be wrong, argue it against the ADR - do not silently pass it.
 
 - **ADR-001 (Vanilla ES Modules)**: Does the PR add a frontend framework, JSX, or an unvetted build-time transform to `frontend/`? If yes, flag as **Critical**.
 - **ADR-038 (Quant's own frontend)**: `apps/quant/` is the one place that uses React, TypeScript and Vite. Does the PR share anything between `apps/quant/` and `frontend/` - an import, a design token, a stylesheet, a theme key - or bring React to any other page? If yes, flag as **Critical**.
-- **ADR-016 (Zero Third-Party Assets)**: Does the PR introduce external script tags, stylesheets, Google Fonts links, or unvetted cdnjs URLs, in the SPA or in `apps/quant/`? If yes, flag as **Critical**. `ucl.html` and `worldcup.html` are the recorded exceptions.
+- **ADR-016 (Zero Third-Party Assets)**: Does the PR introduce external script tags, stylesheets, Google Fonts links, or unvetted cdnjs URLs, in the SPA or in any app under `apps/`? If yes, flag as **Critical**.
 - **ADR-023 (Server Owns Model & Token Ceilings)**: Does any request schema accept a model id, a system prompt or an inference setting (token ceiling, temperature) from the client? That includes a new field on `ChatStreamRequest`, a `role` beyond `user`/`assistant`, or a route that reads the raw body. If yes, flag as **Critical**. What the frontend sends is not the check, because the API is what an anonymous caller reaches. A Hunter user's call on their own Bedrock key is the one exception (ADR-030).
 
 ## 2. Security & Schema Safety

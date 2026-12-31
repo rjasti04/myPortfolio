@@ -4,194 +4,242 @@
 <head>
   <meta charset="UTF-8">
   <title>Open Graph card — Arcade</title>
-  <link rel="stylesheet" href="card.css">
+  <!-- The look of apps/shelf/src/apps/arcade/theme.css, with the page's own font and cartridges. -->
   <style>
-    /* The wordmark's own face, alongside the body face card.css carries. It
-       belongs to this card rather than to all four, so it is declared here. */
     @font-face {
-      font-family: 'Sniglet';
-      font-style: normal;
-      font-weight: 800;
-      src: url(../../frontend/fonts/sniglet-wordmark-fb37db26.woff2) format('woff2');
+      font-family: Rubik;
+      font-weight: 300 900;
+      src: url(../../apps/shelf/src/assets/fonts/rubik-latin.woff2) format("woff2");
     }
 
-    /* Tokens lifted from :root in frontend/arcade.css. */
+    * {
+      box-sizing: border-box;
+      margin: 0;
+    }
+
+    body {
+      width: 1200px;
+      height: 630px;
+      background: #ff6f4d;
+      color: #2a0f06;
+      font-family: Rubik, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+
     .card {
-      background: linear-gradient(160deg, #241d1b 0%, #171211 100%);
-      color: #fff6ec;
+      width: 1200px;
+      height: 630px;
+      padding: 46px 48px 0;
+      overflow: hidden;
     }
 
-    .glow-orange {
-      width: 720px;
-      height: 720px;
-      top: -340px;
-      left: -200px;
-      background: radial-gradient(circle, rgba(255, 138, 61, 0.30), transparent 66%);
-    }
-
-    .glow-teal {
-      width: 620px;
-      height: 620px;
-      bottom: -300px;
-      right: -140px;
-      background: radial-gradient(circle, rgba(47, 214, 196, 0.22), transparent 66%);
-    }
-
-    .rule {
-      background: linear-gradient(90deg, #ff8a3d, #2fd6c4 50%, #ff5f9c);
-    }
-
-    .eyebrow {
-      color: #2fd6c4;
-    }
-
-    .left {
-      width: 600px;
-    }
-
-    /* One span per letter, the way the page wears its own wordmark. */
-    .title {
+    .top {
       display: flex;
-      font-family: 'Sniglet', 'Plus Jakarta Sans', sans-serif;
-      font-size: 88px;
-      font-weight: 800;
-      letter-spacing: -0.01em;
-      text-transform: uppercase;
+      align-items: baseline;
+      justify-content: space-between;
     }
 
-    .title span {
-      display: inline-block;
-      text-shadow: 0 5px 0 rgba(0, 0, 0, 0.3);
+    h1 {
+      font-size: 156px;
+      font-weight: 900;
+      line-height: 0.9;
+      letter-spacing: -0.05em;
     }
 
-    .title span:nth-child(1) { color: #ff8a3d; transform: rotate(-6deg); }
-    .title span:nth-child(2) { color: #2fd6c4; transform: rotate(4deg); }
-    .title span:nth-child(3) { color: #ffc933; transform: rotate(-3deg); }
-    .title span:nth-child(4) { color: #ff5f9c; transform: rotate(5deg); }
-    .title span:nth-child(5) { color: #a5d94a; transform: rotate(-4deg); }
-    .title span:nth-child(6) { color: #56cbf5; transform: rotate(3deg); }
-
-    .lead {
-      color: #c0aa9d;
-      max-width: 570px;
+    .url {
+      font-size: 30px;
+      font-weight: 700;
     }
 
-    .chip {
-      background: #3e332e;
-      border-color: #57473f;
-      color: #fff6ec;
+    .sentence {
+      margin-top: 30px;
+      font-size: 32px;
+      font-weight: 500;
     }
 
-    .chip.pink {
-      background: rgba(255, 95, 156, 0.18);
-      border-color: rgba(255, 95, 156, 0.5);
-      color: #ff5f9c;
+    ul {
+      display: grid;
+      grid-template-columns: repeat(6, 1fr);
+      gap: 16px;
+      margin-top: 70px;
+      padding: 0;
+      list-style: none;
     }
 
-    .art {
-      flex: 1;
-      display: flex;
-      flex-direction: column;
-      /* Six pills in the height five used to have, so the column still ends
-         inside the card rather than under the footer rule. */
-      gap: 10px;
-      justify-content: center;
+    li:nth-child(2) {
+      transform: translateY(-26px);
     }
 
-    /* The launcher's six colour pills, at card scale. */
-    .tile {
-      position: relative;
-      width: 372px;
-      padding: 11px 22px 10px;
-      border-radius: 22px;
-      box-shadow: 0 6px 0 rgba(0, 0, 0, 0.26), 0 14px 26px rgba(0, 0, 0, 0.34);
+    .shell {
+      padding: 11px 11px 22px;
+      border-radius: 14px 14px 5px 5px;
+      background: #dcd6cb;
+      box-shadow: inset 0 -10px 0 #bdb5a7;
     }
 
-    .tile::before {
+    li:nth-child(2) .shell {
+      box-shadow: inset 0 -10px 0 #bdb5a7, 0 0 0 5px #2a0f06;
+    }
+
+    .shell::before {
+      display: block;
+      height: 7px;
+      margin: 0 6px 10px;
+      background: repeating-linear-gradient(90deg, #b3aa9b 0 calc(100% / 6 - 4px), transparent 0 calc(100% / 6));
       content: "";
-      position: absolute;
-      inset: 6px 14px auto 14px;
-      height: 26%;
-      border-radius: 999px;
-      background: linear-gradient(180deg, rgba(255, 255, 255, 0.38), rgba(255, 255, 255, 0));
     }
 
-    .tile b {
-      position: relative;
+    li::after {
       display: block;
-      font-size: 22px;
+      height: 16px;
+      margin: 0 18%;
+      border-radius: 0 0 4px 4px;
+      background: repeating-linear-gradient(90deg, #c79a3b 0 8px, #8a6720 8px 12px);
+      content: "";
+    }
+
+    .label {
+      border-radius: 8px;
+      overflow: hidden;
+    }
+
+    svg {
+      display: block;
+      width: 100%;
+      background: #1b1540;
+    }
+
+    .label p {
+      padding: 12px 12px 16px;
+      font-size: 27px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+
+    text {
+      font-size: 15px;
       font-weight: 800;
-      letter-spacing: 0.02em;
-      text-transform: uppercase;
-      color: #fff;
-      text-shadow: 0 2px 0 rgba(0, 0, 0, 0.22);
-    }
-
-    .tile i {
-      position: relative;
-      display: block;
-      margin-top: 1px;
-      font-size: 13.5px;
-      font-style: normal;
-      font-weight: 600;
-      color: rgba(32, 18, 8, 0.78);
-    }
-
-    .tile.a { background: linear-gradient(170deg, #ff8f4a, #f2671f 58%); }
-    .tile.b { background: linear-gradient(170deg, #2fd6c4, #0fa094 58%); margin-left: 34px; }
-    .tile.c { background: linear-gradient(170deg, #ff5f9c, #e5306f 58%); }
-    .tile.d { background: linear-gradient(170deg, #93cf3f, #5fa524 58%); margin-left: 34px; }
-    .tile.e { background: linear-gradient(170deg, #b06cf0, #7b3fd4 58%); }
-    .tile.f { background: linear-gradient(170deg, #56cbf5, #1f88bd 58%); margin-left: 34px; }
-
-    .footer {
-      border-top: 1px solid #57473f;
-    }
-
-    .footer .url {
-      color: #fff6ec;
-    }
-
-    .footer .meta {
-      color: #c0aa9d;
+      text-anchor: middle;
     }
   </style>
 </head>
 
 <body>
   <div class="card">
-    <div class="glow glow-orange"></div>
-    <div class="glow glow-teal"></div>
-
-    <div class="body">
-      <div class="left">
-        <div class="rule"></div>
-        <div class="eyebrow">Six games, no framework</div>
-        <h1 class="title"><span>A</span><span>R</span><span>C</span><span>A</span><span>D</span><span>E</span></h1>
-        <p class="lead">2048, Tetris, Flapper, Stack, Snake and Breaker &mdash;
-          written from scratch in vanilla JavaScript. Keyboard or touch, scores
-          kept in your own browser.</p>
-        <div class="chips">
-          <span class="chip">Canvas</span>
-          <span class="chip">No dependencies</span>
-          <span class="chip pink">Best scores stay local</span>
+    <div class="top">
+      <h1>Arcade</h1>
+      <p class="url">rjasti.com/arcade</p>
+    </div>
+    <p class="sentence">Six cartridges, one console. Written from scratch, no game engine.</p>
+    <ul>
+      <li>
+        <div class="shell">
+          <div class="label" style="background: #ff8a3d">
+            <svg viewBox="0 0 160 150" aria-hidden="true">
+              <g fill="#322a63">
+                <path d="M17 12h28v28H17zM50 12h28v28H50zM83 12h28v28H83zM116 12h28v28h-28zM17 45h28v28H17zM50 45h28v28H50zM17 78h28v28H17z" />
+              </g>
+              <path fill="#ffe3b0" d="M83 45h28v28H83z" />
+              <path fill="#ffc933" d="M116 45h28v28h-28z" />
+              <path fill="#ff9f43" d="M50 78h28v28H50z" />
+              <path fill="#ff7a59" d="M83 78h28v28H83z" />
+              <path fill="#ff5f9c" d="M116 78h28v28h-28z" />
+              <path fill="#ffe3b0" d="M17 111h28v28H17z" />
+              <path fill="#ffc933" d="M50 111h28v28H50z" />
+              <path fill="#ff5f9c" d="M83 111h28v28H83z" />
+              <path fill="#2fd6c4" d="M116 111h28v28h-28z" />
+              <g fill="#2a0f06">
+                <text x="97" y="64">2</text>
+                <text x="130" y="64">8</text>
+                <text x="64" y="97">16</text>
+                <text x="97" y="97">32</text>
+                <text x="130" y="97">64</text>
+                <text x="31" y="130">4</text>
+                <text x="64" y="130">8</text>
+                <text x="97" y="130">64</text>
+                <text x="130" y="130" font-size="13">512</text>
+              </g>
+            </svg>
+            <p>2048</p>
+          </div>
         </div>
-      </div>
-
-      <div class="art">
-        <div class="tile a"><b>2048</b><i>Slide, merge, and chase the tile.</i></div>
-        <div class="tile b"><b>Tetris</b><i>Wall kicks and honest gravity.</i></div>
-        <div class="tile c"><b>Flapper</b><i>One button. Mind the gap.</i></div>
-        <div class="tile d"><b>Stack</b><i>Trim the overhang.</i></div>
-        <div class="tile e"><b>Snake</b><i>Stay out of your own way.</i></div>
-        <div class="tile f"><b>Breaker</b><i>Clear the wall, pick the angle.</i></div>
-      </div>
-    </div>
-
-    <div class="footer">
-      <span class="url">rjasti.com/arcade</span>
-      <span class="meta">2048 &bull; Tetris &bull; Flapper &bull; Stack &bull; Snake &bull; Breaker</span>
-    </div>
+      </li>
+      <li>
+        <div class="shell">
+          <div class="label" style="background: #2fd6c4">
+            <svg viewBox="0 0 160 150" aria-hidden="true">
+              <path fill="#0f0b28" d="M35 0h90v150H35z" />
+              <g stroke="#0f0b28" stroke-width="2">
+                <path fill="#b58cff" d="M65 15h15v15H65zM80 15h15v15H80zM95 15h15v15H95zM80 30h15v15H80z" />
+                <path fill="#56cbf5" d="M35 90h15v15H35zM35 105h15v15H35zM35 120h15v15H35zM35 135h15v15H35z" />
+                <path fill="#ffc933" d="M50 120h15v15H50zM65 120h15v15H65zM50 135h15v15H50zM65 135h15v15H65z" />
+                <path fill="#ff8a3d" d="M110 105h15v15h-15zM110 120h15v15h-15zM110 135h15v15h-15zM95 135h15v15H95z" />
+                <path fill="#a5d94a" d="M95 120h15v15H95zM95 105h15v15H95zM80 135h15v15H80z" />
+              </g>
+            </svg>
+            <p>Tetris</p>
+          </div>
+        </div>
+      </li>
+      <li>
+        <div class="shell">
+          <div class="label" style="background: #ff5f9c">
+            <svg viewBox="0 0 160 150" aria-hidden="true">
+              <path fill="#2fd6c4" d="M88 0h30v44H88zM84 44h38v12H84zM88 118h30v32H88zM84 106h38v12H84z" />
+              <path fill="#2fd6c4" d="M2 0h22v22H2zM-2 22h30v11H-2zM2 100h22v50H2zM-2 88h30v12H-2z" />
+              <circle cx="58" cy="74" r="13" fill="#ffc933" />
+              <path fill="#ff8a3d" d="M69 71l13 5-13 5z" />
+              <path fill="#fff1c9" d="M45 74q8-9 14 2-8 8-14-2z" />
+              <circle cx="63" cy="70" r="2.6" fill="#2a0f06" />
+            </svg>
+            <p>Flapper</p>
+          </div>
+        </div>
+      </li>
+      <li>
+        <div class="shell">
+          <div class="label" style="background: #a5d94a">
+            <svg viewBox="0 0 160 150" aria-hidden="true">
+              <path fill="#ff5f9c" d="M34 130h92v20H34z" />
+              <path fill="#ff8a3d" d="M40 110h86v20H40z" />
+              <path fill="#ffc933" d="M40 90h78v20H40z" />
+              <path fill="#a5d94a" d="M48 70h70v20H48z" />
+              <path fill="#2fd6c4" d="M48 50h61v20H48z" />
+              <path fill="#56cbf5" d="M78 22h61v20H78z" />
+            </svg>
+            <p>Stack</p>
+          </div>
+        </div>
+      </li>
+      <li>
+        <div class="shell">
+          <div class="label" style="background: #b58cff">
+            <svg viewBox="0 0 160 150" aria-hidden="true">
+              <path fill="none" stroke="#a5d94a" stroke-linecap="round" stroke-linejoin="round" stroke-width="15" d="M24 118h56V76H46V38h68v30" />
+              <circle cx="111" cy="68" r="2.4" fill="#2a0f06" />
+              <circle cx="117" cy="68" r="2.4" fill="#2a0f06" />
+              <circle cx="114" cy="112" r="9" fill="#ff5f9c" />
+            </svg>
+            <p>Snake</p>
+          </div>
+        </div>
+      </li>
+      <li>
+        <div class="shell">
+          <div class="label" style="background: #56cbf5">
+            <svg viewBox="0 0 160 150" aria-hidden="true">
+              <path fill="#ff5f9c" d="M8 14h26v11H8zM38 14h26v11H38zM68 14h26v11H68zM98 14h26v11H98zM128 14h26v11h-26z" />
+              <path fill="#ff8a3d" d="M8 29h26v11H8zM38 29h26v11H38zM68 29h26v11H68zM128 29h26v11h-26z" />
+              <path fill="#ffc933" d="M8 44h26v11H8zM38 44h26v11H38zM128 44h26v11h-26z" />
+              <path fill="#2fd6c4" d="M8 59h26v11H8zM128 59h26v11h-26z" />
+              <circle cx="88" cy="88" r="6" fill="#fff" />
+              <path fill="#56cbf5" d="M54 130h46v10H54z" />
+            </svg>
+            <p>Breaker</p>
+          </div>
+        </div>
+      </li>
+    </ul>
   </div>
 </body>
 

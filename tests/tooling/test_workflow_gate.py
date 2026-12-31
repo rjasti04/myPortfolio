@@ -605,7 +605,7 @@ def test_a_policy_switched_off_in_place_asks_for_a_review(repo, label, off):
 
 def test_a_page_with_no_policy_needs_no_review(repo):
     fire(repo, "SessionStart")
-    page(repo, "frontend/ucl.html", None, "a new page")
+    page(repo, "frontend/plain.html", None, "a new page")
     assert stop(repo).returncode == 0
 
 

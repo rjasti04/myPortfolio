@@ -67,7 +67,7 @@ SEARCHERS = {"grep", "egrep", "fgrep", "rgrep", "find", "du"}
 # ADR-016. Deny by default: the guarded set was a hand-listed set of page names,
 # so every page added after it was written - diff.html and json.html among them -
 # matched nothing and shipped unguarded. fnmatch's `*` matches `/` as well, so
-# "frontend/*.js" covers frontend/js/arcade/game-snake.js. Kept identical to the case
+# "frontend/*.js" covers frontend/js/terminal/history.js. Kept identical to the case
 # patterns in protect-spa-egress.sh.
 SPA_GUARDED = [
     "frontend/*.html",
@@ -87,11 +87,8 @@ SPA_GUARDED = [
     "apps/quant/public/*.svg",
 ]
 
-# The deliberate ADR-016 exception: standalone single-file predictors outside the
-# SPA's CSP (see AGENTS.md), plus test fixtures.
+# Test fixtures, which no visitor loads.
 SPA_EXEMPT = [
-    "frontend/ucl.html",
-    "frontend/worldcup.html",
     "frontend/tests/*",
     "apps/quant/src/test/*",
     "apps/quant/e2e/*",

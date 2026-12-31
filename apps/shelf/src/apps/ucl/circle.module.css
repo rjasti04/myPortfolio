@@ -1,0 +1,195 @@
+.circle {
+  display: block;
+  width: 100%;
+  max-height: max(520px, calc(100dvh - 96px));
+  font-family: var(--font);
+  user-select: none;
+}
+
+.ring {
+  fill: var(--ring-1);
+}
+
+.ring + .ring {
+  fill: var(--ring-2);
+}
+
+.ring + .ring + .ring {
+  fill: var(--ring-3);
+}
+
+.line {
+  fill: none;
+  stroke: var(--line-open);
+  stroke-width: 3;
+}
+
+.line[data-look="through"] {
+  stroke: var(--line-won);
+  stroke-width: 4;
+}
+
+.line[data-look="champion"] {
+  stroke: var(--accent);
+  stroke-width: 8;
+}
+
+.line[data-lit] {
+  stroke-width: 9;
+}
+
+.disc,
+.name[data-team] {
+  cursor: pointer;
+}
+
+.disc text,
+.middle text {
+  text-anchor: middle;
+}
+
+.disc text {
+  fill: var(--disc-ink);
+  font-weight: 700;
+}
+
+.disc circle {
+  fill: var(--disc);
+  stroke: var(--disc-line);
+  stroke-width: 3;
+}
+
+.disc[data-look="empty"] {
+  cursor: default;
+}
+
+.disc[data-look="empty"] circle {
+  fill: var(--ring-1);
+  stroke-dasharray: 5 6;
+}
+
+.disc[data-look="open"] circle {
+  stroke: var(--disc-open);
+}
+
+.disc[data-look="open"] text {
+  fill: var(--ink);
+}
+
+.disc[data-look="through"] circle {
+  fill: var(--disc-won);
+  stroke: var(--bg);
+}
+
+.disc[data-look="through"] text {
+  fill: var(--disc-won-ink);
+}
+
+.disc[data-look="champion"] circle {
+  fill: var(--accent);
+  stroke: var(--bg);
+}
+
+.disc[data-look="champion"] text {
+  fill: var(--on-accent);
+}
+
+.disc[data-lit] circle,
+.disc:not([data-look="empty"]):hover circle {
+  stroke: var(--accent);
+  stroke-width: 5;
+}
+
+.name {
+  fill: var(--ink);
+  font-size: 17px;
+}
+
+.name[data-look="empty"] {
+  fill: var(--muted);
+}
+
+.name[data-look="through"],
+.name[data-look="champion"] {
+  font-weight: 700;
+}
+
+.middle circle {
+  fill: var(--disc);
+  stroke: var(--disc-line);
+  stroke-width: 3;
+}
+
+.middle text {
+  fill: var(--ink);
+  font-weight: 600;
+}
+
+.middle .winner {
+  font-weight: 800;
+}
+
+.middle[data-look="champion"] circle {
+  fill: var(--accent);
+  stroke: none;
+}
+
+.middle[data-look="champion"] text {
+  fill: var(--on-accent);
+}
+
+/* A summary on a phone: no names around it, which the list under it has, and letters that can be read. */
+@media (width <= 640px) {
+  .frame {
+    overflow: hidden;
+  }
+
+  .circle {
+    width: 131%;
+    max-height: none;
+    margin: -5% -15.5%;
+  }
+
+  .name {
+    display: none;
+  }
+
+  .size {
+    transform: scale(1.6);
+  }
+
+  .disc[data-ring="1"] .size {
+    transform: scale(1.4);
+  }
+
+  .disc[data-ring="2"] .size {
+    transform: scale(1.25);
+  }
+
+  .disc circle {
+    stroke-width: 2;
+  }
+}
+
+@media (forced-colors: active) {
+  .line {
+    stroke: GrayText;
+  }
+
+  .line[data-look="through"],
+  .line[data-look="champion"] {
+    stroke: CanvasText;
+  }
+
+  .disc circle,
+  .middle circle {
+    fill: Canvas;
+    stroke: CanvasText;
+  }
+
+  .disc text,
+  .middle text,
+  .name {
+    fill: CanvasText !important;
+  }
+}

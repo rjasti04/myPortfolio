@@ -22,6 +22,9 @@ const PATHS = {
   grip: "M9 6h.01M9 12h.01M9 18h.01M15 6h.01M15 12h.01M15 18h.01",
   tree: "M5 4v13h6M5 9h6M11 6.5h8v5h-8zM11 14.5h8v5h-8zM3 4h4",
   save: "M6 4h12v16l-6-4-6 4z",
+  undo: "M9 6 4 11l5 5M4 11h10a5 5 0 0 1 0 10h-3",
+  redo: "m15 6 5 5-5 5M20 11H10a5 5 0 0 0 0 10h3",
+  dice: "M4 4h16v16H4zM8.5 8.5h.01M15.5 8.5h.01M12 12h.01M8.5 15.5h.01M15.5 15.5h.01",
   reuse: "M4 5v6a4 4 0 0 0 4 4h12m-5-5 5 5-5 5",
 } as const;
 

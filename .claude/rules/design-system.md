@@ -119,17 +119,14 @@ Every panel is opaque. `frontend/tests/liquid-glass.test.js` holds the material 
 
 ## App pages speak another vocabulary
 
-arcade declares tokens with the SPA's names and other values, and is
-dark-only. Never move a rule or value between the SPA and an app without
-translating it (`docs/design-system.md#app-vocabularies`). `ucl.html` and
-`worldcup.html` are exempt (ADR-016). Cron, Crypto, Diff and JSON are in
-`apps/shelf/`, where each app's colours are in its `theme.css` and share nothing with these.
+The seven apps are in `apps/shelf/`. Each has its colours in its own `theme.css`,
+some under the SPA's names with other values. Never move a rule or value between the
+SPA and an app without translating it (`docs/design-system.md#app-vocabularies`).
 
 ## Dead tokens - do not build on them
 
 `--on-accent-inverse`, `--blur-md`, `--blur-xl`, `--fam-nav-soft`, `--shadow-sm`,
-`--shadow-md`, `--shadow-xl`: declared in the SPA and used by nothing in it (the app
-pages have a `--shadow-sm` and a `--shadow-md` of their own). The rest of the old list
+`--shadow-md`, `--shadow-xl`: declared in the SPA and used by nothing in it. The rest of the old list
 (`--accent-hue`, `--accent-sat`, `--code-action*`, `--glass-solid`, `--glass-saturate`,
 `--bg-gradient`, `--backdrop-tint`, `--backdrop-scrim`, `--fam-*-soft` but nav, `--text-5xl`, `--text-h2`, `--color-accent`, `--text-primary`,
 `--border-color`) and drifted agent names (`--bg-card`, `--surface-overlay`,

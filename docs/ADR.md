@@ -1248,7 +1248,7 @@ and must not change the SPA's CSP.
   own) and from first paint on later visits.
 - An admin change takes up to five minutes (the cache lifetime) to reach visitors.
 - One more deliberately anonymous endpoint, listed in `docs/SECURITY.md`.
-- The standalone app pages (`ucl.html`, `worldcup.html`) are excluded: they load
+- The apps' pages (`apps/shelf/`) are excluded: they load
   neither the bootstrap nor `site-theme.js`.
 
 ### Amendments
@@ -1936,7 +1936,8 @@ fill. The owner chose this look from three mock-ups.
 - **Grounds never follow the palette.** `--bg-gradient` and `--skill-bg` leave it.
 - **Text shades are derived by measurement**: moved in lightness until each clears 4.5:1 on
   the grounds it can land on. Saved palettes are derived again (`version: 2`).
-- **Geist** sets the portfolio and `/privacy`. The app shelf keeps Plus Jakarta Sans.
+- **Geist** sets the portfolio and `/privacy`. The app shelf keeps Plus Jakarta Sans
+  (since ADR-041 each app carries a face of its own, and only World Cup uses it).
 - **The header has the corners of the cards**, and is light in the light theme.
 - **The layout is packed, not redrawn.** Figures in a row are one card with dividers. On a
   wide screen the Activity report is a three-column board, Experience puts who and when beside
@@ -2011,7 +2012,8 @@ page should be all React or a mix.
   budget is 110 KiB a page, and the page is readable before any of it arrives.
 - Links, storage keys and addresses of the old pages keep working; tests hold a list of
   them taken from the old code.
-- Until the last release the shelf is served from two places, `frontend/` and
-  `apps/shelf/`. A test checks that every app is in exactly one.
-- `app-shared.css` and `js/app-shared/` stay in `frontend/` until the Arcade and the two
-  predictors have moved.
+- Since the third release all seven are here, and `app-shared.css`, `js/app-shared/` and
+  `js/arcade/` are gone from `frontend/`. A test checks that no app has a page in both.
+- **No page of the site loads an asset from another host any more.** The two predictors were
+  the exception to ADR-016 (Google Fonts, cdnjs, FlagCDN). Their React pages carry their own
+  font and flags, and the hooks that let those hosts through for them no longer do.

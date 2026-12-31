@@ -14,10 +14,8 @@ Enforces rules documented in .claude/rules/design-system.md:
    and `[data-theme=` selectors across the SPA and staff stylesheets (`styles.css`,
    `activity.css`, `chat.css`, `auth-modal.css`, `admin.css`, `privacy.css`).
 
-Exemptions:
-- Standalone tournament predictors (`ucl.html`, `worldcup.html`) are exempt per ADR-016.
-- `arcade.html` declares its own vocabulary, per
-  design-system.md#app-pages-speak-another-vocabulary.
+The seven app pages are not read: they are React pages with their own tokens, in
+apps/shelf/ (ADR-041).
 
 Usage:
     python scripts/check_ui_standards.py

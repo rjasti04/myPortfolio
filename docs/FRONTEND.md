@@ -305,7 +305,7 @@ pinned CSP hash changes; the inline bootstrap still only reads `theme` and the
 OS, and the external script corrects the mode where `theme` is unset. A
 **first visit therefore shows the built-in theme** until the fetch lands. The
 customiser's Reset removes the visitor's palette and falls back to the default.
-`ucl.html` and `worldcup.html` are excluded: they load neither script.
+The pages of `apps/shelf/` load neither script.
 
 The shipped defaults are orange `#FF4F00`, ink `#111214` and grey `#8B9098`,
 defined as the `--accent-*`, `--secondary-*` and `--data-*` tokens in the DESIGN
@@ -430,27 +430,18 @@ Self-hosted and subset. `frontend/fonts.css` and `frontend/fonts/` are
 | :--- | :--- |
 | `geist-latin-19f9c925.woff2` | Google Fonts, latin subset only. The portfolio's and `/privacy`'s face |
 | `geist-latin-ext-824f485b.woff2` | Google Fonts, latin-ext subset only |
-| `plus-jakarta-sans-latin-153fc85b.woff2` | Google Fonts, latin subset only. The face of `/arcade`. The pages of `apps/shelf/` carry their own fonts |
-| `plus-jakarta-sans-latin-ext-38e3b8fd.woff2` | Google Fonts, latin-ext subset only |
 | `fa-solid-900-subset.woff2` | Font Awesome solid, cut to the `fa-*` classes the source actually uses |
 | `fa-brands-400-subset.woff2` | Font Awesome brands, same treatment |
-| `sniglet-wordmark-fb37db26.woff2` | Google Fonts, cut to `A-Z` — the `/arcade` wordmark's face and nothing else |
 
 Why: two render-blocking third-party stylesheets (fonts.googleapis.com and
 cdnjs) each delayed first paint and were independent single points of failure.
 Measured with the CDNs stalling, first contentful paint was 3.2 s against
-~250 ms for the site's own assets. Google ships Geist and Plus Jakarta Sans in
+~250 ms for the site's own assets. Google ships Geist in
 more subsets than the pages use; Font Awesome ships ~2000 icons in a 148 KB solid face. Subsetting cuts
 the solid face to under 9 KB.
 
-A page downloads the family it names and no other: every page links the one
-`fonts.css`, and a face nothing uses costs a rule and no request. Sniglet is scoped
-further:
-it sets the six letters of the arcade wordmark, so it is subset by glyph rather
-than by language — 3.7 KB against 24 KB for the latin subset — and its
-`unicode-range` stops at `Z`, so anything outside that falls through to Plus
-Jakarta Sans rather than rendering as tofu. The SPA links the same `fonts.css`
-and never uses the family, which costs it a rule and no request.
+The pages of `apps/shelf/` do not link `fonts.css`: each carries its own font in
+`apps/shelf/src/assets/fonts/`.
 
 After adding an icon that is not already used anywhere:
 
@@ -502,13 +493,11 @@ dangerous.
 | `android-chrome-maskable-512x512.png` | The same badge inset into the maskable safe zone, on the manifest `background_color`. **Generated** by `scripts/generate_launch_images.py` — see [Launch screens](#launch-screens) |
 | `launch/launch-<w>x<h>-<dpr>x.png` | 17 portrait `apple-touch-startup-image` bitmaps, one per iOS device resolution. **Generated** by the same script — see [Launch screens](#launch-screens) |
 | `apple-touch-icon.png`, `favicon.ico` | iOS and browser icons |
-| `social-preview.png`, `ucl-preview.png`, `arcade-preview.png`, `worldcup-preview.png`, `cron-preview.png`, `crypto-preview.png`, `json-preview.png`, `diff-preview.png` | The eight 1200x630 Open Graph cards, one per shareable page. **Generated** by `scripts/generate_social_previews.py` — see [Open Graph cards](#open-graph-cards). `ucl-preview.png` and `arcade-preview.png` double as the display images for the two tiles in the Apps section |
+| `social-preview.png`, `ucl-preview.png`, `arcade-preview.png`, `worldcup-preview.png`, `cron-preview.png`, `crypto-preview.png`, `json-preview.png`, `diff-preview.png` | The eight 1200x630 Open Graph cards, one per shareable page. **Generated** by `scripts/generate_social_previews.py` — see [Open Graph cards](#open-graph-cards). |
 | `rjasti_resume.pdf` | Downloadable résumé (the doubled extension is the actual filename) |
 | `robots.txt` | Allows everything except `/api/`; points at the sitemap |
 | `sitemap.xml` | Nine URL entries — `/privacy`, and `/`, `/ucl`, `/arcade`, `/worldcup`, `/cron`, `/crypto`, `/json` and `/diff`, each of these eight with its Open Graph card as an image annotation |
-| `arcade.html`, `arcade.css` | Standalone games page served at `/arcade` — 2048, Tetris, Flapper, Stack, Snake and Breaker, with the game code in `js/arcade/` and built as its own esbuild entry point. Unlike the two predictors it holds the SPA's line on third-party origins: it links the site's own `fonts.css` for Plus Jakarta Sans and, for the wordmark alone, Sniglet subset to the 26 letters it can set, and draws its icons as inline SVG, so it loads nothing the site does not already serve itself, and its own CSP is `script-src 'self'` with no inline script to hash. Two layouts, switched by `is-playing` on `<body>` from `shell.js`: the launcher scrolls normally, and a running game collapses the page to one viewport with a single play bar so the board takes the rest of the screen. Which game is on screen is the URL fragment, so `/arcade#snake` is a link straight into one and the browser's back button leaves a game rather than the site. Linked from the **Apps** section of the SPA as a tile in `.app-grid`; the game rules are covered by `frontend/tests/arcade.test.js` |
-| `worldcup.html` | Standalone 2026 World Cup bracket predictor — a separate page with its own inline script and its own Google Fonts links. Not part of the SPA, in `.prettierignore`, copied verbatim by the build. The tournament is over; on the portfolio page, its tile in **Apps** is the only link to it. Served at `/worldcup`, with its own canonical and Open Graph tags — see [Apache configuration](#apache-configuration). Its header and footer follow the shared [App chrome](#app-chrome) pattern, and its theme is `data-theme` on `<html>` under the shared `theme` key The share-link, focus, storage and toast behaviour is described under `ucl.html` below and is identical here |
-| `ucl.html` | Standalone 2026/27 Champions League bracket predictor, built on the same pattern: one file, inline `<style>` and `<script>`, its own Google Fonts and Font Awesome links, flags from FlagCDN. Predicts the 36-club league phase table, the knockout play-offs and the bracket through to the final. State lives in `localStorage` under `ucl-predictor-state` and round-trips through a `?s=` share code. The bracket's connector lines are drawn into an SVG overlay from the cards' measured positions, redrawn on resize and when the panel becomes visible — a hidden panel measures zero. Served at `/ucl` — the `.html` never appears in a URL, so the share links `createShareableUrl()` builds from `location.pathname` read as `https://rjasti.com/ucl?s=…`; see [Apache configuration](#apache-configuration). Linked from the **Apps** section of the SPA as a tile in `.app-grid`; covered by `frontend/tests/ucl-bracket.test.js`. Its header and footer follow the shared [App chrome](#app-chrome) pattern, and its theme is `data-theme` on `<html>` under the shared `theme` key Both predictors treat a `?s=` share link the same way: the link wins over a saved bracket, the visitor's own bracket is first backed up once under `<key>:own`, the `?s=` is dropped from the address bar once the link's state is saved, and a banner offers **Restore my bracket** or **Keep this one**. Keyboard focus survives every pick's re-render (`data-focus-key`), storage failures are caught, and toasts carry a close button and hold on hover or focus, as the SPA's do |
+| `<app>-tile-640.webp`, `<app>-tile-1280.webp` | The Apps section's tile pictures, one pair per app: screenshots of each built page from `scripts/generate_app_tiles.py`, which serves `apps/shelf/dist/` |
 
 Every generator source lives **outside** `frontend/`, in `assets/` -
 `master-icon.png`, the headshot masters, `brush-stroke-master.jpg` and
@@ -519,8 +508,8 @@ any of them to the web root.
 
 ## `/admin/`, `/hunter/`, `/quant/` and `/privacy`
 
-`/privacy` is the one standalone page in `frontend/` that wears the **SPA's**
-look rather than the app chrome: it loads `styles.css` for its tokens,
+`/privacy` is the one standalone page left in `frontend/`, and it wears the
+**SPA's** look: it loads `styles.css` for its tokens,
 fonts, backdrop and header, and `theme-prepaint.js` then `theme-bootstrap.js`
 from the top of `<body>`, which sets the theme class, the saved palette and
 `js-enabled` before first paint. It has no inline script, so it carries its own
@@ -558,7 +547,8 @@ separate React apps served beside the SPA.
   (`#nav-quant-btn` on `/`) and the Admin and Hunter apps remain permission-gated and
   resolve cleanly via Apache's `.htaccess` canonical redirect (`/quant.html` →
   `/quant` → `/quant/`).
-- **`/cron`**, **`/crypto`**, **`/json`** and **`/diff`** are React pages built from `apps/shelf/` (ADR-041;
+- **`/arcade`**, **`/cron`**, **`/crypto`**, **`/diff`**, **`/json`**, **`/ucl`** and
+  **`/worldcup`** are React pages built from `apps/shelf/` (ADR-041;
   see [its README](../apps/shelf/README.md)). The deploy copies `apps/shelf/dist/`
   into `dist/` itself, so they keep their addresses, and refuses a file name both
   builds hold. Each registers its own worker, `/shelf-sw.js`, with its address as
@@ -574,85 +564,6 @@ separate React apps served beside the SPA.
 
 Because `styles.css` hides `main > section` once `js-enabled` is set (the
 section router's rule), none of them puts a `<section>` directly in `<main>`.
-
-## App chrome
-
-The standalone apps linked from `/#apps` were written independently and had
-three unrelated header patterns between them. `/ucl` and `/worldcup` now share one
-**structure** and keep their own palettes: same class names, same DOM shape, each
-colouring it from its own tokens. Both are single self-contained files outside the
-SPA's CSP, so each carries the chrome rules inline; there is no shared chrome
-stylesheet. `frontend/app-shared.css`, linked by `/arcade`, `/ucl` and `/worldcup`,
-holds the UI the three share: the app switcher, the `.shortcuts-sheet` built by
-`js/app-shared/app-shortcuts.js` and opened with the `?` key, and the single blanket
-`@media (prefers-reduced-motion: reduce)` guard (`APP-2`).
-
-One app is deliberately outside it, and it is not an oversight. `/cron`, `/crypto`, `/json` and `/diff` are React pages with a header of their own (`apps/shelf/`):
-
-| App | Why it is out |
-| :--- | :--- |
-| `/arcade` | It never wore this chrome. Its header is `.masthead` + `.wordmark`, a different component; it shares only `.footer-link`, which it defines itself |
-
-Header, in every app that shares the chrome:
-
-```html
-<header class="app-header">
-  <div class="header-container">
-    <div class="header-primary-bar">
-      <div class="header-left">
-        <div class="brand-wrap">
-          <div class="brand-icon">…</div>
-          <div class="brand-text">
-            <div class="brand-title">…</div><span class="brand-tag">…</span>
-          </div>
-        </div>
-      </div>
-      <div class="header-actions">…<a class="action-btn back-btn">…</a></div>
-    </div>
-  </div>
-</header>
-```
-
-Footer is `.app-footer > .footer-container`, two lines: a privacy or
-attribution statement, then cross-links to the portfolio, the apps shelf and
-two sibling apps. `/arcade` names its wrapper `.arcade-footer` /
-`.footer-inner` and defines its own rules — it shares the shape, not the
-stylesheet.
-
-Each app defines these seven, and the chrome rules name **only** these - which
-is what lets the same CSS land in Champions League navy on `/ucl` and in the
-arcade's warm palette on `/arcade`:
-
-| Token | Colours |
-| :--- | :--- |
-| `--chrome-bg` | Header and footer background |
-| `--chrome-border` | Header bottom border, footer top border |
-| `--chrome-text` | Primary text and action-button labels |
-| `--chrome-muted` | Brand subtitle, footer text |
-| `--chrome-action-bg` | Action-button background |
-| `--chrome-action-hover` | Action-button hover background |
-| `--chrome-accent` | Brand icon tint, footer link hover |
-
-Four breakpoint tiers. The first three are shared; the last is **not**, because
-the apps genuinely disagree about where it falls:
-
-| Tier | Width | Chrome |
-| :--- | :--- | :--- |
-| Desktop | ≥ 1281px | Full labels on every action |
-| Two-tier | ≤ 1280px | Brand and actions on one row, tabs beneath; every target at least 44x44 (WCAG 2.5.5). Below 1280px one row overflowed the viewport |
-| Tablet | ≤ 1023px | The back link shortens from "Portfolio" to "Back" (`.back-label-long` / `.back-label-short`) |
-| Mobile L | ≤ 640px | Action labels drop, leaving icons |
-| Mobile S | ≤ 430px | Per page: the bar hands its room to the actions |
-
-`/arcade` is dark-only by design. The others share the `theme` key with the
-SPA, applied as `data-theme="dark"|"light"` on `<html>`: a visitor who picks
-light on the portfolio arrives at `/ucl` in light. `ucl.html` and
-`worldcup.html` resolve it in an inline `<head>` script before first paint -
-the saved value, else `prefers-color-scheme` - and their toggles update
-`<meta name="theme-color">`. Neither page is under the SPA's CSP, so those inline
-scripts need no hash; `scripts/check_csp_hashes.py` only covers `index.html`.
-
----
 
 ## The painted panel
 
@@ -826,21 +737,21 @@ the right fallback, and it needs no rule of its own.
 
 ## Open Graph cards
 
-`social-preview.png`, `ucl-preview.png` and `worldcup-preview.png` are the link
-previews for `/`, `/ucl` and `/worldcup`. They are **generated**, not drawn:
+`social-preview.png` is the link preview for `/`, and `<app>-preview.png` the one
+for each app. They are **generated**, not drawn:
 
 ```bash
-python3 scripts/generate_social_previews.py            # all three
+python3 scripts/generate_social_previews.py            # all of them
 python3 scripts/generate_social_previews.py ucl        # just one
 ```
 
-The source is `scripts/social-previews/` — one HTML file per card over a shared
-`card.css`. Headless Chromium renders each at 1200x630 and Pillow trims and
-flattens the result. The point of building them as HTML is that they cannot
-drift: `card.css` pulls the typeface straight out of `frontend/fonts/`, and
-each card's own `<style>` block carries the tokens copied from the page it
-advertises — the portfolio card is the light citron/azure palette down to the
-hero's command prompt, the two predictor cards are their own dark grounds.
+The source is `scripts/social-previews/`, one HTML file per card. Headless
+Chromium renders each at 1200x630 and Pillow trims and flattens the result.
+Building them as HTML keeps them from drifting: each card names the font files
+the page it advertises uses, and carries that page's colours in its own
+`<style>`. `card.css` is the portfolio card's skeleton only. An app's card is
+self-contained, with its fonts, and World Cup's flags, read from
+`apps/shelf/src/assets/`.
 
 Two things to know before regenerating:
 
@@ -874,7 +785,7 @@ Inspector, X Card Validator).
   looping. mod_rewrite re-appends the query string, so a `?s=` share code
   survives. The internal rewrite is guarded on the `.html` file existing, so
   `/api` and every real asset fall straight through.
-- **Compression** — gzip (`mod_deflate`) and Brotli (`mod_brotli`) for text types.
+- **Compression** — gzip (`mod_deflate`) and Brotli (`mod_brotli`) for text types and SVG.
 - **Expiry** — images and fonts one year; CSS/JS one hour; HTML zero.
 - **Security headers** — all `Header always set`, so Apache's own 4xx/5xx
   pages carry them too: `X-Content-Type-Options: nosniff`,
@@ -905,10 +816,10 @@ file from an unchanged one.
 | Code splitting | Keeps `auth-ui.js`, `chat.js` and `activity.js` as lazily-loaded chunks rather than folding them into the entry |
 | `app-logic.js` | Built separately as an **IIFE** (it is a classic script). Its `module.exports` block, present for the Node test runner, is silenced via `logOverride` |
 | `theme-bootstrap.js` | Built separately as an IIFE — it runs before first paint as a plain script |
-| `app-shared/theme-prepaint.js` | Built separately as an IIFE for the same reason, and loaded by `/privacy` only |
-| `js/arcade/shell.js` | Built separately as an ESM entry for `/arcade`. Kept out of the `splitting` group on purpose: it shares no module with the SPA, and the service worker's shell list is derived from the SPA's graph |
-| CSS | `styles.css`, `activity.css`, `chat.css`, `auth-modal.css`, `fonts.css`, `admin.css`, `privacy.css`, `app-shared.css`, `arcade.css` bundled and minified, font and image assets emitted as hashed file assets with `url()` references rewritten |
-| Static | Copied by extension allowlist; `tests/` skipped; `fonts/` and CSS assets skipped (the hashed copies come from the CSS build); vendor scripts, `.htaccess`, `worldcup.html`, `ucl.html` and `arcade.html` copied explicitly. Every other `.html` in `frontend/` (`privacy.html`, for one) is discovered by the rewrite pass, so a new standalone page needs no registration here. Images and PDFs ship content-hashed and the pages point at the hashed name; `rjasti_resume.pdf`, `favicon.ico` and every root `*-preview.png` **also** ship un-hashed at their source path (`isStableAlias`), because bookmarks, crawlers and `sitemap.xml` hold those URLs and nothing can rewrite them. Shipped only hashed, all of them 404'd. `.htaccess` serves the aliases `max-age=3600, must-revalidate` |
+| `theme-prepaint.js` | Built separately as an IIFE for the same reason, and loaded by `/privacy` only |
+| App pages | None. The seven apps are built from `apps/shelf/` and copied beside `dist/` at deploy (ADR-041) |
+| CSS | `styles.css`, `activity.css`, `chat.css`, `auth-modal.css`, `fonts.css`, `admin.css`, `privacy.css` bundled and minified, font and image assets emitted as hashed file assets with `url()` references rewritten |
+| Static | Copied by extension allowlist; `tests/` skipped; `fonts/` and CSS assets skipped (the hashed copies come from the CSS build); vendor scripts and `.htaccess` copied explicitly. Every other `.html` in `frontend/` (`privacy.html`, for one) is discovered by the rewrite pass, so a new standalone page needs no registration here. Images and PDFs ship content-hashed and the pages point at the hashed name; `rjasti_resume.pdf`, `favicon.ico` and every root `*-preview.png` **also** ship un-hashed at their source path (`isStableAlias`), because bookmarks, crawlers and `sitemap.xml` hold those URLs and nothing can rewrite them. Shipped only hashed, all of them 404'd. `.htaccess` serves the aliases `max-age=3600, must-revalidate` |
 | `index.html` | Asset `src`/`href` attributes rewritten to hashed paths. **Inline `<script>` bodies are never touched.** Throws if no reference was rewritten |
 | `sw.js` | `CACHE_NAME` and `PRECACHE_URLS` rewritten from what was actually built. Throws naming the constant if either one cannot be rewritten |
 
@@ -950,16 +861,12 @@ touched).
 - The activity timeline is built from real focusable elements rather than a
   canvas, precisely so each bar is a labelled filter control reachable by
   keyboard and assistive tech.
-- `prefers-reduced-motion` is honoured by every animated surface (including
-  `app-shared.css`'s consolidated rule shared across standalone apps, `APP-2`), and toggling it mid-session tears
+- `prefers-reduced-motion` is honoured by every animated surface, and toggling it mid-session tears
   down the running layer.
 - The command palette (`Ctrl+K`) is a labelled
   `role="dialog"` with `aria-modal` that restores focus to its opener on close.
-- The standalone apps in `frontend/`: the Apps switcher is a disclosure of
-  links rather than an ARIA menu, the `?` key opens the shortcuts sheet, which
-  traps Tab and restores focus on close (`1`–`9` switch app tabs), and
-  `/arcade` has one `<h1>` and one `<main>` - `app-shared.test.js`
-  holds all of it.
+- The seven apps' own accessibility is `apps/shelf/`'s: see its
+  [README](../apps/shelf/README.md) and the spec.
 
 ---
 
@@ -981,9 +888,9 @@ or "Update on reload" in the browser's Application panel.
 
 `http.server` does not read `.htaccess`, so extensionless paths return 404 when
 using standard `python -m http.server`. Run `python scripts/serve.py 8080` to
-serve `frontend/` with extensionless `/ucl`, `/arcade` and `/worldcup` routes
+serve `frontend/` with extensionless routes such as `/privacy`
 automatically mapped to their `.html` files, matching production Apache rewrite
-behavior. `/cron`, `/crypto`, `/json` and `/diff` are served from `apps/shelf/dist/`;
+behavior. The seven apps (`/arcade`, `/cron`, `/ucl` and the rest) are served from `apps/shelf/dist/`;
 run `npm --prefix apps/shelf run build` first.
 
 To exercise the built output instead:

@@ -1,0 +1,107 @@
+/* Centre circle: the last 16 around the centre spot, at night in the dark and by day in the light. */
+
+@font-face {
+  font-family: "Schibsted Grotesk";
+  font-weight: 400 900;
+  font-display: swap;
+  src: url("../../assets/fonts/schibsted-grotesk-latin.woff2") format("woff2");
+}
+
+:root {
+  --font: "Schibsted Grotesk", "Segoe UI", Arial, sans-serif;
+  --mono: ui-monospace, Menlo, Consolas, monospace;
+
+  --bg: #e4ebfd;
+  --ink: #0a1c66;
+  --muted: #3e4e92;
+  --faint: #8492c4;
+  --line: #b3c1ec;
+  --control-line: #6f7fbb;
+  --surface: #fff;
+  --surface-ink: #0a1c66;
+  --soft: #d3defb;
+  --hover: rgb(10 28 102 / 8%);
+  --focus: #0a1c66;
+  --accent: #ff7a2f;
+  --accent-hover: #ff935a;
+  --on-accent: #0a1c66;
+  --sky: #8fc7ff;
+  --grey: #d5dbf2;
+
+  --ring-1: #d2defb;
+  --ring-2: #becef7;
+  --ring-3: #a7bcf2;
+  --line-open: #8ea3e2;
+  --line-won: #2450cf;
+  --disc: #e4ebfd;
+  --disc-line: #7288d3;
+  --disc-open: #0a1c66;
+  --disc-ink: #3e4e92;
+  --disc-won: #0a1c66;
+  --disc-won-ink: #fff;
+
+  --tie: #f4f7ff;
+  --tie-radius: 10px;
+  --next: #0a1c66;
+  --won: #0a1c66;
+  --on-won: #fff;
+
+  --radius: 9px;
+  --card-radius: 16px;
+  --round: 24px;
+  --target: 42px;
+  --control-border: 1px solid transparent;
+  --control-weight: 500;
+  --panel-border: 1px solid var(--line);
+  --tab-on-bg: var(--soft);
+  --tab-on-ink: var(--ink);
+  --header-padding: 8px clamp(10px, 2.6vw, 36px);
+  --main-padding: 0 clamp(12px, 2.6vw, 36px) 24px;
+  --footer-padding: 4px clamp(14px, 2.6vw, 36px) 16px;
+}
+
+:root[data-theme="dark"] {
+  --bg: #0a1c66;
+  --ink: #fff;
+  --muted: #c5d2ff;
+  --faint: #7587d0;
+  --line: #3c51a8;
+  --control-line: #7f92dc;
+  --soft: #16297c;
+  --hover: rgb(255 255 255 / 10%);
+  --focus: #fff;
+
+  --ring-1: #10267d;
+  --ring-2: #163094;
+  --ring-3: #1d3cad;
+  --line-open: #3d53ab;
+  --line-won: #8fc7ff;
+  --disc: #1b2f86;
+  --disc-line: #5a6fc4;
+  --disc-open: #dfe7ff;
+  --disc-ink: #cdd8ff;
+  --disc-won: #fff;
+  --disc-won-ink: #0a1c66;
+
+  --tie: #10237a;
+  --next: #ff7a2f;
+  --won: #fff;
+  --on-won: #0a1c66;
+}
+
+/* The sheets, the menu and the white cards are the same in both. */
+dialog,
+[data-paper] {
+  --ink: #0a1c66;
+  --muted: #3e4e92;
+  --line: #c3cdf0;
+  --hover: rgb(10 28 102 / 8%);
+  --focus: #0a1c66;
+  --soft: #e4ebfd;
+}
+
+@media (width < 760px) {
+  :root {
+    --header-padding: 4px 12px;
+  }
+}

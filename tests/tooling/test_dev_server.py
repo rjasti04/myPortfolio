@@ -101,19 +101,18 @@ def test_extensionless_handler_maps_app_routes():
     handler = ExtensionlessHandler.__new__(ExtensionlessHandler)
     handler.directory = str(FRONTEND_DIR)
 
-    for app in ["ucl", "worldcup", "arcade"]:
-        translated = Path(handler.translate_path(f"/{app}"))
-        assert translated.is_file(), f"/{app} did not map to an existing file"
-        assert translated.name == f"{app}.html", f"/{app} mapped to {translated.name} instead of {app}.html"
+    translated = Path(handler.translate_path("/privacy"))
+    assert translated.is_file(), "/privacy did not map to an existing file"
+    assert translated.name == "privacy.html"
 
 
 def test_extensionless_handler_strips_query_string():
     handler = ExtensionlessHandler.__new__(ExtensionlessHandler)
     handler.directory = str(FRONTEND_DIR)
 
-    translated = Path(handler.translate_path("/ucl?s=abc12345"))
+    translated = Path(handler.translate_path("/privacy?from=footer"))
     assert translated.is_file()
-    assert translated.name == "ucl.html"
+    assert translated.name == "privacy.html"
 
 
 def test_extensionless_handler_preserves_static_assets():

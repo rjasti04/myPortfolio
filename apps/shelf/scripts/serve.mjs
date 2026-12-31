@@ -18,7 +18,9 @@ const TYPES = {
   ".css": "text/css",
   ".woff2": "font/woff2",
   ".ico": "image/x-icon",
+  ".svg": "image/svg+xml",
   ".json": "application/json",
+  ".txt": "text/plain; charset=utf-8",
 };
 /** As in frontend/.htaccess. */
 const ALIASES = {

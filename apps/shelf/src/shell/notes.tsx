@@ -27,6 +27,8 @@ function set(next: Partial<Notices>): void {
 
 /** Says something at the foot of the page, with a way back when there is one. */
 export const notify = (text: string, undo?: () => void) => set({ note: { id: (lastId += 1), text, undo } });
+/** Takes away what was last said, once its Undo would undo more than it says. */
+export const hush = () => set({ note: null });
 /** Says something to a screen reader alone, where everybody else sees it happen. */
 export const announce = (text: string) => set({ said: { id: (lastId += 1), text } });
 

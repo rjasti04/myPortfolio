@@ -1,18 +1,15 @@
 """Renders the Open Graph cards in scripts/social-previews/ to PNG.
 
-One 1200x630 card per shareable page:
-
-    social-preview.html   -> frontend/social-preview.png     (/)
-    ucl-preview.html      -> frontend/ucl-preview.png        (/ucl)
-    arcade-preview.html   -> frontend/arcade-preview.png     (/arcade)
-    worldcup-preview.html -> frontend/worldcup-preview.png   (/worldcup)
+One 1200x630 card per shareable page: social-preview.html for the portfolio, and
+<app>-preview.html for each app, written to frontend/ under the same name as a PNG.
 
 The cards are HTML because they have to stay in step with the site, and the
 only way to guarantee that is to build them from the same tokens and the same
-self-hosted font files rather than from a copy in a design tool. Headless
+self-hosted font files rather than from a copy in a design tool. An app's card
+names the fonts, and the World Cup's the flags, in apps/shelf/src/assets/. Headless
 Chromium renders them; Pillow trims and flattens the result.
 
-    python3 scripts/generate_social_previews.py            # all four
+    python3 scripts/generate_social_previews.py            # all of them
     python3 scripts/generate_social_previews.py ucl        # just one
 
 Needs a Chromium or Chrome binary. The script looks through CHROME_BIN, then
@@ -91,7 +88,7 @@ def render(chrome: str, source: Path, dest: Path) -> None:
                 "--hide-scrollbars",
                 "--force-device-scale-factor=1",
                 f"--window-size={WIDTH},{RENDER_HEIGHT}",
-                # The cards load their fonts from frontend/fonts/ over file://.
+                # The cards load their fonts over file://.
                 "--allow-file-access-from-files",
                 f"--user-data-dir={tmp}/profile",
                 f"--screenshot={shot}",

@@ -1,0 +1,89 @@
+/* Cartridges: a warm handheld on a coral ground, and the six games as cartridges under it. */
+
+@font-face {
+  font-family: Rubik;
+  font-weight: 300 900;
+  font-display: swap;
+  src: url("../../assets/fonts/rubik-latin.woff2") format("woff2");
+}
+
+:root {
+  --font: Rubik, "Segoe UI", system-ui, sans-serif;
+  --mono: ui-monospace, Menlo, Consolas, monospace;
+
+  --bg: #ff6f4d;
+  --ink: #2a0f06;
+  --muted: #2a0f06;
+  --line: #d8cebd;
+  --hover: rgb(42 15 6 / 10%);
+  --focus: #2a0f06;
+
+  /* The handheld. */
+  --body: #f6f0e6;
+  --body-edge: #d8cebd;
+  --body-shadow: #d4502f;
+  --frame: #3a2620;
+  --frame-ink: #fff;
+  --pad: #2a0f06;
+  --pad-edge: #2a0f06;
+  --pad-glyph: #8a6a5e;
+  --round-a: #ffc933;
+  --round-b: #56cbf5;
+  --round-ink: #2a0f06;
+  --round-shadow: rgb(42 15 6 / 35%);
+  --pill: #d8cebd;
+  --pill-ink: #2a0f06;
+
+  /* The cartridges. */
+  --shell: #dcd6cb;
+  --shell-edge: #bdb5a7;
+  --ridge: #b3aa9b;
+  --pin: #c79a3b;
+  --pin-gap: #8a6720;
+  --label-ink: #2a0f06;
+
+  --surface: #f6f0e6;
+  --surface-ink: #2a0f06;
+  --radius: 22px;
+  --target: 44px;
+  --control-border: 2px solid var(--ink);
+  --control-weight: 500;
+  --panel-border: 1px solid var(--line);
+  --tab-on-bg: #2a0f06;
+  --tab-on-ink: #fff6ec;
+
+  --header-padding: 12px clamp(16px, 2.6vw, 36px) 0;
+  --main-padding: 0 clamp(16px, 2.6vw, 36px) 28px;
+  --footer-padding: 4px clamp(16px, 2.6vw, 36px) 16px;
+}
+
+:root[data-theme="dark"] {
+  --bg: #2b1410;
+  --ink: #fff1ea;
+  --muted: #fff1ea;
+  --line: #5a3f36;
+  --hover: rgb(255 241 234 / 10%);
+  --focus: #ffd2bf;
+
+  --body: #4a332b;
+  --body-edge: #35231d;
+  --body-shadow: #170905;
+  --frame: #1c100c;
+  --pad: #1a0b07;
+  --pad-edge: #a58676;
+  --pad-glyph: #c9a99a;
+  --round-shadow: rgb(0 0 0 / 45%);
+  --pill: #6e5a4e;
+  --pill-ink: #fff1ea;
+
+  --shell: #6a5c51;
+  --shell-edge: #4c4038;
+  --ridge: #85776b;
+  --pin: #a8812f;
+  --pin-gap: #5e4615;
+
+  --surface: #3b2621;
+  --surface-ink: #fff1ea;
+  --tab-on-bg: #fff1ea;
+  --tab-on-ink: #2b1410;
+}

@@ -748,9 +748,9 @@ body.dark-theme .chat-message.bot .msg-action-btn:focus-visible {
    untouched and every override in this region is #ai-scoped. */
 
 #ai {
-  /* The reading measure. 780px at 16px is ~90 characters set in Plus Jakarta
-     Sans - the width ChatGPT and Claude both land on, and wide enough that a
-     fenced block or a four-column table stops needing its own scrollbar. */
+  /* The reading measure. 780px at 16px is about 90 characters - the width
+     ChatGPT and Claude both land on, and wide enough that a fenced block or a
+     four-column table stops needing its own scrollbar. */
   --ai-measure: 780px;
   --ai-rail: 280px;
   --ai-pad-x: clamp(16px, 3vw, 44px);
