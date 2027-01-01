@@ -1548,7 +1548,7 @@ def test_skill_frontmatter_is_strict_yaml(path):
     assert data["name"] == path.parent.name and isinstance(data["description"], str)
 
 
-POLICY = "ADR-001 ADR-037 ADR-038 `apps/quant/`\n"
+POLICY = "ADR-001 ADR-037 ADR-038 ADR-039 ADR-041 `apps/quant/` `apps/hunter/` `apps/admin/` `apps/shelf/`\n"
 
 
 def test_review_policy_at_the_root_passes(checker, tmp_path):
@@ -1569,7 +1569,8 @@ def test_a_second_review_policy_is_rejected(checker, tmp_path):
     assert len(errors) == 1 and "a second review policy" in errors[0]
 
 
-@pytest.mark.parametrize("name", ["ADR-001", "ADR-037", "ADR-038", "`apps/quant/`"])
+@pytest.mark.parametrize("name", ["ADR-001", "ADR-037", "ADR-038", "ADR-039", "ADR-041", "`apps/quant/`",
+                                  "`apps/hunter/`", "`apps/admin/`", "`apps/shelf/`"])
 def test_review_policy_must_name_what_it_allows(checker, tmp_path, name):
     put(tmp_path, "REVIEW.md", POLICY.replace(name, ""))
     errors = run_check(checker, "check_review_policy")

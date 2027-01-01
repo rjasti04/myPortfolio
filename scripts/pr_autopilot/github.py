@@ -395,20 +395,34 @@ def managed_targets(gh: GitHub, cfg: Config) -> tuple[set[int], set[int]]:
     return prs, issues
 
 
+WAKE_WORKFLOW = ".github/workflows/pr-autopilot-wake.yml"
+
+
+def _closed_targets(gh: GitHub, branch: str, sha: str) -> set[int]:
+    """Closed or merged pull requests whose last commit is `sha`. GitHub's list for a commit
+    leaves out one that was closed without a merge, so they are looked up by branch."""
+    head = urllib.parse.quote(f"{gh.repo.split('/')[0]}:{branch}", safe=":")
+    found = gh.get(f"{gh.r}/pulls?state=closed&head={head}&sort=updated&direction=desc&per_page=10") or []
+    return {int(pr["number"]) for pr in found if (pr.get("head") or {}).get("sha") == sha}
+
+
 def event_targets(gh: GitHub, event_name: str, event: dict, inputs_pr: str = "") -> tuple[set[int], set[int]]:
     """Pull request and issue numbers the triggering event names. A hint: every one is re-read."""
     prs: set[int] = set()
     issues: set[int] = set()
-    if event_name == "pull_request_target" and event.get("pull_request"):
-        prs.add(int(event["pull_request"]["number"]))
-    elif event_name == "workflow_run" and event.get("workflow_run"):
+    if event_name == "workflow_run" and event.get("workflow_run"):
         run = event["workflow_run"]
         if (run.get("head_repository") or {}).get("full_name") == gh.repo:
             prs |= {int(p["number"]) for p in run.get("pull_requests") or []}
-            if not prs and re.fullmatch(r"[0-9a-f]{40}", run.get("head_sha") or ""):
+            known_sha = re.fullmatch(r"[0-9a-f]{40}", run.get("head_sha") or "") is not None
+            if not prs and known_sha:
                 for pr in gh.get(f"{gh.r}/commits/{run['head_sha']}/pulls") or []:
                     if pr.get("state") == "open":
                         prs.add(int(pr["number"]))
+            # Only the relay announces that a pull request was closed. Another one may be open
+            # on the same commit, so this does not wait for the lookups above to find nothing.
+            if known_sha and run.get("path") == WAKE_WORKFLOW and run.get("event") == "pull_request" and run.get("head_branch"):
+                prs |= _closed_targets(gh, run["head_branch"], run["head_sha"])
     elif event_name == "issues" and event.get("issue") and "pull_request" not in event["issue"]:
         issues.add(int(event["issue"]["number"]))
     if inputs_pr and inputs_pr.strip().isdigit():

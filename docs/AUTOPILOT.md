@@ -47,8 +47,8 @@ Three workflows:
 
 | Workflow | Triggers | Jobs |
 | :--- | :--- | :--- |
-| `pr-autopilot.yml` | CI or Wake completing (`workflow_run`); `pull_request_target` (labeled, unlabeled, synchronize, reopened, ready_for_review, closed); `issues: labeled`; `push` to `main`; every six hours; `workflow_dispatch` | `Autopilot: Reconcile` (GITHUB_TOKEN); `Autopilot: Merge` (App token, only when a merge or branch update is due) |
-| `pr-autopilot-wake.yml` | review submitted, edited or dismissed; review comments created, edited or deleted. Resolving a thread fires no workflow, so a resolution alone waits for the next event or the six-hourly sweep | `Autopilot: Wake`, an echo with no permissions. Its completion wakes the orchestrator through `workflow_run`, so main's code handles review events |
+| `pr-autopilot.yml` | CI or Wake completing (`workflow_run`); `issues: labeled`; `push` to `main`; every six hours; `workflow_dispatch` | `Autopilot: Reconcile` (GITHUB_TOKEN); `Autopilot: Merge` (App token, only when a merge or branch update is due) |
+| `pr-autopilot-wake.yml` | pull request into `main` labeled, unlabeled, synchronized, reopened, ready for review or closed; review submitted, edited or dismissed; review comments created, edited or deleted. Resolving a thread fires no workflow, so a resolution alone waits for the next event or the six-hourly sweep | `Autopilot: Wake`, an echo with no permissions. Its completion wakes the orchestrator through `workflow_run`, so main's code handles pull request and review events. It relays them because `pull_request_target`, which would start main's code directly, is blocked by GitHub in public repositories |
 | `pr-autopilot-agent.yml` | `workflow_dispatch` from the orchestrator only | `Autopilot: Agent` (read-only token, runs Claude Code and the validation commands); `Autopilot: Publish` (App token, runs no branch code); `Autopilot: Wake Orchestrator` |
 
 Each reconcile is **level-triggered**: it re-reads the pull request from GitHub
@@ -239,7 +239,7 @@ thread, resolves a conflict, disables a check or branch protection, pushes to
 
 | Boundary | Control |
 | :--- | :--- |
-| Untrusted triggers | `pull_request_target`, `workflow_run` and `issues` run main's workflow file. The orchestrator checks out only `scripts/pr_autopilot` and the policy file from `main`. Forks are refused in the job condition and again in the decisions |
+| Untrusted triggers | `workflow_run` and `issues` run main's workflow file. Pull request and review events run the branch's copy of the Wake relay, which has no token permission, secret or checkout, and only tell main's code when to look. The orchestrator checks out only `scripts/pr_autopilot` and the policy file from `main`. Forks are refused in the job condition and again in the decisions |
 | Who may steer it | Labels count only from write-access users (checked through the collaborator API) or `trusted_bots`, and only while still on the item. Review verdicts count only from write-access people, never the author and never a bot |
 | Whose text and code an agent touches | Remediation only for pull requests whose author has write access or is a trusted bot; development only from issues opened, or dispatches run, by such a user. Checked when deciding and again in the agent and publish jobs |
 | Branch code | Runs only in the agent job, whose token is read-only and whose checkouts keep no credentials. `GITHUB_TOKEN` reaches only the *Prepare* step. The job saves no cache, and the release build in `deploy.yml` restores none |
@@ -301,7 +301,7 @@ None of the steps below edit the ledger by hand.
 | `CI never started for … after 20 minutes` | The head was pushed with `GITHUB_TOKEN`, or CI is disabled | Push again with a normal credential, or check the CI workflow |
 | `… but no write credential is configured` | App secrets missing | Complete [setup](#one-time-setup), then re-apply `autopilot:merge` |
 | `GitHub refused the merge (405/422): …` | Mergeability or a setting GitHub enforces | Resolve what it reports, then re-apply `autopilot:merge` |
-| `Merge conflict with main` | A conflict | Resolve and push. The autopilot never resolves conflicts |
+| `Merge conflict with main` | A conflict. GitHub starts no `pull_request` workflow while there is one, so this can take until the next sweep to appear, and a pull request closed in that state keeps its last ledger entry | Resolve and push. The autopilot never resolves conflicts |
 | `The autopilot label was not applied by a user with write access` | Labelled by a non-collaborator | A maintainer re-applies the label |
 | `On hold (autopilot:hold) …` | Paused | Remove `autopilot:hold` |
 | Nothing happens at all | Mode is `off`, or the event was filtered | Check `PR_AUTOPILOT_MODE`, then run *PR Autopilot* by hand with the PR number |
@@ -346,7 +346,7 @@ name them too.
 - **Each agent run:** a full dependency install as in CI, the agent itself
   (capped by `max_budget_usd`: $5 per remediation, $15 per task) and the
   validation commands. That is typically 10 to 30 runner minutes. The repository
-  is private, so Actions minutes are billed.
+  is public, so its minutes on standard runners are free.
 
 ## Testing
 

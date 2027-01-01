@@ -1,14 +1,22 @@
 name: PR Autopilot Wake
 
-# A relay, nothing more. Review events start workflows from the pull request's
-# merge ref, so the orchestrator cannot listen for them itself without running
-# a branch's copy of its own definition. This job has no token permissions, no
-# secrets and no checkout; when it completes, `workflow_run` starts main's PR
-# Autopilot, which re-reads the pull request's reviews and threads from GitHub.
+# A relay, nothing more. Pull request and review events start workflows from the
+# pull request's merge ref, so the orchestrator cannot listen for them itself
+# without running a branch's copy of its own definition. `pull_request_target`
+# would run main's copy, but GitHub blocks it in public repositories. This job
+# has no token permissions, no secrets and no checkout; when it completes,
+# `workflow_run` starts main's PR Autopilot, which re-reads the pull request, its
+# reviews and its threads from GitHub.
+# GitHub starts no `pull_request` workflow while the pull request conflicts with
+# main. The six-hourly sweep records the conflict while the pull request is open;
+# one that is closed in that state keeps its last ledger entry.
 # Resolving a review thread starts no workflow at all (Actions has no trigger
 # for it), so a resolution alone is picked up by the next event, the six-hourly
 # sweep, or a manual `workflow_dispatch` of PR Autopilot.
 on:
+  pull_request:
+    branches: [main]
+    types: [labeled, unlabeled, synchronize, reopened, ready_for_review, closed]
   pull_request_review:
     types: [submitted, edited, dismissed]
   pull_request_review_comment:
@@ -23,7 +31,8 @@ jobs:
       (vars.PR_AUTOPILOT_MODE == 'observe' || vars.PR_AUTOPILOT_MODE == 'on')
       && github.event.pull_request.base.ref == 'main'
       && github.event.pull_request.head.repo.full_name == github.repository
-      && contains(github.event.pull_request.labels.*.name, 'autopilot')
+      && (contains(github.event.pull_request.labels.*.name, 'autopilot')
+        || github.event.label.name == 'autopilot')
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
@@ -31,4 +40,4 @@ jobs:
         env:
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
-          echo "Review activity on #${PR_NUMBER}; PR Autopilot reconciles it when this run completes."
+          echo "Activity on #${PR_NUMBER}; PR Autopilot reconciles it when this run completes."

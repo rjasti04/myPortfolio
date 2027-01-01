@@ -794,10 +794,13 @@ runs untrusted pull request code with no secrets.
 
 - **Only `main`'s code holds a token.** The reconciler (`pr-autopilot.yml`)
   sparse-checks-out `main`'s `scripts/pr_autopilot/` and
-  `.github/pr-autopilot.json`; `pull_request_target` never checks out the pull
-  request. Its `reconcile` job holds only `GITHUB_TOKEN`; the GitHub App key
-  lives in the `pr-autopilot` environment, restricted to `main`, and reaches
-  only the `merge` and `publish` jobs. The Anthropic key lives in a separate
+  `.github/pr-autopilot.json`, and no workflow uses `pull_request_target`: pull
+  request events reach it through a relay whose copy on `main` has no permission,
+  secret or checkout. A branch runs its own copy, and gains nothing by changing
+  it: the relay only says when to look.
+  Its `reconcile` job holds only `GITHUB_TOKEN`; the GitHub App key lives in the
+  `pr-autopilot` environment, restricted to `main`, and reaches only the `merge`
+  and `publish` jobs. The Anthropic key lives in a separate
   `pr-autopilot-agent` environment, so the job that runs branch code never
   shares one with the key that can push.
 - **The agent cannot write.** The `agent` job runs Claude Code with a read-only

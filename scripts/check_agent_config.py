@@ -1015,7 +1015,7 @@ def check_agent_scopes(errors):
 
 REVIEW_POLICY = "REVIEW.md"
 OLD_REVIEW_POLICY = ".claude/REVIEW.md"
-REVIEW_POLICY_NAMES = ("ADR-001", "ADR-037", "ADR-038", "`apps/quant/`")
+REVIEW_POLICY_NAMES = ("ADR-001", "ADR-037", "ADR-038", "ADR-039", "ADR-041", *(f"`{app}`" for app in REACT_APPS))
 # Files that send a reader to the policy, beside the ones agent_config_files() finds.
 REVIEW_POLICY_READERS = ("README.md", "docs/*.md", "ai_prompts/*.txt")
 
@@ -1031,8 +1031,8 @@ def check_review_policy(errors):
         text = policy.read_text(encoding="utf-8")
         missing = [name for name in REVIEW_POLICY_NAMES if name not in text]
         if missing:
-            errors.append(f"{REVIEW_POLICY} does not name {', '.join(missing)}. React is allowed in `apps/quant/` "
-                          "alone (ADR-038), and access goes by permission (ADR-037).")
+            errors.append(f"{REVIEW_POLICY} does not name {', '.join(missing)}. React is allowed in `apps/` "
+                          "alone (ADR-039, ADR-041), and access goes by permission (ADR-037).")
     readers = [*agent_config_files(), *(f for pattern in REVIEW_POLICY_READERS for f in sorted(ROOT.glob(pattern)))]
     for path in readers:
         if OLD_REVIEW_POLICY in path.read_text(encoding="utf-8", errors="replace"):

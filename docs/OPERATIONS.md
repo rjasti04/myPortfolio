@@ -67,8 +67,8 @@ Two workflow files share one definition of the checks:
 | `.github/workflows/ci.yml` | Pull requests to `main`, and when called | Every check (see [Quality gates](#quality-gates)) |
 | `.github/workflows/deploy.yml` | Push to `main` | Skips the checks if the pull request's run already covered this exact tree, otherwise calls `ci.yml` on the pushed commit; builds the release; deploys it |
 | `.github/workflows/weekly-audit.yml` | Mondays 04:00 UTC, or by hand | Re-scans an unchanged `main` for newly published advisories |
-| `.github/workflows/pr-autopilot.yml` | A finished CI or Wake run, `pull_request_target`, `issues: labeled`, push to `main`, every six hours, or by hand | PR Autopilot's reconciler: re-reads each `autopilot`-labelled pull request, reruns, dispatches the agent, updates the branch or merges (see [PR Autopilot](#pr-autopilot)) |
-| `.github/workflows/pr-autopilot-wake.yml` | Pull request reviews and review comments (Actions has no trigger for a resolved thread; the six-hourly sweep picks one up) | A no-permission echo job whose completion wakes the reconciler through `workflow_run` |
+| `.github/workflows/pr-autopilot.yml` | A finished CI or Wake run, `issues: labeled`, push to `main`, every six hours, or by hand | PR Autopilot's reconciler: re-reads each `autopilot`-labelled pull request, reruns, dispatches the agent, updates the branch or merges (see [PR Autopilot](#pr-autopilot)) |
+| `.github/workflows/pr-autopilot-wake.yml` | Labels, pushes, closing and reopening on a pull request to `main`; its reviews and review comments (Actions has no trigger for a resolved thread; the six-hourly sweep picks one up) | A no-permission echo job whose completion wakes the reconciler through `workflow_run` |
 | `.github/workflows/pr-autopilot-agent.yml` | `workflow_dispatch` only | Runs the remediation agent for one pull request, publishes its re-guarded patch, then wakes the reconciler |
 
 ```

@@ -285,9 +285,11 @@ class FakeGitHub:
                                       "mergeable_state": "clean", "merge_commit_sha": None, "files": [],
                                       "html_url": f"https://github.com/{self.repo}/pull/{number}"}
                 return 201, self._pull_json(self.pulls[number])
-            open_prs = [self._pull_json(p) for p in self.pulls.values() if p["state"] == "open"
-                        and p["base"]["ref"] == query.get("base", p["base"]["ref"])]
-            return 200, self._page(open_prs, query)
+            owner = self.repo.split("/")[0]
+            listed = [self._pull_json(p) for p in self.pulls.values() if p["state"] == query.get("state", "open")
+                      and p["base"]["ref"] == query.get("base", p["base"]["ref"])
+                      and query.get("head", f"{owner}:{p['head']['ref']}") == f"{owner}:{p['head']['ref']}"]
+            return 200, self._page(listed, query)
         if head == "pulls":
             number = int(rest[0])
             pr = self.pulls[number]
