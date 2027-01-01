@@ -282,7 +282,7 @@ jobs:
       # name carries the SHA, and without a run-id the download can only come
       # from this run. This job runs no package code at all.
       - name: Download the Release
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         timeout-minutes: 3
         with:
           name: release-${{ github.sha }}
