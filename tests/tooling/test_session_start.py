@@ -1,4 +1,4 @@
-""".claude/hooks/session-start.sh gives a cloud session all three dependency sets.
+""".claude/hooks/session-start.sh gives a cloud session every dependency set.
 
 From .claude/specs/2026-11-12-agent-config-modernization.md (R33). The real script
 runs against a throwaway project with a stand-in `npm` that records how it was
@@ -89,7 +89,7 @@ def test_a_failed_install_is_reported_and_links_nothing(project):
 
 def test_each_app_is_installed_once(project):
     executable(project / SERVER)
-    apps = [project / "apps" / name for name in ("portfolio", "hunter", "admin")]
+    apps = [project / "apps" / name for name in ("portfolio", "hunter", "admin", "shelf")]
     for app in apps:
         app.mkdir(parents=True)
         (app / "package-lock.json").write_text("{}\n", encoding="utf-8")

@@ -1,6 +1,6 @@
 ---
 name: alembic-guard
-description: Use when changing server/models/ or writing Alembic migrations: single head, model parity, nullable new columns, rollback safety.
+description: "Use when changing server/models/ or writing Alembic migrations: single head, model parity, nullable new columns, rollback safety."
 ---
 
 # Alembic Schema Migration Safety Protocol

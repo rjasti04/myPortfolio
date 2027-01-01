@@ -38,19 +38,15 @@ nothing of React, and its pages send nothing over the network and use no `style`
 
 ## Gates
 
-- `shared/`: `node --test shared/tests/*.test.ts`, no install needed.
-- `apps/portfolio/`, and `shared/` too, which it type-checks and lints:
-  `npm --prefix apps/portfolio run <script>` for `typecheck`, `lint`, `test`,
-  `build`, then on the built page `test:dist`, `check:budget`, `check:boundaries`,
-  `test:e2e` and `test:visual`. On a cloud session prefix the last two with
-  `CHROMIUM_PATH=/opt/pw-browsers/chromium`.
-- `apps/hunter/`: the same scripts without `test:visual`. Its labels, error sentences
-  and API calls are held by `tests/backend/unit/test_hunter_labels_contract.py`
-  and `tests/backend/integration/test_frontend_api_contract.py`.
-- `apps/admin/`: the same as `apps/hunter/` plus `test:visual`, with
-  `tests/backend/unit/test_admin_app_labels_contract.py` and the same API contract test.
-- `apps/shelf/`: the same scripts as `apps/hunter/`.
-  `frontend/tests/apps-list.test.js` holds its list of apps to the portfolio's, and
-  `scripts/tests/build.test.js` its pages to the sitemap.
+The `testing` skill has each app's scripts and what a change in `shared/` runs. These
+tests in other suites hold an app to the API and to the rest of the site:
+
+- `apps/hunter/` and `apps/admin/`: `tests/backend/integration/test_frontend_api_contract.py`,
+  for the API calls they make.
+- `apps/hunter/`: `tests/backend/unit/test_hunter_labels_contract.py`, for its labels and
+  error sentences.
+- `apps/admin/`: `tests/backend/unit/test_admin_app_labels_contract.py`.
+- `apps/shelf/`: `frontend/tests/apps-list.test.js` holds its list of apps to the
+  portfolio's, and `scripts/tests/build.test.js` its pages to the sitemap.
 - A test or script that opens a page must refuse requests to other hosts: with no
   local API every page calls production.

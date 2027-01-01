@@ -49,7 +49,7 @@ PROJECT_SKILLS = [
     "alembic-guard", "bedrock-eval", "frontend-module", "hunter-worker",
     "intent-planner", "kafka-stream", "security-audit", "testing", "review",
     "verify", "tier-trivial", "tier-small", "tier-complex", "systematic-debugging",
-    "pr-autopilot", "quant-worker", "test-authoring", "ci-cd",
+    "pr-autopilot", "quant-worker", "test-authoring", "ci-cd", "docs-sync",
 ]
 
 # ECC (github.com/affaan-m/ECC) is vendored deliberately narrowly: three skill
@@ -90,9 +90,10 @@ def check_entrypoint(errors):
 # Both files are in context on every turn. Claude Code loads the pair (CLAUDE.md
 # imports AGENTS.md), so one cap covers the pair: capping AGENTS.md alone would let
 # text move across and save nothing. Over the cap, move detail into a path-scoped
-# rule or a doc rather than raising the number.
-AGENTS_MD_MAX_BYTES = 21_000
-ENTRYPOINT_MAX_BYTES = 25_000
+# rule, a skill or a doc rather than raising the number. The caps sit about a tenth
+# above the files, so the text a trim removed cannot grow back unseen.
+AGENTS_MD_MAX_BYTES = 14_500
+ENTRYPOINT_MAX_BYTES = 16_500
 
 
 def check_entrypoint_budgets(errors):
@@ -208,7 +209,7 @@ def check_skills(errors):
 EXPECTED_AGENTS = [
     "verifier", "security-reviewer", "frontend-reviewer", "backend-reviewer",
     "docs-reviewer", "performance-reviewer", "impact-reviewer", "backend-implementer",
-    "frontend-implementer", "docs-implementer", "readme-implementer",
+    "frontend-implementer", "docs-implementer",
 ]
 
 
@@ -863,7 +864,6 @@ PERMITTED_PROJECT_PLUGINS = {
     "pyright-lsp@claude-plugins-official",
     "typescript-lsp@claude-plugins-official",
     "code-simplifier@claude-plugins-official",
-    "frontend-design@anthropic-plugin-directory",
     "session-report@claude-plugins-official",
     "rj-mods@rj-mods",
 }
@@ -984,19 +984,20 @@ def check_agent_counterparts(errors):
 # after most of these agents were written, so a review of `apps/quant/` went to an agent whose
 # scope said `frontend/`. A name is all this can check: whether the text around it is
 # right is a reader's to judge.
-QUANT_GATES = ("npm --prefix apps/quant run typecheck", "npm --prefix apps/quant run lint",
-               "npm --prefix apps/quant test")
+# The verifier names the one list of gates instead of repeating it, and
+# test_testing_skill_lists_every_gate_ci_runs holds that list to ci.yml.
+GATE_LIST = ".claude/skills/testing/SKILL.md"
+REACT_APPS = ("apps/quant/", "apps/hunter/", "apps/admin/", "apps/shelf/")
 AGENT_SCOPES = {
-    "frontend-implementer": ("apps/quant/", "ADR-038"),
-    "frontend-reviewer": ("apps/quant/", "ADR-038"),
+    "frontend-implementer": (*REACT_APPS, "ADR-038"),
+    "frontend-reviewer": (*REACT_APPS, "ADR-038"),
     "backend-implementer": ("server/quant_worker/", "ADR-035", "scripts/pr_autopilot/"),
     "backend-reviewer": ("server/quant_worker/", "scripts/pr_autopilot/"),
     "security-reviewer": ("apps/quant/", "server/quant_worker/", "server/hunter_worker/", "scripts/pr_autopilot/"),
     "performance-reviewer": ("apps/quant/", "npm --prefix apps/quant run check:budget"),
-    "docs-implementer": ("docs/QUANT.md", "docs/QUANT_FRONTEND.md", "docs/AUTOPILOT.md"),
+    "docs-implementer": ("README.md", "docs/QUANT.md", "docs/QUANT_FRONTEND.md", "docs/AUTOPILOT.md", "REVIEW.md"),
     "docs-reviewer": ("docs/QUANT.md", "docs/AUTOPILOT.md", "REVIEW.md"),
-    "readme-implementer": ("apps/quant/", "docs/AUTOPILOT.md", "REVIEW.md"),
-    "verifier": ("npm run format:check", *QUANT_GATES),
+    "verifier": (GATE_LIST,),
 }
 
 
@@ -1094,6 +1095,25 @@ def check_plugins(errors):
                 "PERMITTED_PROJECT_PLUGINS. Multi-skill plugins inject unbudgeted "
                 "always-loaded context. Disable it or explicitly permit it in "
                 "scripts/check_agent_config.py."
+            )
+
+
+def check_skill_overrides(errors):
+    """`skillOverrides` in .claude/settings.json can hide a skill, so it may only shorten the
+    listing of the vendored ones. Hiding `security-audit` or `verify` would remove a step
+    of the workflow and leave its file in place."""
+    settings_file = ROOT / ".claude" / "settings.json"
+    if not settings_file.exists():
+        return
+    try:
+        overrides = json.loads(settings_file.read_text(encoding="utf-8")).get("skillOverrides", {})
+    except Exception:
+        return
+    for skill, value in overrides.items():
+        if skill not in VENDORED_ECC_SKILLS or value != "name-only":
+            errors.append(
+                f"skillOverrides sets '{skill}' to {value!r} in .claude/settings.json. Only the "
+                "vendored skills may be there, as 'name-only'."
             )
 
 
@@ -1440,6 +1460,7 @@ def main():
     check_templates(errors)
     check_rules(errors)
     check_plugins(errors)
+    check_skill_overrides(errors)
     check_prohibited_config(errors)
     check_vendored_ecc(errors)
     check_mcp_servers(errors)

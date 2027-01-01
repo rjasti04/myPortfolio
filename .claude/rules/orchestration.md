@@ -42,20 +42,19 @@ implementer that finds a spec gap reports it back. Roles and contracts are in
   - `backend-implementer`: models, migrations, and backend Python code, both workers
     included;
   - `frontend-implementer`: SPA components, DOM logic, styles, and accessibility, or
-    Quant's React app in `apps/quant/` (ADR-038), one of the two per step;
-  - `readme-implementer`: must be dispatched whenever implementation steps touch
-    repository structure, styling line counts, migrations, npm scripts, or tooling,
-    so `README.md` stays synchronized before verification;
-  - `docs-implementer`: must be dispatched whenever changes alter API contracts,
-    models, schemas, configuration, architecture, or test suites (`docs/*.md`).
+    one React app in `apps/` (Quant, Hunter, Admin or the shelf), one product per step;
+  - `docs-implementer`: a documentation rewrite too large for the main session.
 - `*-reviewer` is read-only and returns findings:
   - `backend-reviewer`: routes, async correctness, SQLAlchemy ORM patterns, rate limiting, Pydantic schemas, and the two workers;
-  - `frontend-reviewer`: the SPA and `apps/quant/`: CSP compliance, DOM sanitization, design tokens, accessibility, and performance;
+  - `frontend-reviewer`: the SPA and the apps in `apps/`: CSP compliance, DOM sanitization, design tokens, accessibility, and performance;
   - `security-reviewer`: authentication, API endpoints, secret handling, CSP, DOM sanitization, egress policies, worker isolation, and merge automation;
   - `impact-reviewer`: what a change breaks outside its own diff: callers, API clients, migrations and grants, settings, and names that other files repeat (dispatched when something is removed, renamed or moved, or a contract between layers changes);
   - `docs-reviewer`: documentation drift, dead links, formatting, and token budget invariants;
   - `performance-reviewer`: bundle sizes, CSS paint bottlenecks, memory use and leaks, and query latency (dispatched on bundle size changes, heavy queries, caching, or latency optimizations);
 - `verifier` is read-only and returns the verdict.
+
+**Routine documentation is the main session's**: it holds the diff, so it follows the
+`docs-sync` skill itself before the gates. An agent would start by rebuilding that context.
 
 There is no database or devops agent. Models and migrations belong to
 `backend-implementer`, and CI/deploy changes, which are always COMPLEX, are the
@@ -87,12 +86,12 @@ orchestrator's own.
 
 ## Gatekeeping and documents (COMPLEX)
 
-- **Gatekeeping:** in an interactive session, wait for an explicit "Proceed" or
-  "Go" after the intent and spec. In a non-interactive one — Claude Code on the
-  web, a scheduled run, CI — nobody is there to answer: state the plan and the
-  assumptions you chose in your summary, then implement it. Never end such a
-  session having produced nothing but a question. SMALL and TRIVIAL work proceeds
-  without waiting.
+- **Gatekeeping:** wait for an explicit "Proceed" or "Go" after the intent and spec
+  when somebody can answer. That includes Claude Code on the web: the owner starts
+  those sessions and answers in them. In a scheduled run, CI or PR Autopilot nobody
+  does: state the plan and the assumptions you chose in your summary, then implement
+  it. Never end such a session having produced nothing but a question. SMALL and
+  TRIVIAL work proceeds without waiting.
 - **Intent & Spec Documents:** never overwrite `.claude/templates/intent.md` or
   `spec.md`. Always save to a distinct file:
   `.claude/intents/YYYY-MM-DD-<feature-slug>.md` and

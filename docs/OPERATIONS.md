@@ -215,8 +215,8 @@ stable.
 `python3 scripts/check_agent_config.py`: the agent configuration under
 `.claude/` and `.agents/` (skills and `.agents/skills.json`, agents, hooks,
 settings, rules and their `.agents/rules/` symlinks, MCP servers, `.ignore`),
-and the size of the entry points: `AGENTS.md` at most 21,000 bytes, and at most
-25,000 with `.claude/CLAUDE.md`. Every agent must exist in both tools and name
+and the size of the entry points: `AGENTS.md` at most 14,500 bytes, and at most
+16,500 with `.claude/CLAUDE.md`. Every agent must exist in both tools and name
 the areas it covers, the one review policy is `REVIEW.md` at the root and
 nothing may name its old path, and a backticked repository path in an
 instruction file must exist.

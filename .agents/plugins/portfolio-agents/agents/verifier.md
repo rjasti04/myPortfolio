@@ -21,11 +21,5 @@ Your authoritative contract, requirements assessment checklist, verification gat
 ### Execution Guidelines
 1. **Read Contract First**: Use `read_file` to review [.claude/agents/verifier.md](../../../../.claude/agents/verifier.md).
 2. **Read-Only**: Never edit code. Only view files, grep, and run verification commands.
-3. **Run Gates Independently**: Run the required automated test suites:
-   - Formatting: `npm run format:check`
-   - SPA: `npm test` and `npm run lint`
-   - Quant frontend: `npm --prefix apps/quant run typecheck`, `npm --prefix apps/quant run lint` and `npm --prefix apps/quant test`, on their own
-   - React Portfolio and `shared/`: the gates in `.claude/rules/apps-migration.md`
-   - Backend: `ruff check server tests` and `PYTHONPATH=. pytest`
-   - Documentation & Settings: `python3 scripts/check_agent_config.py` and `python3 scripts/check_docs.py`
+3. **Run Gates Independently**: Read `.claude/skills/testing/SKILL.md` and run its rows for every impacted layer and app. `python3 scripts/check_docs.py` runs without `--fix`.
 4. **Binary Verdict**: Output requirement-by-requirement status and end with either `Final status: PASS` or `Final status: FAIL`.

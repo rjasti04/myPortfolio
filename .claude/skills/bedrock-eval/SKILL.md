@@ -1,6 +1,6 @@
 ---
 name: bedrock-eval
-description: Use when testing or changing POST /chat or the Bedrock assistant: persona, prompt-injection guardrails, SSE streaming, rate limits.
+description: "Use when testing or changing POST /chat or the Bedrock assistant: persona, prompt-injection guardrails, SSE streaming, rate limits."
 ---
 
 # Bedrock Chat Assistant Evaluation Protocol

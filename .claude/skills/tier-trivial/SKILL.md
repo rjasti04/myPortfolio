@@ -6,13 +6,8 @@ effort: low
 
 # TRIVIAL Tier
 
-Invoking this skill set this turn's effort to `low`. The model stays Opus 5.5: a tier
-changes effort, never the model (`.claude/CLAUDE.md`).
+This turn now runs at `low` effort; the model does not change. Follow the TRIVIAL row of
+`AGENTS.md` §2. Edit directly, then run §6's lightweight pass: no intent, no spec, no verifier.
 
-**Next:** the TRIVIAL row of `AGENTS.md` §2. Edit directly, then run §6's lightweight
-pass. No intent, no spec, no verifier.
-
-- **The level lasts one turn.** If the next prompt continues this task, invoke this
-  skill again before any other tool call; `.claude/hooks/tier-carry.py` reminds you.
-- **Raise, never lower.** If the work turns out larger, invoke `tier-small` or
-  `tier-complex` and pick up the steps that tier adds.
+The level lasts one turn: invoke this skill again first on each turn that continues the
+task. If the work turns out larger, raise the tier; never lower it.

@@ -19,8 +19,11 @@ page and CI cannot drift apart silently.
 | `.claude/ecc/install-state.json` | — | ECC's own manifest. It is what makes the install reversible: uninstall removes only the paths recorded in it |
 
 All three are single self-contained `SKILL.md` files with no external tooling, MCP server
-or `~/.claude/` dependency. They load **on demand**: only their `description` line is
-always in context (~120 tokens total); the ~7,000-token bodies load when invoked.
+or `~/.claude/` dependency. They load **on demand**: only their names are always in
+context, because `skillOverrides` in `.claude/settings.json` lists all three as
+`name-only`; the ~7,000-token bodies load when invoked. Their descriptions are ECC's text
+and the longest of any skill here, and the override shortens the listing without an edit.
+`accessibility` is also preloaded by the two frontend agents.
 
 `.claude/settings.json` briefly carried `"includeCoAuthoredBy": true` for this install.
 The key is deprecated and has been removed — see

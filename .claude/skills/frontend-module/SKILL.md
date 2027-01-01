@@ -1,6 +1,6 @@
 ---
 name: frontend-module
-description: Use when editing frontend/ JS or CSS: vanilla ES modules, no third-party asset origins, design tokens, lint/test/build.
+description: "Use when editing frontend/ JS or CSS: vanilla ES modules, no third-party asset origins, design tokens, lint/test/build."
 ---
 
 # Frontend Module & Architecture Standards

@@ -1,6 +1,6 @@
 ---
 name: security-audit
-description: Use before finishing changes to auth, session tokens, rate limits, API routes, CSP or user-controlled DOM output: guard tiers, hashes.
+description: "Use before finishing changes to auth, session tokens, rate limits, API routes, CSP or user-controlled DOM output: guard tiers, hashes."
 ---
 
 # Security Audit Protocol
@@ -122,6 +122,6 @@ minimum enforced by `server/config/settings.py`.
 
 ## 6. Security Checklist
 - [ ] No hardcoded passwords, tokens, or private keys.
-- [ ] No third-party network egress added (only `formsubmit.co` contact form fallback is allowed).
+- [ ] No new outbound host. The SPA's only one is `formsubmit.co`, the contact form's fallback. The server side calls Bedrock, Kafka, HIBP, GeoJS and the SMTP relay; for Hunter, KMS, SQS and S3 (mail that SES received), Gmail, Microsoft Graph, IMAP, JSearch, LinkedIn's guest job pages and allowlisted ATS hosts; for Quant, Nasdaq Data Link with its S3 export host, and Alpaca paper. This is a summary: Hunter's and Quant's **Egress** tables in `docs/SECURITY.md` decide. Any other host is a decision to flag.
 - [ ] No request schema accepts a model id, a system prompt or an inference setting from the client (ADR-023). `test_chat_request_carries_nothing_the_server_owns` pins the chat request's fields and roles.
 - [ ] Python ruff lint passes: `ruff check server tests`.

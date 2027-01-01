@@ -34,7 +34,7 @@
             "type": "command",
             "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/session-start.sh",
             "timeout": 600,
-            "statusMessage": "Installing frontend, Quant and backend dependencies"
+            "statusMessage": "Installing frontend, app and backend dependencies"
           },
           {
             "type": "command",
@@ -210,10 +210,9 @@
     ]
   },
   "enabledPlugins": {
-    "playwright@claude-plugins-official": true,
+    "playwright@claude-plugins-official": false,
     "pyright-lsp@claude-plugins-official": true,
     "code-simplifier@claude-plugins-official": true,
-    "frontend-design@anthropic-plugin-directory": true,
     "session-report@claude-plugins-official": true,
     "rj-mods@rj-mods": true,
     "aws-agents@claude-plugins-official": false,
@@ -231,6 +230,11 @@
     "hyperframes@claude-plugins-official": false,
     "playground@claude-plugins-official": false,
     "superdesign@claude-plugins-official": false
+  },
+  "skillOverrides": {
+    "accessibility": "name-only",
+    "context-budget": "name-only",
+    "fastapi-patterns": "name-only"
   },
   "effortLevel": "medium",
   "autoCompactWindow": 400000

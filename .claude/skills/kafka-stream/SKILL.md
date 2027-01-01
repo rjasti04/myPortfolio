@@ -1,6 +1,6 @@
 ---
 name: kafka-stream
-description: Use when editing server/services/kafka_stream.py: aiokafka producer/consumer, in-memory simulator, buffer caps, batched flush to PostgreSQL.
+description: "Use when editing server/services/kafka_stream.py: aiokafka producer/consumer, in-memory simulator, buffer caps, batched flush to PostgreSQL."
 ---
 
 # Kafka Streaming Service (`kafka-stream`)
