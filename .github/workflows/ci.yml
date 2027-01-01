@@ -356,7 +356,7 @@ jobs:
         run: npm run check:boundaries
 
       - name: Cache Quant Playwright Browsers
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
           key: quant-playwright-${{ runner.os }}-${{ hashFiles('apps/quant/package-lock.json') }}
@@ -475,7 +475,7 @@ jobs:
         run: npm run check:boundaries
 
       - name: Cache Portfolio Playwright Browsers
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
           key: portfolio-playwright-${{ runner.os }}-${{ hashFiles('apps/portfolio/package-lock.json') }}
@@ -597,7 +597,7 @@ jobs:
         run: npm run check:boundaries
 
       - name: Cache Hunter Playwright Browsers
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
           key: hunter-playwright-${{ runner.os }}-${{ hashFiles('apps/hunter/package-lock.json') }}
@@ -717,7 +717,7 @@ jobs:
         run: npm run check:boundaries
 
       - name: Cache Admin Playwright Browsers
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
           key: admin-playwright-${{ runner.os }}-${{ hashFiles('apps/admin/package-lock.json') }}
@@ -832,7 +832,7 @@ jobs:
         run: npm run check:boundaries
 
       - name: Cache Redesigned Apps Playwright Browsers
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
           key: shelf-playwright-${{ runner.os }}-${{ hashFiles('apps/shelf/package-lock.json') }}
@@ -933,7 +933,7 @@ jobs:
       # install below still runs every time: it skips a browser already present
       # and installs the system libraries (--with-deps), which no cache restores.
       - name: Cache Playwright Browsers
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ hashFiles('server/requirements-dev.txt') }}
