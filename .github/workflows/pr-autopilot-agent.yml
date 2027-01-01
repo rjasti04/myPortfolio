@@ -180,7 +180,7 @@ jobs:
 
       - name: Upload the Agent's Result
         if: always() && steps.prepare.outputs.proceed == 'true'
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: autopilot-agent
           path: |
@@ -193,7 +193,7 @@ jobs:
       # When nothing will be published, this job's report is the final one.
       - name: Upload the Report
         if: always() && steps.finish.outputs.publish != 'true'
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: autopilot-report
           path: ${{ runner.temp }}/autopilot/report.json
@@ -238,7 +238,7 @@ jobs:
 
       - name: Upload the Report
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: autopilot-report
           path: ${{ runner.temp }}/autopilot/report.json
