@@ -506,8 +506,9 @@ def test_the_working_directory_the_call_starts_in_counts(tmp_path: Path) -> None
 
 @pytest.mark.parametrize("command", VERIFIER_GATES)
 def test_verifier_gates_are_allowed(command: str) -> None:
-    """The seven commands verifier.md tells it to run, verbatim."""
-    assert command in (ROOT / ".claude/agents/verifier.md").read_text(encoding="utf-8")
+    """Commands the verifier is told to run, verbatim, by its own file or the `testing` skill."""
+    told = [ROOT / ".claude/agents/verifier.md", ROOT / ".claude/skills/testing/SKILL.md"]
+    assert any(command in path.read_text(encoding="utf-8") for path in told)
     result = run(command, agent="verifier")
     assert result.returncode == 0, result.stderr.strip()
 

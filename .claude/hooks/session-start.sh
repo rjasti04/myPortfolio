@@ -17,7 +17,7 @@ PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$PWD}"
 cd "$PROJECT_DIR" || exit 0
 
 # Local shells already have their own environments, and re-running an install
-# over a distro-managed package is how AGENTS.md's hash-pinning note (ADR-021)
+# over a distro-managed package is how the hash pinning (ADR-021)
 # gets tripped. Remote sessions are the ones that start empty.
 if [ "${CLAUDE_CODE_REMOTE:-}" != "true" ]; then
     exit 0
@@ -25,7 +25,7 @@ fi
 
 note() { printf '%s\n' "$*" >&2; }
 
-# Frontend. `npm ci` is what AGENTS.md 6 and .github/workflows/ci.yml both
+# Frontend. `npm ci` is what the testing skill and .github/workflows/ci.yml both
 # run, so a green local suite means a green pipeline. It is skipped entirely
 # when node_modules is already present, which is what makes the container's
 # post-hook cache worth having.
@@ -47,8 +47,8 @@ elif [ -f apps/quant/package-lock.json ]; then
     npm --prefix apps/quant ci --no-audit --no-fund >&2 || note "session-start: Quant's npm ci failed; run it by hand before judging a Quant failure."
 fi
 
-# The React Portfolio, the new Hunter and the new Admin page (ADR-039), the same way.
-for app in portfolio hunter admin; do
+# The React Portfolio, Hunter and Admin (ADR-039) and the app shelf (ADR-041), the same way.
+for app in portfolio hunter admin shelf; do
     if [ -d "apps/$app/node_modules" ]; then
         note "session-start: apps/$app/node_modules present, skipping npm ci."
     elif [ -f "apps/$app/package-lock.json" ]; then
@@ -83,8 +83,8 @@ elif [ -f server/requirements.txt ]; then
     fi
 fi
 
-# PYTHONPATH must include the repo root for `pytest` to import `server` at all
-# (AGENTS.md 6). Exporting it here removes the per-command prefix.
+# PYTHONPATH must include the repo root for `pytest` to import `server` at
+# all. Exporting it here removes the per-command prefix.
 #
 # server/.venv/bin goes first on PATH because a bare `pytest` otherwise resolves
 # to a user-site copy in ~/.local/bin that lacks the backend packages, and fails

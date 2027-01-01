@@ -1,6 +1,6 @@
 ---
 name: quant-worker
-description: Use when touching server/quant_worker/, server/services/quant/ or the quant schema: env scrub (exit 78), one worker, grants, paper only, memory caps.
+description: "Use when touching server/quant_worker/, server/services/quant/ or the quant schema: env scrub (exit 78), one worker, grants, paper only, memory caps."
 ---
 
 # Quant Worker Protocol

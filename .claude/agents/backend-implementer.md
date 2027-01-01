@@ -23,7 +23,6 @@ tools:
   - Edit
   - Write
 skills:
-  - fastapi-patterns
   - alembic-guard
   - security-audit
   - testing

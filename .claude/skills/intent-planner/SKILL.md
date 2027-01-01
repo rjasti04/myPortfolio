@@ -1,6 +1,6 @@
 ---
 name: intent-planner
-description: Use for COMPLEX-tier work or when asked to plan, design or draft an intent or spec: interviews, writes one intent and one spec (never overwriting templates), reviews the plan.
+description: "Use for COMPLEX-tier work or when asked to plan, design or draft an intent or spec: interviews, writes one intent and one spec (never overwriting templates), reviews the plan."
 ---
 
 # Feature Planning, Intent & Spec Protocol
@@ -16,9 +16,9 @@ and the orchestrator amends the spec.
 
 ## 1. Interview Workflow
 
-**Interactive sessions only.** In a non-interactive run - Claude Code on the web,
-a scheduled run, CI - nobody is there to answer, and `.claude/rules/orchestration.md`
-is explicit that such a session must never end having produced nothing but a question. There,
+**Only when somebody can answer.** That includes Claude Code on the web: the owner
+starts those sessions and answers in them. In a scheduled run, CI or PR Autopilot nobody
+does, and such a session must never end having produced nothing but a question. There,
 skip the interview: infer the answers below from the request and the repo, write
 the intent file with an **Assumptions** section stating what you chose and why,
 and say so in your summary.
@@ -68,15 +68,14 @@ Check the spec against this list and fix every gap in the spec itself:
 - [ ] Every file the work touches appears in a delivery-plan step, and parallel steps do not share a file.
 - [ ] Every reviewer or implementer `.claude/rules/orchestration.md` requires for the touched
       layers has a step: `security-reviewer` (auth, session tokens, rate limits, the CSP,
-      secrets or user-controlled output), `docs-implementer`, `readme-implementer`,
-      `performance-reviewer`.
+      secrets or user-controlled output), `performance-reviewer`.
+- [ ] The documents the change makes wrong have a step (`docs-sync`).
 - [ ] Every new or changed endpoint names its guard tier (`security-audit`).
 - [ ] Every model change has a migration step that keeps a single Alembic head, uses
       nullable or defaulted new columns, and updates `docs/DATABASE.md` (`alembic-guard`).
 - [ ] An inline-script edit in `index.html` has a CSP-hash step.
 
 ## 5. Post-Creation Confirmation
-Present the paths of the intent and spec to the user. In an interactive
-session, wait for confirmation before moving to implementation. In a
-non-interactive one, state the paths and the assumptions you made and continue -
-do not stop and wait for an answer that cannot arrive.
+Present the paths of the intent and spec to the user. When somebody can answer, wait for
+confirmation before moving to implementation. In a run nobody watches (§1), state the
+paths and the assumptions you made and continue.

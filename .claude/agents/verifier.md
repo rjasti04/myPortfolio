@@ -63,7 +63,8 @@ until you have produced the evidence yourself.
      - `docs/SECURITY.md`'s pre-merge checklist, when auth, session tokens, rate limits,
        the CSP or user-controlled output changed;
      - `.claude/rules/design-system.md`, when the SPA's UI, components, or styles changed;
-     - `.claude/rules/quant-frontend.md`, when `apps/quant/` changed, and
+     - `.claude/rules/quant-frontend.md`, when `apps/quant/` changed,
+       `.claude/rules/apps-migration.md`, when another app or `shared/` did, and
        `.claude/rules/quant-worker.md`, when Quant's worker or API did;
      - `.claude/skills/alembic-guard/SKILL.md`, when a model or migration changed.
 2. **Read the change.** Use `git status`, `git diff`, and `git diff <base>` for committed
@@ -94,88 +95,16 @@ verdict, but it goes under Outstanding issues.
 
 ## Quality Gates
 
-Execute only the gates for the impacted layers:
+The `testing` skill is preloaded (`.claude/skills/testing/SKILL.md`): its tables list every
+gate by layer and by app. Run the rows for the impacted layers, with these differences:
 
-```bash
-# 1. Backend Lint & Tests (if backend/server files or backend tests modified)
-ruff check server tests
-PYTHONPATH=. pytest -q --cov=server --cov-report=term-missing --cov-fail-under=55
-python3 scripts/check_backdrop_traces.py
-
-# 2. Formatting (if any HTML, CSS, JS, TS, JSON or YAML modified, in any folder)
-npm run format:check
-
-# 3. SPA Lint & Tests (if frontend files or JS/CSS/HTML modified; npm test already runs the esbuild bundle check)
-npm run lint
-npm test
-python3 scripts/check_ui_standards.py
-
-# 4. Quant Frontend (if anything under apps/quant/ modified). Run the tests on their own: beside another suite they time out
-npm --prefix apps/quant run typecheck
-npm --prefix apps/quant run lint
-npm --prefix apps/quant test
-npm --prefix apps/quant run build
-npm --prefix apps/quant run check:budget
-npm --prefix apps/quant run check:boundaries
-npm --prefix apps/quant run test:e2e   # after the build, when a page or a flow changed
-
-# 5. React Portfolio (if anything under apps/portfolio/, shared/ or content/, or frontend/ outside its tests, modified)
-node --test shared/tests/*.test.ts
-npm --prefix apps/portfolio run typecheck
-npm --prefix apps/portfolio run lint
-npm --prefix apps/portfolio test
-npm --prefix apps/portfolio run build
-npm --prefix apps/portfolio run test:dist   # after the build
-npm --prefix apps/portfolio run check:budget
-npm --prefix apps/portfolio run check:boundaries
-npm --prefix apps/portfolio run test:e2e   # after the build
-npm --prefix apps/portfolio run test:visual   # after the build
-
-# 6. Hunter (if anything under apps/hunter/ or shared/ modified)
-npm --prefix apps/hunter run typecheck
-npm --prefix apps/hunter run lint
-npm --prefix apps/hunter test
-npm --prefix apps/hunter run build
-npm --prefix apps/hunter run test:dist   # after the build
-npm --prefix apps/hunter run check:budget
-npm --prefix apps/hunter run check:boundaries
-npm --prefix apps/hunter run test:e2e   # after the build
-
-# 6b. Admin (if anything under apps/admin/ or shared/ modified)
-npm --prefix apps/admin run typecheck
-npm --prefix apps/admin run lint
-npm --prefix apps/admin test
-npm --prefix apps/admin run build
-npm --prefix apps/admin run test:dist   # after the build
-npm --prefix apps/admin run check:budget
-npm --prefix apps/admin run check:boundaries
-npm --prefix apps/admin run test:e2e   # after the build
-
-# 6c. The redesigned apps (if anything under apps/shelf/ modified)
-npm --prefix apps/shelf run typecheck
-npm --prefix apps/shelf run lint
-npm --prefix apps/shelf test
-npm --prefix apps/shelf run build
-npm --prefix apps/shelf run test:dist   # after the build
-npm --prefix apps/shelf run check:budget
-npm --prefix apps/shelf run check:boundaries
-npm --prefix apps/shelf run test:e2e   # after the build
-
-# 7. Hash, Documentation & Generated-Copy Drift Checks (if docs, CSS, HTML, JS modules or content/ modified)
-python3 scripts/check_csp_hashes.py
-python3 scripts/check_docs.py --show-tokens
-python3 scripts/generate_resume.py --check
-```
-
-These need a migrated PostgreSQL or a service this environment lacks. CI runs them; list
-them under "Gates not run" when the change touches what they check:
-`PYTHONPATH=.. alembic check` (models, migrations),
-`python scripts/check_hunter_worker_grants.py` and
-`python scripts/check_quant_worker_grants.py` (tables, columns, worker grants), and the
-actionlint and gitleaks jobs (workflows, committed secrets).
-
-Agent configuration (`.claude/`, `.agents/`) adds `python3 scripts/check_agent_config.py`
-and the tooling tests: `PYTHONPATH=. pytest tests/tooling`.
+- `python3 scripts/check_docs.py --show-tokens`, never `--fix`: you check the tree, you do
+  not repair it.
+- Run a long suite once, with its output in a file under `/tmp`, and read the end of it.
+  Report before the turn limit. A gate you could have run and did not reach makes the
+  verdict FAIL: name it.
+- The actionlint and gitleaks jobs run in CI only. List them as not run when a workflow or
+  the handling of a secret changed.
 
 ## Verification Report
 

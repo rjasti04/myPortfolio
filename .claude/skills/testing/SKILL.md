@@ -1,69 +1,78 @@
 ---
 name: testing
-description: Use after edits to pick and run the test gates for the layers changed: lint, format, pytest, npm test, Quant, alembic check, check_docs and CSP-hash checks.
+description: "Use after edits to pick and run the test gates for the layers changed: lint, format, pytest, npm test, the React apps, alembic check, check_docs and CSP-hash checks."
 ---
 
-# Testing Strategy & Decision Procedure
+# Test Gates
 
-Use this protocol to select and execute the appropriate quality gates for changes in `rjWebApp`.
-To write a test rather than run one, use `test-authoring`.
+The one list of gates, the same commands CI runs. To write a test rather than run one,
+use `test-authoring`. Run each gate for the layers you changed once, after the last edit;
+when one fails, fix it and re-run that gate alone.
 
-## 1. Impacted Layer Selection Matrix
+## 1. Gates by Layer
 
-Identify modified files and run the corresponding targeted tests first:
+| Changed | Gates |
+| :--- | :--- |
+| HTML, CSS, JS, TS, JSON or YAML, in any folder | `npm run format:check` (`npm run format` fixes it) |
+| The SPA: `frontend/`, `scripts/tests/` | `npm run lint`, `npm test` (it runs `npm run build` and checks the size budget), `python3 scripts/check_ui_standards.py`, and the React Portfolio row in §2, which compares itself with `frontend/` |
+| `frontend/index.html` | `python3 scripts/check_csp_hashes.py` |
+| A React app in `apps/`, or `shared/` | §2 |
+| Backend: `server/`, `tests/backend/` | `ruff check server tests`, `PYTHONPATH=. pytest -q --cov=server --cov-report=term-missing --cov-fail-under=55` (CI fails below it too), `python3 scripts/check_backdrop_traces.py` |
+| Quant's worker and API: `server/quant_worker/`, `server/services/quant/`, `server/routes/quant_routes.py` | `PYTHONPATH=. pytest tests/backend/quant` first, then the backend row |
+| Models and migrations: `server/models/`, `server/alembic/` | §3, then the backend row |
+| Agent configuration, CI, Autopilot: `.claude/`, `.agents/`, `AGENTS.md`, `REVIEW.md`, `.github/`, `scripts/pr_autopilot/` | `python3 scripts/check_agent_config.py`, `ruff check server tests`, `PYTHONPATH=. pytest tests/tooling` |
+| Any `.md` file, `frontend/styles.css`, a JS module, a test file | `python3 scripts/check_docs.py --fix --show-tokens` |
+| `content/resume.json` or a generated copy of it | `python3 scripts/generate_resume.py --check`, and the React Portfolio row in §2 |
 
-| Impacted Area | Trigger Files | Targeted Command |
-| :--- | :--- | :--- |
-| **Formatting** | Any HTML, CSS, JS, TS, JSON or YAML, in any folder | `npm run format:check`; `npm run format` fixes it |
-| **Frontend (SPA)** | `frontend/js/**`, `frontend/*.html`, `frontend/*.css` | `npm run lint` && `npm test` |
-| **UI standards** | Markup, CSS, or UI built in `frontend/js/**` | `python3 scripts/check_ui_standards.py` |
-| **Quant frontend** | `apps/quant/**` | `npm --prefix apps/quant run typecheck` && `npm --prefix apps/quant run lint` && `npm --prefix apps/quant test`, with no other suite running. After a dependency or build change, or before a pull request, also `run build`, `run check:budget` and `run check:boundaries`; `run test:e2e` after the build when a page or flow changed |
-| **Backend** | `server/**/*.py`, `tests/backend/**` | `ruff check server tests` && `PYTHONPATH=. pytest` |
-| **Quant worker and API** | `server/quant_worker/**`, `server/services/quant/**`, `server/routes/quant_routes.py` | `PYTHONPATH=. pytest tests/backend/quant` first, then the backend row |
-| **Agent configuration, CI, Autopilot** | `.claude/**`, `.agents/**`, `AGENTS.md`, `REVIEW.md`, `.github/**`, `scripts/pr_autopilot/**` | `python3 scripts/check_agent_config.py` && `PYTHONPATH=. pytest tests/tooling` |
-| **Database** | `server/models/**`, `server/alembic/**` | `cd server && PYTHONPATH=.. alembic check` (needs a live Postgres at `DATABASE_URL` with migrations already applied - see §2.3; it is not runnable against the SQLite test URL) |
-| **CSP / Docs** | `docs/*.md`, `frontend/index.html` | `python3 scripts/check_csp_hashes.py` && `python3 scripts/check_docs.py` |
-| **Biography** | `content/resume.json` or a generated copy of it | `npm run check:resume` |
+Before a pull request, run every row the whole branch touches.
 
-## 2. Escalation & Full Gate Protocol
+## 2. React Apps
 
-Run the full suite before submitting PRs or completing significant features:
+`npm --prefix apps/<app> run <script>`, in this order (`npm --prefix apps/<app> test` for
+`test`). The scripts after `build` read the built page.
 
-1. **Frontend Full Gate** (`npm test` already builds `dist/` and checks bundle budgets via `scripts/tests/build.test.js`; `format:check` also covers `apps/quant/`, `scripts/`, YAML and JSON, and `npm run format` fixes what it reports):
-   ```bash
-   npm run format:check
-   npm run lint
-   npm test
-   ```
-2. **Backend Full Gate**:
-   ```bash
-   ruff check server tests
-   PYTHONPATH=. pytest -q --cov=server --cov-report=term-missing --cov-fail-under=55
-   ```
-3. **Database Migration Full Verification (CI Equivalent)**:
-   Main session or CI only: `upgrade` and `downgrade` migrate whatever database
-   the repo-root `.env` names, so `readonly-bash.py` refuses them to read-only
-   agents except in their offline `--sql` form. Elsewhere `protect-bash-writes.py`
-   holds each one for the owner's confirmation; expect the prompt.
-   ```bash
-   cd server
-   PYTHONPATH=.. alembic upgrade head
-   PYTHONPATH=.. alembic check
-   PYTHONPATH=.. alembic downgrade -1
-   PYTHONPATH=.. alembic upgrade head
-   cd ..
-   ```
-4. **Quant Frontend Full Gate**, on its own:
-   ```bash
-   npm --prefix apps/quant run typecheck
-   npm --prefix apps/quant run lint
-   npm --prefix apps/quant test
-   npm --prefix apps/quant run build
-   npm --prefix apps/quant run check:budget
-   npm --prefix apps/quant run check:boundaries
-   ```
-5. **Documentation & Hash Invariants**:
-   ```bash
-   python3 scripts/check_csp_hashes.py
-   python3 scripts/check_docs.py --fix --show-tokens
-   ```
+| App | Scripts |
+| :--- | :--- |
+| `apps/quant` | `typecheck`, `lint`, `test`, `build`, `check:budget`, `check:boundaries`, `test:e2e` |
+| `apps/portfolio` | `typecheck`, `lint`, `test`, `build`, `test:dist`, `check:budget`, `check:boundaries`, `test:e2e`, `test:visual` |
+| `apps/hunter` | `typecheck`, `lint`, `test`, `build`, `test:dist`, `check:budget`, `check:boundaries`, `test:e2e` |
+| `apps/admin` | `typecheck`, `lint`, `test`, `build`, `test:dist`, `check:budget`, `check:boundaries`, `test:e2e`; also `test:visual` when a page's look changed |
+| `apps/shelf` | `typecheck`, `lint`, `test`, `build`, `test:dist`, `check:budget`, `check:boundaries`, `test:e2e` |
+
+- `shared/` has its own tests, `node --test shared/tests/*.test.ts`. A change there also
+  runs the Portfolio, Hunter and Admin rows, which type-check and lint it.
+- Run an app's tests with no other suite beside them: Quant's time out.
+- `test:e2e` and `test:visual` are for a page or a flow that changed. On a cloud session
+  prefix them with `CHROMIUM_PATH=/opt/pw-browsers/chromium`.
+- `.claude/rules/apps-migration.md` names the contract tests that hold each app to the API.
+
+## 3. Migrations
+
+`PYTHONPATH=.. alembic check`, run in `server/`, needs a migrated PostgreSQL at
+`DATABASE_URL`; the SQLite test URL will not do. So do
+`python scripts/check_hunter_worker_grants.py` and
+`python scripts/check_quant_worker_grants.py`. CI runs all three. Without a database, say
+they were not run.
+
+The full cycle is for the main session only: it migrates whatever database the root
+`.env` names, so the hooks refuse it to read-only agents and ask the owner first.
+
+```bash
+cd server
+PYTHONPATH=.. alembic upgrade head
+PYTHONPATH=.. alembic check
+PYTHONPATH=.. alembic downgrade -1
+PYTHONPATH=.. alembic upgrade head
+```
+
+## 4. Environment
+
+- The backend suite needs no `.env`: `tests/backend/conftest.py` sets `TESTING=true` and
+  throwaway values. Running the API does need one (`docs/CONFIGURATION.md`).
+- A missing-module error means missing packages, not broken code. Install them with
+  `npm ci --no-audit --no-fund`, `npm --prefix apps/<app> ci`, and
+  `python3 -m venv server/.venv && server/.venv/bin/pip install -r
+  server/requirements.txt -r server/requirements-dev.txt`. Use the venv: the files are
+  hash-pinned (ADR-021).
+- On Windows PowerShell the backend command reads `$env:PYTHONPATH='.'; pytest`.
+- Skipping a gate is a last resort. Name it, and why, in the report.

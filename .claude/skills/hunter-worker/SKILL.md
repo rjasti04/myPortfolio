@@ -1,6 +1,6 @@
 ---
 name: hunter-worker
-description: Use when touching server/hunter_worker/ or Hunter broker: env scrub (exit 78), Unix-socket broker, ATS adapters.
+description: "Use when touching server/hunter_worker/ or Hunter broker: env scrub (exit 78), Unix-socket broker, ATS adapters."
 ---
 
 # Hunter Browser Worker Protocol

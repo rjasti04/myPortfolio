@@ -1,6 +1,6 @@
 ---
 name: pr-autopilot
-description: Use when running as PR Autopilot's Development Agent or CI Remediation Agent in GitHub Actions, or when operating or changing the autopilot: agent contracts, report schema, hard limits.
+description: "Use when running as PR Autopilot's Development Agent or CI Remediation Agent in GitHub Actions, or when operating or changing the autopilot: agent contracts, report schema, hard limits."
 ---
 
 # PR Autopilot Agents
@@ -13,6 +13,9 @@ request from task to merge. Three roles, and only one of them is you:
 | PR Lifecycle Orchestrator | deterministic Python, no model | state, budgets, credentials, reruns, pushes, merges |
 | Development Agent | Claude Code, `mode=develop` | one change to the working tree that implements a task |
 | CI Remediation Agent | Claude Code, `mode=remediate` | one change to the working tree that fixes a failing CI job |
+
+The autopilot is off unless the repository variable `PR_AUTOPILOT_MODE` is `observe` or
+`on`. With it on, a labelled pull request can be merged without a person (ADR-036).
 
 You change files and write a report. Everything else happens after you exit,
 in jobs you cannot influence: a guard reads your patch, main's validation

@@ -19,6 +19,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -92,7 +93,7 @@ def test_repository_passes_its_own_validator():
                  "check_tier_skills", "check_rule_links", "check_skills_manifest",
                  "check_no_deprecated_stubs", "check_antigravity_config", "check_plugin_agent_tools",
                  "check_agent_counterparts", "check_agent_scopes", "check_review_policy", "check_instruction_paths",
-                 "check_templates", "check_rules", "check_plugins", "check_prohibited_config",
+                 "check_templates", "check_rules", "check_plugins", "check_skill_overrides", "check_prohibited_config",
                  "check_vendored_ecc", "check_search_ignore"]:
         getattr(module, name)(errors)
     assert errors == []
@@ -750,6 +751,20 @@ def test_unpermitted_plugin_is_rejected(checker, tmp_path):
     assert len(errors) == 1 and "hyperframes@claude-plugins-official" in errors[0]
 
 
+@pytest.mark.parametrize("overrides,rejected", [
+    ({"accessibility": "name-only", "context-budget": "name-only", "fastapi-patterns": "name-only"}, 0),
+    ({}, 0),
+    ({"security-audit": "name-only"}, 1),
+    ({"verify": "off"}, 1),
+    ({"accessibility": "off"}, 1),
+])
+def test_a_skill_override_may_only_shorten_a_vendored_skill(checker, tmp_path, overrides, rejected):
+    write_settings(tmp_path, {"skillOverrides": overrides})
+    errors = []
+    checker.check_skill_overrides(errors)
+    assert len(errors) == rejected
+
+
 def test_pre_compact_hook_executes_cleanly():
     hook_script = ROOT / ".claude" / "hooks" / "pre-compact.py"
     assert hook_script.exists()
@@ -830,10 +845,10 @@ def write_entrypoints(tmp_path: Path, agents: int, claude: int) -> None:
 
 
 @pytest.mark.parametrize("agents,claude,expected", [
-    (21_000, 4_000, []),
-    (21_001, 100, ["AGENTS.md is 21,001 bytes"]),
-    (21_000, 4_001, ["25,001 bytes together"]),
-    (24_000, 4_000, ["AGENTS.md is 24,000 bytes", "28,000 bytes together"]),
+    (14_500, 2_000, []),
+    (14_501, 100, ["AGENTS.md is 14,501 bytes"]),
+    (14_500, 2_001, ["16,501 bytes together"]),
+    (16_000, 2_000, ["AGENTS.md is 16,000 bytes", "18,000 bytes together"]),
 ], ids=["at both caps", "AGENTS.md over", "the pair over", "both over"])
 def test_entrypoint_budget(checker, tmp_path, agents, claude, expected):
     write_entrypoints(tmp_path, agents, claude)
@@ -846,10 +861,10 @@ def test_entrypoint_budget(checker, tmp_path, agents, claude, expected):
 def test_entrypoint_budget_counts_bytes_not_characters(checker, tmp_path):
     """An em dash is three bytes. The files are full of them."""
     write_entrypoints(tmp_path, 0, 0)
-    (tmp_path / "AGENTS.md").write_text("\u2014" * 7_001, encoding="utf-8")
+    (tmp_path / "AGENTS.md").write_text("\u2014" * 4_834, encoding="utf-8")
     errors = []
     checker.check_entrypoint_budgets(errors)
-    assert len(errors) == 1 and "21,003" in errors[0]
+    assert len(errors) == 1 and "14,502" in errors[0]
 
 
 @pytest.mark.parametrize("line,named", [
@@ -1190,7 +1205,7 @@ def test_plugin_agent_contract_links_resolve_on_the_real_tree():
     module.check_machine_paths(errors)
     assert errors == []
     agents = sorted((ROOT / ".agents/plugins/portfolio-agents/agents").glob("*.md"))
-    assert len(agents) == 11
+    assert len(agents) == 10
     for agent in agents:
         assert f"../../../../.claude/agents/{agent.name}" in agent.read_text(encoding="utf-8")
 
@@ -1488,17 +1503,49 @@ def ci_gates() -> list[str]:
     return gates
 
 
-def test_verifier_lists_every_gate_ci_runs():
-    """A gate CI gained and the verifier did not is a PASS that CI then refuses."""
+def unlisted_gates(text: str, gates: list[str]) -> list[str]:
+    """The gates the `testing` skill does not name: an app's script in that app's row of the
+    table, any other command anywhere as it is written."""
+    rows = {m[1]: m[2] for m in re.finditer(r"^\| `(apps/\w+)` \| (.+) \|$", text, re.MULTILINE)}
+    missing = []
+    for gate in gates:
+        app = re.fullmatch(r"npm --prefix (apps/\w+) (?:run )?([\w:]+)", gate)
+        listed = f"`{app[2]}`" in rows.get(app[1], "") if app else gate in text
+        if not listed:
+            missing.append(gate)
+    return missing
+
+
+def test_testing_skill_lists_every_gate_ci_runs():
+    """A gate CI gained and the verifier did not is a PASS that CI then refuses. The verifier
+    preloads the skill and has no list of its own."""
     gates = ci_gates()
     assert {"npm test", "npm --prefix apps/quant test", "npm --prefix apps/portfolio test", "npm --prefix apps/hunter test",
             "npm --prefix apps/admin test", "npm --prefix apps/shelf test",
             "PYTHONPATH=. pytest", "PYTHONPATH=.. alembic check",
             "python scripts/check_quant_worker_grants.py"} <= set(gates), "the workflow was not read"
-    text = (ROOT / ".claude/agents/verifier.md").read_text(encoding="utf-8")
-    # `npm test` runs the build, and the verifier's file says so.
-    assert "npm test already runs the esbuild bundle check" in text
-    assert [gate for gate in gates if gate not in text and gate != "npm run build"] == []
+    skill = (ROOT / ".claude/skills/testing/SKILL.md").read_text(encoding="utf-8")
+    assert unlisted_gates(skill, gates) == []
+    verifier = (ROOT / ".claude/agents/verifier.md").read_text(encoding="utf-8")
+    assert yaml.safe_load(verifier.split("---")[1])["skills"] == ["testing"]
+
+
+@pytest.mark.parametrize("dropped,gate", [
+    ("| `apps/shelf` |", "npm --prefix apps/shelf run test:dist"),
+    ("`test:visual`", "npm --prefix apps/portfolio run test:visual"),
+    ("`npm run lint`", "npm run lint"),
+])
+def test_a_gate_missing_from_the_testing_skill_is_found(dropped, gate):
+    skill = (ROOT / ".claude/skills/testing/SKILL.md").read_text(encoding="utf-8")
+    assert gate in unlisted_gates(skill.replace(dropped, "GONE"), ci_gates())
+
+
+@pytest.mark.parametrize("path", sorted((ROOT / ".claude/skills").glob("*/SKILL.md")), ids=lambda p: p.parent.name)
+def test_skill_frontmatter_is_strict_yaml(path):
+    """A description with a colon and a space needs quotes. Without them a strict reader
+    refuses the whole block, and the skill loses its name, description and effort."""
+    data = yaml.safe_load(path.read_text(encoding="utf-8").split("---", 2)[1])
+    assert data["name"] == path.parent.name and isinstance(data["description"], str)
 
 
 POLICY = "ADR-001 ADR-037 ADR-038 `apps/quant/`\n"

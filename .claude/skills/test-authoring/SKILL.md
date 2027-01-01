@@ -1,6 +1,6 @@
 ---
 name: test-authoring
-description: Use when writing or changing tests: async pytest on SQLite, Node with jsdom, Vitest and Playwright in apps/quant/, table-driven hook tests.
+description: "Use when writing or changing tests: async pytest on SQLite, Node with jsdom, Vitest and Playwright in apps/, table-driven hook tests."
 ---
 
 # Writing Tests in This Repository
@@ -34,6 +34,10 @@ The `testing` skill says which gates to run. This one says how to write the test
 | The build or its size budget | `scripts/tests/` | Node test runner |
 | Quant's React code | `apps/quant/src/test/` | Vitest, Testing Library |
 | A whole flow in Quant's browser app | `apps/quant/e2e/` | Playwright |
+| Hunter's, Admin's or the shelf's React code | `apps/<app>/tests/unit/` | Vitest, Testing Library |
+| What an app's build wrote: policy, metadata, files | `apps/<app>/tests/built/` | Vitest, after `build` |
+| A whole flow in one of them | `apps/<app>/e2e/` | Playwright, after `build` |
+| `shared/` | `shared/tests/` | Node test runner |
 | A hook, a guard, a validator, Autopilot | `tests/tooling/` | pytest |
 
 `npm test` globs one level (`frontend/tests/*.test.js`), so a test in a subfolder never
@@ -87,6 +91,16 @@ async def test_the_anonymous_read_ignores_a_bad_token(async_client):
   `page.route`. Build first, and assert that the console has no error and no request
   leaves the origin.
 - Run Quant's tests on their own: beside another suite they time out.
+
+### The Other Apps (`apps/hunter/`, `apps/admin/`, `apps/shelf/`)
+
+- The first and third points above hold here too, with each app's own files. In Hunter and
+  Admin `apps/<app>/tests/unit/page.tsx` renders a page and `apps/<app>/tests/stand-in.ts`
+  has made-up API answers. In all three `apps/<app>/e2e/support.ts` refuses requests to other hosts. Import `test` from it: with no local API
+  every page calls production.
+- A module ported from `frontend/` brings its test with it, and the live one is the reference.
+- A label, error sentence or API call that both sides hold is checked from the backend suite:
+  the contract tests in `.claude/rules/apps-migration.md`.
 
 ## 6. Hooks, Guards and Validators (`tests/tooling/`)
 

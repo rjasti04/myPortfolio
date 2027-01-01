@@ -204,10 +204,9 @@ with legacy `frontend/quant.*` retired.
 │   ├── agents/                  # Implementer, reviewer and verifier subagents (AGENTS.md §2 roles)
 │   │   ├── backend-implementer.md  # Delegated backend/database step of a COMPLEX task
 │   │   ├── frontend-implementer.md # Delegated frontend step of a COMPLEX task
-│   │   ├── docs-implementer.md     # Audits and synchronizes docs/*.md (excluding docs/review/)
-│   │   ├── readme-implementer.md   # Audits and synchronizes README.md with codebase changes
+│   │   ├── docs-implementer.md     # Large rewrites of docs/ or README.md; routine updates use the docs-sync skill
 │   │   ├── backend-reviewer.md  # Python/FastAPI/SQLAlchemy expert reviewer, the Hunter and Quant workers and scripts/pr_autopilot/ included
-│   │   ├── frontend-reviewer.md # Vanilla ES modules and Quant's React/TypeScript app (apps/quant/): CSP, sanitising, CSS and accessibility reviewer
+│   │   ├── frontend-reviewer.md # Vanilla ES modules and the React apps in apps/: CSP, sanitising, CSS and accessibility reviewer
 │   │   ├── docs-reviewer.md     # Documentation accuracy and navigation reviewer
 │   │   ├── impact-reviewer.md   # Blast radius of a change outside its diff: callers, consumers, contracts, tests
 │   │   ├── performance-reviewer.md # Core Web Vitals, payload size, and query efficiency reviewer
@@ -217,6 +216,7 @@ with legacy `frontend/quant.*` retired.
 │   │   ├── alembic-guard/       # Migration safety rules, downgrade invariance, and drift checks
 │   │   ├── bedrock-eval/        # Bedrock chat evaluation, streaming checks, and guardrail tests
 │   │   ├── ci-cd/               # Pinned actions, least privilege, hash-pinned installs, the ci/deploy contract
+│   │   ├── docs-sync/           # Which document each kind of change updates, and the drift checks
 │   │   ├── frontend-module/     # Vanilla ES module rules & zero third-party asset constraints
 │   │   ├── hunter-worker/       # Hunter worker broker verification and Playwright procedures
 │   │   ├── intent-planner/      # COMPLEX route: interview, intent + spec, plan review
@@ -226,8 +226,8 @@ with legacy `frontend/quant.*` retired.
 │   │   ├── review/              # Orchestrator delegating to specialist reviewer subagents
 │   │   ├── security-audit/      # Security pre-merge verification checklist
 │   │   ├── systematic-debugging/ # Root-cause-first debugging protocol (adapted from Superpowers, MIT)
-│   │   ├── test-authoring/      # Writing tests: async pytest on SQLite, Node + jsdom, Vitest and Playwright in apps/quant/, table-driven hook tests
-│   │   ├── testing/             # Canonical test-runner protocol across frontend/backend
+│   │   ├── test-authoring/      # Writing tests: async pytest on SQLite, Node + jsdom, Vitest and Playwright in apps/, table-driven hook tests
+│   │   ├── testing/             # The one list of test gates, by layer and by app
 │   │   ├── tier-trivial/        # Effort level controller for TRIVIAL tasks (low effort)
 │   │   ├── tier-small/          # Effort level controller for SMALL tasks (medium effort)
 │   │   ├── tier-complex/        # Effort level controller for COMPLEX tasks (xhigh effort)
@@ -358,9 +358,9 @@ flowchart TD
     A["intent-planner skill<br/>templates → .claude/intents + .claude/specs"] --> B{"User says Proceed?"}
     B -->|no| A
     B -->|yes| C["Orchestrator delegates each step"]
-    C --> I1["backend-implementer<br/>fastapi-patterns · alembic-guard"]
+    C --> I1["backend-implementer<br/>alembic-guard · security-audit"]
     C --> I2["frontend-implementer<br/>frontend-module · accessibility"]
-    C --> I3["docs-implementer · readme-implementer"]
+    C --> I3["main session<br/>docs-sync"]
     I1 --> G["testing skill: ruff · pytest · npm lint · npm test<br/>check_docs · check_csp_hashes"]
     I2 --> G
     I3 --> G
@@ -383,7 +383,7 @@ flowchart TD
 - `protect-secrets.py` refuses a Write, Edit or NotebookEdit that puts a credential-shaped value (the shapes in `_secret_patterns.py`) into a tracked file outside the test directories; `protect-bash-writes.py` refuses the same in a command that writes a non-test tracked file or publishes its own text (a commit message, a `gh` body, a diff handed to `git apply`), and answers `alembic upgrade|downgrade|stamp` with an "ask" decision so the owner confirms a live migration (the offline `--sql` form runs unprompted). It also refuses a command that changes, moves or deletes a committed migration or a template. All three shell rules live in `_shell_rules.py`, which Antigravity's guard imports too.
 - `PreCompact` runs `pre-compact.py`, which snapshots the branch, tier and active intent/spec to `.claude/scratch/compact-state.md` before the context is compacted.
 - `_risk_paths.py` holds the two shared path lists, `HIGH_RISK` and `SECURITY_SENSITIVE`. Claude Code's `workflow-gate.py`, the `plan-before-edit.py` reminder and Antigravity's stop gate all read them; an edit outside the security-sensitive code does not ask for a second review.
-- `rj-mods` (`~/claude-mods/rj-mods`) adds blast radius, secret scrubber, Cache Tax, read guard, CSP helper, `/gates` and a gate ledger. The official plugins (`playwright`, `pyright-lsp`, `typescript-lsp`, `code-simplifier`, `frontend-design`, `session-report`) act only when invoked.
+- `rj-mods` (`~/claude-mods/rj-mods`) adds blast radius, secret scrubber, Cache Tax, read guard, CSP helper, `/gates` and a gate ledger. The official plugins (`pyright-lsp`, `typescript-lsp`, `code-simplifier`, `session-report`) act only when invoked. A cloud session does not load `rj-mods`, which lives on the owner's computer.
 - Antigravity runs `.agents/hooks.json`, reads `.agents/rules/` (symlinks to `.claude/rules/`) and loads `.claude/skills/` minus the `tier-*` skills through `.agents/skills.json`; its guard (`.agents/hooks/pre_tool_guard.py`) reads the same credential patterns for file edits, denies live `alembic upgrade|downgrade|stamp` with a reason, and refuses a shell command that changes, moves or deletes a committed migration or a template. Because Antigravity does not say which subagent is calling, the guard holds every subagent's shell to `readonly-bash.py`'s policy, with `npm run format`, `check_docs.py --fix` and `alembic revision` still allowed. Its stop gate (`stop_gate.py`) and lint hook (`post_tool_lint.py`) import the same `_risk_paths.py`, `_workflow_state.py` and `_edit_checks.py`, and the lint hook only reports. Codex reads `AGENTS.md` directly.
 
 ---
@@ -699,6 +699,7 @@ All scripts live in `scripts/` and are maintenance steps, not part of the build.
 | `generate_app_tiles.py` | Re-render raster WebP preview tiles for app shelf items | Pillow |
 | `generate_resume.py` | Generate and check résumé targets (`index.html`, `terminal/registry.js`, `search-index.js`, `resume_context.py`) from `content/resume.json` (`npm run generate:resume`) | stdlib only |
 | `pr_autopilot/` | PR Autopilot orchestrator, run by the `pr-autopilot*.yml` workflows (`PYTHONPATH=scripts python3 -m pr_autopilot <command>`) — see `docs/AUTOPILOT.md` | stdlib only |
+| `pr_status.py` | Print one pull request's state and checks: `python3 scripts/pr_status.py [number]`, by default the current branch's. Read-only; the exit code says passed (0), failed (1), unreadable (2) or unfinished (3), and covers workflows that have no check yet | `gh`, signed in |
 | `serve.py` | Local development HTTP server with dual static & API proxying | stdlib only |
 | `sqls/activity.sql` | Standalone operator SQL query for inspecting recent session counts and activity by IP | `psql` / SQL client |
 | `kafka-poc.ipynb` / `kafka-commands.md` | Standalone Kafka KRaft interactive lab notebook and Docker CLI cheatsheet | Jupyter, `kafka-python`, Docker |

@@ -1,6 +1,6 @@
 ---
 name: ci-cd
-description: Use when changing .github/, deploy/, the release build or a dependency lock: pinned actions, least privilege, hash-pinned installs, the ci/deploy contract.
+description: "Use when changing .github/, deploy/, the release build or a dependency lock: pinned actions, least privilege, hash-pinned installs, the ci/deploy contract."
 ---
 
 # CI and Deploy Changes
@@ -50,8 +50,8 @@ quietly:
    it is. A renamed step fails `tests/tooling/test_pr_autopilot_workflows.py`. A **new**
    step without an entry passes that test and is then classified from its log alone, so
    add the entry yourself.
-3. **Command**: the job's `validate` list there, the gates in the `testing` skill and in
-   `.claude/agents/verifier.md`, and `AGENTS.md` §6.
+3. **Command**: the job's `validate` list there, and the gates in the `testing` skill.
+   `AGENTS.md` §6 repeats a few of them.
 4. **Docs**: `docs/OPERATIONS.md`, "Quality gates", and `docs/TESTING.md`.
 
 A new environment variable or secret is documented in `docs/CONFIGURATION.md`. The host's
@@ -78,6 +78,6 @@ PYTHONPATH=. pytest tests/backend/unit/test_deploy_workflow.py tests/backend/uni
 
 - [ ] Every `uses:` is a commit, and every `run:` is free of `${{ }}`.
 - [ ] No job gained a permission or a secret it does not need.
-- [ ] Autopilot's policy, the `testing` skill, the verifier and the docs name the same
+- [ ] Autopilot's policy, the `testing` skill and the docs name the same
       jobs, steps and commands as the workflow.
 - [ ] No check was made optional, narrowed or removed to get green.

@@ -1,6 +1,6 @@
 ---
 name: systematic-debugging
-description: Use when hitting a bug, test failure, CI failure or unexpected behavior, before proposing a fix: find the root cause first, one change at a time.
+description: "Use when hitting a bug, test failure, CI failure or unexpected behavior, before proposing a fix: find the root cause first, one change at a time."
 ---
 
 # Systematic Debugging
