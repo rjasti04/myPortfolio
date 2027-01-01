@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useQuery, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -40,6 +40,15 @@ function DirectMutationProbe() {
   );
 }
 
+/** The departure board on the sign-in page: the stop, what it says, and its signal. */
+const boardRows = () =>
+  within(screen.getByRole("region", { name: "From an idea to paper trading, calling at" }))
+    .getAllByRole("listitem")
+    .map((row) => [
+      ...[...row.querySelectorAll(":scope > span")].map((cell) => cell.textContent),
+      row.querySelector("svg")?.dataset.signal,
+    ]);
+
 describe("Quant AccessGate, native Login + 2FA, and ADR-035/037 RBAC (R10)", () => {
   beforeEach(() => {
     window.localStorage.clear();
@@ -74,9 +83,9 @@ describe("Quant AccessGate, native Login + 2FA, and ADR-035/037 RBAC (R10)", () 
     const { container } = render(<App basename="/" />);
 
     expect(await screen.findByRole("heading", { name: "Sign in to Quant" })).toBeInTheDocument();
-    // R1: Headerless split sign-in page with the paper-only plate and theme toggle, and no image
+    // R1: no masthead yet, but the board, the paper-only plate and the theme toggle
     expect(container.querySelector("header")).toBeNull();
-    expect(screen.getByRole("region", { name: "About Quant" })).toBeInTheDocument();
+    expect(boardRows()[0]).toEqual(["Sign in", "Waiting for you", "wait"]);
     expect(screen.getByText("Paper trading only")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Theme:/i })).toBeInTheDocument();
     // The main site has the one form that mails a reset link, and an address that opens it.
@@ -89,11 +98,59 @@ describe("Quant AccessGate, native Login + 2FA, and ADR-035/037 RBAC (R10)", () 
 
     expect(await screen.findByRole("heading", { name: "One more check" })).toBeInTheDocument();
     expect(forgot()).toBeNull();
+    expect(boardRows()[0]).toEqual(["Sign in", "Waiting for your code", "wait"]);
+    expect(screen.getByLabelText("Authenticator or recovery code")).toHaveFocus();
     await user.type(screen.getByLabelText("Authenticator or recovery code"), "123456");
     await user.click(screen.getByRole("button", { name: "Check the code" }));
 
     expect(await screen.findByRole("heading", { level: 1, name: /waiting for you/i })).toBeInTheDocument();
     expect(screen.queryByText("You have research access")).not.toBeInTheDocument();
+  });
+
+  it("lists the five steps after signing in, with the form before the board in reading order (R14, R17)", async () => {
+    render(<App basename="/" />);
+    const title = await screen.findByRole("heading", { level: 1, name: "Sign in to Quant" });
+    expect(boardRows()).toEqual([
+      ["Sign in", "Waiting for you", "wait"],
+      ["Set up", "Pick the markets and the rules.", "idle"],
+      ["Write it down", "Say what you expect before you test.", "idle"],
+      ["Test", "See how it would have done on past data.", "idle"],
+      ["Money limits", "Cap what it may put at risk.", "idle"],
+      ["Start", "Watch it in shadow, then run it on paper.", "idle"],
+    ]);
+    const board = screen.getByRole("heading", { level: 2 });
+    expect(title.compareDocumentPosition(board)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+  });
+
+  it("holds the signal at not reached while a stored session is checked (R15)", async () => {
+    window.localStorage.setItem(AUTH_TOKEN_KEY, makeJwt());
+    vi.spyOn(globalThis, "fetch").mockImplementation(() => new Promise<Response>(() => undefined));
+    render(<App basename="/" />);
+    await waitFor(() => expect(boardRows()[0]).toEqual(["Sign in", "Checking your access", "idle"]));
+    expect(screen.queryByLabelText("Password")).toBeNull();
+  });
+
+  it("goes from the check to the form without the board leaving the page (R15)", async () => {
+    // Load the app afresh: the sign-in chunk must be one this file has not opened yet.
+    vi.resetModules();
+    const { App: FreshApp } = await import("@/App");
+    window.localStorage.setItem(AUTH_TOKEN_KEY, makeJwt());
+    let answer: (res: Response) => void = () => undefined;
+    vi.spyOn(globalThis, "fetch").mockImplementation(() => new Promise<Response>((resolve) => (answer = resolve)));
+    render(<FreshApp basename="/" />);
+    await waitFor(() => expect(boardRows()[0]).toEqual(["Sign in", "Checking your access", "idle"]));
+
+    const boardLeft = vi.fn();
+    const observer = new MutationObserver(() => {
+      if (!document.querySelector("section[aria-labelledby='quant-board']")) boardLeft();
+    });
+    observer.observe(document.body, { childList: true, subtree: true, attributes: true });
+    answer(jsonResponse({ detail: "expired" }, 401));
+    expect(await screen.findByRole("heading", { name: "Sign in to Quant" })).toBeInTheDocument();
+    observer.disconnect();
+    expect(boardLeft).not.toHaveBeenCalled();
+    expect(boardRows()[0]).toEqual(["Sign in", "Waiting for you", "wait"]);
   });
 
   it("clears spent single-use pre_auth_token on 2FA HTTP refusal but keeps it on network error", async () => {
@@ -118,9 +175,9 @@ describe("Quant AccessGate, native Login + 2FA, and ADR-035/037 RBAC (R10)", () 
     const { container } = render(<App basename="/" />);
 
     expect(await screen.findByRole("heading", { name: "Sign in to Quant" })).toBeInTheDocument();
-    // R1: Headerless split sign-in page with the paper-only plate and theme toggle, and no image
+    // R1: no masthead yet, but the board, the paper-only plate and the theme toggle
     expect(container.querySelector("header")).toBeNull();
-    expect(screen.getByRole("region", { name: "About Quant" })).toBeInTheDocument();
+    expect(boardRows()[0]).toEqual(["Sign in", "Waiting for you", "wait"]);
     expect(screen.getByText("Paper trading only")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Theme:/i })).toBeInTheDocument();
 
@@ -155,7 +212,7 @@ describe("Quant AccessGate, native Login + 2FA, and ADR-035/037 RBAC (R10)", () 
 
     expect(await screen.findByRole("heading", { name: "Quant is not available" })).toBeInTheDocument();
     expect(container.querySelector("header")).toBeNull();
-    expect(screen.getByRole("region", { name: "About Quant" })).toBeInTheDocument();
+    expect(boardRows()[0]).toEqual(["Sign in", "Not open to this account", "stop"]);
     expect(screen.queryByText(/waiting for you/i)).not.toBeInTheDocument();
   });
 
@@ -360,6 +417,7 @@ describe("Quant AccessGate, native Login + 2FA, and ADR-035/037 RBAC (R10)", () 
 
     const { container } = render(<App basename="/" />);
     expect(await screen.findByRole("heading", { name: "Could not check access" })).toBeInTheDocument();
+    expect(boardRows()[0]).toEqual(["Sign in", "No answer from the server", "wait"]);
     expect(container.querySelector("header")).toBeNull();
     expect(window.localStorage.getItem("rj_refresh_token")).toBe("keep-refresh");
   });

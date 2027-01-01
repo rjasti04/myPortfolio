@@ -35,6 +35,9 @@ and what to do about it.
 - **A locked button says why.** It has a dashed border and a lock, and the list beside
   it names each thing in the way with a button that goes there.
 - **Paper only.** The yellow "Paper trading only" plate is on every page at every width.
+- **The sign-in page** is a departure board: "From an idea to paper trading, calling at",
+  then Sign in and the five steps, one sentence each. The Sign in row is lit and says where
+  the reader stands; the steps ahead have hollow arms. The board is dark in both themes.
 - **The logo** (`Logo.tsx`) is a Q made of the line: the ring is track (`--q-track`), and
   the train leaves it as the letter's tail (`--q-accent`), with the name beside it. It is in
   the masthead and on the sign-in page. In the masthead the name is hidden below 640px and

@@ -1,7 +1,7 @@
 # Intent: Sign-In Pages for Hunter and Admin, One Way to a New Password, and a Quant Logo
 
 **Date**: 2026-12-31
-**Status**: Approved for Hunter, Admin, the password link and the logo (owner, 2026-12-31); Quant's new page waits for the owner's pick
+**Status**: Approved for Hunter, Admin, the password link and the logo (owner, 2026-12-31); Quant's new page is "Departure board" (owner, 2026-12-31)
 **Companion spec**: `.claude/specs/2026-12-31-app-sign-in-pages.md`
 
 ## 1. Problem & Persona Context
@@ -27,8 +27,8 @@ Quant has a mark of its own.
   - Password and second-factor sign-in in both.
   - An address of the main site that opens "Reset your password", linked from all three apps.
   - Quant's logo: the mark, the masthead, its present sign-in page, the browser tab.
-- **Waiting for the owner**: Quant's redesigned page. Three mocks are on the same canvas
-  (Signal gantry, Big Q, Departure board). The pick is added to this pair as its own step.
+  - Quant's redesigned page: "Departure board", chosen by the owner from three mocks on the
+    same canvas. The link "Account and 2FA" goes, as in the mock: it led to the contact form.
 - **Explicit Non-Goals**: registering, magic links or the reset form inside an app; a change to
   any API route, token, rate limit or permission; a new word for who may open which app.
 

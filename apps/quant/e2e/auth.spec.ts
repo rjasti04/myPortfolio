@@ -103,6 +103,44 @@ function attachNetworkAndErrorGuards(page: Page) {
   return { errors, thirdParty };
 }
 
+const board = (page: Page) => page.getByRole("region", { name: "From an idea to paper trading, calling at" });
+
+for (const theme of ["dark", "light"]) {
+  test(`the sign-in page fits every width, the board beside the form from 1100px, in ${theme} (R16)`, async ({
+    page,
+  }) => {
+    const { errors, thirdParty } = attachNetworkAndErrorGuards(page);
+    await page.addInitScript((name) => window.localStorage.setItem("quant_theme", name), theme);
+    await page.goto("/quant/");
+    await expect(page.locator("html")).toHaveAttribute("data-quant-theme", theme);
+    const form = page.locator("form");
+    for (const width of [320, 390, 768, 1024, 1100, 1440]) {
+      await page.setViewportSize({ width, height: 844 });
+      await expect(page.getByText("Paper trading only")).toBeInViewport({ ratio: 1 });
+      await expect(page.getByRole("link", { name: "Back to rjasti.com" })).toHaveCount(1);
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth),
+        `${width}px`,
+      ).toBeLessThanOrEqual(0);
+      // Nothing on the board is cut off or runs into the next column.
+      expect(
+        await board(page)
+          .locator("li > span")
+          .evaluateAll((cells) =>
+            cells.filter((cell) => cell.scrollWidth > cell.clientWidth).map((c) => c.textContent),
+          ),
+        `${width}px`,
+      ).toEqual([]);
+      const [boardBox, formBox] = [await board(page).boundingBox(), await form.boundingBox()];
+      if (!boardBox || !formBox) throw new Error("the board and the form are both on the page");
+      if (width >= 1100) expect(boardBox.x + boardBox.width).toBeLessThanOrEqual(formBox.x);
+      else expect(formBox.y + formBox.height).toBeLessThanOrEqual(boardBox.y);
+    }
+    expect(errors).toEqual([]);
+    expect(thirdParty).toEqual([]);
+  });
+}
+
 test("completes Password + 2FA login with zero CSP/console errors and zero third-party requests", async ({ page }) => {
   const { errors, thirdParty } = attachNetworkAndErrorGuards(page);
 
@@ -151,9 +189,9 @@ test("completes Password + 2FA login with zero CSP/console errors and zero third
 
   await page.goto("/quant/");
   await expect(page.getByRole("heading", { name: "Sign in to Quant" })).toBeVisible();
-  // R1: Headerless 50-50 split landing gate with local first-party trading showcase & theme toggle
+  // R1: no masthead yet, but the departure board, the paper plate and the theme toggle
   await expect(page.locator("header")).toHaveCount(0);
-  await expect(page.getByRole("region", { name: "About Quant" })).toBeVisible();
+  await expect(board(page)).toBeVisible();
   await expect(page.getByText("Paper trading only")).toBeVisible();
   await expect(page.getByRole("button", { name: /Theme:/i })).toBeVisible();
 
@@ -208,7 +246,7 @@ test("renders neutral unavailable gate on 404 (QUANT_ENABLED=false)", async ({ p
   await page.goto("/quant/");
   await expect(page.getByRole("heading", { name: "Quant is not available" })).toBeVisible();
   await expect(page.locator("header")).toHaveCount(0);
-  await expect(page.getByRole("region", { name: "About Quant" })).toBeVisible();
+  await expect(board(page)).toBeVisible();
   await expect(page.getByRole("heading", { level: 1, name: /waiting for you/i })).toHaveCount(0);
 });
 
