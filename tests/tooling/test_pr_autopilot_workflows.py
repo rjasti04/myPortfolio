@@ -93,12 +93,19 @@ def test_checkouts_never_persist_credentials(name):
 
 def test_orchestrator_runs_main_code_only():
     workflow = load(ORCHESTRATOR)
-    assert "pull_request" not in workflow["on"]
-    assert set(workflow["on"]) == {"workflow_run", "pull_request_target", "issues", "push", "schedule", "workflow_dispatch"}
+    assert set(workflow["on"]) == {"workflow_run", "issues", "push", "schedule", "workflow_dispatch"}
     for _job_id, _job, step in steps(workflow):
         if step.get("uses", "").startswith("actions/checkout@"):
             assert step["with"]["ref"] == "main"
             assert set(step["with"]["sparse-checkout"].split()) == {"scripts/pr_autopilot", ".github/pr-autopilot.json"}
+
+
+def test_no_workflow_uses_pull_request_target():
+    """GitHub blocks it in a public repository: each of its runs ended in `startup_failure`
+    and woke nothing. It is also the event that hands a token to a stranger's pull request."""
+    paths = sorted(WORKFLOWS.glob("*.y*ml"))
+    assert len(paths) >= 6
+    assert [p.name for p in paths if "pull_request_target" in load(p.name)["on"]] == []
 
 
 def test_orchestrator_wakes_on_the_right_workflows():
@@ -121,9 +128,20 @@ def test_reconciles_queue_and_are_never_cancelled():
 
 def test_reconcile_skips_forks_and_unlabelled_pull_requests():
     condition = load(ORCHESTRATOR)["jobs"]["reconcile"]["if"]
-    assert "head.repo.full_name == github.repository" in condition
     assert "head_repository.full_name == github.repository" in condition
     assert f"'{LABEL}'" in condition and "vars.PR_AUTOPILOT_MODE" in condition
+    relay = load(WAKE)["jobs"]["wake"]["if"]
+    assert "head.repo.full_name == github.repository" in relay and "base.ref == 'main'" in relay
+    assert f"'{LABEL}'" in relay and "vars.PR_AUTOPILOT_MODE" in relay
+
+
+def test_orchestrator_follows_only_a_wake_that_ran():
+    """A Wake run is skipped for every pull request without the label."""
+    condition = " ".join(load(ORCHESTRATOR)["jobs"]["reconcile"]["if"].split())
+    assert ("(github.event.workflow_run.name != 'PR Autopilot Wake' "
+            "|| github.event.workflow_run.conclusion == 'success')") in condition
+    relayed = set(load(WAKE)["on"])
+    assert relayed == set(re.findall(r"workflow_run\.event == '(\w+)'", condition))
 
 
 def test_wake_relay_has_no_power():
@@ -131,11 +149,22 @@ def test_wake_relay_has_no_power():
     assert workflow["permissions"] == {}
     text = (WORKFLOWS / WAKE).read_text()
     assert "secrets." not in text and "actions/checkout" not in text and "github.token" not in text
-    assert set(workflow["on"]) == {"pull_request_review", "pull_request_review_comment"}
+    assert set(workflow["on"]) == {"pull_request", "pull_request_review", "pull_request_review_comment"}
     # An unquoted " #" in a plain YAML scalar starts a comment and silently
     # truncates the command; the whole message must survive parsing.
     (step,) = workflow["jobs"]["wake"]["steps"]
     assert step["run"].strip().endswith("when this run completes.\"")
+
+
+def test_wake_relay_covers_pull_request_events():
+    """`unlabeled` no longer carries the label in the pull request, only in the event."""
+    workflow = load(WAKE)
+    assert workflow["on"]["pull_request"] == {
+        "branches": ["main"],
+        "types": ["labeled", "unlabeled", "synchronize", "reopened", "ready_for_review", "closed"],
+    }
+    condition = workflow["jobs"]["wake"]["if"]
+    assert f"labels.*.name, '{LABEL}')" in condition and f"github.event.label.name == '{LABEL}'" in condition
 
 
 def test_agent_job_is_read_only_and_holds_the_key_in_one_step():

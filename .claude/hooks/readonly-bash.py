@@ -122,12 +122,15 @@ QUANT_OTHER_SCRIPTS = {"dev", "preview", "test:watch"}
 # only the ignored apps/admin/test-results/visual/.
 ADMIN_READ_SCRIPTS = QUANT_READ_SCRIPTS | {"test:dist", "test:visual"}
 ADMIN_OTHER_SCRIPTS = {"dev", "preview", "test:watch"}
-# The redesigned apps have Admin's scripts without the screenshots.
+# The redesigned apps and Hunter have Admin's scripts without the screenshots.
 SHELF_READ_SCRIPTS = QUANT_READ_SCRIPTS | {"test:dist"}
 SHELF_OTHER_SCRIPTS = {"dev", "preview", "test:watch"}
-# The packages `npm --prefix` may name, and what each may run.
+# The packages `npm --prefix` may name, and what each may run. The Portfolio's `test:visual`
+# writes only the ignored apps/portfolio/test-results/visual/, as Admin's does in its folder.
+# test_every_app_script_is_classified fails when apps/ gains a package that is not here.
 APP_READ_SCRIPTS = {"apps/quant": QUANT_READ_SCRIPTS, "apps/admin": ADMIN_READ_SCRIPTS,
-                    "apps/shelf": SHELF_READ_SCRIPTS}
+                    "apps/shelf": SHELF_READ_SCRIPTS, "apps/hunter": SHELF_READ_SCRIPTS,
+                    "apps/portfolio": ADMIN_READ_SCRIPTS}
 NPM_TEST = {"test", "t", "tst"}
 # `help` is left out: with `--viewer=browser` it hands `--browser` to a shell.
 NPM_READERS = {"ls", "list", "ll", "la", "view", "v", "info", "show", "outdated",
@@ -403,7 +406,7 @@ def check_own_code(name: str, args: list[Word], shell: Shell) -> None:
     """A tool that runs code runs the repository's, and nothing a command adds to it."""
     starts = {shell.home, shell.home / "server"} if name == "alembic" else {shell.home}
     if not shell.places <= starts:
-        hint = ("; an app's scripts are `npm --prefix apps/quant run …`, or `apps/admin` or `apps/shelf`"
+        hint = ("; an app's scripts are `npm --prefix apps/<app> run …`"
                 if name == "npm" else "")
         refuse(f"`{name}` runs the code of the directory it starts in; run it from the repository root, "
                f"in a command with no other `cd`{hint}")

@@ -407,6 +407,48 @@ def test_unlabelled_pull_request_costs_one_read(world):
     assert [(m, p) for m, p, _l, _b in world.gh.calls] == [("GET", f"/repos/{REPO}/issues/9/labels")]
 
 
+def wake_run(world, sha: str, ref: str, path: str = ".github/workflows/pr-autopilot-wake.yml") -> dict:
+    """What GitHub sends once the relay has run for a pull request that is closed: it names none."""
+    return {"workflow_run": {"head_repository": {"full_name": REPO}, "head_sha": sha, "head_branch": ref,
+                             "path": path, "event": "pull_request", "pull_requests": []}}
+
+
+@pytest.mark.parametrize("merged, state", [(True, State.MERGED), (False, State.FAILED)], ids=["merged", "closed"])
+def test_a_closed_pull_request_is_found_from_its_wake_run(world, merged, state):
+    head = broken_pr(world)
+    fail_ci(world, 100, head)
+    world.reconcile(event=world.ci_finished(7, head))
+    pr = world.gh.pulls[7]
+    pr.update({"state": "closed", "merged": merged, "merge_commit_sha": "e" * 40 if merged else None})
+    # GitHub lists a commit's open and merged pull requests, not one that was closed.
+    world.reconcile(event=wake_run(world, head, pr["head"]["ref"]))
+    assert world.gh.ledger(7).state == state.value
+
+
+def test_a_closed_pull_request_is_found_beside_an_open_one_on_the_same_commit(world):
+    head = broken_pr(world)
+    fail_ci(world, 100, head)
+    world.reconcile(event=world.ci_finished(7, head))
+    pr = world.gh.pulls[7]
+    pr["state"] = "closed"
+    world.gh.add_pr(8, head, ref=pr["head"]["ref"], labels=())
+    world.reconcile(event=wake_run(world, head, pr["head"]["ref"]))
+    assert world.gh.ledger(7).state == State.FAILED.value and 8 not in world.gh.comments
+
+
+@pytest.mark.parametrize("change", [{"head_sha": "b" * 40}, {"path": ".github/workflows/ci.yml"}, {"head_branch": "other"},
+                                    {"event": "pull_request_review"}],
+                         ids=["another commit", "a CI run", "another branch", "a review"])
+def test_only_a_wake_run_names_a_closed_pull_request(world, change):
+    head = broken_pr(world)
+    pr = world.gh.pulls[7]
+    pr["state"] = "closed"
+    event = wake_run(world, head, pr["head"]["ref"])
+    event["workflow_run"] |= change
+    world.reconcile(event=event)
+    assert 7 not in world.gh.comments and world.gh.writes() == []
+
+
 def test_pr_body_has_required_sections(world):
     gh = world.gh
     gh.add_issue(5, title="Add a subtract function", body="We need sub(a, b).")

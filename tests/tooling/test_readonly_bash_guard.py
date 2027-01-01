@@ -136,6 +136,18 @@ REFUSED = [
     ("shelf preview server", "npm --prefix apps/shelf run preview"),
     ("a script only admin has, in shelf", "npm --prefix apps/shelf run test:visual"),
     ("shelf built tests, snapshot update", "npm --prefix apps/shelf run test:dist -- -u"),
+    ("hunter install", "npm --prefix apps/hunter install"),
+    ("hunter dev server", "npm --prefix apps/hunter run dev"),
+    ("hunter watcher", "npm --prefix apps/hunter run test:watch"),
+    ("a script only admin and portfolio have, in hunter", "npm --prefix apps/hunter run test:visual"),
+    ("hunter snapshot update", "npm --prefix apps/hunter test -- -u"),
+    ("hunter lint --fix", "npm --prefix apps/hunter run lint -- --fix"),
+    ("hunter e2e snapshot update", "npm --prefix apps/hunter run test:e2e -- --update-snapshots"),
+    ("portfolio ci", "npm --prefix apps/portfolio ci"),
+    ("portfolio preview server", "npm --prefix apps/portfolio run preview"),
+    ("portfolio built tests, snapshot update", "npm --prefix apps/portfolio run test:dist -- -u"),
+    ("portfolio screenshots with an argument", "npm --prefix apps/portfolio run test:visual -- theme"),
+    ("an app that does not exist", "npm --prefix apps/other test"),
     ("another prefix", "npm --prefix extension run lint"),
     ("an absolute prefix", "npm --prefix /tmp/elsewhere test"),
     ("a prefix after the script", "npm run lint --prefix /tmp/elsewhere"),
@@ -419,6 +431,17 @@ ALLOWED = [
     ("one shelf test", "npm --prefix apps/shelf test -- tests/unit/pages/cron.test.tsx"),
     ("shelf built tests", "npm --prefix apps/shelf run test:dist"),
     ("shelf e2e", "CHROMIUM_PATH=/opt/pw-browsers/chromium npm --prefix apps/shelf run test:e2e -- --trace off"),
+    ("hunter typecheck", "npm --prefix apps/hunter run typecheck"),
+    ("hunter lint", "npm --prefix apps/hunter run lint"),
+    ("one hunter test", "npm --prefix apps/hunter test -- tests/unit/page.tsx --reporter=dot"),
+    ("hunter build", "npm --prefix apps/hunter run build"),
+    ("hunter built tests", "npm --prefix apps/hunter run test:dist"),
+    ("hunter boundaries", "npm --prefix apps/hunter run check:boundaries"),
+    ("hunter e2e", "CHROMIUM_PATH=/opt/pw-browsers/chromium npm --prefix apps/hunter run test:e2e -- --trace off"),
+    ("portfolio test", "npm --prefix apps/portfolio test"),
+    ("portfolio build", "npm --prefix apps/portfolio run build"),
+    ("portfolio budget", "npm --prefix apps/portfolio run check:budget"),
+    ("portfolio comparison", "CHROMIUM_PATH=/opt/pw-browsers/chromium npm --prefix apps/portfolio run test:visual"),
     # The rule that a tool runs the repository's own code leaves these alone.
     ("npm test from an explicit root", f"cd {ROOT} && npm test"),
     ("npm test from the project directory", "cd \"$CLAUDE_PROJECT_DIR\" && npm test"),
@@ -558,6 +581,16 @@ def test_every_admin_script_is_classified() -> None:
     scripts = set(json.loads((ROOT / "apps/admin/package.json").read_text(encoding="utf-8"))["scripts"])
     assert guard.ADMIN_READ_SCRIPTS | guard.ADMIN_OTHER_SCRIPTS == scripts
     assert not guard.ADMIN_READ_SCRIPTS & guard.ADMIN_OTHER_SCRIPTS
+
+
+def test_every_app_script_is_classified() -> None:
+    """Hunter and the Portfolio were missing, so the verifier could not run their gates."""
+    guard = load_guard()
+    apps = {path.parent.relative_to(ROOT).as_posix(): set(json.loads(path.read_text(encoding="utf-8"))["scripts"])
+            for path in ROOT.glob("apps/*/package.json")}
+    assert set(guard.APP_READ_SCRIPTS) == set(apps)
+    for app, scripts in apps.items():
+        assert guard.APP_READ_SCRIPTS[app] | {"dev", "preview", "test:watch"} == scripts, app
 
 
 def test_every_shelf_script_is_classified() -> None:

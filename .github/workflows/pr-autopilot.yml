@@ -14,6 +14,9 @@ name: PR Autopilot
 # with `autopilot:merge`.
 #
 # Security model:
+# - Pull request and review events arrive through PR Autopilot Wake. GitHub starts
+#   those from the branch's copy of a workflow, and blocks `pull_request_target`,
+#   the event that would not, in public repositories.
 # - Every trigger here runs main's copy of this file and checks out only main's
 #   scripts/pr_autopilot and .github/pr-autopilot.json. No pull request code is
 #   checked out or executed in this workflow.
@@ -25,9 +28,6 @@ on:
   workflow_run:
     workflows: [CI, PR Autopilot Wake]
     types: [completed]
-  pull_request_target:
-    branches: [main]
-    types: [labeled, unlabeled, synchronize, reopened, ready_for_review, closed]
   issues:
     types: [labeled]
   push:
@@ -65,10 +65,6 @@ jobs:
           && (github.event.workflow_run.event == 'pull_request'
             || github.event.workflow_run.event == 'pull_request_review'
             || github.event.workflow_run.event == 'pull_request_review_comment'))
-        || (github.event_name == 'pull_request_target'
-          && github.event.pull_request.head.repo.full_name == github.repository
-          && (contains(github.event.pull_request.labels.*.name, 'autopilot')
-            || github.event.label.name == 'autopilot'))
         || (github.event_name == 'issues' && github.event.label.name == 'autopilot')
         || github.event_name == 'push'
         || github.event_name == 'schedule'
