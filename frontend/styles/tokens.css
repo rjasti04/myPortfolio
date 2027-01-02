@@ -40,7 +40,7 @@
    PART 1 - MIRROR OF THE LIVE TOKEN LAYER (styles.css)
    ========================================================================== */
 
-/* ---- Block 1 of 11: :root - 145 tokens + color-scheme ---- */
+/* ---- Block 1 of 12: :root - 144 tokens + color-scheme ---- */
 :root {
   /* Theme: the UA colour scheme */
   color-scheme: light;
@@ -224,8 +224,7 @@
   /* Touch target */
   --min-touch-target: 44px; /* n=82 */
 
-  /* Fixed chrome: bottom nav switch and bottom-left rail */
-  --mobile-bottom-nav: 0; /* js=2 */
+  /* Fixed chrome: bottom-left rail */
   --rail-inset-block: 30px; /* n=2 */
   --rail-inset-inline: 30px; /* n=2 */
   --rail-gap: 12px; /* n=1 */
@@ -237,7 +236,7 @@
   --chat-fab-clearance: calc(var(--chat-fab-offset) + var(--chat-fab-size) + var(--space-lg)); /* n=4 */
 }
 
-/* ---- Block 2 of 11: @media (width <=640px) :root - 1 token ---- */
+/* ---- Block 2 of 12: @media (width <=640px) :root - 1 token ---- */
 @media (width <=640px) {
   :root {
     /* Touch target */
@@ -245,7 +244,7 @@
   }
 }
 
-/* ---- Block 3 of 11: body.dark-theme - 47 tokens + color-scheme ---- */
+/* ---- Block 3 of 12: body.dark-theme - 47 tokens + color-scheme ---- */
 body.dark-theme {
   /* Theme: the UA colour scheme */
   color-scheme: dark;
@@ -326,7 +325,7 @@ body.dark-theme {
   --elev-4: 0 2px 4px rgb(0 0 0 / 55%), 0 24px 56px -12px rgb(0 0 0 / 75%);
 }
 
-/* ---- Block 4 of 11: body - 21 tokens ---- */
+/* ---- Block 4 of 12: body - 21 tokens ---- */
 body {
   /* Focus ring */
   --focus-ring: var(--accent-text); /* n=42 */
@@ -364,7 +363,7 @@ body {
   --glow-ring: 0 0 0 3px var(--accent-soft); /* n=3 */
 }
 
-/* ---- Block 5 of 11: @supports (color: oklch(from red l c h)) body - 1 token ---- */
+/* ---- Block 5 of 12: @supports (color: oklch(from red l c h)) body - 1 token ---- */
 @supports (color: oklch(from red l c h)) {
   body {
     /* Aliases for older names and theme-resolved tokens */
@@ -372,7 +371,7 @@ body {
   }
 }
 
-/* ---- Block 6 of 11: @media (width <=1150px) :root - 8 tokens ---- */
+/* ---- Block 6 of 12: @media (width <=1150px) :root - 8 tokens ---- */
 @media (width <=1150px) {
   :root {
     /* Layout: header and page padding */
@@ -381,15 +380,15 @@ body {
     --page-pad-block-start: 48px;
     --page-pad-inline: 14px;
 
-    /* Fixed chrome: bottom nav switch and bottom-left rail */
-    --mobile-bottom-nav-height: 0px; /* n=8 */
+    /* Fixed chrome: bottom bar and bottom-left rail */
+    --mobile-bottom-nav-height: 0px; /* n=12 */
     --rail-inset-block: calc(20px + var(--mobile-bottom-nav-height, 56px) + env(safe-area-inset-bottom, 0px));
     --rail-inset-inline: calc(20px + env(safe-area-inset-left, 0px));
     --scroll-to-top-size: 46px;
   }
 }
 
-/* ---- Block 7 of 11: @media (width <=640px) :root - 3 tokens ---- */
+/* ---- Block 7 of 12: @media (width <=640px) :root - 3 tokens ---- */
 @media (width <=640px) {
   :root {
     /* Layout: header and page padding */
@@ -401,7 +400,7 @@ body {
   }
 }
 
-/* ---- Block 8 of 11: @media (prefers-reduced-motion: reduce) :root - 6 tokens ---- */
+/* ---- Block 8 of 12: @media (prefers-reduced-motion: reduce) :root - 6 tokens ---- */
 @media (prefers-reduced-motion: reduce) {
   :root {
     /* Motion */
@@ -414,15 +413,15 @@ body {
   }
 }
 
-/* ---- Block 9 of 11: @media (pointer: coarse) :root - 1 token ---- */
+/* ---- Block 9 of 12: @media (pointer: coarse) :root - 1 token ---- */
 @media (pointer: coarse) {
   :root {
-    /* Fixed chrome: bottom nav switch and bottom-left rail */
+    /* Fixed chrome: bottom-left rail */
     --scroll-to-top-size: var(--min-touch-target);
   }
 }
 
-/* ---- Block 10 of 11: @media (prefers-contrast: more), (prefers-contrast: high) :root - 3 tokens ---- */
+/* ---- Block 10 of 12: @media (prefers-contrast: more), (prefers-contrast: high) :root - 3 tokens ---- */
 @media (prefers-contrast: more), (prefers-contrast: high) {
   :root {
     /* Colour: accent, secondary and data - fills, text variants, inks */
@@ -434,7 +433,7 @@ body {
   }
 }
 
-/* ---- Block 11 of 11: @media (prefers-contrast: more), (prefers-contrast: high) body.dark-theme - 4 tokens ---- */
+/* ---- Block 11 of 12: @media (prefers-contrast: more), (prefers-contrast: high) body.dark-theme - 4 tokens ---- */
 @media (prefers-contrast: more), (prefers-contrast: high) {
   body.dark-theme {
     /* Colour: accent, secondary and data - fills, text variants, inks */
@@ -447,14 +446,21 @@ body {
   }
 }
 
+/* ---- Block 12 of 12: @media (orientation: portrait) and (width <=1150px) :root - 1 token ---- */
+@media (orientation: portrait) and (width <=1150px) {
+  :root {
+    /* Fixed chrome: bottom bar and bottom-left rail */
+    --mobile-bottom-nav-height: calc(var(--header-height) + 10px);
+  }
+}
+
 /* ---- Not mirrored: scoped and runtime custom properties --------------------
    Declared on component selectors, so they are component API, not tokens:
    --header-height on header.scrolled, --reveal-delay on .reveal:nth-child(1)
    and its siblings, --home-shell-gap,
    --hero-frame-pad-block and --hero-frame-pad-inline, --card-pad-block and
-   --card-pad-inline on #resume .item, --route-shift, --header-action-size, --act-flow-cycle, the --ai-* layout set
-   on #ai, --bottom-nav-idle and --bottom-nav-active on .mobile-bottom-nav;
-   --auth-hang in auth-modal.css; --admin-*, --badge-ink and --log-ink in
+   --card-pad-inline on #resume .item, --route-shift, --header-action-size, --act-flow-cycle and the --ai-* layout set
+   on #ai; --auth-hang in auth-modal.css; --admin-*, --badge-ink and --log-ink in
    admin.css. Written by JS at runtime: --chip-a, --chip-b, --chip-c,
    --selected-color and --color-popover-top (js/theme-customizer.js),
    --stagger-delay (js/hero-title.js), --i and --h (js/chat.js), --ptr-travel

@@ -102,19 +102,138 @@ test.describe("on a wide screen", () => {
   });
 });
 
-test("on a phone the chat button is small, in the corner and clear of the page's end", async ({ page, isMobile }) => {
+test("on a phone the chat button is small, over the bar's corner and clear of the page's end", async ({
+  page,
+  isMobile,
+}) => {
   test.skip(!isMobile, "a wide screen has room beside the page");
   await page.goto("/#hobbies");
   await hydrated(page, "#chat-toggle-btn");
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
   const button = await box(page, "#chat-toggle-btn");
-  const { width, height } = await page.evaluate(() => ({ width: window.innerWidth, height: window.innerHeight }));
+  const bar = await box(page, ".mobile-bottom-nav");
   expect(button.width).toBe(48);
-  expect(width - button.right).toBeLessThanOrEqual(20);
-  expect(height - button.bottom).toBeLessThanOrEqual(20);
+  expect(bar.right - button.right).toBeLessThanOrEqual(20);
+  expect(bar.top - button.bottom).toBe(20);
   await expect
     .poll(async () => (await box(page, "#hobbies .section-next-bridge-link")).bottom)
     .toBeLessThan(button.top);
+});
+
+test.describe("on the narrowest phone, the bar at the foot of the screen", () => {
+  test.skip(({ isMobile }) => !isMobile, "a wide screen has the links in the header");
+  test.use({ viewport: { width: 320, height: 568 } });
+  test.beforeEach(async ({ page }) => {
+    await page.goto("/#resume");
+    await hydrated(page, "#resume h1");
+    await page.evaluate(() => window.scrollTo(0, 600));
+    await expect(page.locator("#scroll-to-top")).toBeVisible();
+  });
+
+  test("is the header's card over again, as far from the edges", async ({ page }) => {
+    const card = (selector: string) =>
+      page.locator(selector).evaluate((element) => {
+        const { backgroundColor, backgroundImage, border, borderRadius, boxShadow } = getComputedStyle(element);
+        return { backgroundColor, backgroundImage, border, borderRadius, boxShadow };
+      });
+    // Both fade to their denser fill once the page is scrolled.
+    await expect(async () => {
+      expect(await card(".mobile-bottom-nav")).toEqual(await card("header.scrolled"));
+    }).toPass({ timeout: 5_000 });
+    const header = await box(page, "header");
+    const bar = await box(page, ".mobile-bottom-nav");
+    expect([bar.left, bar.width, bar.height]).toEqual([header.left, header.width, header.height]);
+    expect(568 - bar.bottom).toBe(header.top);
+  });
+
+  test("has five targets that fill it from side to side", async ({ page }) => {
+    const names = await page.evaluate(() => {
+      const nav = document.querySelector(".mobile-bottom-nav")!;
+      const { left, top, height } = nav.getBoundingClientRect();
+      const [edge, column] = [7, (nav.clientWidth - 12) / 5];
+      const nameAt = (x: number, y: number) =>
+        document
+          .elementFromPoint(left + edge + x, top + y)
+          ?.closest("a, button")
+          ?.getAttribute("aria-label");
+      return Array.from({ length: 5 }, (_, index) =>
+        [2, column / 2, column - 2].flatMap((x) => [2, height - 2].map((y) => nameAt(index * column + x, y))),
+      );
+    });
+    expect(names).toEqual(
+      ["Home", "About", "Experience", "Apps", "More sections"].map((name) => Array<string>(6).fill(name)),
+    );
+  });
+
+  test("marks the section on show in the visitor's own high-contrast colors too", async ({ page }) => {
+    await page.emulateMedia({ forcedColors: "active" });
+    const colors = () =>
+      page.evaluate(() => {
+        const sample = document.body.appendChild(document.createElement("i"));
+        sample.style.cssText = "forced-color-adjust: none; background: Highlight; color: HighlightText";
+        return [document.querySelector(".mobile-bottom-nav .active")!, sample].map((element) => {
+          const { color, backgroundColor } = getComputedStyle(element);
+          return `${color} on ${backgroundColor}`;
+        });
+      });
+    await expect(async () => {
+      const [icon, selected] = await colors();
+      expect(icon).toBe(selected);
+    }).toPass({ timeout: 5_000 });
+  });
+
+  test("opens More over itself, clear of the corner buttons, with room for every name", async ({ page }) => {
+    await page.locator("#bottom-nav-more-toggle").tap();
+    const panel = ".bottom-nav-sheet";
+    await expect
+      .poll(async () => near((await box(page, ".mobile-bottom-nav")).top - (await box(page, panel)).bottom, 8))
+      .toBe(true);
+    await expect(page.locator("#chat-toggle-btn")).toBeHidden();
+    await expect(page.locator("#scroll-to-top")).toBeHidden();
+    const [tiles, names] = [await boxes(page, `${panel} a`), await boxes(page, `${panel} .nav-label`)];
+    expect(tiles).toHaveLength(4);
+    for (const [index, tile] of tiles.entries()) expect(tile.right - names[index]!.right).toBeGreaterThanOrEqual(8);
+    const fits = await page
+      .locator(`${panel} .nav-label`)
+      .evaluateAll((labels) => labels.every((label) => label.scrollWidth <= label.clientWidth));
+    expect(fits).toBe(true);
+  });
+});
+
+test("the AI page's greeting starts at its top on a short phone, and scrolls", async ({ page, isMobile }) => {
+  test.skip(!isMobile, "it fits a wide screen");
+  await page.setViewportSize({ width: 390, height: 664 });
+  await page.goto("/#ai");
+  await hydrated(page, "#ai-page-input");
+  const top = async () => (await box(page, ".ai-hero-icon")).top - (await box(page, ".ai-content-area")).top;
+  await expect.poll(top).toBe(16);
+  await page.locator(".ai-content-area").evaluate((area) => area.scrollTo(0, area.scrollHeight));
+  const [lastStarter, area] = [
+    (await boxes(page, ".ai-empty-view button")).at(-1)!,
+    await box(page, ".ai-content-area"),
+  ];
+  expect(lastStarter.bottom).toBeLessThan(area.bottom);
+  await expect(page.locator("#ai-jump-btn")).toBeHidden();
+});
+
+test("Home fits the screen over the bar, without scrolling", async ({ page }) => {
+  // What a browser's own bars leave of a phone, and a tablet held upright.
+  for (const [width, height] of [
+    [320, 454],
+    [375, 553],
+    [390, 664],
+    [412, 732],
+    [768, 954],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    await page.goto("/");
+    await hydrated(page, "#home h1");
+    const screen = `${width}x${height}`;
+    expect(await pageHeight(page), screen).toBe(height);
+    await expect
+      .poll(async () => (await box(page, ".mobile-bottom-nav")).top - (await box(page, ".home-socials")).bottom, screen)
+      .toBeGreaterThanOrEqual(16);
+  }
 });
 
 test("on a phone a long terminal session leaves no blank page below it", async ({ page, isMobile }) => {

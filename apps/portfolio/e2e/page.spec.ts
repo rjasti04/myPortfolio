@@ -17,7 +17,9 @@ for (const { id } of SECTIONS) {
       await hydrated(page, "#keyboard-overlay");
       await expect(page.locator("main > section:visible")).toHaveCount(1);
       await expect(page.locator(`#${id}`)).toBeVisible();
-      await expect(page.locator("#nav-menu a[aria-current=page]")).toHaveAttribute("href", `#${id}`);
+      for (const nav of ["#nav-menu", ".mobile-bottom-nav"]) {
+        await expect(page.locator(`${nav} a[aria-current=page]`)).toHaveAttribute("href", `#${id}`);
+      }
     }
     expect(await accessibilityProblems(page)).toEqual([]);
     expect(problems).toEqual([]);

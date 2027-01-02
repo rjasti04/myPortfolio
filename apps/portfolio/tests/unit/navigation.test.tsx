@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { goToHash, setMedia } from "./browser";
@@ -10,10 +10,11 @@ async function openPage(hash = "") {
     <link rel="canonical" href="https://rjasti.com/">
     <meta property="og:url" content="https://rjasti.com/">`;
   window.history.replaceState(null, "", `/${hash}`);
-  const [{ startRouter }, { Header }, { Section }, { RouteAnnouncer }, { default: AfterLoad }, overlay] =
+  const [{ startRouter }, { Header }, { BottomNav }, { Section }, { RouteAnnouncer }, { default: AfterLoad }, overlay] =
     await Promise.all([
       import("@/app/route"),
       import("@/app/Header"),
+      import("@/app/BottomNav"),
       import("@/components/Section"),
       import("@/app/RouteAnnouncer"),
       import("@/app/AfterLoad"),
@@ -25,6 +26,7 @@ async function openPage(hash = "") {
       <>
         <RouteAnnouncer />
         <Header />
+        <BottomNav />
         <main>
           <Section id="home">Home view</Section>
           <Section id="apps">Apps view</Section>
@@ -42,7 +44,10 @@ async function openPage(hash = "") {
 }
 
 const section = (id: string) => document.getElementById(id) as HTMLElement;
-const link = (name: string) => within(screen.getByRole("navigation")).getByRole("link", { name });
+/** The stylesheet shows one of the two, which these tests do without. */
+const inHeader = () => screen.getByRole("navigation", { name: "Primary" });
+const inBar = () => screen.getByRole("navigation", { name: "Sections" });
+const link = (name: string, nav = inHeader()) => within(nav).getByRole("link", { name });
 const canonical = () => document.querySelector("link[rel=canonical]")?.getAttribute("href");
 const ogUrl = () => document.querySelector("meta[property='og:url']")?.getAttribute("content");
 
@@ -231,7 +236,7 @@ describe("the menu on a narrow screen", () => {
     const user = await openPage();
     await user.click(menuButton());
     expect(menuButton()).toHaveAttribute("aria-expanded", "true");
-    expect(screen.getByRole("navigation")).toHaveClass("show-menu");
+    expect(inHeader()).toHaveClass("show-menu");
     expect(screen.getByRole("button", { name: "Close navigation menu" })).toHaveFocus();
     expect(document.body).toHaveClass("nav-open", "modal-scroll-locked");
 
@@ -249,13 +254,13 @@ describe("the menu on a narrow screen", () => {
     await user.keyboard("{Escape}");
     expect(document.getElementById("keyboard-overlay")).not.toHaveClass("active");
     expect(menuButton()).toHaveAttribute("aria-expanded", "true");
-    expect(screen.getByRole("navigation")).toContainElement(document.activeElement as HTMLElement);
+    expect(inHeader()).toContainElement(document.activeElement as HTMLElement);
   });
 
-  it("closes on a click outside, on a link, and when the screen widens", async () => {
+  it("closes on a click outside, on a link, and when the screen widens or is turned upright", async () => {
     setMedia("compact", true);
     const user = await openPage();
-    const nav = screen.getByRole("navigation");
+    const nav = inHeader();
     await user.click(menuButton());
     await user.click(screen.getByText("Home view"));
     expect(nav).not.toHaveClass("show-menu");
@@ -268,6 +273,84 @@ describe("the menu on a narrow screen", () => {
     await user.click(menuButton());
     setMedia("compact", false);
     expect(nav).not.toHaveClass("show-menu");
+
+    setMedia("compact", true);
+    await user.click(menuButton());
+    setMedia("bottomNav", true);
+    expect(nav).not.toHaveClass("show-menu");
+    expect(document.body).not.toHaveClass("nav-open");
+    expect(document.body).not.toHaveClass("modal-scroll-locked");
+  });
+});
+
+describe("the bar on an upright phone or tablet", () => {
+  const more = () => screen.getByRole("button", { name: "More sections" });
+  const panel = () => document.getElementById("bottom-nav-more-menu") as HTMLElement;
+  const links = (nav: HTMLElement) => within(nav).getAllByRole("link");
+
+  it("has four sections as icons, each with its name, and the header's others behind More", async () => {
+    setMedia("hover", true);
+    const user = await openPage();
+    expect(links(inBar()).map((item) => item.title)).toEqual(["Home", "About", "Experience", "Apps"]);
+    for (const item of links(inBar())) expect([item.textContent, item.ariaLabel]).toEqual(["", item.title]);
+
+    await user.click(more());
+    expect(links(panel()).map((item) => item.textContent)).toEqual(["Hobbies", "Activity", "AI", "Contact"]);
+    const addresses = (nav: HTMLElement) => links(nav).map((item) => item.getAttribute("href"));
+    expect(addresses(inBar()).sort()).toEqual(addresses(inHeader()).sort());
+    // The numbers belong to a keyboard.
+    expect(inHeader().querySelectorAll("kbd")).toHaveLength(8);
+    expect(inBar().querySelector("kbd")).toBeNull();
+  });
+
+  it("leads to a section, and marks it in both navigations", async () => {
+    const user = await openPage();
+    await user.click(link("Apps", inBar()));
+    expect(section("apps")).toHaveClass("active");
+    for (const nav of [inBar(), inHeader()]) {
+      expect(nav.querySelectorAll(".active")).toHaveLength(1);
+      expect(link("Apps", nav)).toHaveClass("active");
+      expect(link("Apps", nav)).toHaveAttribute("aria-current", "page");
+      expect(link("Home", nav)).not.toHaveAttribute("aria-current");
+    }
+  });
+
+  it("opens More with focus inside, dims the page, and closes it on Escape", async () => {
+    const user = await openPage();
+    await user.click(more());
+    expect(more()).toHaveAttribute("aria-expanded", "true");
+    expect(document.body).toHaveClass("dropdown-open");
+    await waitFor(() => expect(link("Hobbies", inBar())).toHaveFocus());
+    await user.tab({ shift: true });
+    expect(link("Contact", inBar())).toHaveFocus();
+    await user.tab();
+    expect(link("Hobbies", inBar())).toHaveFocus();
+
+    await user.keyboard("{Escape}");
+    expect(more()).toHaveAttribute("aria-expanded", "false");
+    expect(more()).toHaveFocus();
+    expect(panel()).toHaveAttribute("aria-hidden", "true");
+    expect(document.body).not.toHaveClass("dropdown-open");
+  });
+
+  it("closes More on a second tap, outside it, on a section, and when the phone is turned", async () => {
+    setMedia("bottomNav", true);
+    const user = await openPage();
+    for (const close of [
+      () => user.click(more()),
+      () => user.click(screen.getByText("Home view")),
+      async () => setMedia("bottomNav", false),
+      () => user.click(link("Contact", panel())),
+      () => user.click(link("Contact", panel())),
+    ]) {
+      await user.click(more());
+      expect(more()).toHaveAttribute("aria-expanded", "true");
+      await close();
+      expect(more()).toHaveAttribute("aria-expanded", "false");
+      expect(document.body).not.toHaveClass("dropdown-open");
+    }
+    expect(section("contact")).toHaveClass("active");
+    expect(panel().querySelector(".active")).toHaveTextContent("Contact");
   });
 });
 

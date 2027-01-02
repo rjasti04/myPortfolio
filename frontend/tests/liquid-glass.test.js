@@ -206,6 +206,22 @@ test("R6: content cards borrow the rim and keep their measured fills", () => {
   assert.equal(value(`${DARK} .skill-group:hover`, "box-shadow"), undefined, "dark restates a literal shadow");
 });
 
+test("the bottom bar is the header's card, at rest, over content and in the dark", () => {
+  const SURFACE = ["background", "backdrop-filter", "border", "border-radius", "box-shadow", "z-index"];
+  for (const [header, bar, properties] of [
+    ["header", ".mobile-bottom-nav", SURFACE],
+    ["header.scrolled", "header.scrolled + .mobile-bottom-nav", ["background", "border-color", "box-shadow"]],
+    [`${DARK} header`, `${DARK} .mobile-bottom-nav`, ["box-shadow"]],
+    [`${DARK} header.scrolled`, `${DARK} header.scrolled + .mobile-bottom-nav`, ["box-shadow"]],
+  ]) {
+    for (const property of properties) {
+      assert.ok(value(header, property), `${header} has no ${property}`);
+      assert.equal(value(bar, property), value(header, property), `${bar} ${property}`);
+    }
+  }
+  assert.equal(value(".mobile-bottom-nav", "height"), "var(--header-height)");
+});
+
 test("R7: controls spring on --ease-press and compress under a press", () => {
   for (const sel of [".header-icon-btn", ".home-btn", ".btn", "#nav-menu a"]) {
     assert.match(
@@ -382,6 +398,8 @@ test("A9: every control state that paints a fill wears the rim; one without a fi
     ["#nav-menu a.active", ""],
     ["#nav-menu a.active", SHEET],
     ["#nav-menu a:not(.active):hover", ""],
+    [".bottom-nav-sheet a.active", SHEET],
+    [".mobile-bottom-nav .is-open > button", ""],
     [".header-icon-btn:hover", ""],
     [".nav-user-profile:hover", ""],
     [".dropdown-panel-close", ""],
@@ -448,6 +466,7 @@ test("A11: reduced motion flattens every spring and the icon nudges", () => {
     ".app-tile",
     ".header-icon-btn",
     "#nav-menu a",
+    ".bottom-nav-sheet a",
     ".home-btn",
     ".home-social",
     ".btn",

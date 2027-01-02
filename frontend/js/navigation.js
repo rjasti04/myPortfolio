@@ -1,4 +1,4 @@
-import { compactViewport, mobileDevice, prefersReducedMotion, supportsHover } from "./config.js";
+import { bottomNavViewport, compactViewport, mobileDevice, prefersReducedMotion, supportsHover } from "./config.js";
 import {
   bindBackdropDismiss,
   dismissLayersOnNavigate,
@@ -110,7 +110,7 @@ function setMobileMenuState(isOpen) {
 
   // Focus management, which this panel was the only one on the site to lack -
   // js/modal.js, the header dropdowns and the command palette all have it,
-  // and on a phone THIS is the navigation. Opening it left focus on the
+  // and on a narrow screen THIS is the navigation. Opening it left focus on the
   // hamburger behind a scrim; closing it dropped focus entirely.
   if (isOpen && !wasOpen) {
     document.getElementById("nav-menu-close")?.focus();
@@ -253,7 +253,6 @@ let routeTransitionId = 0;
 
 const MOBILE_HINT_STORAGE = "rj-mobile-hint-seen";
 let mobileHintEl = null;
-let mobileBottomNavEl = null;
 let hashSyncWindow = null;
 const onHashOrPopState = () => syncSectionWithHash();
 let mobileHintDismissed = false;
@@ -340,7 +339,6 @@ function renderSection(target, afterRender, { focusSection = true } = {}) {
   if (routeSyncedOnce && mobileHintEl) dismissMobileWayfindingHint();
   clearBootTarget();
   window.AppLogic.setActiveSection(target, sections, navLinks);
-  updateMobileNavActive(target);
   applyRouteMeta(target);
   // Dismiss route-scoped layers (the chat widget) here rather than at the top
   // of setActiveSection: back/forward and setActiveSection both pass through
@@ -479,7 +477,7 @@ export function syncSectionWithHash(hash = window.location.hash) {
  *
  * Split out of initNavigation so a standalone page that carries a copy of the
  * SPA header - the old /admin page did - can drive it without the section router, whose links,
- * hash sync, bottom bar and swipe gestures only mean something inside the SPA.
+ * hash sync and swipe gestures only mean something inside the SPA.
  * initNavigation still calls this first, so the SPA behaves exactly as before.
  */
 export function initHeaderControls() {
@@ -620,8 +618,13 @@ export function initHeaderControls() {
     }
   });
 
-  if (typeof compactViewport.addEventListener === "function") {
-    compactViewport.addEventListener("change", () => setMobileMenuState(false));
+  // The header's menu and the bottom bar's also close when a screen is turned: one navigation
+  // takes over from the other there, and an open panel would leave its scrim behind.
+  for (const viewport of [compactViewport, bottomNavViewport]) {
+    viewport.addEventListener?.("change", () => {
+      setMobileMenuState(false);
+      if (document.querySelector(".mobile-bottom-nav .is-open")) closeAllDropdowns();
+    });
   }
 
   // Compact header on scroll
@@ -644,6 +647,7 @@ export function initHeaderControls() {
 
 export function initNavigation() {
   initHeaderControls();
+  // The header's links and the bottom bar's. The stylesheet shows one set at a time.
   navLinks = Array.from(document.querySelectorAll("nav a[data-target]"));
   sections = Array.from(document.querySelectorAll("main section"));
 
@@ -685,8 +689,6 @@ export function initNavigation() {
   // next. See the SECTION ROUTER region for the pair of rules.
   document.documentElement.classList.add("nav-ready");
 
-  // Initialize mobile bottom navigation and first-visit mobile wayfinding hint
-  initMobileBottomNav();
   initMobileWayfindingHint();
 
   // Swipe navigation, phones only.
@@ -761,8 +763,11 @@ export function initNavigation() {
   onOffline(showOfflineBanner);
   onOnline(hideOfflineBanner);
 
-  // Feature 4: Keyboard shortcut hints on nav links
-  const visibleNavLinks = navLinks.filter((link) => !link.hasAttribute("hidden") && link.style.display !== "none");
+  // Feature 4: Keyboard shortcut hints on nav links. The bottom bar repeats the header's
+  // links, so it is left out: a number names one section.
+  const visibleNavLinks = navLinks.filter(
+    (link) => !link.closest(".mobile-bottom-nav") && !link.hasAttribute("hidden") && link.style.display !== "none",
+  );
 
   if (supportsHover.matches) {
     visibleNavLinks.forEach((link, index) => {
@@ -850,112 +855,6 @@ export function initNavigation() {
   }
 }
 
-/**
- * True when the stylesheet says the bottom bar is switched on.
- *
- * The bar was built and appended on every load while `.mobile-bottom-nav` was
- * `display: none` at every width, so the JS and the CSS disagreed about
- * whether a whole navigation surface existed - and the comment below still
- * described it as the phone's primary navigation. The `--mobile-bottom-nav`
- * flag in the DESIGN TOKENS region is now the one switch both read.
- */
-function bottomNavEnabled() {
-  if (typeof getComputedStyle !== "function") return false;
-  const flag = getComputedStyle(document.documentElement).getPropertyValue("--mobile-bottom-nav").trim();
-  return flag === "1";
-}
-
-function initMobileBottomNav() {
-  if (!bottomNavEnabled()) return;
-
-  // Create mobile bottom navigation
-  const mobileNav = document.createElement("nav");
-  mobileNav.className = "mobile-bottom-nav";
-  mobileNav.setAttribute("aria-label", "Mobile navigation");
-
-  // Every section a visitor can reach, with the same icon, label, and order as
-  // the header nav - the About entry read "Home" behind a house icon here while
-  // the header called it "About" behind a person, so the two bars disagreed
-  // about what the first section was.
-  //
-  // NOTE: this bar is currently switched off (see bottomNavEnabled above); the
-  // centred hamburger is the phone navigation. The list is kept complete so
-  // that turning the flag back on restores a bar that already agrees with the
-  // header nav rather than one missing half its sections, which is what it
-  // used to be.
-  //
-  // Eight entries since Apps joined the header nav. At 320px, the narrowest
-  // width still worth supporting, `flex: 1 1 0` divides the bar into 40px
-  // columns - 36px of content box once padding is taken, and too narrow for
-  // "Activity" at the default label size. The <=380px block in the MOBILE
-  // BOTTOM NAV region drops the label ramp to fit. That block is now sized for
-  // eight and has no headroom left: a ninth entry needs an overflow affordance,
-  // not a further shrink.
-  //
-  // Portfolio is deliberately absent: its nav link is still `hidden` pending
-  // the decision recorded as BUG-02.
-  const navItems = [
-    { target: "home", icon: "fa-home", label: "Home" },
-    { target: "about", icon: "fa-user", label: "About" },
-    { target: "resume", icon: "fa-briefcase", label: "Experience" },
-    { target: "hobbies", icon: "fa-heart", label: "Hobbies" },
-    { target: "apps", icon: "fa-cubes", label: "Apps" },
-    { target: "activity", icon: "fa-chart-line", label: "Activity" },
-    { target: "ai", icon: "fa-robot", label: "AI" },
-    { target: "contact", icon: "fa-envelope", label: "Contact" },
-  ];
-
-  navItems.forEach((item) => {
-    const link = document.createElement("a");
-    link.href = `#${item.target}`;
-    link.dataset.target = item.target;
-    link.setAttribute("aria-label", item.label);
-    link.title = item.label;
-
-    const icon = document.createElement("i");
-    icon.className = `fas ${item.icon}`;
-    icon.setAttribute("aria-hidden", "true");
-    link.appendChild(icon);
-
-    link.addEventListener("click", (e) => {
-      e.preventDefault();
-      navigateToSection(item.target);
-      updateMobileNavActive(item.target);
-    });
-
-    mobileNav.appendChild(link);
-  });
-
-  document.body.appendChild(mobileNav);
-  mobileBottomNavEl = mobileNav;
-
-  // Set initial active state
-  const currentSection = document.querySelector("main section.active")?.id || "home";
-  updateMobileNavActive(currentSection);
-}
-
-function updateMobileNavActive(target) {
-  const mobileNav = mobileBottomNavEl?.isConnected ? mobileBottomNavEl : document.querySelector(".mobile-bottom-nav");
-  if (!mobileNav) return;
-  mobileBottomNavEl = mobileNav;
-
-  mobileNav.querySelectorAll("a").forEach((link) => {
-    const isActive = link.dataset.target === target;
-    link.classList.toggle("active", isActive);
-
-    // This bar is the whole navigation on a phone, and the current section was
-    // signalled only by colour and a 3px rule - nothing a screen reader could
-    // read. The header nav has carried aria-current since app-logic.js:13; the
-    // bar is built after initNavigation() captures `navLinks`, so it is not in
-    // that list and has to set it here.
-    if (isActive) {
-      link.setAttribute("aria-current", "page");
-    } else {
-      link.removeAttribute("aria-current");
-    }
-  });
-}
-
 function initSwipeGestures() {
   const sectionOrder = SECTION_ORDER;
 
@@ -971,7 +870,6 @@ function initSwipeGestures() {
       if (currentIndex !== -1 && currentIndex < sectionOrder.length - 1) {
         const nextSection = sectionOrder[currentIndex + 1];
         navigateToSection(nextSection);
-        updateMobileNavActive(nextSection);
       }
     },
     onSwipeRight: () => {
@@ -981,7 +879,6 @@ function initSwipeGestures() {
       if (currentIndex > 0) {
         const prevSection = sectionOrder[currentIndex - 1];
         navigateToSection(prevSection);
-        updateMobileNavActive(prevSection);
       }
     },
   });

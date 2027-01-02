@@ -2070,8 +2070,10 @@ body.dark-theme .chat-message.bot tr:nth-child(even) {
 }
 
 /* `display: flex` above out-specifies the UA's `[hidden] { display: none }`,
-   so the resting state has to be stated. */
-.ai-jump-btn[hidden] {
+   so the resting state has to be stated. An empty chat has no latest to jump
+   to either, though its greeting scrolls on a short screen. */
+.ai-jump-btn[hidden],
+.ai-main.empty-state .ai-jump-btn {
   display: none;
 }
 
@@ -2563,9 +2565,9 @@ body.dark-theme .chat-message.bot tr:nth-child(even) {
    --page-pad-inline, whose own override already drops it to #contact's 14px.
 
    The header is shorter here too and its sticky offset drops to 10px; flex
-   measures the first for itself, so it is not restated. The mobile bar is in
-   the shell rule's bottom padding via --mobile-bottom-nav-height - 0px while
-   the bar is hidden, and correct again the day it comes back. */
+   measures the first for itself, so it is not restated. The bottom bar is in
+   the shell rule's bottom padding via --mobile-bottom-nav-height, which is 0px
+   where there is none. */
 @media (width <=1150px) {
   .js-enabled main:has(> #ai.active) {
     --ai-gutter: 8px;
@@ -2587,6 +2589,15 @@ body.dark-theme .chat-message.bot tr:nth-child(even) {
   .js-enabled main:has(> #ai.active) {
     --ai-header-gap: 24px;
     --ai-gutter: 24px;
+  }
+}
+
+/* ── With the bottom bar ──
+   A phone then seldom has room for the whole greeting, and what overflows the
+   top cannot be scrolled to. So it starts there instead. */
+@media (orientation: portrait) and (width <=1150px) {
+  .ai-main.empty-state .ai-content-area {
+    justify-content: flex-start;
   }
 }
 

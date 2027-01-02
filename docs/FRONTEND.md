@@ -97,14 +97,23 @@ position closes that window at the source.
 
 The section list is duplicated in four places that have to move together: the
 `<section>` markup, the header nav rows above it (their order also sets the
-`1`–`8` keyboard shortcuts) — both in `index.html` — and, in
-`js/navigation.js`, the `navItems` array behind the mobile bottom bar and the
-`sectionOrder` array behind phone swipe navigation. The bottom bar is switched
-off (`--mobile-bottom-nav: 0`, `--mobile-bottom-nav-height: 0px`), so on
-viewports `<= 1150px` no `.mobile-bottom-nav` is built and the
-`.mobile-wayfinding-hint` stays hidden; setting the flag back to `1` restores
-icon-only links (`aria-label` and `title`, no text label). Sections `about` through `activity`
+`1`–`8` keyboard shortcuts) and the links of the bottom bar between the two — all
+in `index.html` — and, in `js/navigation.js`, the `SECTION_ORDER` array behind
+phone swipe navigation. Sections `about` through `activity`
 end with `.section-next-bridge` links stepping linearly to the next section.
+
+**Which navigation shows is the stylesheet's decision**, and never two at once:
+
+| Screen | Navigation |
+| :--- | :--- |
+| Wider than 1150px | The links in the header (`#nav-menu`) |
+| Taller than wide, up to 1150px: a phone or a tablet held upright | `.mobile-bottom-nav`, the header's card again at the foot of the screen: Home, About, Experience and Apps as icons (`aria-label` and `title`, no text label), and a More button whose panel has the other four by name. The header's menu button and its panel are gone |
+| Any other up to 1150px: a phone or a tablet on its side, a small window | The menu button in the middle of the header, which opens `#nav-menu` as a panel |
+
+The bar is plain markup above `<main>`, so it is there at first paint, works as
+fragment links without JavaScript, and the pre-boot router marks its current link along
+with the header's. More needs JavaScript and is `js-only`; without it every section is
+on the one page.
 
 **Head, in order:** meta CSP → viewport/robots/author/theme-color → Open Graph
 and Twitter cards → canonical → JSON-LD `Person` structured data → icons and
