@@ -6,6 +6,9 @@ export const CONTACT_PHONE = "+19802168513";
 export const prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 export const prefersDarkScheme = window.matchMedia("(prefers-color-scheme: dark)");
 export const compactViewport = window.matchMedia("(max-width: 1150px)");
+// Upright phones and tablets, where the stylesheet swaps the header's menu for the bar at the
+// foot of the screen (MOBILE BOTTOM NAV region).
+export const bottomNavViewport = window.matchMedia("(orientation: portrait) and (max-width: 1150px)");
 export const supportsHover = window.matchMedia("(hover: hover) and (pointer: fine)");
 // Phones only: coarse pointer (touch) AND narrow screen (≤768px).
 // iPads are typically 768px+ in portrait; laptops always have a fine pointer.

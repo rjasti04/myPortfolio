@@ -356,13 +356,6 @@
   /* Minimum Touch Target Size */
   --min-touch-target: 44px;
 
-  /* ---- Mobile bottom navigation: OFF ------------------------------------
-     Built by js/navigation.js only when this flag is 1. While it is 0 the
-     RESPONSIVE region sets --mobile-bottom-nav-height to 0px so nothing
-     reserves space for the bar, and the "use the bar below" wayfinding hint
-     stays hidden. To restore: flag 1, height 56px, hint display: flex. */
-  --mobile-bottom-nav: 0;
-
   /* ---- Bottom-left rail -------------------------------------------------
      Two fixed surfaces share this corner: .scroll-to-top at the base and the
      offline banner stacked above it. They used to carry independent hardcoded
@@ -772,11 +765,8 @@ body.modal-scroll-locked {
 /* #endregion */
 
 /* #region HEADER & NAVIGATION -----------------------------------------*/
-/* Dim & hide bottom navigation during open modal to avoid dual-navigation confusion */
-body.nav-open .mobile-bottom-nav,
-body.dropdown-open .mobile-bottom-nav,
+/* The bottom bar makes way for the command palette */
 body.cmd-palette-open .mobile-bottom-nav {
-  transform: translateY(100%);
   opacity: 0;
   pointer-events: none;
 }
@@ -835,6 +825,26 @@ body.dropdown-open .header-actions > *:not(.header-dropdown.is-open):not(.nav-au
   z-index: 1;
 }
 
+/* The header's card, and the bottom bar's: the same one at each end of the screen. */
+header,
+.mobile-bottom-nav {
+  box-sizing: border-box;
+  border-radius: var(--radius);
+  background: var(--glass-sheen), var(--glass-fill);
+  backdrop-filter: var(--glass-filter);
+  -webkit-backdrop-filter: var(--glass-filter);
+  border: 1px solid var(--sheen-edge);
+  box-shadow: var(--glass-rim), var(--elev-2);
+  z-index: 1000;
+  /* `height` is a layout property: transitioning it reflowed the document
+     on every scroll-state toggle. The shrink is now instant and only the
+     paint-only properties animate. */
+  transition:
+    box-shadow var(--motion-medium) var(--ease-standard),
+    background-color var(--motion-medium) var(--ease-standard),
+    border-color var(--motion-medium) var(--ease-standard);
+}
+
 /* Header & Nav */
 header {
   position: sticky;
@@ -844,7 +854,6 @@ header {
      left the header 325px wider than the content on each side at 1920px. */
   width: calc(min(1280px, 100%) - 2 * clamp(14px, 4vw, 56px));
   margin-inline: auto;
-  border-radius: var(--radius);
   height: var(--header-height);
   /* Symmetric, with the wordmark's optical inset carried on .header-left.
      The action icons on the right are 44px circles whose glyphs already sit
@@ -864,20 +873,6 @@ header {
   grid-template-columns: 1fr auto 1fr;
   align-items: center;
   gap: 16px;
-  box-sizing: border-box;
-  background: var(--glass-sheen), var(--glass-fill);
-  backdrop-filter: var(--glass-filter);
-  -webkit-backdrop-filter: var(--glass-filter);
-  border: 1px solid var(--sheen-edge);
-  box-shadow: var(--glass-rim), var(--elev-2);
-  z-index: 1000;
-  /* `height` is a layout property: transitioning it reflowed the document
-     on every scroll-state toggle. The shrink is now instant and only the
-     paint-only properties animate. */
-  transition:
-    box-shadow var(--motion-medium) var(--ease-standard),
-    background-color var(--motion-medium) var(--ease-standard),
-    border-color var(--motion-medium) var(--ease-standard);
   /* Layout containment makes the header the containing block of #nav-menu and
      .header-dropdown-menu, whose `position: fixed` mobile offsets are written
      against it. The header's backdrop-filter used to do that; without either,
@@ -892,6 +887,11 @@ header.scrolled {
      consumer of --header-height stay truthful after the shrink. */
   --header-height: 56px;
   height: var(--header-height);
+}
+
+/* The bar is the header's next sibling, so it follows along. */
+header.scrolled,
+header.scrolled + .mobile-bottom-nav {
   /* One rung deeper once content passes under the bar, as dark already does
      (--elev-3 -> --elev-4). This restated the rest value, so the box-shadow
      transition above animated nothing in light. */
@@ -902,11 +902,13 @@ header.scrolled {
 
 /* The fill and the edge follow the tokens; only the extra elevation rung the
    dark ground needs is left to say. */
-body.dark-theme header {
+body.dark-theme header,
+body.dark-theme .mobile-bottom-nav {
   box-shadow: var(--glass-rim), var(--elev-3);
 }
 
-body.dark-theme header.scrolled {
+body.dark-theme header.scrolled,
+body.dark-theme header.scrolled + .mobile-bottom-nav {
   box-shadow: var(--glass-rim), var(--elev-4);
 }
 
@@ -1245,6 +1247,7 @@ body.dark-theme header.scrolled {
 }
 
 #nav-menu a:focus-visible,
+.mobile-bottom-nav :focus-visible,
 .header-left:focus-visible,
 .logo-text:focus-visible,
 #theme-toggle:focus-visible,
@@ -3971,22 +3974,33 @@ body.dark-theme .home-portrait picture {
    because the 450px cap has taken over long before that.
 
    Re-measure C if the intro column gains or loses a row. The <=380px block
-   below trims the disciplines line for exactly that reason. */
+   below trims the disciplines line for exactly that reason.
+
+   The bottom bar stands on the foot of the view, so its height comes off the
+   ramp as well. It is 0px where there is no bar. */
 @media (width <=900px) {
   .home-portrait {
-    width: min(72vw, calc(82dvh - 331px), 450px);
+    width: min(72vw, calc(82dvh - 331px - var(--mobile-bottom-nav-height)), 450px);
   }
 }
 
 @media (width <=600px) {
   .home-portrait {
-    width: min(72vw, calc(82dvh - 300px), 450px);
+    width: min(72vw, calc(82dvh - 300px - var(--mobile-bottom-nav-height)), 450px);
   }
 }
 
 @media (width <=430px) {
   .home-portrait {
-    width: min(72vw, calc(82dvh - 285px), 450px);
+    width: min(72vw, calc(82dvh - 285px - var(--mobile-bottom-nav-height)), 450px);
+  }
+}
+
+/* On the shortest phones the ramp runs out. What it leaves under this height is a
+   thumbnail, so the name leads instead. */
+@media (orientation: portrait) and (height <=480px) {
+  .home-portrait {
+    display: none;
   }
 }
 
@@ -6768,7 +6782,8 @@ header.scrolled .logo-text:hover {
     scroll-padding-top: calc(var(--header-height) + 28px);
     /* Space reserved at <=1150px for the fixed .mobile-bottom-nav bar across
        main's bottom padding, #home's block padding, and .scroll-to-top's rail.
-       0px while the bar is off (--mobile-bottom-nav: 0); 56px when it is on. */
+       0px where the header's menu is the navigation; the MOBILE BOTTOM NAV
+       region sets the bar's height where there is one. */
     --mobile-bottom-nav-height: 0px;
 
     /* Bottom-left rail on a phone: a smaller button pulled in tighter, held
@@ -6833,18 +6848,20 @@ header.scrolled .logo-text:hover {
   }
 
   /* The base header's three-slot grid holds here: wordmark, navigation
-     control, action icons. On a phone the hamburger IS the navigation, so it
-     takes the centre column, and the two equal `1fr` side tracks centre it
-     against the pill rather than against whatever the two groups measure.
+     control, action icons. On a screen held sideways the hamburger IS the
+     navigation, so it takes the centre column, and the two equal `1fr` side
+     tracks centre it against the pill rather than against whatever the two
+     groups measure.
 
      `1fr` rather than `minmax(0, 1fr)` on purpose: the side tracks bottom out
-     at min-content, so on the narrowest phones - where the action row
+     at min-content, so on the narrowest screens - where the action row
      already exceeds half the pill - the icon row pushes the button off centre
      instead of overlapping it.
 
      #nav-menu is `position: fixed` at this width (see below) and so takes no
      grid slot; above 1150px it is the centre slot and the hamburger is
-     `display: none`. */
+     `display: none`. An upright screen has neither: the MOBILE BOTTOM NAV
+     region puts the bar there instead. */
   header {
     /* Tighter than the desktop's 8px; the wordmark keeps its optical inset
        on .header-left, which a grid needs for the same reason as above. */
@@ -7008,7 +7025,9 @@ header.scrolled .logo-text:hover {
     list-style: none;
   }
 
-  #nav-menu a {
+  /* One tile, in this menu and in the bottom bar's. */
+  #nav-menu a,
+  .bottom-nav-sheet a {
     width: 100%;
     box-sizing: border-box;
     display: flex;
@@ -7034,11 +7053,13 @@ header.scrolled .logo-text:hover {
       color var(--motion-base) var(--ease-standard);
   }
 
-  #nav-menu a:active {
+  #nav-menu a:active,
+  .bottom-nav-sheet a:active {
     transform: scale(0.98);
   }
 
-  #nav-menu a.active {
+  #nav-menu a.active,
+  .bottom-nav-sheet a.active {
     background: var(--accent-soft);
     color: var(--accent-text);
     border-color: var(--accent-mild);
@@ -7047,14 +7068,16 @@ header.scrolled .logo-text:hover {
   }
 
   #nav-menu a:not(.active):hover,
-  #nav-menu a:not(.active):focus-visible {
+  #nav-menu a:not(.active):focus-visible,
+  .bottom-nav-sheet a:not(.active):is(:hover, :focus-visible) {
     border-color: var(--accent-mild);
     background: var(--accent-soft);
     color: var(--accent-text);
     transform: translateY(-1px);
   }
 
-  #nav-menu .nav-icon {
+  #nav-menu .nav-icon,
+  .bottom-nav-sheet .nav-icon {
     font-size: var(--text-sm);
     width: 32px;
     height: 32px;
@@ -7078,11 +7101,13 @@ header.scrolled .logo-text:hover {
       color var(--motion-base) var(--ease-standard);
   }
 
-  body.dark-theme #nav-menu .nav-icon {
+  body.dark-theme #nav-menu .nav-icon,
+  body.dark-theme .bottom-nav-sheet .nav-icon {
     background: rgba(255, 255, 255, 0.05);
   }
 
-  #nav-menu a.active .nav-icon {
+  #nav-menu a.active .nav-icon,
+  body .bottom-nav-sheet a.active .nav-icon {
     background: var(--accent-fill);
     color: var(--on-accent);
     border-color: var(--accent-fill);
@@ -7102,7 +7127,8 @@ header.scrolled .logo-text:hover {
     position: static;
   }
 
-  #nav-menu .nav-label {
+  #nav-menu .nav-label,
+  .bottom-nav-sheet .nav-label {
     font-size: var(--text-sm);
     font-weight: 600;
     flex: 1;
@@ -7426,6 +7452,7 @@ header.scrolled .logo-text:hover {
     .app-tile,
     .header-icon-btn,
     #nav-menu a,
+    .bottom-nav-sheet a,
     .home-btn,
     .home-social,
     .btn,
@@ -7481,11 +7508,11 @@ header.scrolled .logo-text:hover {
 
   /* Dismiss controls, brought up to the --min-touch-target contract.
      Every one of these is a secondary "x" and they ranged from 32px to 40px -
-     the nav-menu close being the one that matters most, since on a phone the
-     nav menu IS the primary navigation surface. Only the box grows; each is
-     already a centring flex container, so the glyph does not move or resize.
-     Keyed on the pointer rather than a width breakpoint so a touch laptop and
-     a tablet in landscape are covered too. */
+     the nav-menu close being the one that matters most, since on a phone held
+     sideways the nav menu IS the primary navigation surface. Only the box
+     grows; each is already a centring flex container, so the glyph does not
+     move or resize. Keyed on the pointer rather than a width breakpoint so a
+     touch laptop and a tablet in landscape are covered too. */
   .dropdown-panel-close,
   .nav-menu-close,
   .auth-modal-close,
@@ -7557,6 +7584,7 @@ header.scrolled .logo-text:hover {
   .toast-container,
   .header-actions,
   .hamburger-btn,
+  .mobile-bottom-nav,
   .pdf-modal {
     display: none !important;
   }
@@ -8705,8 +8733,17 @@ section:focus {
 }
 
 ::view-transition-old(root),
-::view-transition-new(root) {
+::view-transition-new(root),
+::view-transition-old(bottom-nav),
+::view-transition-new(bottom-nav) {
   animation-duration: var(--motion-base);
+}
+
+/* The bottom bar is a layer of its own, over both sections. In the root snapshot
+   the incoming one, which is taller than the screen, would cover it until the
+   slide ends, on every tap of the bar. */
+::view-transition-group(bottom-nav) {
+  z-index: 1;
 }
 
 ::view-transition-old(route-out) {
@@ -8788,11 +8825,8 @@ section:focus {
     gap: 2px;
   }
 
-  /* A filled capsule, the one in the bar. On a phone the centre slot is not
-     perceived by position alone - at 390px the hamburger sat 127.5px from
-     the wordmark and 42.8px from the palette, so proximity grouped it with
-     the icons as a fourth one. A different kind of object groups by
-     similarity instead. The wash is the phone menu's "current" wash, so it
+  /* A filled capsule, the one in the bar, so that it does not read as a fourth
+     icon of the row beside it. The wash is the menu's "current" wash, so it
      adds no vocabulary. 54.4 x 44px; ≤375px narrows it to a disc. */
   .hamburger-btn {
     display: flex;
@@ -9346,44 +9380,158 @@ body.shortcut-keys-off nav .nav-shortcut {
 /* #endregion */
 
 /* #region MOBILE BOTTOM NAV & MOBILE FIXES ----------------------------*/
-/* Mobile Bottom Navigation */
+/* ── The bottom bar ──
+   The header's twin at the foot of an upright phone or tablet, in place of the
+   header's menu: its card (HEADER & NAVIGATION region), its height and side
+   margins, and its .header-icon-btn. Four sections, and the rest in a panel that
+   is the header's turned over. It is in index.html, so it is there at first
+   paint, and inside .layout as the header is, so a scrim covers it too. */
 .mobile-bottom-nav {
-  /* Idle glyphs are the header's action-icon colour, so the two bars agree on
-     what an untapped icon looks like. The current section drops to the
-     theme's plain ink - black on light, white on dark - which reads as "you
-     are here" instead of as an eighth accent glyph in a row of seven. */
-  --bottom-nav-idle: var(--accent-text);
-  --bottom-nav-active: #000;
-
   display: none;
   position: fixed;
-  bottom: 0;
-  left: 0;
-  right: 0;
-  height: var(--mobile-bottom-nav-height, 56px);
-  /* Dormant, but on the material like the rest of the floating layer, so it
-     comes back already matching the header and every fallback reaches it. */
-  background: var(--glass-sheen), var(--glass-fill);
-  backdrop-filter: var(--glass-filter);
-  -webkit-backdrop-filter: var(--glass-filter);
-  border-top: 1px solid var(--sheen-edge);
+  inset-inline: 12px;
+  /* The header's own gap, or the home indicator's strip where that is deeper. */
+  bottom: max(10px, env(safe-area-inset-bottom, 0px));
+  height: var(--header-height);
+  padding: 0 6px;
+  align-items: center;
+  justify-content: space-around;
+  /* See ::view-transition-group(bottom-nav) in the SECTION ROUTER region. */
+  view-transition-name: bottom-nav;
+  --header-action-size: 44px;
+}
+
+/* A fifth of the bar is the target, not the disc alone: 38px is the margins, the
+   padding and the edge, and the five discs are 220px. */
+.mobile-bottom-nav .header-icon-btn {
+  position: relative;
+}
+
+.mobile-bottom-nav .header-icon-btn::after {
+  content: "";
+  position: absolute;
+  inset: -4px calc((100vw - 38px - 220px) / -10);
+}
+
+/* A touch screen keeps :hover on what was tapped last, which is soon not where you
+   are. :where() holds the weight down, so that the rule under this one wins. */
+@media (hover: none) {
+  .mobile-bottom-nav .header-icon-btn:where(:hover:not(:active)) {
+    transform: none;
+    background: transparent;
+    border-color: transparent;
+    box-shadow: none;
+  }
+}
+
+/* Where you are, drawn as the header draws a button in use. More stands in for its
+   own sections, and has the mark to itself while it is open. :where() again: the
+   contrast rules below have to win too. */
+.mobile-bottom-nav:where(:not(:has(.is-open))) :is(.header-icon-btn.active, .header-dropdown:has(.active) > button),
+.mobile-bottom-nav .is-open > button {
+  background: var(--accent-soft);
+  border-color: var(--accent-mild);
+  box-shadow: var(--glass-rim);
+}
+
+/* The font has the upright one only. */
+.mobile-bottom-nav .fa-ellipsis-v {
+  rotate: 90deg;
+}
+
+.mobile-bottom-nav .header-dropdown {
+  position: static;
+}
+
+/* Over its button, where the screen is wider than the panel. */
+.mobile-bottom-nav .header-dropdown-menu {
+  position: absolute;
+  top: auto;
+  bottom: calc(100% + 8px);
+  max-width: 440px;
+  margin-right: 0;
+  transform: translateY(12px) scale(0.98);
+}
+
+.bottom-nav-sheet {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-sm);
+  /* A panel's deep shadow falls downward, and here that is on the bar. */
+  box-shadow: var(--glass-rim), var(--elev-2);
+}
+
+/* Two to a row, so the longest label needs the room at 320px. */
+.bottom-nav-sheet a {
+  gap: var(--space-sm);
+  padding-inline: 10px;
+}
+
+/* The scrim belongs to whichever card has the panel open, and the other goes under it. */
+.mobile-bottom-nav:has(.is-open) {
+  z-index: 1300;
+}
+
+header:has(+ .mobile-bottom-nav .is-open) {
   z-index: 1000;
-  padding: 6px 0;
-  box-shadow: 0 -8px 32px 0 rgba(0, 0, 0, 0.08);
-  transition:
-    transform var(--motion-base) var(--ease-standard),
-    opacity var(--motion-base) var(--ease-standard),
-    background-color var(--motion-medium) var(--ease-standard),
-    border-color var(--motion-medium) var(--ease-standard);
 }
 
-body.dark-theme .mobile-bottom-nav {
-  --bottom-nav-active: #fff;
-
-  border-top: 1px solid rgba(255, 255, 255, 0.12);
-  box-shadow: 0 -8px 32px 0 rgba(0, 0, 0, 0.4);
+@media (prefers-contrast: more), (prefers-contrast: high) {
+  .mobile-bottom-nav :is(.header-icon-btn.active, .header-dropdown:has(.active) > button) {
+    border: 2px solid currentColor;
+  }
 }
 
+/* Forced colours blank the disc's wash and draw every border alike. Left to adjust
+   this, the browser also puts a plate behind the glyph, in the glyph's own colour. */
+@media (forced-colors: active) {
+  .mobile-bottom-nav :is(.header-icon-btn.active, .header-dropdown:has(.active) > button) {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+}
+
+/* js/config.js has the same query as `bottomNavViewport`. A screen that is wider
+   than tall - a phone on its side, a small window - keeps the header's menu,
+   because height is what it lacks. Above 1150px the header has room for the
+   links themselves. */
+@media (orientation: portrait) and (width <=1150px) {
+  :root {
+    /* The bar and the gap under it. */
+    --mobile-bottom-nav-height: calc(var(--header-height) + 10px);
+    /* What the keyboard focuses is scrolled clear of the bar. */
+    scroll-padding-bottom: calc(var(--mobile-bottom-nav-height) + var(--space-lg) + env(safe-area-inset-bottom, 0px));
+  }
+
+  .mobile-bottom-nav {
+    display: flex;
+  }
+
+  #nav-menu,
+  .hamburger-btn {
+    display: none;
+  }
+
+  /* Two slots are left: the wordmark and the actions. */
+  header {
+    grid-template-columns: 1fr auto;
+  }
+
+  /* These do not fit between the bar and the chat button, so they stand over it. */
+  .toast-container,
+  .update-banner {
+    bottom: var(--chat-fab-clearance);
+  }
+
+  /* The corner buttons are over the scrim, and More's panel opens where they are. */
+  body:has(.mobile-bottom-nav .is-open) :is(.chat-widget, .scroll-to-top) {
+    visibility: hidden;
+  }
+}
+
+/* A tip for a first visit, "Use the bar below or swipe to browse". js/navigation.js
+   builds it; nothing here shows it. */
 .mobile-wayfinding-hint {
   display: none;
   position: fixed;
@@ -9481,15 +9629,7 @@ body.dark-theme .mobile-bottom-nav {
   outline-offset: 3px;
 }
 
-/* Painted at <=1150px once js/navigation.js builds it (--mobile-bottom-nav: 1).
-   The wayfinding hint points at the bar, so it stays hidden while the bar is off. */
 @media (width <=1150px) {
-  .mobile-bottom-nav {
-    display: flex;
-    justify-content: space-around;
-    align-items: center;
-  }
-
   /* The chat button is fixed over this corner, so a page's end clears it:
      scrolled to the bottom, the "Continue to" link and Contact's Send sat
      under the button. Contact's phone value is kept inside the max(). */
@@ -9503,50 +9643,6 @@ body.dark-theme .mobile-bottom-nav {
       var(--chat-fab-clearance)
     );
   }
-}
-
-.mobile-bottom-nav a {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 2px;
-
-  /* `flex: 1` alone sizes from content, so a long label like "Activity" stole
-     width from its neighbours and the narrowest target came out 36px at 320px.
-     A zero basis with min-width: 0 divides the bar evenly instead. */
-  flex: 1 1 0;
-  min-width: 0;
-  padding: 6px 4px;
-
-  /* The bar's items are sized by their content, so each tap target came out
-     38px high - inside WCAG 2.2 SC 2.5.8's 24px floor, but under the 44px
-     both Apple's and Google's guidance ask for. Stretching them to fill the
-     bar costs no layout, and the 56px bar less its 6px block padding lands
-     the target on exactly the 44px minimum. */
-  align-self: stretch;
-  min-height: 44px;
-  color: var(--bottom-nav-idle);
-  text-decoration: none;
-
-  /* Seven columns of 20px glyphs over a 64px bar left the row looking packed.
-     One step down the ramp (16px) plus the tighter gap and the 1.0 leading
-     below stacks glyph and label in 28px, which clears the 44px tap target
-     the padding still guarantees. */
-  font-size: var(--text-base);
-  line-height: 1;
-  transition:
-    color var(--motion-base) var(--ease-standard),
-    transform var(--motion-fast) var(--ease-standard);
-  position: relative;
-}
-
-.mobile-bottom-nav a.active {
-  color: var(--bottom-nav-active);
-}
-
-.mobile-bottom-nav a:active {
-  transform: scale(0.9);
 }
 
 /* ── Mobile View Fixes (≤768px) ── */

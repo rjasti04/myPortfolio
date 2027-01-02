@@ -5,7 +5,7 @@ Personal portfolio and web application for Rajeev Jasti ([rjasti.com](https://rj
 Two deployable tiers live in this repository:
 
 - **`frontend/`** — a static, framework-free single-page site and installable PWA:
-  hash-routed sections (with icon-only mobile bottom nav, dismissible wayfinding hint
+  hash-routed sections (with an icon-only bottom bar on upright phones and tablets,
   and section-to-section bridges), an interactive command prompt and `⌘K`
   palette, a live session-activity dashboard (with panel onboarding subtitles),
   an AI chat widget (starter chips, expand-to-`#ai`, synced status and local
@@ -611,7 +611,7 @@ ruff check server tests                     # Backend lint
 ```
 
 `npm test` executes 78 Node + jsdom test files (77 in `frontend/tests/`,
-including `uiux-flows.test.js` covering icon-only mobile bottom nav, section
+including `uiux-flows.test.js` covering the icon-only bottom bar, section
 bridges, `#activity` onboarding intros, AI chat, customizer contrast/undo, Dev
 Tools shortcuts and Hunter quick-filters, plus `scripts/tests/build.test.js` —
 1,037 tests across 136 suites).

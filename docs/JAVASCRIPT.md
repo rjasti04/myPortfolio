@@ -315,7 +315,7 @@ It also requests `activity.css` or `chat.css` when the address is `#activity` or
 and puts `<name>-styled` on `<html>` once it is in. `main.js` would only get to that after
 the page and its modules have arrived.
 
-### `config.js` (51 lines)
+### `config.js` (54 lines)
 
 Media queries, the contact address, and the bridge from the CSS motion scale
 into JS. **Does not** hold `API_BASE`.
@@ -326,6 +326,7 @@ into JS. **Does not** hold `API_BASE`.
 | `prefersReducedMotion` | `(prefers-reduced-motion: reduce)` |
 | `prefersDarkScheme` | `(prefers-color-scheme: dark)` |
 | `compactViewport` | `(max-width: 1150px)` |
+| `bottomNavViewport` | `(orientation: portrait) and (max-width: 1150px)` — where the bottom bar replaces the header's menu |
 | `supportsHover` | `(hover: hover) and (pointer: fine)` |
 | `mobileDevice` | `(pointer: coarse) and (max-width: 768px)` — phones only; iPads are 768px+ in portrait and laptops always have a fine pointer |
 | `motionMs(name, fallbackMs)` | A `--motion-*` token as milliseconds, e.g. `motionMs("base", 180)`. Reads the computed value off the root element and caches per token; returns the fallback when the property is absent or unparseable, which is the case under jsdom and before the stylesheet applies. Exists so JS animating alongside CSS reads the scale rather than restating it — see ADR-025 |
@@ -909,7 +910,7 @@ assistant's form: `chat.js` is lazy, and nothing handled a submit before it.
 
 ## UI and interaction
 
-### `navigation.js` (988 lines)
+### `navigation.js` (885 lines)
 
 `initNavigation()`, `initHeaderControls()`, `setActiveSection(target, options)`,
 `navigateToSection(target, {updateHash, onAfterRender, focusSection})`, `syncSectionWithHash(hash)`,
@@ -925,7 +926,7 @@ out so a page that carries a copy of the header but none of the sections (the
 old `/admin` page did) can drive it without the router.
 
 Hash-based section routing, header state on scroll, the hamburger menu, dropdown
-menus, the image modal, keyboard shortcuts, the mobile bottom nav, swipe
+menus, the image modal, keyboard shortcuts, swipe
 gestures between sections, and online/offline banners. `isModalOpen()` is
 `hasOpenLayer()` from `modal.js`: "a dialog is open" is the layer stack, not a
 hand-kept list of selectors that each new dialog had to be added to, so digit
@@ -964,22 +965,22 @@ stay on, so the palette's `shortcuts` command is the way back in.
 focus to `#nav-menu-close` on open, traps Tab via `handleFocusTrap`, returns
 focus to the hamburger on close when focus is still inside, and takes the
 reference-counted `lockBodyScroll` from `modal.js` rather than writing
-`body.style.overflow`. On a phone this panel *is* the navigation, and it was
-the only scrim-backed surface on the site with none of that.
+`body.style.overflow`; it was the only scrim-backed surface on the site with none
+of that. Turning the screen closes it (`compactViewport`, `bottomNavViewport`), or
+its scrim and scroll lock would stay.
 
-The **mobile bottom bar is switched off.** `--mobile-bottom-nav` in the design
-tokens is `0`, so `bottomNavEnabled()` returns false and `initMobileBottomNav()`
-builds nothing, and `--mobile-bottom-nav-height` is `0px` at `width <= 1150px`.
-With the flag at `1` it builds icon-only `.mobile-bottom-nav` links (`aria-label`
-and `title` on each anchor, `<i aria-hidden="true">` inside with no
-`.mobile-bottom-nav-label`). CSS keeps the hint below hidden while the bar is off.
-`initMobileWayfindingHint()` pairs it on compact viewports (`<= 1150px`) with a
-dismissible `<aside class="mobile-wayfinding-hint" aria-label="Navigation tip">`
+The **bottom bar** (`.mobile-bottom-nav`) is markup in `index.html`, and CSS alone
+shows it (see [`FRONTEND.md`](FRONTEND.md#indexhtml)). `navLinks` holds its links
+with the header's, so both sets route and mark the current section; only the number
+keys leave the bar's out. More is a `.header-dropdown`, which a turn closes too.
+
+`initMobileWayfindingHint()` builds, on compact viewports, a dismissible
+`<aside class="mobile-wayfinding-hint" aria-label="Navigation tip">`
 (`"Use the bar below or swipe to browse"` + `.mobile-wayfinding-hint-dismiss`)
-for first-time visitors; `dismissMobileWayfindingHint()` dismisses it on button
-click, swipe, or real section navigation and persists
-`localStorage["rj-mobile-hint-seen"] = "1"` inside `try/catch` (tolerating
-blocked storage in memory).
+for first-time visitors, which no rule in `styles.css` shows.
+`dismissMobileWayfindingHint()` dismisses it on button click, swipe, or real
+section navigation and persists `localStorage["rj-mobile-hint-seen"] = "1"` inside
+`try/catch` (tolerating blocked storage in memory).
 
 This module is not the *first* thing to route: it arrives through `main.js` and
 does not run until `DOMContentLoaded`, so the inline pre-boot router in

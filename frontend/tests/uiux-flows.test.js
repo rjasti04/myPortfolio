@@ -63,9 +63,6 @@ function setupDom({ compact = false, mobileSkills = false, seenHint = null, bloc
     Object.defineProperty(window, "localStorage", { value: storageMock, configurable: true });
   }
 
-  // Simulate `--mobile-bottom-nav: 1` from styles.css in JSDOM.
-  window.document.documentElement.style.setProperty("--mobile-bottom-nav", "1");
-
   global.window = window;
   global.document = window.document;
   global.HTMLElement = window.HTMLElement;
@@ -102,14 +99,78 @@ describe("Phase 1 UI/UX flows (R3, R6)", () => {
     cleanupGlobals();
   });
 
-  it("keeps mobile bottom nav switched off in CSS, styles intact and no label rules", () => {
-    assert.match(STYLES_CSS, /--mobile-bottom-nav:\s*0;/);
-    assert.match(STYLES_CSS, /@media \(width <=1150px\)[\s\S]*?--mobile-bottom-nav-height:\s*0px;/);
-    assert.match(STYLES_CSS, /@media \(width <=1150px\)\s*\{[\s\S]*?\.mobile-bottom-nav\s*\{[^}]*display:\s*flex;/);
-    assert.doesNotMatch(STYLES_CSS, /\.mobile-bottom-nav-label\b/);
+  it("gives upright phones and tablets the bottom bar instead of the header's menu, and no other screen", () => {
+    const css = STYLES_CSS.replace(/\/\*[\s\S]*?\*\//g, "");
+    const query = "(orientation: portrait) and (width <=1150px)";
+    // The one that sets the bar's height. Others share the query.
+    const start = css.indexOf(`@media ${query} {\n  :root {`);
+    assert.notEqual(start, -1, "no block for upright screens");
+    const end = css.indexOf("\n}\n", start);
+    const block = css.slice(start, end);
+    const rest = css.slice(0, start) + css.slice(end);
+
+    assert.match(block, /\n {2}\.mobile-bottom-nav \{\s*display: flex;/);
+    assert.match(block, /\n {2}#nav-menu,\s*\.hamburger-btn \{\s*display: none;/);
+    assert.match(
+      block,
+      /--mobile-bottom-nav-height: calc\(var\(--header-height\) \+ 10px\);/,
+      "what floats or ends over the bar reads its height",
+    );
+    assert.match(rest, /\n\.mobile-bottom-nav \{\s*display: none;/);
+    assert.match(rest, /--mobile-bottom-nav-height: 0px;/);
+    assert.doesNotMatch(rest, /\.mobile-bottom-nav \{[^}]*display: flex;/);
+    // In the slide between sections it is drawn over both, not under the incoming one.
+    assert.match(rest, /\n\.mobile-bottom-nav \{[^}]*view-transition-name: bottom-nav;/);
+    assert.match(rest, /::view-transition-group\(bottom-nav\) \{\s*z-index: 1;/);
+    // The print rules are for upright paper too.
+    assert.match(rest, /@media print \{[^}]*\.mobile-bottom-nav,[^}]*display: none !important;/);
+
+    const config = readFileSync(new URL("../js/config.js", import.meta.url), "utf8");
+    assert.ok(config.includes(`"${query.replace("width <=", "max-width: ")}"`), "config.js has another query");
   });
 
-  it("renders icon-only .mobile-bottom-nav links with accessible labels and no text description below icons (R3)", async () => {
+  it("has the header's sections in the bottom bar: four as icons, and the rest behind More (R3)", () => {
+    const doc = new JSDOM(INDEX_HTML).window.document;
+    const bar = doc.querySelector(".mobile-bottom-nav");
+    const describeLink = (link, name) => ({
+      href: link.getAttribute("href"),
+      target: link.dataset.target,
+      name,
+      icon: [...link.querySelector("i.fas").classList].find((word) => word.startsWith("fa-")),
+    });
+    const inHeader = [...doc.querySelectorAll("#nav-menu a[data-target]")].map((link) =>
+      describeLink(link, link.querySelector(".nav-label").textContent),
+    );
+    const fromHeader = (...targets) => inHeader.filter(({ target }) => targets.includes(target));
+
+    const icons = [...bar.querySelectorAll(":scope > a[data-target]")];
+    assert.deepEqual(
+      icons.map((link) => describeLink(link, link.getAttribute("aria-label"))),
+      fromHeader("home", "about", "resume", "apps"),
+    );
+    const more = bar.querySelector(":scope > .header-dropdown.js-only > button");
+    for (const control of [...icons, more]) {
+      assert.ok(control.classList.contains("header-icon-btn"), "the bar has the header's own buttons");
+      assert.equal(control.textContent.trim(), "", "the bar is icon-only");
+      assert.equal(control.title, control.getAttribute("aria-label"));
+      assert.equal(control.querySelector("i").getAttribute("aria-hidden"), "true");
+    }
+    assert.equal(more.getAttribute("aria-label"), "More sections");
+
+    const panel = doc.getElementById(more.getAttribute("aria-controls"));
+    assert.deepEqual(
+      [...panel.querySelectorAll("a[data-target]")].map((link) => describeLink(link, link.textContent.trim())),
+      fromHeader("hobbies", "activity", "ai", "contact"),
+    );
+
+    // The pre-boot router marks the links it finds when <main> opens.
+    assert.equal(bar.nextElementSibling.id, "main-content");
+    // `header.scrolled + .mobile-bottom-nav` and the scrim, which covers .layout alone.
+    assert.equal(bar.previousElementSibling.id, "header");
+    assert.ok(bar.parentElement.classList.contains("layout"));
+  });
+
+  it("routes from the bottom bar and marks the section in both navigations", async () => {
     const { window } = setupDom({ compact: true });
     const doc = window.document;
     await import("../js/app-logic.js");
@@ -117,17 +178,115 @@ describe("Phase 1 UI/UX flows (R3, R6)", () => {
     const nav = await import(`../js/navigation.js?case=${caseId++}`);
     nav.initNavigation();
 
-    const links = [...doc.querySelectorAll(".mobile-bottom-nav a")];
-    assert.equal(links.length, 8);
-    assert.equal(doc.querySelectorAll(".mobile-bottom-nav-label").length, 0);
-    for (const link of links) {
-      const icon = link.querySelector("i.fas");
-      assert.ok(icon, "expected Font Awesome icon inside mobile bottom nav link");
-      assert.equal(icon.getAttribute("aria-hidden"), "true");
-      assert.equal(link.textContent.trim(), "", "mobile bottom nav link must be icon-only with no text below icon");
-      assert.ok(link.getAttribute("aria-label")?.trim(), "expected aria-label on icon-only mobile bottom nav link");
-      assert.equal(link.title, link.getAttribute("aria-label"));
+    doc.querySelector('.mobile-bottom-nav a[data-target="apps"] i').click();
+    assert.ok(doc.getElementById("apps").classList.contains("active"));
+    assert.equal(window.location.hash, "#apps");
+    for (const current of [".active", "[aria-current=page]"]) {
+      const marked = [...doc.querySelectorAll(`nav a${current}`)].map((link) => link.dataset.target);
+      assert.deepEqual(marked, ["apps", "apps"], current);
     }
+  });
+
+  it("numbers each section once, though two sets of links name it", async () => {
+    const { window } = setupDom({ compact: true });
+    const doc = window.document;
+    await import("../js/app-logic.js");
+    window.AppLogic = globalThis.AppLogic;
+    const { supportsHover } = await import("../js/config.js");
+    supportsHover.matches = true;
+    try {
+      const nav = await import(`../js/navigation.js?case=${caseId++}`);
+      nav.initNavigation();
+    } finally {
+      supportsHover.matches = false;
+    }
+
+    assert.equal(doc.querySelectorAll("#nav-menu .nav-shortcut").length, 8);
+    assert.equal(doc.querySelectorAll(".mobile-bottom-nav .nav-shortcut").length, 0);
+    const press = (key) => doc.dispatchEvent(new window.KeyboardEvent("keydown", { key, bubbles: true }));
+    press("8");
+    assert.ok(doc.getElementById("contact").classList.contains("active"));
+    press("9");
+    assert.ok(doc.getElementById("contact").classList.contains("active"), "there is no ninth section");
+  });
+
+  /** Starts navigation, and returns what runs when the bottom bar comes or goes with a turn of the screen. */
+  async function startNavigation(window) {
+    await import("../js/app-logic.js");
+    window.AppLogic = globalThis.AppLogic;
+    const { bottomNavViewport } = await import("../js/config.js");
+    const listeners = [];
+    const add = bottomNavViewport.addEventListener;
+    bottomNavViewport.addEventListener = (_type, listener) => listeners.push(listener);
+    try {
+      const nav = await import(`../js/navigation.js?case=${caseId++}`);
+      nav.initNavigation();
+    } finally {
+      bottomNavViewport.addEventListener = add;
+    }
+    return () => listeners.forEach((listener) => listener({}));
+  }
+
+  it("closes the open menu, scrim and scroll lock included, when a tablet is turned upright", async () => {
+    const { window } = setupDom({ compact: true });
+    const doc = window.document;
+    const turnScreen = await startNavigation(window);
+
+    const menu = doc.getElementById("nav-menu");
+    doc.getElementById("hamburger-toggle").click();
+    assert.ok(menu.classList.contains("show-menu"));
+    assert.ok(doc.body.classList.contains("nav-open"));
+
+    turnScreen();
+    assert.ok(!menu.classList.contains("show-menu"));
+    for (const state of ["nav-open", "modal-scroll-locked"]) assert.ok(!doc.body.classList.contains(state), state);
+  });
+
+  it("opens the other sections from More, and closes them every way a header panel closes", async () => {
+    const { window } = setupDom({ compact: true });
+    const doc = window.document;
+    const turnScreen = await startNavigation(window);
+    const more = doc.getElementById("bottom-nav-more");
+    const button = doc.getElementById("bottom-nav-more-toggle");
+    const panel = doc.getElementById("bottom-nav-more-menu");
+    const assertOpen = (open, when) => {
+      assert.equal(more.classList.contains("is-open"), open, when);
+      assert.equal(button.getAttribute("aria-expanded"), String(open), when);
+      assert.equal(panel.getAttribute("aria-hidden"), String(!open), when);
+      assert.equal(doc.body.classList.contains("dropdown-open"), open, `the scrim, ${when}`);
+    };
+    assertOpen(false, "at first");
+
+    button.click();
+    assertOpen(true, "after a tap");
+    assert.equal(doc.activeElement.dataset.target, "hobbies", "focus goes in");
+    doc.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    assertOpen(false, "after Escape");
+    assert.equal(doc.activeElement, button, "and comes back out");
+
+    for (const [when, close] of [
+      ["after a second tap", () => button.click()],
+      ["after a tap on the page", () => doc.getElementById("main-content").click()],
+      ["after a turn of the screen, which may take the bar away", turnScreen],
+      ["after a tap on another icon", () => doc.querySelector(".mobile-bottom-nav > [data-target=about]").click()],
+      ["after a tap on a section", () => panel.querySelector("[data-target=activity] .nav-label").click()],
+      ["after a tap on the section already on show", () => panel.querySelector("[data-target=activity]").click()],
+    ]) {
+      button.click();
+      assertOpen(true, `before the one ${when}`);
+      close();
+      assertOpen(false, when);
+    }
+    assert.ok(doc.getElementById("activity").classList.contains("active"));
+    assert.deepEqual(
+      [...doc.querySelectorAll(".mobile-bottom-nav .active")].map((link) => link.dataset.target),
+      ["activity"],
+    );
+
+    // The theme panel is on both kinds of screen, so a turn leaves it open.
+    doc.getElementById("palette-toggle").click();
+    turnScreen();
+    assert.ok(doc.getElementById("theme-customizer-dropdown").classList.contains("is-open"));
   });
 
   it("adds #activity tab panel explainers (R6)", () => {

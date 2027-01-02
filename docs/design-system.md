@@ -45,13 +45,13 @@ area's findings with `grep -n '^| A11Y-' docs/design-system.md`.
 
 ### Where tokens are declared
 
-Eleven rule blocks in `styles.css` hold 242 declarations: 240 custom
-properties with 167 distinct names, plus `color-scheme` twice. Part 1 of
-`tokens.css` mirrors them in this order (counted 2026-12-29).
+Twelve rule blocks in `styles.css` hold 242 declarations: 240 custom
+properties with 166 distinct names, plus `color-scheme` twice. Part 1 of
+`tokens.css` mirrors them in this order (counted 2027-01-01).
 
 | # | Context | Selector | Tokens | Role |
 | ---: | :--- | :--- | ---: | :--- |
-| 1 | - | `:root` | 145 + `color-scheme` | Light theme and every scale |
+| 1 | - | `:root` | 144 + `color-scheme` | Light theme and every scale |
 | 2 | `@media (width <=640px)` | `:root` | 1 | 48px touch target |
 | 3 | - | `body.dark-theme` | 47 + `color-scheme` | Dark colour, wash, sheen, elevation |
 | 4 | - | `body` | 21 | Accent-derived aliases, legacy shadow aliases, glow |
@@ -62,6 +62,7 @@ properties with 167 distinct names, plus `color-scheme` twice. Part 1 of
 | 9 | `@media (pointer: coarse)` | `:root` | 1 | `--scroll-to-top-size` |
 | 10 | `@media (prefers-contrast: more), (prefers-contrast: high)` | `:root` | 3 | Darker ink and borders |
 | 11 | same | `body.dark-theme` | 4 | Lighter ink and borders |
+| 12 | `@media (orientation: portrait) and (width <=1150px)` | `:root` | 1 | The bottom bar's height and the gap under it, after the 0px of block 6 |
 
 **Order decides two outcomes.** Block 7 comes after block 6, so phones get
 `--header-height: 52px` rather than the tablet `56px` (finding TOK-3 resolved
@@ -84,7 +85,6 @@ is declared again there, or it keeps the light value.
 | `applyPaletteVariables` in `js/theme-palette.js` | **Writes** 11 tokens onto `body.style` for a custom palette, with the values `getDerivedPalette` returns: `--accent-fill`, `--accent-text`, `--accent-hover`, `--accent-soft`, `--accent-mild`, `--on-accent`, `--on-accent-hover`, `--secondary-fill`, `--secondary-text`, `--data-fill`, `--data-text` |
 | `clearCustomPalette` in `js/theme-palette.js` | **Removes** those and `--text`, which an older palette format wrote |
 | `motionMs(name, fallbackMs)` in `js/config.js` | Reads `--motion-*` from the root element, cached for the life of the page; one calling module, `motionMs("base", 180)` in `js/animations.js` |
-| `bottomNavEnabled` in `js/navigation.js` | Reads `--mobile-bottom-nav` (set to `0`, so nothing is built; at `1` it builds `.mobile-bottom-nav` and pairs it with the dismissible `.mobile-wayfinding-hint` stored under `rj-mobile-hint-seen`) |
 | `setProperty` in JS | Nine component properties are only ever set at runtime: `--chip-a`, `--chip-b`, `--chip-c`, `--color-popover-top` (`paintChip` and `positionColorPopover` in `js/theme-customizer.js`), `--stagger-delay` (`initHeroTitle` in `js/hero-title.js`), `--i`, `--h` (`buildWave` in `js/chat.js`), `--ptr-travel`, `--ptr-progress` (`setPull` in `js/swipe-handler.js`) |
 
 ### Two theme switches
@@ -108,12 +108,11 @@ expressed no preference sees a light page on both (**fixed 2026-11-12**, `APP-7`
 - **Legacy aliases still in use:** the text aliases (`--text-h3` 4 uses,
   `--text-body-lg` 5, `--text-body` 4, `--text-body-sm` 28, `--text-body-xs`
   15 - 56 in all), `--line-height-body` (3), `--primary-strong` (1), `--text-muted` (4, plus 2 in JS).
-- **Component-scoped (component API, not tokens):** 58 declarations of 28
+- **Component-scoped (component API, not tokens):** 56 declarations of 26
   names - `--header-height` on `header.scrolled`, `--reveal-delay` on
   `.reveal:nth-child(1)` and its siblings, `--card-pad-block` and
-  `--card-pad-inline` on `#resume .item`, `--ai-*` on `#ai`, `--bottom-nav-*`
-  on `.mobile-bottom-nav`, `--auth-hang` on `.auth-modal-overlay` in
-  `auth-modal.css`, `--admin-*` on `.admin-main` and `--badge-ink` on
+  `--card-pad-inline` on `#resume .item`, `--ai-*` on `#ai`, `--auth-hang` on
+  `.auth-modal-overlay` in `auth-modal.css`, `--admin-*` on `.admin-main` and `--badge-ink` on
   `.admin-badge`, both in `admin.css`.
 
 ---
@@ -284,8 +283,12 @@ Off the tiers: 900 and 901 for the hero panel (`@media (width <=900px)` and
 `@media (width >=901px)`), then 350, 375, 380, 400, 411, 430, 560 and 600 for
 small-phone tweaks. `admin.css` adds 860 and 1100 plus `orientation: portrait`.
 
+One query pairs a tier with the screen's shape: `(orientation: portrait) and
+(width <=1150px)`, phones and tablets held upright, where the bottom bar takes over
+from the header's menu.
+
 JS restates tiers in `matchMedia` or `innerWidth` checks: `compactViewport`
-(1150) and `mobileDevice` (768) in `js/config.js`,
+(1150), `bottomNavViewport` (that query) and `mobileDevice` (768) in `js/config.js`,
 `MOBILE_QUERY` in `js/skills-carousel.js` (640), `COMPACT_QUERY` in
 `js/terminal/index.js` (768), and `MOBILE_BREAKPOINT` in `js/chat.js` (768).
 
@@ -310,10 +313,10 @@ layer, whatever its own number.
 | body | 999 / 900 | `.scroll-to-top` / `.ptr-indicator.ptr-indicator--viewport` | `styles.css` |
 | `.layout` | 9999 | `.chat-widget` | `styles.css` |
 | `.layout` | 1350 | `.custom-color-popover` | `styles.css` |
-| `.layout` | 1300 | `header` while a menu is open, `.header-dropdown-menu`, `#nav-menu` | `styles.css` |
+| `.layout` | 1300 | `header` or `.mobile-bottom-nav`, whichever has a menu open; `.header-dropdown-menu`, `#nav-menu` | `styles.css` |
 | `.layout` | 1300 | `.nav-user-dropdown` | `styles.css` |
 | `.layout` | 1200 | `.layout::after` scrim | `styles.css` |
-| `.layout` | 1100 / 1000 | `.hamburger-btn` / `header` | `styles.css` |
+| `.layout` | 1100 / 1000 | `.hamburger-btn` / `header`, `.mobile-bottom-nav` | `styles.css` |
 | `.layout` | 100 / 50 | `.copy-tooltip` / `.session-dropdown-menu` | `chat.css` |
 
 The confirm dialog and the toasts sit above the auth modal that opens them
@@ -388,11 +391,12 @@ There is no `<select>`, checkbox, radio or `<fieldset>` in `index.html`.
 | :--- | :--- | :--- |
 | Header | `header` | the cards' `--radius` at every width, `--glass-fill`; `header.scrolled` switches to `--glass-dense` and `--elev-3` |
 | Desktop links | `#nav-menu a` | active is `.active` plus `aria-current="page"`, painted `--accent-soft`/`--accent-text` (`#nav-menu a.active`) |
-| Mobile sheet (<=1150px) | `#nav-menu` | fixed sheet at z 1300, `--glass-dense` (the dark-theme literal copy is gone, 2026-10-02) |
+| Menu sheet (<=1150px and wider than tall) | `#nav-menu` | fixed sheet at z 1300, `--glass-dense` (the dark-theme literal copy is gone, 2026-10-02) |
 | Dropdowns | `.header-dropdown-container`, `.nav-user-dropdown`, `.session-dropdown-menu` | three implementations (NAV-1) |
 | Command palette | `.cmd-palette` | Ctrl/Cmd+K, always dark, 14px radius |
 | Skip link | `.skip-link` | z 100000; on `index.html`, `privacy.html` and the app shelf pages |
-| Mobile bottom nav | `.mobile-bottom-nav` | switched off (`--mobile-bottom-nav: 0`, `--mobile-bottom-nav-height: 0px` at `width <= 1150px`); when on, icon-only links (`aria-label`/`title`, no text label), paired with dismissible `.mobile-wayfinding-hint` |
+| Bottom bar (upright and <=1150px) | `.mobile-bottom-nav` | in `index.html`, in place of the header's menu; the header's twin: one rule gives both their card, and its buttons are `.header-icon-btn` (`aria-label`/`title`, no text label); four sections, and the current one wears that button's hover paint; `--mobile-bottom-nav-height` is its height and the 10px under it. Its tip, `.mobile-wayfinding-hint`, is built but not shown |
+| Bottom bar's More | `#bottom-nav-more`, `.bottom-nav-sheet` | the other four sections as the menu sheet's tiles, in a `.header-dropdown` that opens upward; its button wears the mark while one of them is the section on show |
 
 ### Modals, dialogs and overlays
 

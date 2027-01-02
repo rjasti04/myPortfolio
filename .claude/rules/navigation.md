@@ -24,9 +24,9 @@ these files the number here has to move with it.
 
 | File | Lines | ~Tokens | How to navigate instead |
 | :--- | ---: | ---: | :--- |
-| `frontend/styles.css` | 9,923 | ~84,000 | `grep -n '#region' frontend/styles.css` returns a 25-entry map with live line numbers (~500 tokens). Then `sed -n 'START,ENDp'`. |
+| `frontend/styles.css` | 10,019 | ~85,000 | `grep -n '#region' frontend/styles.css` returns a 25-entry map with live line numbers (~500 tokens). Then `sed -n 'START,ENDp'`. |
 | `package-lock.json` | 3,461 | ~32,500 | Never read. `package.json` lists every direct dep in 25 lines. |
-| `frontend/index.html` | 2,811 | ~43,500 | `grep -n '<section id=' frontend/index.html` for the 8-section map. |
+| `frontend/index.html` | 2,859 | ~44,000 | `grep -n '<section id=' frontend/index.html` for the 8-section map. |
 | `frontend/js/chat.js` | 3,005 | ~33,500 | One large `initChat()`; almost nothing is top-level. Map it with `grep -nE '^\s{2,6}(async )?function \w+' frontend/js/chat.js` (64 hits). |
 | `frontend/js/auth-ui.js` | 2,226 | ~25,500 | Same shape — one `initAuthUI()`. Use `grep -nE '^\s{2,6}(async )?function \w+' frontend/js/auth-ui.js` (28 hits). |
 | `apps/quant/package-lock.json` | 6,636 | ~62,500 | Never read. `apps/quant/package.json` lists every direct dep. |

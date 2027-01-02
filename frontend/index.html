@@ -533,9 +533,10 @@
         </div>
       </nav>
 
-      <!-- Outside .header-actions: on a phone this is the primary navigation
-           control and sits in its own centre slot, while the action icons stay
-           grouped on the right. See the HEADER & NAVIGATION region. -->
+      <!-- Outside .header-actions: on a narrow screen that is wider than tall this
+           is the primary navigation control and sits in its own centre slot, while
+           the action icons stay grouped on the right. An upright one has
+           .mobile-bottom-nav instead. See the HEADER & NAVIGATION region. -->
       <button type="button" class="hamburger-btn" id="hamburger-toggle" aria-label="Menu" aria-controls="nav-menu"
         aria-expanded="false">
         <i class="fas fa-bars" aria-hidden="true"></i>
@@ -701,6 +702,53 @@
 
       </div>
     </header>
+
+    <!-- The header's twin at the foot of an upright phone or tablet: four sections,
+         and the rest behind More, which is a header dropdown that opens upward. The
+         stylesheet shows this or the header's navigation, never both (MOBILE BOTTOM NAV
+         region). It is above <main> so that the pre-boot router, which reads every nav
+         link when <main> opens, marks the right one here too. -->
+    <nav class="mobile-bottom-nav" aria-label="Sections">
+      <a href="#home" data-target="home" class="header-icon-btn active" aria-current="page" aria-label="Home"
+        title="Home">
+        <i class="fas fa-home" aria-hidden="true"></i>
+      </a>
+      <a href="#about" data-target="about" class="header-icon-btn" aria-label="About" title="About">
+        <i class="fas fa-user" aria-hidden="true"></i>
+      </a>
+      <a href="#resume" data-target="resume" class="header-icon-btn" aria-label="Experience" title="Experience">
+        <i class="fas fa-briefcase" aria-hidden="true"></i>
+      </a>
+      <a href="#apps" data-target="apps" class="header-icon-btn" aria-label="Apps" title="Apps">
+        <i class="fas fa-cubes" aria-hidden="true"></i>
+      </a>
+      <div class="header-dropdown js-only" id="bottom-nav-more">
+        <button type="button" class="header-icon-btn" id="bottom-nav-more-toggle" title="More sections"
+          aria-label="More sections" aria-controls="bottom-nav-more-menu" aria-expanded="false">
+          <i class="fas fa-ellipsis-v" aria-hidden="true"></i>
+        </button>
+        <div class="header-dropdown-menu" id="bottom-nav-more-menu" aria-hidden="true">
+          <div class="header-dropdown-container bottom-nav-sheet">
+            <a href="#hobbies" data-target="hobbies">
+              <i class="fas fa-heart nav-icon" aria-hidden="true"></i>
+              <span class="nav-label">Hobbies</span>
+            </a>
+            <a href="#activity" data-target="activity">
+              <i class="fas fa-chart-line nav-icon" aria-hidden="true"></i>
+              <span class="nav-label">Activity</span>
+            </a>
+            <a href="#ai" data-target="ai">
+              <i class="fas fa-robot nav-icon" aria-hidden="true"></i>
+              <span class="nav-label">AI</span>
+            </a>
+            <a href="#contact" data-target="contact">
+              <i class="fas fa-envelope nav-icon" aria-hidden="true"></i>
+              <span class="nav-label">Contact</span>
+            </a>
+          </div>
+        </div>
+      </div>
+    </nav>
 
     <main id="main-content">
       <!-- Landing view. Deliberately short - portrait, name, the disciplines

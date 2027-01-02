@@ -3,8 +3,8 @@ import { trapTab } from "@/lib/focus";
 import { matches } from "@/lib/media";
 import { createStore } from "@/lib/store";
 
-/** The header's panels. One is open at a time. */
-export type PanelName = "menu" | "customizer" | "account";
+/** The header's panels and the bottom bar's. One is open at a time. */
+export type PanelName = "menu" | "more" | "customizer" | "account";
 
 const openPanel = createStore<PanelName | null>(null);
 

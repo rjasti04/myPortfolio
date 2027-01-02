@@ -3,6 +3,7 @@ import { Deferred } from "@/components/Deferred";
 import { Section } from "@/components/Section";
 import type { SectionId } from "@/content/sections";
 import { lazyPart } from "@/lib/lazy-part";
+import { BottomNav } from "./BottomNav";
 import { Header } from "./Header";
 import { RouteAnnouncer } from "./RouteAnnouncer";
 
@@ -50,6 +51,7 @@ export function App() {
       </Deferred>
       <div className="layout">
         <Header />
+        <BottomNav />
         <main id="main-content">
           {VIEWS.map(([id, View]) => (
             <Section key={id} id={id}>

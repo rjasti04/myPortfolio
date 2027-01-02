@@ -104,7 +104,7 @@ export function Header() {
   );
 }
 
-/** The navigation as a panel, below the width where the header has room for it. */
+/** The navigation as a panel, on a screen too narrow for it in the header and wider than it is tall. */
 function useMenu() {
   const isMenuOpen = useOpenPanel() === "menu";
   const menu = useRef<HTMLElement>(null);
@@ -118,9 +118,10 @@ function useMenu() {
     const trigger = hamburger.current;
     lockScroll();
     menuClose.current?.focus();
-    const stopWatching = onMediaChange("compact", closePanel);
+    // A wider screen has the links in the header, and one turned upright the bar at its foot.
+    const stopWatching = [onMediaChange("compact", closePanel), onMediaChange("bottomNav", closePanel)];
     return () => {
-      stopWatching();
+      for (const stop of stopWatching) stop();
       unlockScroll();
       if (panel?.contains(document.activeElement)) trigger?.focus();
     };

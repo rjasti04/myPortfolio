@@ -7,6 +7,12 @@
   grid-column: 3;
 }
 
+/* Nor has it the bottom bar that stands in for the nav on a phone, so it keeps
+   no room for one. */
+:root {
+  --mobile-bottom-nav-height: 0px;
+}
+
 .privacy-back {
   display: inline-flex;
   align-items: center;
